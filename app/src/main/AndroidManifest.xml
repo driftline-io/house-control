@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+
+    <queries>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+        <package android:name="io.homeassistant.companion.android" />
+        <package android:name="com.google.android.apps.youtube.music" />
+    </queries>
+
+    <application
+        android:name=".HouseApp"
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules_none"
+        android:dataExtractionRules="@xml/data_extraction_rules_none"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:networkSecurityConfig="@xml/network_security"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Home Assistant sends the sign-in back here -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${authScheme}" android:host="auth" />
+            </intent-filter>
+            <!-- Deep links from HA dashboards, NFC tags, and notifications: housecontrol://room/<id>, housecontrol://console/<section> -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${authScheme}" android:host="room" />
+                <data android:scheme="${authScheme}" android:host="console" />
+                <data android:scheme="${authScheme}" android:host="house" />
+            </intent-filter>
+            <!-- NFC room stickers encoded with housecontrol://room/<area_id> -->
+            <intent-filter>
+                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="${authScheme}" android:host="room" />
+            </intent-filter>
+        </activity>
+
+        <!-- Always-on House Brain (runs the household assistant on the designated device, e.g. the wall tablet) -->
+        <service
+            android:name=".assistant.BrainService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Always-on household assistant hub: monitors home sensors, runs the family's approved daily plan and trusted automations, and sends safety alerts." />
+        </service>
+
+        <!-- Keeps multi-GB on-device Gemma model downloads alive while backgrounded or screen-off -->
+        <service
+            android:name=".ai.GemmaDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- Adaptive battery-smart native phone location tracker service (opt-in) -->
+        <service
+            android:name=".family.FamilyTrackerService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
+        <!-- Wear OS companion listener: answers watch credential sync requests -->
+        <service
+            android:name=".wear.WearSyncListenerService"
+            android:exported="true"
+            android:permission="com.google.android.gms.permission.BIND_WEARABLE_LISTENER">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/house/" />
+            </intent-filter>
+        </service>
+
+        <!-- Auto-launch MainActivity on boot only when Kiosk Mode is enabled -->
+        <receiver
+            android:name=".kiosk.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Home Screen Status Widget (only standard APPWIDGET_UPDATE is exported; actions route to unexported receiver) -->
+        <receiver
+            android:name=".widget.HouseStatusWidgetProvider"
+            android:exported="true"
+            android:label="House Status">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/house_status_widget_info" />
+        </receiver>
+
+        <!-- Internal unexported receiver for widget button PendingIntents (prevents external-app spoofing) -->
+        <receiver
+            android:name=".widget.HouseWidgetActionReceiver"
+            android:exported="false" />
+
+        <!-- Internal Doze-capable wakeup receiver for timed AC Auto-Off / Boost / Dry overrides -->
+        <receiver
+            android:name=".core.ClimateOverrideExpiryReceiver"
+            android:exported="false" />
+
+        <!-- Compact Energy Mini-Widget -->
+        <receiver
+            android:name=".widget.EnergyMiniWidgetProvider"
+            android:exported="true"
+            android:label="House Energy Mini">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/energy_mini_widget_info" />
+        </receiver>
+
+        <!-- Compact Live Camera Snapshot Widget -->
+        <receiver
+            android:name=".widget.CameraMiniWidgetProvider"
+            android:exported="true"
+            android:label="House Camera Mini">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/camera_mini_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".core.LocalAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.houseconsole.app.action.LOCAL_ALARM_FIRE" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Android Quick Settings Tiles (5.2) -->
+        <service
+            android:name=".widget.OneButtonTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_brand_mark"
+            android:label="House One Button"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".widget.AllLightsOffTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_brand_mark"
+            android:label="House Lights Off"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".widget.BedtimeSweepTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_brand_mark"
+            android:label="House Bedtime"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Android Device Controls (Quick Settings / Lock Screen Home Controls, API 30+) -->
+        <service
+            android:name=".controls.HouseControlsService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_CONTROLS"
+            tools:targetApi="30">
+            <intent-filter>
+                <action android:name="android.service.controls.ControlsProviderService" />
+            </intent-filter>
+        </service>
+
+        <!-- Native Android Screen Saver (DreamService) rendering House Console's live Ambient views -->
+        <service
+            android:name=".ambient.HouseAmbientDreamService"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/dream_service_label"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.dream"
+                android:resource="@xml/house_dream" />
+        </service>
+
+        <activity
+            android:name=".ambient.HouseDreamSettingsActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    </application>
+</manifest>

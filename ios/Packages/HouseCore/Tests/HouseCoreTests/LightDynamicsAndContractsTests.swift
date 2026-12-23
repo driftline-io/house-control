@@ -1,0 +1,93 @@
+import XCTest
+@testable import HouseCore
+
+final class LightDynamicsAndContractsTests: XCTestCase {
+    func testFadePresetsAndTransitionPayload() {
+        XCTAssertEqual(LightDynamics.fadePresetsSec, [0, 1, 3, 10, 45])
+        XCTAssertEqual(LightDynamics.fadeLabel(seconds: 0), "Instant")
+        XCTAssertEqual(LightDynamics.fadeLabel(seconds: 3), "3s")
+        let instant = LightDynamics.withTransition(["brightness_pct": .int(60)], transitionSec: 0)
+        XCTAssertNil(instant["transition"])
+        let faded = LightDynamics.withTransition(["brightness_pct": .int(60)], transitionSec: 3)
+        XCTAssertEqual(faded["transition"], .int(3))
+    }
+
+    func testCircadianCurveAndDaylightHarvesting() {
+        let noon = LightDynamics.circadianTarget(hourFloat: 13.0)
+        let night = LightDynamics.circadianTarget(hourFloat: 23.0)
+        XCTAssertGreaterThan(noon.kelvin, night.kelvin)
+        XCTAssertGreaterThanOrEqual(noon.brightnessPct, night.brightnessPct)
+
+        let bright = LightDynamics.circadianTarget(hourFloat: 13.0, indoorLux: 650.0)
+        XCTAssertLessThan(bright.brightnessPct, noon.brightnessPct)
+        XCTAssertGreaterThanOrEqual(bright.brightnessPct, 15)
+        XCTAssertLessThanOrEqual(bright.daylightDimDeltaPct, 0)
+        XCTAssertGreaterThanOrEqual(bright.daylightDimDeltaPct, -40)
+    }
+
+    func testDetentsAndDeltas() {
+        XCTAssertEqual(LightDynamics.applyBrightnessDelta(startPct: 40, dragFraction: 0.2), 60)
+        XCTAssertEqual(LightDynamics.applyBrightnessDelta(startPct: 10, dragFraction: -0.5), 1)
+        XCTAssertEqual(LightDynamics.crossedDetent(prevPct: 45, nextPct: 55), 50)
+        XCTAssertNil(LightDynamics.crossedDetent(prevPct: 20, nextPct: 35))
+        XCTAssertEqual(LightDynamics.applyKelvinDelta(startKelvin: 3000, upwardFraction: 0.5, minK: 2200, maxK: 5000), 4400)
+    }
+
+    func testResolveIndoorLuxIgnoresOutdoorSensors() {
+        let entities = [
+            "sensor.outdoor_lux": Entity(id: "sensor.outdoor_lux", state: "8000", attrs: ["device_class": .string("illuminance"), "unit_of_measurement": .string("lx")]),
+            "sensor.kitchen_lux": Entity(id: "sensor.kitchen_lux", state: "320", attrs: ["device_class": .string("illuminance"), "unit_of_measurement": .string("lx")]),
+        ]
+        let lux = LightDynamics.resolveIndoorLux(areaId: "kitchen", entities: entities, areaOf: ["sensor.kitchen_lux": "kitchen"])
+        XCTAssertEqual(lux, 320.0)
+    }
+
+    func testTelemetryRedactorHandlesWebSocketsIpv6AndQuerySecrets() {
+        let raw = "Error wss://ha.example.com/api/websocket?authSig=abc123&token=secret999 from [fd12:3456::1]:8123"
+        let out = TelemetryRedactor.redact(raw)
+        XCTAssertFalse(out.contains("ha.example.com"))
+        XCTAssertFalse(out.contains("abc123"))
+        XCTAssertFalse(out.contains("secret999"))
+        XCTAssertFalse(out.contains("fd12:3456"))
+    }
+
+    func testSharedContractFixtures() async throws {
+        // Locate shared-contracts/fixtures/core_contracts.json in repo root or Docker mount.
+        let repoRelative = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // HouseCoreTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // HouseCore
+            .deletingLastPathComponent() // Packages
+            .deletingLastPathComponent() // ios
+            .deletingLastPathComponent() // repo root
+            .appendingPathComponent("shared-contracts/fixtures/core_contracts.json")
+        let dockerMount = URL(fileURLWithPath: "/work/shared-contracts/fixtures/core_contracts.json")
+        guard let fileURL = [repoRelative, dockerMount].first(where: { FileManager.default.fileExists(atPath: $0.path) }) else {
+            throw XCTSkip("shared-contracts/fixtures/core_contracts.json not mounted in this environment")
+        }
+        let data = try Data(contentsOf: fileURL)
+        let obj = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+
+        let fade = obj["fadePresetsSeconds"] as! [Int]
+        XCTAssertEqual(LightDynamics.fadePresetsSec, fade)
+
+        let units = obj["unitConversion"] as! [[String: Double]]
+        for u in units {
+            let f = HouseUnits.cToF(u["valueC"]!)
+            XCTAssertEqual(f, u["expectedF"]!, accuracy: 0.05)
+        }
+
+        let trusted = obj["trustedOrigins"] as! [String: Any]
+        let store = AppConfigStore(store: InMemoryKeyValueStore(), secrets: InMemorySecretStore())
+        store.save(AppConfig(
+            haRemoteUrl: trusted["haRemoteUrl"] as! String
+        ))
+        let endpoints = Endpoints(configStore: store)
+        for c in (trusted["cases"] as! [[String: Any]]) {
+            let url = c["url"] as! String
+            let want = c["trusted"] as! Bool
+            let got = await endpoints.isTrustedCompanionOrigin(url)
+            XCTAssertEqual(got, want, "Mismatch for \(url)")
+        }
+    }
+}

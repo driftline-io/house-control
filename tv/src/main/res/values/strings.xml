@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">House Console</string>
+    <string name="dream_label">House Ambient</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_cameras">Cameras</string>
+    <string name="tab_rooms">Rooms</string>
+    <string name="tab_energy">Energy</string>
+    <string name="tab_climate">Climate</string>
+    <string name="tab_family">Family</string>
+    <string name="tab_settings">Settings</string>
+    <string name="mold_watch_header">MOULD &amp; CONDENSATION WATCH</string>
+    <string name="term_color">Colour</string>
+    <string name="term_canceled">Cancelled</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mold_watch_header">MOLD &amp; CONDENSATION WATCH</string>
+    <string name="term_color">Color</string>
+    <string name="term_canceled">Canceled</string>
+</resources>

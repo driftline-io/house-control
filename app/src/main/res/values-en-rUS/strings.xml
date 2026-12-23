@@ -1,0 +1,11 @@
+<resources>
+    <string name="mold_watch_header">MOLD &amp; CONDENSATION WATCH</string>
+    <string name="mold_risk_high">MOLD &amp; CONDENSATION RISK · HIGH</string>
+    <string name="term_color">Color</string>
+    <string name="term_favorite">Favorite</string>
+    <string name="term_program">Program</string>
+    <string name="term_neighbors">Neighbors</string>
+    <string name="term_canceled">Canceled</string>
+    <string name="term_behavior">Behavior</string>
+    <string name="term_customizable">Customizable</string>
+</resources>

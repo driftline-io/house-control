@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Wall Launcher</string>
+    <string name="idle_service_label">Wall Launcher Auto-Return</string>
+    <string name="idle_service_description">Tracks touch inactivity (without reading screen contents) so the tablet automatically returns to House Console after your chosen idle timeout.</string>
+</resources>

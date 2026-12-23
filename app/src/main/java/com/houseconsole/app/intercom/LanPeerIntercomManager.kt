@@ -1,0 +1,365 @@
+package com.houseconsole.app.intercom
+
+import android.content.Context
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.util.Log
+import com.houseconsole.app.core.LanPeerCallProtocol
+import com.houseconsole.app.core.LanPeerCallProtocol.CallSignal
+import com.houseconsole.app.core.LanPeerCallProtocol.LanPeer
+import com.houseconsole.app.core.LanPeerCallProtocol.SignalType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.BufferedInputStream
+import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URL
+import java.util.UUID
+
+data class ActiveLanCall(
+    val callId: String,
+    val peerName: String,
+    val peerRoom: String,
+    val peerHost: String,
+    val peerPort: Int,
+    val incoming: Boolean,
+    val videoRequested: Boolean,
+    val status: String, // "ringing" | "connecting" | "active"
+)
+
+/**
+ * #4 LAN Auto-Discovery & Direct Peer-to-Peer Kiosk Calls:
+ * Registers `_houseconsole._tcp.` via Android NSD, discovers sibling tablets on the same Wi-Fi LAN,
+ * and handles direct RFC1918 signaling + optional low-latency JPEG video frames with zero cloud or HA dependency.
+ */
+class LanPeerIntercomManager(
+    context: Context,
+    private val scope: CoroutineScope,
+    private val selfDeviceId: String,
+    private val selfDisplayName: () -> String,
+    private val selfRoomName: () -> String,
+    private val videoCapable: Boolean = true,
+) {
+    private val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
+    private val _peers = MutableStateFlow<List<LanPeer>>(emptyList())
+    val peers: StateFlow<List<LanPeer>> = _peers.asStateFlow()
+
+    private val _activeCall = MutableStateFlow<ActiveLanCall?>(null)
+    val activeCall: StateFlow<ActiveLanCall?> = _activeCall.asStateFlow()
+
+    private val _remoteFrame = MutableStateFlow<ByteArray?>(null)
+    val remoteFrame: StateFlow<ByteArray?> = _remoteFrame.asStateFlow()
+
+    private var regListener: NsdManager.RegistrationListener? = null
+    private var discListener: NsdManager.DiscoveryListener? = null
+    @Volatile private var serverSocket: ServerSocket? = null
+    private var acceptJob: Job? = null
+    private var listenPort: Int = LanPeerCallProtocol.DEFAULT_PEER_PORT
+
+    fun start(port: Int = LanPeerCallProtocol.DEFAULT_PEER_PORT) {
+        if (acceptJob?.isActive == true) return
+        listenPort = port
+        val bindIp = detectLanIpv4() ?: return
+        acceptJob = scope.launch(Dispatchers.IO) {
+            try {
+                val ss = ServerSocket(port, 8, InetAddress.getByName(bindIp))
+                serverSocket = ss
+                registerNsd(port)
+                startDiscovery()
+                while (isActive && !ss.isClosed) {
+                    val sock = runCatching { ss.accept() }.getOrNull() ?: break
+                    launch(Dispatchers.IO) { handleInbound(sock) }
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "LAN peer manager error: ${t.message}")
+            } finally {
+                stopNsd()
+            }
+        }
+    }
+
+    fun stop() {
+        acceptJob?.cancel()
+        acceptJob = null
+        runCatching { serverSocket?.close() }
+        serverSocket = null
+        stopNsd()
+        _activeCall.value = null
+        _remoteFrame.value = null
+        _peers.value = emptyList()
+    }
+
+    fun startCall(peer: LanPeer, video: Boolean) {
+        val callId = UUID.randomUUID().toString()
+        _activeCall.value = ActiveLanCall(
+            callId = callId,
+            peerName = peer.displayName,
+            peerRoom = peer.roomName,
+            peerHost = peer.host,
+            peerPort = peer.port,
+            incoming = false,
+            videoRequested = video,
+            status = "connecting",
+        )
+        sendSignalAsync(peer.host, peer.port, SignalType.INVITE, callId, video)
+    }
+
+    fun acceptIncoming() {
+        val call = _activeCall.value ?: return
+        _activeCall.value = call.copy(status = "active")
+        sendSignalAsync(call.peerHost, call.peerPort, SignalType.ACCEPT, call.callId, call.videoRequested)
+    }
+
+    fun declineOrHangup() {
+        val call = _activeCall.value ?: return
+        val type = if (call.incoming && call.status == "ringing") SignalType.DECLINE else SignalType.HANGUP
+        sendSignalAsync(call.peerHost, call.peerPort, type, call.callId, call.videoRequested)
+        _activeCall.value = null
+        _remoteFrame.value = null
+    }
+
+    fun pushVideoFrame(jpegBytes: ByteArray) {
+        val call = _activeCall.value ?: return
+        if (call.status != "active" || jpegBytes.size > LanPeerCallProtocol.MAX_FRAME_BYTES) return
+        if (!LanPeerCallProtocol.isAllowedLanAddress(call.peerHost)) return
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val conn = (URL("http://${call.peerHost}:${call.peerPort}/peer/frame").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 1500
+                    readTimeout = 1500
+                    doOutput = true
+                    setRequestProperty("Content-Type", "image/jpeg")
+                    setRequestProperty("X-Call-Id", call.callId)
+                }
+                conn.outputStream.use { it.write(jpegBytes) }
+                conn.responseCode
+                conn.disconnect()
+            }
+        }
+    }
+
+    private fun sendSignalAsync(host: String, port: Int, type: SignalType, callId: String, video: Boolean) {
+        if (!LanPeerCallProtocol.isAllowedLanAddress(host)) return
+        scope.launch(Dispatchers.IO) {
+            val env = CallSignal(
+                callId = callId,
+                type = type,
+                fromDeviceId = selfDeviceId,
+                fromName = selfDisplayName(),
+                fromRoom = selfRoomName(),
+                videoRequested = video,
+                timestampMs = System.currentTimeMillis(),
+            )
+            runCatching {
+                val bytes = LanPeerCallProtocol.encodeSignal(env).toByteArray(Charsets.UTF_8)
+                val conn = (URL("http://$host:$port/peer/call").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 2000
+                    readTimeout = 2000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                }
+                conn.outputStream.use { it.write(bytes) }
+                conn.responseCode
+                conn.disconnect()
+            }
+        }
+    }
+
+    private fun handleInbound(sock: Socket) {
+        sock.use { s ->
+            s.soTimeout = 4_000
+            val peerIp = s.inetAddress?.hostAddress.orEmpty()
+            if (!LanPeerCallProtocol.isAllowedLanAddress(peerIp)) return
+            val ins = BufferedInputStream(s.getInputStream())
+            val reqLine = readAsciiLine(ins) ?: return
+            val parts = reqLine.split(" ")
+            if (parts.size < 2) return
+            val method = parts[0]
+            val path = parts[1].substringBefore('?')
+            val headers = HashMap<String, String>()
+            while (true) {
+                val line = readAsciiLine(ins) ?: break
+                if (line.isEmpty()) break
+                val idx = line.indexOf(':')
+                if (idx > 0) headers[line.substring(0, idx).trim().lowercase()] = line.substring(idx + 1).trim()
+            }
+            val len = (headers["content-length"]?.toIntOrNull() ?: 0).coerceIn(0, LanPeerCallProtocol.MAX_FRAME_BYTES)
+            val body = ByteArray(len)
+            var off = 0
+            while (off < len) {
+                val n = ins.read(body, off, len - off)
+                if (n <= 0) break
+                off += n
+            }
+
+            when {
+                method == "GET" && path == "/peer/info" -> {
+                    val reply = """{"deviceId":"$selfDeviceId","name":"${selfDisplayName().replace('"', ' ')}","room":"${selfRoomName().replace('"', ' ')}","video":$videoCapable}"""
+                    writeHttp(s, 200, "OK", reply)
+                }
+                method == "POST" && path == "/peer/call" -> {
+                    val sig = LanPeerCallProtocol.decodeSignal(String(body, 0, off, Charsets.UTF_8))
+                    if (sig == null) {
+                        writeHttp(s, 400, "Bad Request", """{"error":"invalid_signal"}""")
+                        return
+                    }
+                    when (sig.type) {
+                        SignalType.INVITE -> {
+                            if (_activeCall.value != null) {
+                                sendSignalAsync(peerIp, listenPort, SignalType.BUSY, sig.callId, false)
+                            } else {
+                                _activeCall.value = ActiveLanCall(
+                                    callId = sig.callId,
+                                    peerName = sig.fromName,
+                                    peerRoom = sig.fromRoom,
+                                    peerHost = peerIp,
+                                    peerPort = listenPort,
+                                    incoming = true,
+                                    videoRequested = sig.videoRequested,
+                                    status = "ringing",
+                                )
+                            }
+                        }
+                        SignalType.ACCEPT -> {
+                            val cur = _activeCall.value
+                            if (cur != null && cur.callId == sig.callId) {
+                                _activeCall.value = cur.copy(status = "active")
+                            }
+                        }
+                        SignalType.DECLINE, SignalType.BUSY, SignalType.HANGUP -> {
+                            if (_activeCall.value?.callId == sig.callId) {
+                                _activeCall.value = null
+                                _remoteFrame.value = null
+                            }
+                        }
+                    }
+                    writeHttp(s, 200, "OK", """{"ok":true}""")
+                }
+                method == "POST" && path == "/peer/frame" -> {
+                    val callId = headers["x-call-id"].orEmpty()
+                    if (_activeCall.value?.callId == callId && _activeCall.value?.status == "active" && off > 0) {
+                        _remoteFrame.value = body.copyOf(off)
+                    }
+                    writeHttp(s, 200, "OK", """{"ok":true}""")
+                }
+                else -> writeHttp(s, 404, "Not Found", """{"error":"not_found"}""")
+            }
+        }
+    }
+
+    private fun readAsciiLine(ins: BufferedInputStream): String? {
+        val sb = StringBuilder()
+        while (true) {
+            val ch = ins.read()
+            if (ch == -1) return if (sb.isEmpty()) null else sb.toString()
+            if (ch == '\n'.code) return sb.toString().trimEnd('\r')
+            if (sb.length < 4096) sb.append(ch.toChar())
+        }
+    }
+
+    private fun writeHttp(sock: Socket, code: Int, reason: String, body: String) {
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        val out = sock.getOutputStream()
+        out.write("HTTP/1.1 $code $reason\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(Charsets.US_ASCII))
+        out.write(bytes)
+        out.flush()
+    }
+
+    private fun registerNsd(port: Int) {
+        val mgr = nsd ?: return
+        val info = NsdServiceInfo().apply {
+            serviceName = "HouseConsole-${selfDeviceId.take(6)}"
+            serviceType = LanPeerCallProtocol.NSD_SERVICE_TYPE
+            this.port = port
+            setAttribute("id", selfDeviceId)
+            setAttribute("name", selfDisplayName().take(32))
+            setAttribute("room", selfRoomName().take(32))
+            setAttribute("video", if (videoCapable) "1" else "0")
+        }
+        val rl = object : NsdManager.RegistrationListener {
+            override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {}
+            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {}
+            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+        }
+        regListener = rl
+        runCatching { mgr.registerService(info, NsdManager.PROTOCOL_DNS_SD, rl) }
+    }
+
+    private fun startDiscovery() {
+        val mgr = nsd ?: return
+        val dl = object : NsdManager.DiscoveryListener {
+            override fun onDiscoveryStarted(serviceType: String) {}
+            override fun onDiscoveryStopped(serviceType: String) {}
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {}
+            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
+            override fun onServiceLost(serviceInfo: NsdServiceInfo) {
+                val nm = serviceInfo.serviceName ?: return
+                _peers.value = _peers.value.filterNot { nm.contains(it.deviceId.take(6)) }
+            }
+            @Suppress("DEPRECATION")
+            override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                if (!serviceInfo.serviceType.contains("_houseconsole", ignoreCase = true)) return
+                runCatching {
+                    mgr.resolveService(
+                        serviceInfo,
+                        object : NsdManager.ResolveListener {
+                            override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {}
+                            override fun onServiceResolved(info: NsdServiceInfo) {
+                                val host = info.host?.hostAddress ?: return
+                                if (!LanPeerCallProtocol.isAllowedLanAddress(host)) return
+                                val id = info.attributes["id"]?.decodeToString() ?: info.serviceName ?: return
+                                if (id == selfDeviceId) return
+                                val peer = LanPeer(
+                                    deviceId = id,
+                                    displayName = info.attributes["name"]?.decodeToString().orEmpty().ifBlank { "Wall Tablet" },
+                                    roomName = info.attributes["room"]?.decodeToString().orEmpty(),
+                                    host = host,
+                                    port = info.port,
+                                    videoCapable = info.attributes["video"]?.decodeToString() == "1",
+                                    lastSeenMs = System.currentTimeMillis(),
+                                )
+                                _peers.value = (_peers.value.filterNot { it.deviceId == id } + peer)
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        discListener = dl
+        runCatching { mgr.discoverServices(LanPeerCallProtocol.NSD_SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, dl) }
+    }
+
+    private fun stopNsd() {
+        val mgr = nsd ?: return
+        regListener?.let { runCatching { mgr.unregisterService(it) } }
+        discListener?.let { runCatching { mgr.stopServiceDiscovery(it) } }
+        regListener = null
+        discListener = null
+    }
+
+    private fun detectLanIpv4(): String? = runCatching {
+        NetworkInterface.getNetworkInterfaces()?.toList()
+            ?.filter { it.isUp && !it.isLoopback }
+            ?.flatMap { it.inetAddresses.toList() }
+            ?.filterIsInstance<Inet4Address>()
+            ?.firstOrNull { LanPeerCallProtocol.isAllowedLanAddress(it.hostAddress.orEmpty()) }
+            ?.hostAddress
+    }.getOrNull()
+
+    companion object {
+        private const val TAG = "LanPeerIntercom"
+    }
+}

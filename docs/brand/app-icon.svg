@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="256" height="256" role="img" aria-label="House Console app icon">
+  <defs>
+    <radialGradient id="iconGlow" cx="50%" cy="46%" r="50%">
+      <stop offset="0%" stop-color="#5292F5" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#141B26" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="squircle">
+      <rect width="108" height="108" rx="24"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#squircle)">
+    <rect width="108" height="108" fill="#141B26"/>
+    <rect width="108" height="108" fill="url(#iconGlow)"/>
+    <g transform="translate(54 54) scale(1.28) translate(-54 -54)">
+    <path fill="#F2695E" d="M53.0,67.5 L71.5,67.5 L71.5,75.0 Q71.5,79.0 67.5,79.0 L53.0,79.0 Z"/>
+    <path fill="#000000" fill-opacity="0.133" d="M53.0,67.5 L71.5,67.5 L71.5,71.2 L53.0,70.2 Z"/>
+    <path fill="#DCEBFA" d="M35.2,60.2 L58.5,60.2 Q63.5,60.2 63.5,65.2 L63.5,73.5 Q63.5,79.0 58.0,79.0 L35.2,79.0 Q31.2,79.0 31.2,75.0 L31.2,64.2 Q31.2,60.2 35.2,60.2 Z"/>
+    <path fill="#BDD5F0" d="M37.0,67.5 L62.0,67.5 Q63.4,69.5 63.4,71.8 L38.5,70.6 Q36.5,70.3 37.0,67.5 Z"/>
+    <path fill="#5292F5" d="M41.5,58.2 L56.0,58.2 L56.0,68.6 L41.5,68.6 A5.2,5.2 0 0,1 41.5,58.2 Z"/>
+    <path fill="#2DC2BE" d="M49.5,54.0 L72.5,54.0 Q76.8,54.0 76.8,58.3 L76.8,64.3 Q76.8,68.6 72.5,68.6 L49.5,68.6 A5.2,5.2 0 0,1 44.3,63.4 L44.3,62.4 Q44.3,58.2 49.5,58.2 L49.5,54.0 Z"/>
+    <path fill="#23A6A3" d="M44.6,62.0 Q44.6,58.2 49.5,58.2 L71.5,58.2 L71.5,59.8 L44.6,62.8 Z"/>
+    <path fill="#F6C34A" d="M36.5,46.8 L71.5,46.8 L71.5,53.2 Q71.5,58.2 66.5,58.2 L41.5,58.2 Q36.5,58.2 36.5,62.8 L36.5,46.8 Z"/>
+    <path fill="#E2AE36" d="M36.5,46.8 L71.5,46.8 L71.5,50.8 L36.5,52.2 Z"/>
+    <path fill="#F8F5EE" d="M51.7,29.4 Q54.0,27.8 56.3,29.4 L75.6,43.4 Q77.6,44.9 76.7,46.6 Q76.1,47.6 74.7,47.6 L33.3,47.6 Q31.9,47.6 31.3,46.6 Q30.4,44.9 32.4,43.4 Z"/>
+    </g>
+    <rect x="0.75" y="0.75" width="106.5" height="106.5" rx="23.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.5"/>
+  </g>
+</svg>

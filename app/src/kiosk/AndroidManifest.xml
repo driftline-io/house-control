@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Wall-tablet / Kiosk edition permissions (omitted from store phone builds so Play Store review passes cleanly). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.front" android:required="false" />
+
+    <application>
+        <!-- Home launcher alias: disabled by default so tablets only use it when pinned -->
+        <activity-alias
+            android:name=".KioskHomeAlias"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Device Owner / Device Admin receiver for full Kiosk Lock Task lockdown -->
+        <receiver
+            android:name=".kiosk.KioskAdminReceiver"
+            android:description="@string/kiosk_admin_description"
+            android:label="@string/app_name"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin_policies" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- NotificationListenerService monitoring YouTube Music playback in Kiosk Mode -->
+        <service
+            android:name=".kiosk.KioskMediaMonitorService"
+            android:label="@string/kiosk_media_listener_label"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- Front-camera motion wake foreground service (only runs when Kiosk Mode is ON) -->
+        <service
+            android:name=".kiosk.MotionWakeService"
+            android:exported="false"
+            android:foregroundServiceType="camera" />
+    </application>
+</manifest>

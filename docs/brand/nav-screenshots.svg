@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 96" width="320" height="96" role="img" aria-label="Screenshots">
+  <rect x="0.75" y="0.75" width="318.5" height="94.5" rx="16" fill="#101319" stroke="#EC6E8A" stroke-opacity="0.34" stroke-width="1.5"/>
+  <rect x="0.75" y="0.75" width="6" height="94.5" rx="3" fill="#EC6E8A" fill-opacity="0.9"/>
+  <rect x="22" y="22" width="52" height="52" rx="13" fill="#EC6E8A" fill-opacity="0.13" stroke="#EC6E8A" stroke-opacity="0.35"/>
+  <g transform="translate(36, 36)"><rect x="3" y="3" width="7" height="7" rx="1.5" fill="none" stroke="#EC6E8A" stroke-width="2"/><rect x="14" y="3" width="7" height="7" rx="1.5" fill="none" stroke="#EC6E8A" stroke-width="2"/><rect x="3" y="14" width="7" height="7" rx="1.5" fill="none" stroke="#EC6E8A" stroke-width="2"/><rect x="14" y="14" width="7" height="7" rx="1.5" fill="none" stroke="#EC6E8A" stroke-width="2"/></g>
+  <text x="90" y="46" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="18" font-weight="700" fill="#F2F5FA">Screenshots</text>
+  <text x="90" y="69" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="13.5" fill="#9AA5B6">80+ real captures</text>
+</svg>

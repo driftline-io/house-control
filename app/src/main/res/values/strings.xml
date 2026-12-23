@@ -1,0 +1,83 @@
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
+    <string name="app_name">House Console</string>
+    <string name="kiosk_admin_description">Enables full Lock Task kiosk mode on dedicated wall tablets.</string>
+    <string name="kiosk_media_listener_label">House Kiosk Media Monitor</string>
+    <string name="dream_service_label">House Ambient</string>
+
+    <!-- Navigation tabs -->
+    <string name="tab_overview">Overview</string>
+    <string name="tab_overview_short">Home</string>
+    <string name="tab_areas">Areas</string>
+    <string name="tab_areas_short">Rooms</string>
+    <string name="tab_climate">Climate</string>
+    <string name="tab_energy">Energy</string>
+    <string name="tab_weather">Weather</string>
+    <string name="tab_lights">Lights</string>
+    <string name="tab_covers">Covers</string>
+    <string name="tab_devices">Devices</string>
+    <string name="tab_cars">Cars</string>
+    <string name="tab_family">Family</string>
+    <string name="tab_network">Network</string>
+    <string name="tab_security">Security</string>
+    <string name="tab_flows">Flows</string>
+    <string name="tab_calendar">Calendar</string>
+    <string name="tab_media">Media</string>
+    <string name="nav_more">More</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Common actions -->
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_close">Close</string>
+    <string name="action_done">Done</string>
+    <string name="action_back">Back</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_sign_out">Sign out</string>
+    <string name="action_connect">Connect</string>
+    <string name="action_test">Test</string>
+    <string name="action_search">Search</string>
+
+    <!-- Setup & connection -->
+    <string name="setup_title">Connect Home Assistant</string>
+    <string name="setup_subtitle">Point House Console at your Home Assistant URL and sign in to mirror your smart home.</string>
+    <string name="setup_local_url">Local URL (LAN)</string>
+    <string name="setup_remote_url">Remote URL (HTTPS)</string>
+    <string name="setup_long_lived_token">Long-lived access token</string>
+    <string name="setup_oauth_sign_in">Sign in with Home Assistant</string>
+    <string name="setup_pair_qr">Pair from another device</string>
+
+    <!-- Regional terminology (AU/GB default, overridden in values-en-rUS) -->
+    <string name="mold_watch_header">MOULD &amp; CONDENSATION WATCH</string>
+    <string name="mold_risk_high">MOULD &amp; CONDENSATION RISK · HIGH</string>
+    <string name="humidity_watch">HUMIDITY WATCH</string>
+    <string name="term_color">Colour</string>
+    <string name="term_favorite">Favourite</string>
+    <string name="term_program">Programme</string>
+    <string name="term_neighbors">Neighbours</string>
+    <string name="term_canceled">Cancelled</string>
+    <string name="term_behavior">Behaviour</string>
+    <string name="term_customizable">Customisable</string>
+
+    <!-- Units & Localization -->
+    <string name="settings_units_region_title">Units, Clock &amp; Region</string>
+    <string name="settings_units_auto">Auto (Follow HA)</string>
+    <string name="settings_units_metric">Metric (°C, km, hPa)</string>
+    <string name="settings_units_imperial">US / Imperial (°F, mi, inHg)</string>
+    <string name="settings_clock_auto">Auto</string>
+    <string name="settings_clock_12h">12-hour (AM/PM)</string>
+    <string name="settings_clock_24h">24-hour</string>
+    <string name="settings_english_auto">Auto</string>
+    <string name="settings_english_us">English (US)</string>
+    <string name="settings_english_au">English (AU)</string>
+    <string name="settings_english_gb">English (UK)</string>
+
+    <!-- Crash Telemetry & Diagnostics -->
+    <string name="settings_diagnostics_title">Diagnostics &amp; Crash Telemetry</string>
+    <string name="settings_diagnostics_opt_in">Opt-in Crash Upload</string>
+    <string name="settings_diagnostics_opt_in_desc">Off by default. Scrubs all HA tokens, URLs, IPs &amp; GPS coordinates before storing or sending.</string>
+    <string name="settings_diagnostics_copy_bundle">Copy Support Bundle</string>
+    <string name="settings_diagnostics_record_test">Record Test Diagnostic</string>
+    <string name="settings_diagnostics_clear_logs">Clear Logs</string>
+</resources>

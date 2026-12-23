@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">House Console</string>
+    <string name="tile_label">House Quick Hub</string>
+    <string name="tile_description">Live indoor temp, home battery, solar, and quick controls.</string>
+    <string name="complication_energy_label">House Energy</string>
+    <string name="complication_ev_label">House EV</string>
+    <string name="complication_status_label">House Status</string>
+    <string name="tab_rooms">Rooms &amp; Lights</string>
+    <string name="tab_climate">Climate</string>
+    <string name="tab_energy">Energy</string>
+    <string name="tab_security">Security</string>
+    <string name="tab_family">Family</string>
+    <string name="term_canceled">Cancelled</string>
+</resources>

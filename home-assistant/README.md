@@ -1,0 +1,70 @@
+# Home Assistant Setup & Optional Packages
+
+House Console works with any Home Assistant instance out of the box using Home Assistant's WebSocket and REST APIs.
+
+## 1. Required: Create a Long-Lived Access Token
+
+1. Open Home Assistant in a browser or the Companion app.
+2. Tap your **Profile** (bottom-left) → **Security** tab.
+3. Scroll to **Long-lived access tokens** → **Create token** (name it `House Console`).
+4. Copy the token and paste it into the app's **Setup Wizard** along with your Home Assistant URL (e.g. `http://homeassistant.local:8123` or `http://192.168.x.x:8123`).
+
+> **Tip:** If you also access Home Assistant remotely (e.g. via Nabu Casa, Cloudflare Tunnel, or reverse proxy), add your **Remote Home Assistant URL** in Setup. The app automatically uses your LAN URL at home and switches to the remote URL when away.
+
+## 2. What Works Automatically (Zero Config)
+
+As soon as you connect, the app auto-discovers:
+- **Floors & Areas (Rooms)** from Home Assistant's Area & Floor registries
+- **Lights, Climate (AC/Heat), Covers (Blinds), Media Players, Vacuums, Automations**
+- **People** (`person.*`), **Calendars** (`calendar.*`), **Weather** (`weather.*`)
+- **Security**: Locks (`lock.*`), Alarm (`alarm_control_panel.*`), Cameras (`camera.*`), Doorbell chimes (`event.*doorbell*` / `event.*chime*`)
+- **Hidden entities**: Any entity marked **Hidden** in Home Assistant's entity registry is automatically hidden from the app UI.
+
+## 3. Optional Home Assistant Packages
+
+If you want extra features (TTS broadcast from Overview, smart-plug clothes dryer tracking, AC auto-off timers, or AC sleep holds), install the included YAML package:
+
+1. Ensure `configuration.yaml` has packages enabled:
+   ```yaml
+   homeassistant:
+     packages: !include_dir_named packages
+   ```
+2. Copy [`packages/house_console_helpers.yaml`](packages/house_console_helpers.yaml) into your Home Assistant `config/packages/` directory.
+3. Edit the entity IDs inside the file (e.g. your smart-plug power sensor, speaker media_player, or AC climate entities).
+4. In Home Assistant: **Developer Tools → YAML → Check Configuration**, then **Restart** (or reload Automations / Scripts / Helpers).
+
+## 4. Optional Integrations (Energy, EV, Pool, Appliances)
+
+Specialized cards (Solar/Battery/Grid, EV, Pool, Coffee Machine, Washer/Dryer/Dishwasher, custom AQI) hide themselves cleanly until configured.
+
+To enable any of them, open **Settings → Connection & Home → Entity Config JSON** inside the app and fill in the entity IDs you have under `"entities"`. Example:
+
+```json
+{
+  "entities": {
+    "pvPower": "sensor.solar_pv_power",
+    "loadPower": "sensor.house_load_power",
+    "batteryPower": "sensor.battery_power",
+    "batterySoc": "sensor.battery_soc",
+    "gridImportPower": "sensor.grid_import_power",
+    "gridExportPower": "sensor.grid_export_power",
+    "evName": "My EV",
+    "evPrefix": "my_ev_",
+    "evBatteryLevel": "sensor.my_ev_battery_level",
+    "evRange": "sensor.my_ev_range",
+    "dryerRunning": "input_boolean.clothes_dryer_running",
+    "dryerPower": "sensor.dryer_plug_power",
+    "broadcastScript": "script.broadcast_message"
+  }
+}
+```
+
+## 5. Auto-Syncing Config Across Household Devices
+
+To share your home name and Entity Config JSON automatically across every tablet and phone in your household — even when family members sign in with their own Home Assistant accounts:
+
+1. Add the 10-line trigger template sensor from [`packages/house_console_helpers.yaml`](packages/house_console_helpers.yaml) (or tap **Settings → Household Config Sync → Copy HA YAML** in the app) to your Home Assistant `configuration.yaml` (or `packages/house_console_helpers.yaml`), then reload **Template Entities** (or restart HA).
+2. On your primary device, open **Settings → Household Config Sync → Push to HA**.
+3. Home Assistant persists the config in `sensor.house_console_config` across restarts. Every other device signed into that Home Assistant instance automatically pulls the shared config on sign-in and live whenever you update it.
+
+> **Privacy note:** Personal credentials (HA URLs, tokens, OAuth sessions) and per-device settings (theme, wall/kiosk mode, room positioning) are **never** synced — only the shared home config.

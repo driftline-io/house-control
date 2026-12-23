@@ -1,0 +1,15 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+*.jks
+*.keystore
+.idea/
+captures/
+ios/HouseConsole.xcodeproj/
+ios/**/.build/
+ios/**/.swiftpm/
+DerivedData/
+.export-blocklist
+env.sh
+run.sh

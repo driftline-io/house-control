@@ -1,0 +1,199 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="House Console — Native Home Assistant apps for every screen in the house">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B0D11"/>
+      <stop offset="55%" stop-color="#0F131A"/>
+      <stop offset="100%" stop-color="#0B0E14"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F6C34A"/>
+      <stop offset="28%" stop-color="#2DC2BE"/>
+      <stop offset="56%" stop-color="#5292F5"/>
+      <stop offset="80%" stop-color="#9387F7"/>
+      <stop offset="100%" stop-color="#F2695E"/>
+    </linearGradient>
+    <radialGradient id="glowSolar" cx="10%" cy="24%" r="36%">
+      <stop offset="0%" stop-color="#F6C34A" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#F6C34A" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowHouse" cx="76%" cy="34%" r="42%">
+      <stop offset="0%" stop-color="#5292F5" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#5292F5" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowTeal" cx="90%" cy="84%" r="34%">
+      <stop offset="0%" stop-color="#2DC2BE" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#2DC2BE" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="iconAura" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5292F5" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#141B26" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#FFFFFF" stroke-opacity="0.032" stroke-width="1"/>
+    </pattern>
+    <clipPath id="cardClip">
+      <rect width="1200" height="320" rx="22"/>
+    </clipPath>
+    <clipPath id="heroIconClip">
+      <rect width="108" height="108" rx="24"/>
+    </clipPath>
+    <filter id="softGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="4" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="iconShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000000" flood-opacity="0.55"/>
+    </filter>
+    <style>
+      .flow { stroke-dasharray: 10 14; animation: drift 2.6s linear infinite; }
+      .flowSlow { stroke-dasharray: 8 18; animation: drift 3.8s linear infinite; }
+      .pulse { animation: pulse 2.4s ease-in-out infinite; }
+      @keyframes drift { to { stroke-dashoffset: -48; } }
+      @keyframes pulse { 0%,100% { opacity: 0.65; } 50% { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) {
+        .flow, .flowSlow, .pulse { animation: none; }
+      }
+      .title { font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif; font-weight: 800; fill: #F5F7FA; }
+      .sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif; font-weight: 400; fill: #A6B0BF; }
+      .pill { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif; font-weight: 600; font-size: 12.5px; fill: #DDE4EE; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-weight: 600; font-size: 11px; letter-spacing: 0.08em; }
+    </style>
+  </defs>
+
+  <g clip-path="url(#cardClip)">
+    <rect width="1200" height="320" fill="url(#bg)"/>
+    <rect width="1200" height="320" fill="url(#grid)"/>
+    <rect width="1200" height="320" fill="url(#glowSolar)"/>
+    <rect width="1200" height="320" fill="url(#glowHouse)"/>
+    <rect width="1200" height="320" fill="url(#glowTeal)"/>
+    <rect x="0" y="0" width="1200" height="4" fill="url(#ribbon)"/>
+
+    <!-- Animated energy-conduit diagram on right with real App Icon as center hub -->
+    <g transform="translate(690, 0)" opacity="0.96">
+      <!-- Base guide rails (symmetric smooth Bezier conduits) -->
+      <path d="M 122 70 C 154 70, 154 148, 184 148" fill="none" stroke="#F6C34A" stroke-opacity="0.24" stroke-width="4" stroke-linecap="round"/>
+      <path d="M 122 250 C 154 250, 154 172, 184 172" fill="none" stroke="#2DC2BE" stroke-opacity="0.24" stroke-width="4" stroke-linecap="round"/>
+      <path d="M 282 148 C 312 148, 312 82, 344 82" fill="none" stroke="#5292F5" stroke-opacity="0.26" stroke-width="4" stroke-linecap="round"/>
+      <path d="M 282 172 C 312 172, 312 238, 344 238" fill="none" stroke="#F2695E" stroke-opacity="0.26" stroke-width="4" stroke-linecap="round"/>
+
+      <!-- Animated dashes -->
+      <path class="flow" d="M 122 70 C 154 70, 154 148, 184 148" fill="none" stroke="#F6C34A" stroke-width="2.5" stroke-linecap="round"/>
+      <path class="flowSlow" d="M 122 250 C 154 250, 154 172, 184 172" fill="none" stroke="#2DC2BE" stroke-width="2.5" stroke-linecap="round"/>
+      <path class="flowSlow" d="M 282 148 C 312 148, 312 82, 344 82" fill="none" stroke="#5292F5" stroke-width="2.5" stroke-linecap="round"/>
+      <path class="flow" d="M 282 172 C 312 172, 312 238, 344 238" fill="none" stroke="#F2695E" stroke-width="2.5" stroke-linecap="round"/>
+
+      <!-- Solar node -->
+      <g transform="translate(0, 42)">
+        <rect width="122" height="56" rx="14" fill="#141820" stroke="#F6C34A" stroke-opacity="0.58" stroke-width="1.5"/>
+        <circle cx="21" cy="28" r="5.5" fill="#F6C34A" filter="url(#softGlow)"/>
+        <text x="36" y="24" class="mono" fill="#F6C34A">SOLAR</text>
+        <text x="36" y="42" class="pill" font-size="14">6.84 kW</text>
+      </g>
+
+      <!-- Battery node -->
+      <g transform="translate(0, 222)">
+        <rect width="122" height="56" rx="14" fill="#141820" stroke="#2DC2BE" stroke-opacity="0.58" stroke-width="1.5"/>
+        <circle cx="21" cy="28" r="5.5" fill="#2DC2BE" filter="url(#softGlow)"/>
+        <text x="36" y="24" class="mono" fill="#2DC2BE">BATTERY</text>
+        <text x="36" y="42" class="pill" font-size="14">82% chg</text>
+      </g>
+
+      <!-- Center hub: actual House Console dark-mode App Icon -->
+      <g transform="translate(184, 111) scale(0.907)" filter="url(#iconShadow)">
+        <g clip-path="url(#heroIconClip)">
+          <rect width="108" height="108" fill="#141B26"/>
+          <rect width="108" height="108" fill="url(#iconAura)"/>
+          <g transform="translate(54 54) scale(1.28) translate(-54 -54)">
+    <path fill="#F2695E" d="M53.0,67.5 L71.5,67.5 L71.5,75.0 Q71.5,79.0 67.5,79.0 L53.0,79.0 Z"/>
+    <path fill="#000000" fill-opacity="0.133" d="M53.0,67.5 L71.5,67.5 L71.5,71.2 L53.0,70.2 Z"/>
+    <path fill="#DCEBFA" d="M35.2,60.2 L58.5,60.2 Q63.5,60.2 63.5,65.2 L63.5,73.5 Q63.5,79.0 58.0,79.0 L35.2,79.0 Q31.2,79.0 31.2,75.0 L31.2,64.2 Q31.2,60.2 35.2,60.2 Z"/>
+    <path fill="#BDD5F0" d="M37.0,67.5 L62.0,67.5 Q63.4,69.5 63.4,71.8 L38.5,70.6 Q36.5,70.3 37.0,67.5 Z"/>
+    <path fill="#5292F5" d="M41.5,58.2 L56.0,58.2 L56.0,68.6 L41.5,68.6 A5.2,5.2 0 0,1 41.5,58.2 Z"/>
+    <path fill="#2DC2BE" d="M49.5,54.0 L72.5,54.0 Q76.8,54.0 76.8,58.3 L76.8,64.3 Q76.8,68.6 72.5,68.6 L49.5,68.6 A5.2,5.2 0 0,1 44.3,63.4 L44.3,62.4 Q44.3,58.2 49.5,58.2 L49.5,54.0 Z"/>
+    <path fill="#23A6A3" d="M44.6,62.0 Q44.6,58.2 49.5,58.2 L71.5,58.2 L71.5,59.8 L44.6,62.8 Z"/>
+    <path fill="#F6C34A" d="M36.5,46.8 L71.5,46.8 L71.5,53.2 Q71.5,58.2 66.5,58.2 L41.5,58.2 Q36.5,58.2 36.5,62.8 L36.5,46.8 Z"/>
+    <path fill="#E2AE36" d="M36.5,46.8 L71.5,46.8 L71.5,50.8 L36.5,52.2 Z"/>
+    <path fill="#F8F5EE" d="M51.7,29.4 Q54.0,27.8 56.3,29.4 L75.6,43.4 Q77.6,44.9 76.7,46.6 Q76.1,47.6 74.7,47.6 L33.3,47.6 Q31.9,47.6 31.3,46.6 Q30.4,44.9 32.4,43.4 Z"/>
+          </g>
+          <rect x="0.85" y="0.85" width="106.3" height="106.3" rx="23.15" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1.7"/>
+        </g>
+      </g>
+
+      <!-- Grid / Export node -->
+      <g transform="translate(344, 54)">
+        <rect width="112" height="56" rx="14" fill="#141820" stroke="#5292F5" stroke-opacity="0.58" stroke-width="1.5"/>
+        <circle cx="20" cy="28" r="5" fill="#5292F5" filter="url(#softGlow)"/>
+        <text x="34" y="24" class="mono" fill="#5292F5">GRID</text>
+        <text x="34" y="42" class="pill" font-size="13">-1.49 kW</text>
+      </g>
+
+      <!-- EV node -->
+      <g transform="translate(344, 210)">
+        <rect width="112" height="56" rx="14" fill="#141820" stroke="#F2695E" stroke-opacity="0.58" stroke-width="1.5"/>
+        <circle cx="20" cy="28" r="5" fill="#F2695E" filter="url(#softGlow)"/>
+        <text x="34" y="24" class="mono" fill="#F2695E">EV</text>
+        <text x="34" y="42" class="pill" font-size="13">74% chg</text>
+      </g>
+    </g>
+
+    <!-- Left brand lockup featuring the exact App Icon -->
+    <g transform="translate(54, 48)">
+      <!-- Real App Icon badge -->
+      <g transform="scale(0.574)" filter="url(#iconShadow)">
+        <g clip-path="url(#heroIconClip)">
+          <rect width="108" height="108" fill="#141B26"/>
+          <rect width="108" height="108" fill="url(#iconAura)"/>
+          <g transform="translate(54 54) scale(1.28) translate(-54 -54)">
+    <path fill="#F2695E" d="M53.0,67.5 L71.5,67.5 L71.5,75.0 Q71.5,79.0 67.5,79.0 L53.0,79.0 Z"/>
+    <path fill="#000000" fill-opacity="0.133" d="M53.0,67.5 L71.5,67.5 L71.5,71.2 L53.0,70.2 Z"/>
+    <path fill="#DCEBFA" d="M35.2,60.2 L58.5,60.2 Q63.5,60.2 63.5,65.2 L63.5,73.5 Q63.5,79.0 58.0,79.0 L35.2,79.0 Q31.2,79.0 31.2,75.0 L31.2,64.2 Q31.2,60.2 35.2,60.2 Z"/>
+    <path fill="#BDD5F0" d="M37.0,67.5 L62.0,67.5 Q63.4,69.5 63.4,71.8 L38.5,70.6 Q36.5,70.3 37.0,67.5 Z"/>
+    <path fill="#5292F5" d="M41.5,58.2 L56.0,58.2 L56.0,68.6 L41.5,68.6 A5.2,5.2 0 0,1 41.5,58.2 Z"/>
+    <path fill="#2DC2BE" d="M49.5,54.0 L72.5,54.0 Q76.8,54.0 76.8,58.3 L76.8,64.3 Q76.8,68.6 72.5,68.6 L49.5,68.6 A5.2,5.2 0 0,1 44.3,63.4 L44.3,62.4 Q44.3,58.2 49.5,58.2 L49.5,54.0 Z"/>
+    <path fill="#23A6A3" d="M44.6,62.0 Q44.6,58.2 49.5,58.2 L71.5,58.2 L71.5,59.8 L44.6,62.8 Z"/>
+    <path fill="#F6C34A" d="M36.5,46.8 L71.5,46.8 L71.5,53.2 Q71.5,58.2 66.5,58.2 L41.5,58.2 Q36.5,58.2 36.5,62.8 L36.5,46.8 Z"/>
+    <path fill="#E2AE36" d="M36.5,46.8 L71.5,46.8 L71.5,50.8 L36.5,52.2 Z"/>
+    <path fill="#F8F5EE" d="M51.7,29.4 Q54.0,27.8 56.3,29.4 L75.6,43.4 Q77.6,44.9 76.7,46.6 Q76.1,47.6 74.7,47.6 L33.3,47.6 Q31.9,47.6 31.3,46.6 Q30.4,44.9 32.4,43.4 Z"/>
+          </g>
+          <rect x="0.9" y="0.9" width="106.2" height="106.2" rx="23.1" fill="none" stroke="#FFFFFF" stroke-opacity="0.20" stroke-width="1.8"/>
+        </g>
+      </g>
+
+      <!-- Eyebrow pill -->
+      <g transform="translate(78, 16)">
+        <rect width="228" height="30" rx="15" fill="#141820" stroke="#FFFFFF" stroke-opacity="0.16"/>
+        <circle class="pulse" cx="16" cy="15" r="4.5" fill="#2DC2BE"/>
+        <text x="29" y="19" class="mono" fill="#D4DCE8">NATIVE · LOCAL-FIRST · HA</text>
+      </g>
+
+      <!-- Title -->
+      <text x="0" y="130" class="title" font-size="58" letter-spacing="-0.03em">House Console</text>
+      <text x="2" y="166" class="sub" font-size="19.5">A fast, calm, native smart-home app for Home Assistant —</text>
+      <text x="2" y="192" class="sub" font-size="19.5">phones, wall tablets, TVs, watches, and cars. Zero YAML.</text>
+
+      <!-- Accent pills -->
+      <g transform="translate(0, 216)">
+        <rect x="0" y="0" width="166" height="30" rx="15" fill="#141820" stroke="#2DC2BE" stroke-opacity="0.48"/>
+        <circle cx="15" cy="15" r="4" fill="#2DC2BE"/>
+        <text x="27" y="19" class="pill">Jetpack Compose</text>
+
+        <rect x="176" y="0" width="136" height="30" rx="15" fill="#141820" stroke="#5292F5" stroke-opacity="0.48"/>
+        <circle cx="191" cy="15" r="4" fill="#5292F5"/>
+        <text x="203" y="19" class="pill">Swift 6 · SwiftUI</text>
+
+        <rect x="322" y="0" width="110" height="30" rx="15" fill="#141820" stroke="#F6C34A" stroke-opacity="0.48"/>
+        <circle cx="337" cy="15" r="4" fill="#F6C34A"/>
+        <text x="349" y="19" class="pill">Wear &amp; TV</text>
+
+        <rect x="442" y="0" width="132" height="30" rx="15" fill="#141820" stroke="#F2695E" stroke-opacity="0.48"/>
+        <circle cx="457" cy="15" r="4" fill="#F2695E"/>
+        <text x="469" y="19" class="pill">Auto &amp; CarPlay</text>
+      </g>
+    </g>
+
+    <rect x="0.75" y="0.75" width="1198.5" height="318.5" rx="21.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.11" stroke-width="1.5"/>
+  </g>
+</svg>

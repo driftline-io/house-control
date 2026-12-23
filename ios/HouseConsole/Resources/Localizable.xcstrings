@@ -1,0 +1,58 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Connect Home Assistant" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Connect Home Assistant" } }
+      }
+    },
+    "Diagnostics & Crash Telemetry" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Diagnostics & Crash Telemetry" } }
+      }
+    },
+    "Family" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Family" } }
+      }
+    },
+    "MOULD & CONDENSATION WATCH" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "MOULD & CONDENSATION WATCH" } },
+        "en-US" : { "stringUnit" : { "state" : "translated", "value" : "MOLD & CONDENSATION WATCH" } }
+      }
+    },
+    "MOULD & CONDENSATION RISK · HIGH" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "MOULD & CONDENSATION RISK · HIGH" } },
+        "en-US" : { "stringUnit" : { "state" : "translated", "value" : "MOLD & CONDENSATION RISK · HIGH" } }
+      }
+    },
+    "Network" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Network" } }
+      }
+    },
+    "Settings" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Settings" } }
+      }
+    },
+    "Sign Out" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sign Out" } }
+      }
+    },
+    "Units, Clock & Region" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Units, Clock & Region" } }
+      }
+    },
+    "Cars" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Cars" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

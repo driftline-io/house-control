@@ -1,0 +1,317 @@
+package com.houseconsole.tv.ui
+
+import android.view.KeyEvent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** Cinematic 10-foot living-room dark obsidian color palette tuned for OLED/QLED TVs. */
+object TvColors {
+    val Bg = Color(0xFF090A0C)
+    val BgElevated = Color(0xFF0E1014)
+    val Surface = Color(0xFF131519)
+    val SurfaceFocused = Color(0xFF1C1F26)
+    val SurfaceBright = Color(0xFF232730)
+    val Border = Color(0xFF2A2E38)
+    val BorderSubtle = Color(0xFF1C1F26)
+
+    val Ink = Color(0xFFF4F5F7)
+    val InkMuted = Color(0xFF9D9B95)
+    val InkDim = Color(0xFF63625D)
+
+    val Sky = Color(0xFF4DB6F2)
+    val Blue = Color(0xFF649EFF)
+    val Emerald = Color(0xFF2FD494)
+    val Teal = Color(0xFF2BC4B2)
+    val Amber = Color(0xFFF2AE30)
+    val Gold = Color(0xFFF4BA42)
+    val Violet = Color(0xFF9387F7)
+    val Pink = Color(0xFFEC6E8A)
+    val Rose = Color(0xFFF2646D)
+    val Red = Color(0xFFF25F58)
+}
+
+/** 10-foot TV typography hierarchy calibrated for 1080p Google TV (960×540dp @ 320dpi). */
+object TvType {
+    val heroClock = TextStyle(fontSize = 68.sp, fontWeight = FontWeight.ExtraLight, letterSpacing = (-1.5).sp, fontFeatureSettings = "tnum")
+    val display = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
+    val h1 = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
+    val h2 = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+    val h3 = TextStyle(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+    val body = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Normal, lineHeight = 18.sp)
+    val bodySm = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+    val eyebrow = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+}
+
+private val TvDarkScheme = darkColorScheme(
+    primary = TvColors.Sky,
+    onPrimary = Color(0xFF04101C),
+    secondary = TvColors.Emerald,
+    background = TvColors.Bg,
+    surface = TvColors.Surface,
+    onBackground = TvColors.Ink,
+    onSurface = TvColors.Ink,
+    error = TvColors.Red,
+)
+
+@Composable
+fun TvTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = TvDarkScheme, content = content)
+}
+
+/**
+ * Primary 10-foot D-pad focusable card:
+ * - Scales smoothly (`1.04x`) with a crisp glowing accent ring & shadow on TV remote focus.
+ * - Supports optional custom D-pad Left/Right handlers (e.g., dimming lights or adjusting thermostat right from a card!).
+ */
+@Composable
+fun TvFocusCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    accent: Color = TvColors.Sky,
+    active: Boolean = false,
+    shape: RoundedCornerShape = RoundedCornerShape(16.dp),
+    contentPadding: PaddingValues = PaddingValues(14.dp),
+    onDpadLeft: (() -> Boolean)? = null,
+    onDpadRight: (() -> Boolean)? = null,
+    onFocusChange: ((Boolean) -> Unit)? = null,
+    content: @Composable BoxScope.(focused: Boolean) -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.04f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "tv_card_scale",
+    )
+    val bgColor by animateColorAsState(
+        targetValue = when {
+            focused && active -> accent.copy(alpha = 0.24f)
+            focused -> TvColors.SurfaceFocused
+            active -> accent.copy(alpha = 0.14f)
+            else -> TvColors.Surface
+        },
+        animationSpec = tween(180, easing = FastOutSlowInEasing),
+        label = "tv_card_bg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            focused -> accent
+            active -> accent.copy(alpha = 0.48f)
+            else -> TvColors.Border
+        },
+        animationSpec = tween(160),
+        label = "tv_card_border",
+    )
+    val borderWidth = if (focused) 2.5.dp else 1.dp
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(
+                if (focused) Modifier.shadow(18.dp, shape, ambientColor = accent, spotColor = accent)
+                else Modifier,
+            )
+            .clip(shape)
+            .background(bgColor)
+            .border(BorderStroke(borderWidth, borderColor), shape)
+            .onFocusChanged { st ->
+                focused = st.isFocused
+                onFocusChange?.invoke(st.isFocused)
+            }
+            .onPreviewKeyEvent { ev ->
+                val native = ev.nativeKeyEvent
+                if (native.action == KeyEvent.ACTION_DOWN) {
+                    when (native.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_LEFT -> if (onDpadLeft?.invoke() == true) return@onPreviewKeyEvent true
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> if (onDpadRight?.invoke() == true) return@onPreviewKeyEvent true
+                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                            onClick()
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                }
+                false
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .focusable()
+            .padding(contentPadding),
+    ) {
+        if (focused) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(accent.copy(alpha = 0.10f), Color.Transparent),
+                        ),
+                    ),
+            )
+        }
+        content(focused)
+    }
+}
+
+/**
+ * Safety-protected TV remote card requiring a deliberate ~1.0s hold of the D-pad Center / OK button
+ * (or long-press click) before executing sensitive actions like unlocking doors, disarming alarms,
+ * or opening garage doors / EV trunks.
+ */
+@Composable
+fun TvHoldToConfirmCard(
+    onConfirmed: () -> Unit,
+    modifier: Modifier = Modifier,
+    accent: Color = TvColors.Amber,
+    holdDurationMs: Int = 1050,
+    shape: RoundedCornerShape = RoundedCornerShape(16.dp),
+    contentPadding: PaddingValues = PaddingValues(14.dp),
+    content: @Composable BoxScope.(focused: Boolean, holding: Boolean, progress: Float) -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    var holding by remember { mutableStateOf(false) }
+    val progress = remember { Animatable(0f) }
+
+    LaunchedEffect(holding) {
+        if (holding) {
+            progress.snapTo(0f)
+            progress.animateTo(1f, animationSpec = tween(holdDurationMs, easing = LinearEasing))
+            if (holding) {
+                holding = false
+                onConfirmed()
+                progress.snapTo(0f)
+            }
+        } else {
+            progress.animateTo(0f, animationSpec = tween(180))
+        }
+    }
+
+    val scale by animateFloatAsState(
+        targetValue = when {
+            holding -> 1.02f
+            focused -> 1.04f
+            else -> 1f
+        },
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "tv_hold_scale",
+    )
+
+    Box(
+        modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .then(
+                if (focused) Modifier.shadow(18.dp, shape, ambientColor = accent, spotColor = accent)
+                else Modifier,
+            )
+            .clip(shape)
+            .background(if (focused) TvColors.SurfaceFocused else TvColors.Surface)
+            .border(BorderStroke(if (focused) 2.5.dp else 1.dp, if (focused) accent else TvColors.Border), shape)
+            .onFocusChanged { st ->
+                focused = st.isFocused
+                if (!st.isFocused) holding = false
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        holding = true
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            holding = false
+                        }
+                    },
+                )
+            }
+            .onPreviewKeyEvent { ev ->
+                val native = ev.nativeKeyEvent
+                val isConfirmKey = native.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                    native.keyCode == KeyEvent.KEYCODE_ENTER ||
+                    native.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+                if (isConfirmKey) {
+                    when (native.action) {
+                        KeyEvent.ACTION_DOWN -> {
+                            if (native.repeatCount == 0) holding = true
+                            return@onPreviewKeyEvent true
+                        }
+                        KeyEvent.ACTION_UP -> {
+                            holding = false
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                }
+                false
+            }
+            .focusable(),
+    ) {
+        if (progress.value > 0.01f) {
+            val p = progress.value
+            Canvas(Modifier.matchParentSize()) {
+                drawRoundRect(
+                    color = accent.copy(alpha = 0.24f),
+                    topLeft = Offset.Zero,
+                    size = Size(size.width * p, size.height),
+                    cornerRadius = CornerRadius(20.dp.toPx(), 20.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = accent,
+                    topLeft = Offset(2.dp.toPx(), 2.dp.toPx()),
+                    size = Size(size.width - 4.dp.toPx(), size.height - 4.dp.toPx()),
+                    cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
+                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
+                )
+            }
+        }
+        Box(Modifier.padding(contentPadding)) {
+            content(focused, holding, progress.value)
+        }
+    }
+}

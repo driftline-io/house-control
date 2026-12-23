@@ -1,0 +1,160 @@
+name: HouseConsole
+options:
+  bundleIdPrefix: com.houseconsole
+  deploymentTarget:
+    iOS: "17.0"
+    watchOS: "10.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+  defaultConfig: Debug
+
+packages:
+  HouseCore:
+    path: Packages/HouseCore
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: "YES"
+    SWIFT_STRICT_CONCURRENCY: complete
+
+targets:
+  HouseConsole:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: HouseConsole
+        excludes:
+          - "**/*.md"
+      - path: Shared
+        excludes:
+          - "**/*.md"
+    dependencies:
+      - package: HouseCore
+      - sdk: WatchConnectivity.framework
+      - sdk: CoreLocation.framework
+      - sdk: CarPlay.framework
+      - sdk: ActivityKit.framework
+      - sdk: MapKit.framework
+      - sdk: MetricKit.framework
+        weak: true
+      - target: HouseWidgets
+        embed: true
+      - target: HouseWatch
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.houseconsole.app
+        INFOPLIST_FILE: HouseConsole/Resources/Info.plist
+        CODE_SIGN_ENTITLEMENTS: HouseConsole/Resources/HouseConsole.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: "NO"
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: "YES"
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.houseconsole.app.debug
+    scheme:
+      testTargets:
+        - HouseConsoleTests
+
+  HouseWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: HouseWidgets
+        excludes:
+          - "**/*.md"
+      - path: Shared
+        excludes:
+          - "**/*.md"
+    dependencies:
+      - package: HouseCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+      - sdk: AppIntents.framework
+      - sdk: ActivityKit.framework
+        weak: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.houseconsole.app.widgets
+        INFOPLIST_FILE: HouseWidgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: HouseWidgets/HouseWidgets.entitlements
+        GENERATE_INFOPLIST_FILE: "NO"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        SKIP_INSTALL: "YES"
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.houseconsole.app.debug.widgets
+
+  HouseWatch:
+    type: application
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources:
+      - path: HouseWatch
+        excludes:
+          - "**/*.md"
+    dependencies:
+      - package: HouseCore
+      - sdk: WatchConnectivity.framework
+      - sdk: WatchKit.framework
+      - sdk: WidgetKit.framework
+      - target: HouseWatchWidgets
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.houseconsole.app.watchkitapp
+        COMPANION_BUNDLE_ID: com.houseconsole.app
+        INFOPLIST_FILE: HouseWatch/Resources/Info.plist
+        CODE_SIGN_ENTITLEMENTS: HouseWatch/Resources/HouseWatch.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: "NO"
+        TARGETED_DEVICE_FAMILY: "4"
+        SKIP_INSTALL: "YES"
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.houseconsole.app.debug.watchkitapp
+          COMPANION_BUNDLE_ID: com.houseconsole.app.debug
+
+  HouseWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources:
+      - path: HouseWatchWidgets
+        excludes:
+          - "**/*.md"
+    dependencies:
+      - package: HouseCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.houseconsole.app.watchkitapp.widgets
+        INFOPLIST_FILE: HouseWatchWidgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: HouseWatchWidgets/HouseWatchWidgets.entitlements
+        GENERATE_INFOPLIST_FILE: "NO"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        TARGETED_DEVICE_FAMILY: "4"
+        SKIP_INSTALL: "YES"
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.houseconsole.app.debug.watchkitapp.widgets
+
+  HouseConsoleTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: HouseConsoleTests
+    dependencies:
+      - target: HouseConsole
+      - package: HouseCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"

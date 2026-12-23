@@ -1,0 +1,111 @@
+package com.houseconsole.tv.core
+
+import java.net.URI
+
+/**
+ * URL normalization, LAN/local detection, and origin verification shared across the TV client
+ * so Bearer tokens are never leaked cross-origin and remote connections always enforce HTTPS.
+ */
+object TvUrlPolicy {
+    fun normalizeUrl(raw: String, defaultHttps: Boolean): String {
+        val trimmed = raw.trim().trimEnd('/')
+        if (trimmed.isBlank()) return ""
+        val withScheme = if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+            trimmed
+        } else {
+            val scheme = if (defaultHttps && !isLocalHost(trimmed.substringBefore('/').substringBefore(':'))) "https" else "http"
+            "$scheme://$trimmed"
+        }
+        val uri = runCatching { URI(withScheme) }.getOrNull() ?: return ""
+        val scheme = uri.scheme?.lowercase() ?: return ""
+        if (scheme != "http" && scheme != "https") return ""
+        val host = uri.host?.lowercase() ?: return ""
+        if (scheme == "http" && !isLocalHost(host)) {
+            return withScheme.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
+        }
+        return withScheme
+    }
+
+    fun isLocalAddress(urlOrHost: String): Boolean {
+        val trimmed = urlOrHost.trim()
+        if (trimmed.isBlank()) return false
+        val host = runCatching {
+            val candidate = if ("://" in trimmed) trimmed else "http://$trimmed"
+            URI(candidate).host
+        }.getOrNull() ?: trimmed.substringBefore('/').substringBefore(':')
+        return isLocalHost(host)
+    }
+
+    fun isLocalHost(hostRaw: String): Boolean {
+        val h = hostRaw.trim().trim('[', ']').lowercase()
+        if (h.isBlank()) return false
+        if (h == "localhost" || h == "::1" || h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".home") || h.endsWith(".internal")) {
+            return true
+        }
+        if ('.' !in h && ':' !in h) return true // Single-label LAN hostname
+        if (isLocalIpv6Host(h)) return true
+        val parts = h.split('.')
+        if (parts.size == 4) {
+            val octets = parts.map { it.toIntOrNull() }
+            if (octets.all { it != null && it in 0..255 }) {
+                val a = octets[0]!!
+                val b = octets[1]!!
+                if (a == 10 || a == 127) return true
+                if (a == 192 && b == 168) return true
+                if (a == 172 && b in 16..31) return true
+                if (a == 169 && b == 254) return true
+                if (a == 100 && b in 64..127) return true // CGNAT / Tailscale
+            }
+        }
+        return false
+    }
+
+    fun originKey(url: String): String? {
+        val uri = runCatching { URI(url) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        val host = uri.host?.lowercase() ?: return null
+        val port = when {
+            uri.port > 0 -> uri.port
+            scheme == "https" -> 443
+            scheme == "http" -> 80
+            else -> return null
+        }
+        return "$scheme://$host:$port"
+    }
+
+    fun sameOrigin(a: String, b: String): Boolean {
+        val oa = originKey(a) ?: return false
+        val ob = originKey(b) ?: return false
+        return oa == ob
+    }
+
+    fun toWebSocketUrl(baseUrl: String): String {
+        val clean = baseUrl.trimEnd('/')
+        val wsBase = when {
+            clean.startsWith("https://", ignoreCase = true) -> "wss://" + clean.drop(8)
+            clean.startsWith("http://", ignoreCase = true) -> "ws://" + clean.drop(7)
+            else -> "wss://$clean"
+        }
+        return "$wsBase/api/websocket"
+    }
+
+    /** Validates that `/manifest.json` belongs to Home Assistant before probing with Bearer credentials. */
+    fun isValidHaManifest(contentType: String?, body: String): Boolean {
+        if (body.isBlank() || body.length > 64_000) return false
+        if (contentType != null && !contentType.contains("json", ignoreCase = true) && !contentType.contains("manifest", ignoreCase = true)) {
+            return false
+        }
+        return body.contains("Home Assistant", ignoreCase = true) && body.contains("\"start_url\"", ignoreCase = true)
+    }
+
+    /** Matches IPv6 ULA (`fc00::/7`) and link-local (`fe80::/10`) literals without misclassifying DNS hostnames. */
+    private fun isLocalIpv6Host(raw: String): Boolean {
+        val clean = raw.substringBefore('%').lowercase()
+        if (':' !in clean) return false
+        if (!clean.all { it in "0123456789abcdef:" }) return false
+        val firstHextet = clean.substringBefore(':')
+        if (firstHextet.isEmpty() || firstHextet.length > 4) return false
+        val value = firstHextet.toIntOrNull(16) ?: return false
+        return (value in 0xFC00..0xFDFF) || ((value and 0xFFC0) == 0xFE80)
+    }
+}

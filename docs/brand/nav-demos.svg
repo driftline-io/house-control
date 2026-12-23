@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 96" width="320" height="96" role="img" aria-label="Live Demos">
+  <rect x="0.75" y="0.75" width="318.5" height="94.5" rx="16" fill="#101319" stroke="#649EFF" stroke-opacity="0.34" stroke-width="1.5"/>
+  <rect x="0.75" y="0.75" width="6" height="94.5" rx="3" fill="#649EFF" fill-opacity="0.9"/>
+  <rect x="22" y="22" width="52" height="52" rx="13" fill="#649EFF" fill-opacity="0.13" stroke="#649EFF" stroke-opacity="0.35"/>
+  <g transform="translate(36, 36)"><polygon points="6 4 20 12 6 20 6 4" fill="none" stroke="#649EFF" stroke-width="2" stroke-linejoin="round"/></g>
+  <text x="90" y="46" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="18" font-weight="700" fill="#F2F5FA">Live Demos</text>
+  <text x="90" y="69" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="13.5" fill="#9AA5B6">5 HD walkthroughs</text>
+</svg>

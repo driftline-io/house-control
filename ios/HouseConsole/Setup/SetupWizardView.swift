@@ -1,0 +1,619 @@
+import HouseCore
+import Network
+import SwiftUI
+import UIKit
+
+/// 3-step first-run and re-runnable setup wizard matching Android `SetupWizard.kt`:
+/// Step 0: Home Name + Home Assistant URL(s) + Long-Lived Access Token or OAuth2 sign-in
+/// Step 2: Summary, Auto-Detect Entities & Launch
+struct SetupWizardView: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.wcTokens) private var t
+
+    let initialStep: Int
+    let canCancel: Bool
+    let onCancel: (() -> Void)?
+
+    @State private var step: Int = 0
+    @State private var homeName: String = ""
+    @State private var haLocalUrl: String = ""
+    @State private var haRemoteUrl: String = ""
+    @State private var authMode: String = AppConfig.authToken
+    @State private var token: String = ""
+    @State private var showToken: Bool = false
+    @State private var oauthClientId: String = ""
+
+    @State private var enable3d: Bool = false
+    @State private var houseLocalUrl: String = ""
+    @State private var houseRemoteUrl: String = ""
+
+    @State private var busy: Bool = false
+    @State private var errorMsg: String?
+    @State private var statusMsg: String?
+    @State private var didSeed: Bool = false
+    @State private var bonjourBrowser: BonjourHaBrowser?
+    @State private var discoveredServers: [DiscoveredBonjourHa] = []
+
+    init(initialStep: Int = 0, canCancel: Bool = false, onCancel: (() -> Void)? = nil) {
+        self.initialStep = initialStep
+        self.canCancel = canCancel
+        self.onCancel = onCancel
+    }
+
+    var body: some View {
+        ZStack {
+            t.canvas.ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    header
+                    stepIndicator
+
+                    switch step {
+                    case 0: homeAssistantStep
+                    default: summaryStep
+                    }
+                }
+                .frame(maxWidth: 560)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .onAppear {
+            guard !didSeed else { return }
+            didSeed = true
+            let cfg = app.config
+            step = min(max(initialStep, 0), 2)
+            homeName = cfg.homeName
+            haLocalUrl = cfg.haLocalUrl
+            haRemoteUrl = cfg.haRemoteUrl
+            authMode = cfg.authMode.isEmpty ? AppConfig.authToken : cfg.authMode
+            oauthClientId = cfg.oauthClientId
+            enable3d = cfg.effectiveEnable3d
+            houseLocalUrl = cfg.houseLocalUrl
+            houseRemoteUrl = cfg.houseRemoteUrl
+            let browser = BonjourHaBrowser { list in
+                discoveredServers = list
+            }
+            bonjourBrowser = browser
+            browser.start()
+        }
+        .onDisappear {
+            bonjourBrowser?.stop()
+        }
+    }
+
+    // MARK: - Header & Stepper
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(t.accent.opacity(0.16))
+                    .frame(width: 46, height: 46)
+                Image(systemName: "house.and.flag.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(t.accent)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("House Console")
+                    .font(WcFont.headlineSm)
+                    .foregroundStyle(t.ink)
+                Text(stepSubtitle)
+                    .font(WcFont.bodySm)
+                    .foregroundStyle(t.inkMuted)
+            }
+            Spacer()
+            if canCancel, let onCancel {
+                Button("Cancel") {
+                    Haptics.light()
+                    onCancel()
+                }
+                .font(WcFont.bodySmSemi)
+                .foregroundStyle(t.inkMuted)
+            }
+        }
+    }
+
+    private var stepSubtitle: String {
+        switch step {
+        case 0: return "Connect your Home Assistant"
+        default: return "Ready to launch"
+        }
+    }
+
+    private var stepIndicator: some View {
+        let labels = ["Home Assistant", "Finish"]
+        return HStack(spacing: 8) {
+            ForEach(0..<labels.count, id: \.self) { idx in
+                let active = idx == step
+                let done = idx < step
+                HStack(spacing: 6) {
+                    ZStack {
+                        Circle()
+                            .fill(done ? t.accent2 : (active ? t.accent : t.sunken))
+                            .frame(width: 22, height: 22)
+                        if done {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.white)
+                        } else {
+                            Text("\(idx + 1)")
+                                .font(WcFont.micro)
+                                .foregroundStyle(active ? .white : t.inkMuted)
+                        }
+                    }
+                    Text(labels[idx])
+                        .font(WcFont.bodySmSemi)
+                        .foregroundStyle(active ? t.ink : t.inkMuted)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(active ? t.surface : t.sunken.opacity(0.6))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(active ? t.accent.opacity(0.5) : t.border, lineWidth: 1)
+                )
+            }
+        }
+    }
+
+    // MARK: - Step 0: Home Assistant & Auth
+
+    private var homeAssistantStep: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            WcCard(padding: 20) {
+                VStack(alignment: .leading, spacing: 14) {
+                    WcSectionHeader("Home & Server")
+
+                    if !discoveredServers.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("DISCOVERED ON YOUR WI-FI")
+                                .font(WcFont.micro)
+                                .foregroundStyle(t.accent2)
+                            ForEach(discoveredServers) { srv in
+                                let sel = haLocalUrl.caseInsensitiveCompare(srv.url) == .orderedSame
+                                Button {
+                                    Haptics.selection()
+                                    haLocalUrl = srv.url
+                                    if homeName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                        homeName = srv.name
+                                    }
+                                } label: {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(srv.name).font(WcFont.bodySmSemi).foregroundStyle(t.ink)
+                                            Text(srv.url).font(WcFont.micro).foregroundStyle(t.inkMuted)
+                                        }
+                                        Spacer()
+                                        Text(sel ? "Selected" : "Use")
+                                            .font(WcFont.micro)
+                                            .foregroundStyle(t.accent)
+                                    }
+                                    .padding(10)
+                                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(t.sunken))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    labeledField("Home Name (optional)", placeholder: "e.g. Our House", text: $homeName)
+                    labeledField(
+                        "Local Home Assistant URL",
+                        placeholder: "http://homeassistant.local:8123",
+                        text: $haLocalUrl,
+                        keyboard: .URL
+                    )
+                    labeledField(
+                        "Remote Home Assistant URL (optional)",
+                        placeholder: "https://ha.yourdomain.com",
+                        text: $haRemoteUrl,
+                        keyboard: .URL
+                    )
+                }
+            }
+
+            WcCard(padding: 20) {
+                VStack(alignment: .leading, spacing: 14) {
+                    WcSectionHeader("Authentication")
+
+                    HStack(spacing: 8) {
+                        WcChip(
+                            "Access Token",
+                            symbol: "key.fill",
+                            active: authMode == AppConfig.authToken
+                        ) {
+                            authMode = AppConfig.authToken
+                            errorMsg = nil
+                        }
+                        WcChip(
+                            "OAuth Sign-In",
+                            symbol: "safari.fill",
+                            active: authMode == AppConfig.authOAuth
+                        ) {
+                            authMode = AppConfig.authOAuth
+                            errorMsg = nil
+                        }
+                    }
+
+                    if authMode == AppConfig.authToken {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Long-Lived Access Token")
+                                .font(WcFont.bodySmSemi)
+                                .foregroundStyle(t.inkMuted)
+                            HStack(spacing: 8) {
+                                Group {
+                                    if showToken {
+                                        TextField("Paste token from HA Profile → Security", text: $token)
+                                    } else {
+                                        SecureField("Paste token from HA Profile → Security", text: $token)
+                                    }
+                                }
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .font(WcFont.body)
+                                .foregroundStyle(t.ink)
+
+                                Button {
+                                    showToken.toggle()
+                                } label: {
+                                    Image(systemName: showToken ? "eye.slash" : "eye")
+                                        .foregroundStyle(t.inkMuted)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(12)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(t.sunken))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(t.border, lineWidth: 1))
+
+                            if app.signedIn && token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Text("Already signed in — leave blank to keep your saved token, or paste a new one.")
+                                    .font(WcFont.bodySm)
+                                    .foregroundStyle(t.accent2)
+                            }
+                        }
+                    } else {
+                        labeledField(
+                            "OAuth Client ID URL",
+                            placeholder: "https://ha.yourdomain.com/",
+                            text: $oauthClientId,
+                            keyboard: .URL
+                        )
+                        Text("Home Assistant IndieAuth uses your hosted app client URL and redirects back to \(AppState.authScheme)://auth.")
+                            .font(WcFont.bodySm)
+                            .foregroundStyle(t.inkMuted)
+                    }
+
+                    feedbackBanners
+
+                    HStack(spacing: 10) {
+                        if authMode == AppConfig.authToken {
+                            Button {
+                                Task { await verifyAndContinueWithToken() }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    if busy { ProgressView().tint(.white) }
+                                    Text(busy ? "Testing…" : (token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && app.signedIn ? "Keep Token & Next" : "Test & Continue"))
+                                        .font(WcFont.bodySmSemi)
+                                }
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(t.accent))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(busy)
+                        } else {
+                            Button {
+                                Task { await launchOAuth() }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    if busy { ProgressView().tint(.white) }
+                                    Image(systemName: "safari.fill")
+                                    Text(busy ? "Signing in…" : "Sign in with Home Assistant")
+                                        .font(WcFont.bodySmSemi)
+                                }
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(t.accent))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(busy)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Step 2: Summary & Finish
+
+    private var summaryStep: some View {
+        WcCard(padding: 20) {
+            VStack(alignment: .leading, spacing: 14) {
+                WcSectionHeader("Review Setup")
+
+                summaryRow("Home", value: homeName.isEmpty ? app.homeName : homeName)
+                summaryRow("Local HA", value: AppConfig.normalizeUrl(haLocalUrl).isEmpty ? "Not set" : AppConfig.normalizeUrl(haLocalUrl))
+                summaryRow("Remote HA", value: AppConfig.normalizeUrl(haRemoteUrl).isEmpty ? "Not set" : AppConfig.normalizeUrl(haRemoteUrl))
+                summaryRow("Auth", value: authMode == AppConfig.authOAuth ? "OAuth2" : "Long-Lived Token")
+                summaryRow("Discovered", value: "\(app.haState.entities.count) entities · \(app.haState.areas.count) areas")
+
+                if !app.haState.entities.isEmpty {
+                    Button {
+                        let count = app.runAutoDetect()
+                        statusMsg = count > 0
+                            ? "Auto-detected \(count) entity mappings from Home Assistant."
+                            : "Entity mappings are already up to date."
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "sparkles")
+                            Text("Auto-Detect Solar, EV, Pool & Appliances")
+                                .font(WcFont.bodySmSemi)
+                        }
+                        .foregroundStyle(t.accent)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(t.accent.opacity(0.12)))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                feedbackBanners
+
+                HStack(spacing: 10) {
+                    Button {
+                        Haptics.light()
+                        step = 2
+                    } label: {
+                        Text("Back")
+                            .font(WcFont.bodySmSemi)
+                            .foregroundStyle(t.ink)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(t.sunken))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        Task {
+                            Haptics.success()
+                            await app.finishSetupWizard(with: makeDraft(complete: true))
+                        }
+                    } label: {
+                        Text("Launch Console")
+                            .font(WcFont.bodySmSemi)
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(t.accent2))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    // MARK: - Helpers & Actions
+
+    private func makeDraft(complete: Bool) -> AppConfig {
+        var draft = app.config
+        draft.homeName = homeName.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft.haLocalUrl = AppConfig.normalizeUrl(haLocalUrl)
+        draft.haRemoteUrl = AppConfig.normalizeUrl(haRemoteUrl)
+        draft.authMode = authMode
+        draft.oauthClientId = oauthClientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft.enable3d = enable3d
+        draft.device3dOverride = nil
+        draft.houseLocalUrl = AppConfig.normalizeUrl(houseLocalUrl)
+        draft.houseRemoteUrl = AppConfig.normalizeUrl(houseRemoteUrl)
+        draft.setupComplete = complete
+        return draft
+    }
+
+    private func verifyAndContinueWithToken() async {
+        let local = AppConfig.normalizeUrl(haLocalUrl)
+        let remote = AppConfig.normalizeUrl(haRemoteUrl)
+        let testUrl = local.isEmpty ? remote : local
+        guard !testUrl.isEmpty else {
+            errorMsg = "Enter at least one Home Assistant URL (local or remote)."
+            return
+        }
+        let cleanToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleanToken.isEmpty && app.signedIn {
+            errorMsg = nil
+            statusMsg = "Keeping existing access token."
+            app.configStore.save(makeDraft(complete: app.config.setupComplete))
+            step = 2
+            return
+        }
+        busy = true
+        errorMsg = nil
+        statusMsg = nil
+        defer { busy = false }
+
+        let res = await app.auth.testConnection(baseURL: testUrl, token: cleanToken)
+        switch res {
+        case .success(let detectedName):
+            if homeName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && detectedName != "Home Assistant" {
+                homeName = detectedName
+            }
+            await app.saveLongLivedLogin(
+                haLocalUrl: local,
+                haRemoteUrl: remote,
+                homeName: homeName,
+                token: cleanToken,
+                markSetupComplete: false
+            )
+            Haptics.success()
+            statusMsg = "Connected to \(detectedName)."
+            step = 2
+        case .failure(let err):
+            Haptics.warning()
+            errorMsg = err.localizedDescription
+        }
+    }
+
+    private func launchOAuth() async {
+        let local = AppConfig.normalizeUrl(haLocalUrl)
+        let remote = AppConfig.normalizeUrl(haRemoteUrl)
+        guard !local.isEmpty || !remote.isEmpty else {
+            errorMsg = "Enter at least one Home Assistant URL first."
+            return
+        }
+        guard !oauthClientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            errorMsg = "Enter your OAuth Client ID URL."
+            return
+        }
+        busy = true
+        errorMsg = nil
+        statusMsg = nil
+        defer { busy = false }
+
+        let ok = await app.startOAuthSignIn(
+            haLocalUrl: local,
+            haRemoteUrl: remote,
+            homeName: homeName,
+            oauthClientId: oauthClientId
+        )
+        if ok {
+            Haptics.success()
+            statusMsg = "Signed in with Home Assistant."
+            step = 2
+        } else {
+            Haptics.warning()
+            errorMsg = app.authError ?? "OAuth sign-in was cancelled or rejected."
+        }
+    }
+
+    @ViewBuilder
+    private var feedbackBanners: some View {
+        if let errorMsg, !errorMsg.isEmpty {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(t.alert)
+                Text(errorMsg)
+                    .font(WcFont.bodySm)
+                    .foregroundStyle(t.alert)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(t.alert.opacity(0.12)))
+        }
+        if let statusMsg, !statusMsg.isEmpty {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(t.accent2)
+                Text(statusMsg)
+                    .font(WcFont.bodySm)
+                    .foregroundStyle(t.accent2)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(t.accent2.opacity(0.12)))
+        }
+    }
+
+    private func labeledField(
+        _ label: String,
+        placeholder: String,
+        text: Binding<String>,
+        keyboard: UIKeyboardType = .default
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label)
+                .font(WcFont.bodySmSemi)
+                .foregroundStyle(t.inkMuted)
+            TextField(placeholder, text: text)
+                .keyboardType(keyboard)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .font(WcFont.body)
+                .foregroundStyle(t.ink)
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(t.sunken))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(t.border, lineWidth: 1))
+        }
+    }
+
+    private func summaryRow(_ title: String, value: String) -> some View {
+        HStack {
+            Text(title)
+                .font(WcFont.bodySm)
+                .foregroundStyle(t.inkMuted)
+            Spacer()
+            Text(value)
+                .font(WcFont.bodySmSemi)
+                .foregroundStyle(t.ink)
+                .lineLimit(1)
+        }
+    }
+}
+
+private struct DiscoveredBonjourHa: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let url: String
+}
+
+@MainActor
+private final class BonjourHaBrowser {
+    private var browser: NWBrowser?
+    private let onUpdate: @MainActor ([DiscoveredBonjourHa]) -> Void
+
+    init(onUpdate: @escaping @MainActor ([DiscoveredBonjourHa]) -> Void) {
+        self.onUpdate = onUpdate
+    }
+
+    func start() {
+        stop()
+        let desc = NWBrowser.Descriptor.bonjourWithTXTRecord(type: "_home-assistant._tcp", domain: nil)
+        let b = NWBrowser(for: desc, using: .tcp)
+        b.browseResultsChangedHandler = { [weak self] results, _ in
+            let parsed: [DiscoveredBonjourHa] = results.compactMap { res in
+                guard case let .service(name, _, _, _) = res.endpoint else { return nil }
+                var resolvedUrl = ""
+                if case let .bonjour(txt) = res.metadata {
+                    for key in ["internal_url", "base_url"] {
+                        if case let .string(val) = txt.getEntry(for: key) {
+                            let clean = val.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if Endpoints.isLocalAddress(clean) {
+                                resolvedUrl = AppConfig.normalizeUrl(clean, defaultHttps: false)
+                                break
+                            }
+                        }
+                    }
+                }
+                if resolvedUrl.isEmpty {
+                    let slug = name.lowercased()
+                        .replacingOccurrences(of: " ", with: "-")
+                        .filter { $0.isLetter || $0.isNumber || $0 == "-" }
+                    if !slug.isEmpty {
+                        resolvedUrl = "http://\(slug).local:8123"
+                    }
+                }
+                guard !resolvedUrl.isEmpty else { return nil }
+                return DiscoveredBonjourHa(id: resolvedUrl, name: name, url: resolvedUrl)
+            }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+
+            Task { @MainActor [weak self] in
+                self?.onUpdate(parsed)
+            }
+        }
+        b.start(queue: .global(qos: .utility))
+        browser = b
+    }
+
+    func stop() {
+        browser?.cancel()
+        browser = nil
+    }
+}

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Allow plain HTTP only for local LAN Home Assistant servers; non-local cleartext HTTP is blocked in WearHaClient -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

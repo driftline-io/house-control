@@ -1,0 +1,83 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+
+    <!-- Deep cinematic obsidian-sapphire background for Google TV / Android TV Home launcher -->
+    <path android:pathData="M0,0 L320,0 L320,180 L0,180 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="0"
+                android:startY="0"
+                android:endX="320"
+                android:endY="180"
+                android:type="linear">
+                <item android:offset="0" android:color="#FF0B1220" />
+                <item android:offset="0.55" android:color="#FF0F1B33" />
+                <item android:offset="1" android:color="#FF090E1A" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle top-right ambient sky glow -->
+    <path android:pathData="M180,0 L320,0 L320,140 L180,140 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="275"
+                android:centerY="35"
+                android:gradientRadius="125"
+                android:type="radial">
+                <item android:offset="0" android:color="#3338BDF8" />
+                <item android:offset="1" android:color="#0038BDF8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Signature layered House Console emblem centered-left -->
+    <group
+        android:translateX="54"
+        android:translateY="42"
+        android:scaleX="2.0"
+        android:scaleY="2.0">
+        <!-- Pitched roof (slate sapphire) -->
+        <path
+            android:fillColor="#588DFF"
+            android:pathData="M21.8,3.6 Q24.0,2.0 26.2,3.6 L44.6,17.0 Q46.5,18.4 45.6,20.0 Q45.0,21.0 43.6,21.0 L4.4,21.0 Q3.0,21.0 2.4,20.0 Q1.5,18.4 3.4,17.0 Z" />
+        <!-- Top warm amber layer -->
+        <path
+            android:fillColor="#F2AE30"
+            android:pathData="M7.5,23.5 L40.5,23.5 L40.5,26.2 Q40.5,29.5 37.2,29.5 L7.5,29.5 Z" />
+        <!-- Middle teal-emerald pill -->
+        <path
+            android:fillColor="#14B8A6"
+            android:pathData="M12.2,32.0 L41.5,32.0 Q45.2,32.0 45.2,35.6 Q45.2,39.2 41.5,39.2 L12.2,39.2 A3.6,3.6 0 0,1 12.2,32.0 Z" />
+        <!-- Bottom ice-sky + coral accent pill -->
+        <path
+            android:fillColor="#BAE6FD"
+            android:pathData="M6.4,41.6 L37.2,41.6 Q40.5,41.6 40.5,44.8 Q40.5,47.5 37.2,47.5 L6.4,47.5 Q2.8,47.5 2.8,44.6 Q2.8,41.6 6.4,41.6 Z" />
+        <path
+            android:fillColor="#F25F58"
+            android:pathData="M28.0,41.6 L37.2,41.6 Q40.5,41.6 40.5,44.8 Q40.5,47.5 37.2,47.5 L28.0,47.5 Z" />
+    </group>
+
+    <!-- Clean geometric "HOUSE" + "TV" accent bars on the right -->
+    <path
+        android:fillColor="#F4F5F7"
+        android:pathData="M178,66 h4.5 v11 h13 v-11 h4.5 v27 h-4.5 v-12 h-13 v12 h-4.5 z" />
+    <path
+        android:fillColor="#F4F5F7"
+        android:pathData="M219,65.5 c7.5,0 13,5.6 13,14 c0,8.4 -5.5,14 -13,14 c-7.5,0 -13,-5.6 -13,-14 c0,-8.4 5.5,-14 13,-14 z M219,69.8 c-4.8,0 -8.3,3.8 -8.3,9.7 c0,5.9 3.5,9.7 8.3,9.7 c4.8,0 8.3,-3.8 8.3,-9.7 c0,-5.9 -3.5,-9.7 -8.3,-9.7 z" />
+    <path
+        android:fillColor="#F4F5F7"
+        android:pathData="M238,66 h4.5 v16.2 c0,4.5 2.7,7 6.8,7 c4.1,0 6.8,-2.5 6.8,-7 v-16.2 h4.5 v16.4 c0,6.9 -4.5,11.1 -11.3,11.1 c-6.8,0 -11.3,-4.2 -11.3,-11.1 z" />
+
+    <!-- Subtle "CONSOLE · TV" horizontal accent bar -->
+    <path
+        android:fillColor="#4DB6F2"
+        android:pathData="M178,108 L234,108 Q236,108 236,110 Q236,112 234,112 L178,112 Q176,112 176,110 Q176,108 178,108 Z" />
+    <path
+        android:fillColor="#2FD494"
+        android:pathData="M244,108 L260,108 Q262,108 262,110 Q262,112 260,112 L244,112 Q242,112 242,110 Q242,108 244,108 Z" />
+</vector>

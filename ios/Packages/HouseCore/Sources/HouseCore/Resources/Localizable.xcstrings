@@ -1,0 +1,51 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "action_cancel" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } }
+      }
+    },
+    "action_save" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Save" } }
+      }
+    },
+    "humidity_watch" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "HUMIDITY WATCH" } }
+      }
+    },
+    "mold_risk_high" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "MOULD & CONDENSATION RISK · HIGH" } },
+        "en-US" : { "stringUnit" : { "state" : "translated", "value" : "MOLD & CONDENSATION RISK · HIGH" } }
+      }
+    },
+    "mold_watch_header" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "MOULD & CONDENSATION WATCH" } },
+        "en-US" : { "stringUnit" : { "state" : "translated", "value" : "MOLD & CONDENSATION WATCH" } }
+      }
+    },
+    "term_canceled" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Cancelled" } },
+        "en-US" : { "stringUnit" : { "state" : "translated", "value" : "Canceled" } }
+      }
+    },
+    "term_color" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Colour" } },
+        "en-US" : { "stringUnit" : { "state" : "translated", "value" : "Color" } }
+      }
+    },
+    "term_favorite" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Favourite" } },
+        "en-US" : { "stringUnit" : { "state" : "translated", "value" : "Favorite" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}
