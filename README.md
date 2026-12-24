@@ -1,6 +1,6 @@
 <p align="center">
   <a href="#quick-start">
-    <img src="docs/brand/hero-v2.svg" alt="House Console — Native Home Assistant apps for every screen in the house" width="100%" />
+    <img src="docs/brand/hero-v3.svg" alt="House Control — Native Home Assistant apps for every screen in the house" width="100%" />
   </a>
 </p>
 
@@ -28,17 +28,17 @@
 
 ## One native app. Every screen in your home.
 
-**House Console is a fast, calm, local-first native smart-home app for Home Assistant.** Connect once with your Home Assistant URL and token (or OAuth2) and your rooms, lights, solar/battery flow, climate, cameras, EVs, family locator, weather, calendars, and network appear automatically — across Android phones, wall tablets, Google TV, Wear OS, iPhone, iPad, Apple Watch, Android Auto, and CarPlay. **Zero YAML dashboards required.**
+**House Control is a fast, calm, local-first native smart-home app for Home Assistant.** Connect once with your Home Assistant URL and token (or OAuth2) and your rooms, lights, solar/battery flow, climate, cameras, EVs, family locator, weather, calendars, and network appear automatically — across Android phones, wall tablets, Google TV, Wear OS, iPhone, iPad, Apple Watch, Android Auto, and CarPlay. **Zero YAML dashboards required.**
 
 <p align="center">
   <a href="#live-demos">
-    <img src="docs/brand/hero.png" alt="House Console — App icon and native apps across Google TV, wall tablet, phone, and Wear OS" width="100%" />
+    <img src="docs/brand/hero.png" alt="House Control — App icon and native apps across Google TV, wall tablet, phone, and Wear OS" width="100%" />
   </a>
 </p>
 
 <p align="center"><img src="docs/brand/divider.svg" width="100%" height="6" alt="" /></p>
 
-## Why House Console?
+## Why House Control?
 
 > | | |
 > | --- | --- |

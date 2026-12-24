@@ -69,5 +69,6 @@ android {
 }
 
 dependencies {
-    // Intentionally zero external dependencies so the launcher APK stays tiny (~70 KB) and instant-booting.
+    // Intentionally zero external runtime dependencies so the launcher APK stays tiny (~70 KB) and instant-booting.
+    testImplementation(libs.junit)
 }

@@ -10,6 +10,9 @@ object TvUrlPolicy {
     fun normalizeUrl(raw: String, defaultHttps: Boolean): String {
         val trimmed = raw.trim().trimEnd('/')
         if (trimmed.isBlank()) return ""
+        if ("://" in trimmed && !trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
+            return ""
+        }
         val withScheme = if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
             trimmed
         } else {

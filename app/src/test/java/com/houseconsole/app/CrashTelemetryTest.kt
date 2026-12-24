@@ -104,4 +104,58 @@ class CrashTelemetryTest {
         val uploaded = CrashTelemetry.uploadPendingIfEnabled(OkHttpClient(), cfg)
         assertEquals(0, uploaded)
     }
+
+    @Test
+    fun `TelemetryRedactor handles empty strings, query secrets, IPv6, and truncation`() {
+        assertEquals("", TelemetryRedactor.redact(""))
+        val q = TelemetryRedactor.redact("GET /api/stream?authSig=secret123&api_key=k999 from [fd12:3456:789a::1]:8123")
+        assertFalse(q.contains("secret123"))
+        assertFalse(q.contains("k999"))
+        assertFalse(q.contains("fd12:3456"))
+        assertTrue(q.contains("[IP6_REDACTED]"))
+
+        val truncated = TelemetryRedactor.redact("x".repeat(200), maxLength = 50)
+        assertTrue(truncated.endsWith("...[TRUNCATED]"))
+    }
+
+    @Test
+    fun `ParsedSentryDsn handles custom ports, nested paths, and rejects missing fields`() {
+        val nested = ParsedSentryDsn.parse("https://pubKey@logs.example.com:8443/sentry/42")
+        assertNotNull(nested)
+        assertEquals("logs.example.com:8443", nested!!.hostWithPort)
+        assertEquals("42", nested.projectId)
+        assertEquals("https://logs.example.com:8443/sentry/api/42/envelope/", nested.envelopeUrl)
+
+        assertNull(ParsedSentryDsn.parse("https://logs.example.com/42"))
+        assertNull(ParsedSentryDsn.parse("https://key@logs.example.com/"))
+    }
+
+    @Test
+    fun `buildSentryEnvelopePayload marks uncaught and unexpected_exit as fatal`() {
+        for (kind in listOf("uncaught", "unexpected_exit")) {
+            val report = CrashReport(
+                id = "abcdef01-2345-6789-abcd-ef0123456789",
+                timestampMs = 1_700_000_000_000L,
+                kind = kind,
+                platform = "android",
+                appVersion = "1.0.0",
+                versionCode = 1,
+                osVersion = "Android 15",
+                deviceModel = "Pixel",
+                threadName = "main",
+                exceptionType = "RuntimeException",
+                message = "Boom",
+                stackTrace = "at Foo.bar()",
+            )
+            assertTrue(CrashTelemetry.buildSentryEnvelopePayload(report).contains("\"level\":\"fatal\""))
+        }
+    }
+
+    @Test
+    fun `uploadPendingIfEnabled rejects insecure HTTP and blank endpoints`() {
+        val httpCfg = AppConfig(crashTelemetryEnabled = true, crashTelemetryEndpoint = "http://logs.example.com/ingest")
+        assertEquals(0, CrashTelemetry.uploadPendingIfEnabled(OkHttpClient(), httpCfg))
+        val blankCfg = AppConfig(crashTelemetryEnabled = true, crashTelemetryEndpoint = "   ")
+        assertEquals(0, CrashTelemetry.uploadPendingIfEnabled(OkHttpClient(), blankCfg))
+    }
 }

@@ -1,6 +1,6 @@
 # Changelog
 
-All notable public releases of **House Console** are documented in this file.
+All notable public releases of **House Control** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [0.16.0] - 2026-12-23
 
-Initial public release of **House Console** for Home Assistant (PolyForm Noncommercial License 1.0.0).
+Initial public release of **House Control** for Home Assistant (PolyForm Noncommercial License 1.0.0).
 
 ### Highlights
 - **Cross-Platform Apps**: Native Android phone & wall-tablet console (Jetpack Compose), Google TV / Android TV 10-foot living-room app (`tv/`), standalone Wear OS watch app with Tiles & Complications (`wear/`), Android Auto, plus native Swift 6 / SwiftUI apps for iOS, iPadOS, Apple Watch, CarPlay, and Widgets (`ios/`).

@@ -19,9 +19,9 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Run HouseCore tests
+      - name: Run HouseCore tests with code coverage
         working-directory: ios/Packages/HouseCore
-        run: swift test --parallel
+        run: swift test --parallel --enable-code-coverage
 
   ios-app-build:
     name: Build HouseConsole & HouseWidgets (iOS Simulator)
