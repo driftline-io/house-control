@@ -39,28 +39,35 @@ jobs:
           java-version: "17"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          log-accepted-android-sdk-licenses: false
+          packages: platform-tools build-tools;37.0.0
 
-      - name: Accept SDK licenses & install required API
+      - name: Install required Android API 37.2 platform
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "build-tools;36.0.0"
-          sdkmanager --list | grep -q "platforms;android-37" && sdkmanager "platforms;android-37" || {
-            echo "ERROR: required platforms;android-37 not found in SDK channel" >&2
+          if sdkmanager --list | grep -q "platforms;android-37.2"; then
+            sdkmanager "platforms;android-37.2"
+          elif sdkmanager --list | grep -q "platforms;android-37"; then
+            sdkmanager "platforms;android-37"
+          else
+            echo "ERROR: required platforms;android-37.2 (or android-37) not found in SDK channel" >&2
+            sdkmanager --list | grep "platforms;android-3" >&2 || true
             exit 1
-          }
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run unit tests across app, tv, and wear
+      - name: Run unit tests across app, tv, wear, and launcher
         run: |
           ./gradlew --no-daemon --console=plain \
             :app:testPhoneDebugUnitTest \
             :app:testPhoneStoreDebugUnitTest \
             :app:testKioskDebugUnitTest \
             :tv:testDebugUnitTest \
-            :wear:testDebugUnitTest
+            :wear:testDebugUnitTest \
+            :launcher:testDebugUnitTest
 
       - name: Assemble debug APKs & run store-flavor lint
         run: |
