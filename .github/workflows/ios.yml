@@ -16,7 +16,7 @@ on:
 jobs:
   housecore-tests:
     name: HouseCore Swift Package Tests
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Run HouseCore tests with code coverage
@@ -25,7 +25,7 @@ jobs:
 
   ios-app-build:
     name: Build HouseConsole & HouseWidgets (iOS Simulator)
-    runs-on: macos-15
+    runs-on: macos-latest
     needs: housecore-tests
     steps:
       - uses: actions/checkout@v4

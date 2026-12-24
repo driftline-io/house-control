@@ -139,7 +139,7 @@
 
         <!-- Wear OS companion listener: answers watch credential sync requests -->
         <service
-            android:name=".wear.WearSyncListenerService"
+            android:name="com.houseconsole.wear.WearSyncListenerService"
             android:exported="true"
             android:permission="com.google.android.gms.permission.BIND_WEARABLE_LISTENER">
             <intent-filter>
