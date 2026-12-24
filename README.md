@@ -12,7 +12,7 @@
 </tr>
 <tr>
 <td align="center" width="33%"><a href="ios/README.md"><img src="docs/brand/nav-apple.svg" width="100%" alt="iOS and Watch" /></a></td>
-<td align="center" width="33%"><a href="home-assistant/README.md"><img src="docs/brand/nav-ha.svg" width="100%" alt="Home Assistant" /></a></td>
+<td align="center" width="33%"><a href="#home-assistant-setup"><img src="docs/brand/nav-ha.svg" width="100%" alt="Home Assistant" /></a></td>
 <td align="center" width="33%"><a href="#screenshots"><img src="docs/brand/nav-screenshots.svg" width="100%" alt="Screenshots" /></a></td>
 </tr>
 </table>
@@ -146,12 +146,20 @@ See [`ios/README.md`](ios/README.md) for layout and Docker test instructions.
 
 </details>
 
-<details>
-<summary><strong>Home Assistant Setup</strong> (<code>home-assistant/</code>)</summary>
+<p align="center"><img src="docs/brand/divider.svg" width="100%" height="6" alt="" /></p>
 
-See [`home-assistant/README.md`](home-assistant/README.md) for Long-Lived Access Token setup and optional YAML packages (broadcast script, appliance tracking, AC auto-off timers).
+## Home Assistant Setup
 
-</details>
+No YAML is required to get started — connect with your Home Assistant URL and a **Long-Lived Access Token** (Profile → Security → Long-lived access tokens) or OAuth2, and your rooms, lights, climate, covers, cameras, people, calendars, and weather appear automatically.
+
+For extra features, see the full guide in **[`home-assistant/README.md`](home-assistant/README.md)**:
+
+| Extra | What it enables | Where to find it |
+| --- | --- | --- |
+| **Helper YAML package** | TTS broadcast script, smart-plug appliance tracking, AC auto-off timers, AC sleep holds, and shared household config sync (`sensor.house_console_config`) | [`home-assistant/packages/house_console_helpers.yaml`](home-assistant/packages/house_console_helpers.yaml) |
+| **Entity Config JSON** | Solar / battery / grid energy flow, EVs, pool heater, washer/dryer, custom AQI & doorbell entities | [Sample JSON in `home-assistant/README.md`](home-assistant/README.md#4-optional-integrations-energy-ev-pool-appliances) |
+| **Household Config Sync** | Share home name & entity mapping across every tablet/phone without syncing personal tokens | [Sync instructions](home-assistant/README.md#5-auto-syncing-config-across-household-devices) |
+| **Zero-Battery Doorbell Push** | Wake a locked phone straight into live doorbell video via self-hosted `ntfy` / UnifiedPush (no Firebase keys) | [Push instructions](home-assistant/README.md#6-lock-screen-doorbell-calls-zero-battery-push-via-unifiedpush--ntfy) |
 
 <p align="center"><img src="docs/brand/divider.svg" width="100%" height="6" alt="" /></p>
 

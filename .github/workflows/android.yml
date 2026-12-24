@@ -60,8 +60,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests across app, tv, wear, and launcher
+        env:
+          GRADLE_OPTS: -Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:+UseG1GC
         run: |
-          ./gradlew --no-daemon --console=plain \
+          ./gradlew --no-daemon --no-parallel --max-workers=1 --console=plain \
+            -Dkotlin.daemon.jvmargs="-Xmx4096m -XX:+UseG1GC" \
             :app:testPhoneDebugUnitTest \
             :app:testPhoneStoreDebugUnitTest \
             :app:testKioskDebugUnitTest \
@@ -70,8 +73,11 @@ jobs:
             :launcher:testDebugUnitTest
 
       - name: Assemble debug APKs & run store-flavor lint
+        env:
+          GRADLE_OPTS: -Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:+UseG1GC
         run: |
-          ./gradlew --no-daemon --console=plain \
+          ./gradlew --no-daemon --no-parallel --max-workers=1 --console=plain \
+            -Dkotlin.daemon.jvmargs="-Xmx4096m -XX:+UseG1GC" \
             :app:assembleKioskDebug \
             :app:assemblePhoneDebug \
             :app:assemblePhoneStoreDebug \
