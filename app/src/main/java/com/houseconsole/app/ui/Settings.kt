@@ -573,13 +573,165 @@ fun SettingsPage(
                             }
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (onOpenDoorbellSettings != null) {
-                            Chip("cctv", "Camera, Sensor & Replies") { onOpenDoorbellSettings() }
+                    Spacer(Modifier.height(10.dp))
+                    run {
+                        val dCtx = androidx.compose.ui.platform.LocalContext.current
+                        var lockScreenEnabled by remember { mutableStateOf(com.houseconsole.app.doorbell.DoorbellCallPrefs.isEnabled(dCtx)) }
+                        var testCountdownSec by remember { mutableStateOf<Int?>(null) }
+                        val notifPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                            androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+                        ) { granted ->
+                            if (granted) {
+                                com.houseconsole.app.doorbell.DoorbellCallPrefs.setEnabled(dCtx, true)
+                                lockScreenEnabled = true
+                                com.houseconsole.app.doorbell.DoorbellListenerService.start(dCtx)
+                            }
                         }
-                        if (onTestDoorbellPopup != null && resolvedCam != null) {
-                            Chip("bell-ring", "Test Doorbell Call") { onTestDoorbellPopup() }
+                        LaunchedEffect(testCountdownSec) {
+                            val sec = testCountdownSec ?: return@LaunchedEffect
+                            if (sec <= 0) {
+                                testCountdownSec = null
+                            } else {
+                                kotlinx.coroutines.delay(1_000L)
+                                testCountdownSec = sec - 1
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                                Text("Show over lock screen (background)", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+                                Text("Keep a lightweight local HA listener active so doorbell rings wake this phone when locked (this device only)", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Switch(
+                                checked = lockScreenEnabled,
+                                onCheckedChange = { on ->
+                                    if (on && android.os.Build.VERSION.SDK_INT >= 33 &&
+                                        androidx.core.content.ContextCompat.checkSelfPermission(dCtx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                                    ) {
+                                        notifPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        com.houseconsole.app.doorbell.DoorbellCallPrefs.setEnabled(dCtx, on)
+                                        lockScreenEnabled = on
+                                        com.houseconsole.app.doorbell.DoorbellListenerService.sync(dCtx)
+                                    }
+                                },
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = t.accent),
+                            )
+                        }
+                        if (lockScreenEnabled && !com.houseconsole.app.doorbell.DoorbellCallNotifier.canUseFullScreenIntent(dCtx)) {
+                            Spacer(Modifier.height(8.dp))
+                            Chip("bell-alert", "Allow full-screen notifications", active = false) {
+                                com.houseconsole.app.doorbell.DoorbellCallNotifier.openFullScreenIntentSettings(dCtx)
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (onOpenDoorbellSettings != null) {
+                                Chip("cctv", "Camera, Sensor & Replies") { onOpenDoorbellSettings() }
+                            }
+                            if (onTestDoorbellPopup != null && resolvedCam != null) {
+                                Chip("bell-ring", "Test Doorbell Call") { onTestDoorbellPopup() }
+                            }
+                            if (resolvedCam != null) {
+                                val label = testCountdownSec?.let { "Lock phone… ${it}s" } ?: "Test Lock-Screen Call (5s)"
+                                Chip("cellphone-lock", label, active = testCountdownSec != null) {
+                                    if (testCountdownSec == null) {
+                                        val appCtx = dCtx.applicationContext
+                                        val camId = resolvedCam.id
+                                        val camName = resolvedCam.name
+                                        val sound = ec.doorbellRingSound
+                                        testCountdownSec = 5
+                                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                                            {
+                                                com.houseconsole.app.doorbell.DoorbellCallNotifier.showIncomingCall(
+                                                    context = appCtx,
+                                                    cameraId = camId,
+                                                    cameraName = camName,
+                                                    isTest = true,
+                                                    playSound = sound,
+                                                )
+                                            },
+                                            5_000L,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Zero-battery UnifiedPush / ntfy wake-up (no Firebase keys required)
+                        Spacer(Modifier.height(14.dp))
+                        val pushApp = dCtx.applicationContext as com.houseconsole.app.HouseApp
+                        var pushSnap by remember { mutableStateOf(com.houseconsole.app.doorbell.DoorbellPushPrefs.load(dCtx, pushApp.secrets)) }
+                        var pushCopied by remember { mutableStateOf(false) }
+                        val distributors = remember { com.houseconsole.app.doorbell.DoorbellPushClient.discoverDistributors(dCtx) }
+                        LaunchedEffect(pushSnap.enabled, pushSnap.endpointUrl) {
+                            if (pushSnap.enabled && pushSnap.endpointUrl.isBlank()) {
+                                repeat(12) {
+                                    kotlinx.coroutines.delay(500L)
+                                    val refreshed = com.houseconsole.app.doorbell.DoorbellPushPrefs.load(dCtx, pushApp.secrets)
+                                    pushSnap = refreshed
+                                    if (refreshed.endpointUrl.isNotBlank() || refreshed.lastError != null) return@LaunchedEffect
+                                }
+                            }
+                        }
+                        Text("ZERO-BATTERY PUSH (UNIFIEDPUSH / NTFY)", style = WcType.label.copy(fontSize = 10.5.sp), color = t.inkMuted)
+                        Spacer(Modifier.height(4.dp))
+                        val pushStatusText = when {
+                            pushSnap.lastError != null -> pushSnap.lastError!!
+                            pushSnap.isRegistered -> "Connected via ${pushSnap.distributorPkg} — ${pushSnap.endpointUrl.take(44)}${if (pushSnap.endpointUrl.length > 44) "…" else ""}"
+                            pushSnap.enabled -> "Waiting for endpoint from ${pushSnap.distributorPkg}…"
+                            distributors.isEmpty() -> "Install ntfy (or any UnifiedPush distributor) to wake this phone with zero idle battery drain."
+                            else -> "Detected: ${distributors.joinToString { it.label }}. Connects directly with no Firebase keys."
+                        }
+                        Text(
+                            pushStatusText,
+                            style = WcType.bodySm.copy(fontSize = 11.5.sp),
+                            color = if (pushSnap.lastError != null) Color(0xFFF2695E) else if (pushSnap.isRegistered) t.accent else t.inkMuted,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (pushSnap.enabled) {
+                                Chip("bell-off", "Disconnect Push") {
+                                    com.houseconsole.app.doorbell.DoorbellPushClient.unregister(dCtx)
+                                    pushSnap = com.houseconsole.app.doorbell.DoorbellPushPrefs.load(dCtx, pushApp.secrets)
+                                }
+                                Chip("content-copy", if (pushCopied) "Copied HA YAML" else "Copy HA Push YAML", active = pushCopied) {
+                                    val triggerId = ec.doorbellTrigger.ifBlank {
+                                        com.houseconsole.app.core.EntityResolver.doorbellTriggerCandidates(entities).firstOrNull()?.id.orEmpty()
+                                    }
+                                    val yaml = com.houseconsole.app.doorbell.UnifiedPushContract.buildHomeAssistantYaml(
+                                        endpointUrl = pushSnap.endpointUrl,
+                                        payloadSecret = pushSnap.payloadSecret,
+                                        triggerEntityId = triggerId,
+                                    )
+                                    val cm = dCtx.getSystemService(android.content.ClipboardManager::class.java)
+                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("HA Doorbell Push YAML", yaml))
+                                    pushCopied = true
+                                }
+                                Chip("key-change", "Rotate Secret") {
+                                    com.houseconsole.app.doorbell.DoorbellPushPrefs.rotatePayloadSecret(pushApp.secrets)
+                                    pushSnap = com.houseconsole.app.doorbell.DoorbellPushPrefs.load(dCtx, pushApp.secrets)
+                                    pushCopied = false
+                                }
+                            } else {
+                                distributors.forEach { dist ->
+                                    Chip("bell-ring-outline", "Connect ${dist.label}") {
+                                        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                                            androidx.core.content.ContextCompat.checkSelfPermission(dCtx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                                        ) {
+                                            notifPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                        val cam = resolvedCam
+                                        com.houseconsole.app.doorbell.DoorbellPushClient.register(
+                                            context = dCtx,
+                                            distributorPkg = dist.packageName,
+                                            cameraId = cam?.id.orEmpty(),
+                                            cameraName = cam?.name ?: "Doorbell",
+                                        )
+                                        pushSnap = com.houseconsole.app.doorbell.DoorbellPushPrefs.load(dCtx, pushApp.secrets)
+                                    }
+                                }
+                            }
                         }
                     }
                 }

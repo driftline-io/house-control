@@ -53,6 +53,8 @@ class HouseApp : Application() {
     val assistant by lazy { com.houseconsole.app.assistant.AssistantEngine(this) }
     val familyLocator by lazy { com.houseconsole.app.family.FamilyLocatorManager(this) }
     val wearSync by lazy { com.houseconsole.wear.WearSyncBridge(this) }
+    @Volatile var isUiForeground: Boolean = false
+        private set
     val audioEndpoint by lazy { com.houseconsole.app.audio.TabletAudioEndpoint(this, secrets, scope) }
     val lanPeers by lazy {
         val devId = runCatching {
@@ -84,6 +86,7 @@ class HouseApp : Application() {
             override fun onActivityCreated(a: android.app.Activity, s: android.os.Bundle?) {}
             override fun onActivityStarted(a: android.app.Activity) {
                 if (startedActivities == 0) {
+                    isUiForeground = true
                     com.houseconsole.app.core.CrashTelemetry.addBreadcrumb("lifecycle", "Foregrounded ${a::class.java.simpleName}")
                 }
                 startedActivities++
@@ -93,6 +96,7 @@ class HouseApp : Application() {
             override fun onActivityStopped(a: android.app.Activity) {
                 startedActivities = (startedActivities - 1).coerceAtLeast(0)
                 if (startedActivities == 0) {
+                    isUiForeground = false
                     com.houseconsole.app.core.CrashTelemetry.addBreadcrumb("lifecycle", "Backgrounded cleanly")
                     com.houseconsole.app.core.CrashTelemetry.markCleanBackground()
                 }
@@ -142,6 +146,7 @@ class HouseApp : Application() {
         tabletSensors.start()
         nxtpaperBridge.start()
         wearSync.start()
+        com.houseconsole.app.doorbell.DoorbellListenerService.sync(this)
         com.houseconsole.app.core.ClimateOverrideScheduler.sync(this, config.current.entities.climateOverrides)
         com.houseconsole.app.core.LocalMcpGateway.syncRuntime(this, scope)
     }

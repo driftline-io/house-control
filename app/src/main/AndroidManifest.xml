@@ -26,6 +26,10 @@
         </intent>
         <package android:name="io.homeassistant.companion.android" />
         <package android:name="com.google.android.apps.youtube.music" />
+        <package android:name="com.google.android.apps.chromecast.app" />
+        <intent>
+            <action android:name="org.unifiedpush.android.distributor.REGISTER" />
+        </intent>
     </queries>
 
     <application
@@ -93,6 +97,45 @@
             android:name=".family.FamilyTrackerService"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <!-- Dedicated lock-screen incoming doorbell video call UI -->
+        <activity
+            android:name=".doorbell.DoorbellCallActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <!-- Opt-in local-first foreground doorbell listener (zero cloud/Firebase needed) -->
+        <service
+            android:name=".doorbell.DoorbellListenerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Opt-in local Home Assistant doorbell listener: wakes the phone with a full-screen incoming video call alert when a household doorbell is pressed." />
+        </service>
+
+        <!-- Unexported notification action receiver for Hang Up / Stop Listener -->
+        <receiver
+            android:name=".doorbell.DoorbellCallActionReceiver"
+            android:exported="false" />
+
+        <!-- Exported UnifiedPush connector receiver (works with ntfy or any UnifiedPush distributor;
+             authenticates both registration token and per-device JSON secret in constant time) -->
+        <receiver
+            android:name=".doorbell.DoorbellPushReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.NEW_ENDPOINT" />
+                <action android:name="org.unifiedpush.android.connector.MESSAGE" />
+                <action android:name="org.unifiedpush.android.connector.REGISTRATION_FAILED" />
+                <action android:name="org.unifiedpush.android.connector.UNREGISTERED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Wear OS companion listener: answers watch credential sync requests -->
         <service

@@ -68,3 +68,14 @@ To share your home name and Entity Config JSON automatically across every tablet
 3. Home Assistant persists the config in `sensor.house_console_config` across restarts. Every other device signed into that Home Assistant instance automatically pulls the shared config on sign-in and live whenever you update it.
 
 > **Privacy note:** Personal credentials (HA URLs, tokens, OAuth sessions) and per-device settings (theme, wall/kiosk mode, room positioning) are **never** synced — only the shared home config.
+
+## 6. Lock-Screen Doorbell Calls (Zero-Battery Push via UnifiedPush / `ntfy`)
+
+To wake a locked phone straight into the live doorbell video call screen with **zero idle battery drain** and **no Firebase keys**:
+
+1. Install **`ntfy`** (or any UnifiedPush distributor) on your phone — self-hosted or `ntfy.sh`.
+2. In the app, open **Settings → Doorbell & Video Intercom → Zero-Battery Push (UnifiedPush / ntfy)** and tap **Connect ntfy**.
+3. Tap **Copy HA Push YAML** and paste the generated `rest_command` and `automation` into Home Assistant (it includes your unique push endpoint URL and device-local shared secret, validated in constant time on the phone).
+4. On Android 14+, tap **Allow full-screen notifications** if prompted so the call screen opens directly over your lock screen.
+
+*(If you'd rather not install a distributor app, toggle **Show over lock screen (background)** in the same card to use the built-in local foreground listener instead.)*
