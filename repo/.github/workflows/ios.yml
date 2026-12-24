@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run HouseCore tests with code coverage
         working-directory: ios/Packages/HouseCore
-        run: swift test --parallel --enable-code-coverage
+        run: swift test --enable-code-coverage
 
   ios-app-build:
     name: Build HouseConsole & HouseWidgets (iOS Simulator)
