@@ -102,6 +102,16 @@ fun lastLearned(generated: String?, zone: ZoneId = ZoneId.systemDefault()): Stri
     return if (days <= 0) "today $hhmm" else if (days == 1L) "yesterday $hhmm" else "$days days ago"
 }
 
+fun settingsCategoryTitle(categoryId: String): String = when (categoryId) {
+    "appearance" -> "Appearance"
+    "rooms" -> "Rooms & Sync"
+    "ai" -> "AI & Brain"
+    "household" -> "Household"
+    "kiosk" -> "Wall & Kiosk"
+    "all" -> "All Settings"
+    else -> "Settings"
+}
+
 /** The console's Settings view (settings-tab.js + learning-card.js), and this device's own: wall mode, sign out, build. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -155,6 +165,8 @@ fun SettingsPage(
     onCheckForUpdate: (suspend () -> com.houseconsole.app.update.Updater.CheckResult)? = null,
     onInstallUpdate: ((com.houseconsole.app.update.Updater.Offer) -> Unit)? = null,
     onBuildPairingBundle: (() -> com.houseconsole.app.ha.LanPairingManager.PairingBundle?)? = null,
+    activeCategory: String? = null,
+    onCategoryChange: ((String) -> Unit)? = null,
 ) {
     val t = LocalWc.current
     val clipboard = LocalClipboardManager.current
@@ -169,7 +181,19 @@ fun SettingsPage(
     var showLanPairingDialog by remember { mutableStateOf(false) }
     var pendingAdminPinAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var settingsQuery by remember { mutableStateOf("") }
-    var activeCategory by remember(focusAmbient) { mutableStateOf(if (focusAmbient) "kiosk" else "hub") }
+    var internalCategory by remember(focusAmbient) { mutableStateOf(if (focusAmbient) "kiosk" else "hub") }
+    val currentCategory = activeCategory ?: internalCategory
+    fun setCategory(next: String) {
+        if (onCategoryChange != null) onCategoryChange(next) else internalCategory = next
+    }
+    androidx.activity.compose.BackHandler(enabled = settingsQuery.isNotEmpty()) {
+        settingsQuery = ""
+    }
+    androidx.activity.compose.BackHandler(
+        enabled = settingsQuery.isEmpty() && onCategoryChange == null && currentCategory != "hub",
+    ) {
+        setCategory("hub")
+    }
     fun runWithAdminPinIfSet(action: () -> Unit) {
         if (kioskPrefs?.hasAdminPin() == true) pendingAdminPinAction = action else action()
     }
@@ -182,10 +206,13 @@ fun SettingsPage(
     LaunchedEffect(Unit) { while (true) { runCatching { ((local("wall-console/usage.json") as? JsonObject)?.get("generated") as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content }.getOrNull()?.takeIf { it.isNotBlank() }?.let { generated = it }; delay(10 * 60_000) } }
     LaunchedEffect(focusAmbient, kioskPrefs != null, positioning != null) {
         if (focusAmbient && kioskPrefs != null) {
-            activeCategory = "kiosk"
+            setCategory("kiosk")
             listState.animateScrollToItem(if (positioning != null) 2 else 1)
             onAmbientFocusHandled()
         }
+    }
+    LaunchedEffect(currentCategory) {
+        if (!focusAmbient) listState.scrollToItem(0)
     }
     val qTokens = remember(settingsQuery) {
         settingsQuery.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -195,7 +222,7 @@ fun SettingsPage(
             val hay = "$cat $keywords".lowercase()
             return qTokens.all { it in hay }
         }
-        return activeCategory == "all" || activeCategory == cat
+        return currentCategory == "all" || currentCategory == cat
     }
     @Composable fun Chip(icon: String, label: String, active: Boolean = false, onClick: () -> Unit) {
         val fg = if (active) t.onAccent else t.ink
@@ -237,14 +264,27 @@ fun SettingsPage(
                     } else null,
                 )
                 if (qTokens.isEmpty()) {
-                    if (activeCategory != "hub") {
+                    if (currentCategory != "hub") {
                         Spacer(Modifier.height(10.dp))
                         Row(
                             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Row(
+                                Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(t.accent.copy(alpha = 0.14f))
+                                    .border(1.dp, t.accent.copy(alpha = 0.5f), RoundedCornerShape(50))
+                                    .clickable { setCategory("hub") }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                MdiIcon("arrow-left", t.accent, Modifier.size(14.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Settings", style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = t.accent, maxLines = 1, softWrap = false)
+                            }
                             listOf(
-                                Triple("hub", "Categories", "view-grid-outline"),
                                 Triple("appearance", "Appearance", "palette"),
                                 Triple("rooms", "Rooms & Sync", "home-edit-outline"),
                                 Triple("ai", "AI & Brain", "brain"),
@@ -252,13 +292,13 @@ fun SettingsPage(
                                 Triple("kiosk", "Wall & Kiosk", "tablet-dashboard"),
                                 Triple("all", "Show All", "format-list-bulleted"),
                             ).forEach { (id, lbl, icon) ->
-                                val sel = activeCategory == id
+                                val sel = currentCategory == id
                                 Row(
                                     Modifier
                                         .clip(RoundedCornerShape(50))
                                         .background(if (sel) t.accent else t.sunken)
                                         .border(1.dp, if (sel) t.accent else t.border, RoundedCornerShape(50))
-                                        .clickable { activeCategory = id }
+                                        .clickable { setCategory(id) }
                                         .padding(horizontal = 11.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -269,7 +309,7 @@ fun SettingsPage(
                             }
                         }
                     }
-                    if (activeCategory == "hub") {
+                    if (currentCategory == "hub") {
                         Spacer(Modifier.height(12.dp))
                         val catDefs = listOf(
                             Triple("appearance", "Appearance & Layout", "Theme, Living Modes, Overview & Menu customization"),
@@ -293,7 +333,7 @@ fun SettingsPage(
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(t.sunken)
                                     .border(1.dp, t.border, RoundedCornerShape(14.dp))
-                                    .clickable { activeCategory = catId }
+                                    .clickable { setCategory(catId) }
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {

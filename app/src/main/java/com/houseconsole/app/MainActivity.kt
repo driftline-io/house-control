@@ -91,6 +91,8 @@ class MainActivity : ComponentActivity() {
     @Volatile private var ambientEnteredAtMs: Long = 0L
     /** The console's Settings view shown (from the cog), and its settings on this device */
     private val settingsOpen = mutableStateOf(false)
+    /** Active sub-category inside Settings ("hub" = top-level category picker). */
+    private val settingsCategory = mutableStateOf("hub")
     /** Scrolls Settings directly to Ambient & Screen Saver when opened from Android's Screen Saver gear. */
     private val focusAmbientSettings = mutableStateOf(false)
     /** Re-openable Setup Wizard (from Settings -> Connection & 3D Setup) */
@@ -2243,12 +2245,20 @@ class MainActivity : ComponentActivity() {
                 navStack.add(cur)
                 if (navStack.size > 30) navStack.removeAt(0)
             }
+            if (newSettings != settingsOpen.value) {
+                settingsCategory.value = "hub"
+            }
             tab = newTab
             openArea = newArea
             settingsOpen.value = newSettings
         }
         fun navigateBack() {
             userNavigated()
+            if (settingsOpen.value && settingsCategory.value != "hub") {
+                settingsCategory.value = "hub"
+                return
+            }
+            settingsCategory.value = "hub"
             if (navStack.isNotEmpty()) {
                 val prev = navStack.removeAt(navStack.lastIndex)
                 tab = if (prev.tab in allowedTabSet) prev.tab else homeTab
@@ -2596,14 +2606,14 @@ class MainActivity : ComponentActivity() {
                             com.houseconsole.app.ui.MdiIcon("arrow-left", androidx.compose.ui.graphics.Color.White, Modifier.size(if (isSen) 22.dp else 18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                "Home",
+                                if (settingsOpen.value && settingsCategory.value != "hub") "Settings" else "Home",
                                 style = com.houseconsole.app.ui.WcType.body.copy(fontSize = if (isSen) 18.sp else 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
                                 color = androidx.compose.ui.graphics.Color.White,
                             )
                         }
                         Spacer(Modifier.width(14.dp))
                         Text(
-                            if (settingsOpen.value) "Settings" else summaries.firstOrNull { it.area.id == openArea }?.area?.name ?: "Room",
+                            if (settingsOpen.value) com.houseconsole.app.ui.settingsCategoryTitle(settingsCategory.value) else summaries.firstOrNull { it.area.id == openArea }?.area?.name ?: "Room",
                             style = com.houseconsole.app.ui.WcType.headlineSm.copy(fontSize = if (isSen) 22.sp else 19.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
                             color = t.ink,
                             maxLines = 1,
@@ -2615,7 +2625,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                 com.houseconsole.app.ui.TopBar(
                     when {
-                        settingsOpen.value -> "Settings"
+                        settingsOpen.value -> com.houseconsole.app.ui.settingsCategoryTitle(settingsCategory.value)
                         openArea != null -> summaries.firstOrNull { it.area.id == openArea }?.area?.name ?: tab.label
                         tab == com.houseconsole.app.ui.Tab.Overview -> homeName
                         else -> tab.label
@@ -2768,6 +2778,8 @@ class MainActivity : ComponentActivity() {
                                 )
                             } else null
                         }) else null,
+                        activeCategory = settingsCategory.value,
+                        onCategoryChange = { settingsCategory.value = it },
                     )
                 } else if (areaShown != null) {
                     summaries.firstOrNull { it.area.id == areaShown }?.let { sm ->
