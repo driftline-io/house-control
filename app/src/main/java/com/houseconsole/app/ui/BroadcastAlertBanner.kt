@@ -1,6 +1,7 @@
 package com.houseconsole.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -8,6 +9,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -30,6 +33,7 @@ import com.houseconsole.app.core.BroadcastAlert
 
 /**
  * #5 Dismissible top banner for local parcel, appliance, security, and general house broadcasts.
+ * Honors [Motion.EaseSheet], [LocalReducedMotion], and swipe-up-to-dismiss.
  */
 @Composable
 fun BroadcastAlertBanner(
@@ -38,17 +42,26 @@ fun BroadcastAlertBanner(
     modifier: Modifier = Modifier,
 ) {
     val t = LocalWc.current
+    val reduced = LocalReducedMotion.current
     AnimatedVisibility(
         visible = alert != null,
-        enter = slideInVertically { -it } + fadeIn(),
-        exit = slideOutVertically { -it } + fadeOut(),
+        enter = if (reduced) {
+            fadeIn(tween(Motion.MICRO_MS))
+        } else {
+            slideInVertically(tween(Motion.BASE_MS, easing = Motion.EaseSheet)) { -it } + fadeIn(tween(Motion.FAST_MS))
+        },
+        exit = if (reduced) {
+            fadeOut(tween(Motion.MICRO_MS))
+        } else {
+            slideOutVertically(tween(Motion.LEAVE_MS, easing = Motion.EaseIn)) { -it } + fadeOut(tween(Motion.MICRO_MS))
+        },
         modifier = modifier,
     ) {
         if (alert != null) {
             val accent = when (alert.category.lowercase()) {
-                BroadcastAlert.CATEGORY_SECURITY -> Color(0xFFEF4444)
-                BroadcastAlert.CATEGORY_PARCEL -> Color(0xFFF59E0B)
-                BroadcastAlert.CATEGORY_APPLIANCE -> Color(0xFF3B82F6)
+                BroadcastAlert.CATEGORY_SECURITY -> t.alert
+                BroadcastAlert.CATEGORY_PARCEL -> t.solar
+                BroadcastAlert.CATEGORY_APPLIANCE -> t.cool
                 else -> t.accent
             }
             Row(
@@ -58,6 +71,11 @@ fun BroadcastAlertBanner(
                     .clip(RoundedCornerShape(16.dp))
                     .background(t.surface)
                     .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                    .pointerInput(alert.id) {
+                        detectVerticalDragGestures { _, dragAmount ->
+                            if (dragAmount < -18f) onDismiss(alert.id)
+                        }
+                    }
                     .clickable { onDismiss(alert.id) }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,

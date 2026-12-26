@@ -59,79 +59,33 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Check module reachability (no dark code)
+        run: python3 tools/check_module_reachability.py
+
       - name: Run unit tests across app, tv, wear, and launcher
-        env:
-          GRADLE_OPTS: -Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:+UseG1GC
-        run: |
-          run_gradle_with_429_retry() {
-            local max_attempts=3
-            local attempt=1
-            local log_file
-            log_file=$(mktemp)
-            while true; do
-              set +e
-              "$@" 2>&1 | tee "$log_file"
-              local rc=${PIPESTATUS[0]}
-              set -e
-              if [ "$rc" -eq 0 ]; then
-                rm -f "$log_file"
-                return 0
-              fi
-              if [ "$attempt" -lt "$max_attempts" ] && grep -qE "status code 429|Too Many Requests" "$log_file"; then
-                local wait_s=$((attempt * 20))
-                echo "::warning::Gradle hit HTTP 429 on attempt ${attempt}/${max_attempts}; retrying in ${wait_s}s..."
-                sleep "$wait_s"
-                attempt=$((attempt + 1))
-                continue
-              fi
-              rm -f "$log_file"
-              return "$rc"
-            done
-          }
-          run_gradle_with_429_retry ./gradlew --no-daemon --no-parallel --max-workers=1 --console=plain \
-            -Dkotlin.daemon.jvmargs="-Xmx4096m -XX:+UseG1GC" \
-            :app:testPhoneDebugUnitTest \
-            :app:testPhoneStoreDebugUnitTest \
-            :app:testKioskDebugUnitTest \
-            :tv:testDebugUnitTest \
-            :wear:testDebugUnitTest \
+        uses: ./.github/actions/gradle-retry
+        with:
+          args: >-
+            --no-daemon --no-parallel --max-workers=1 --console=plain
+            -Dkotlin.daemon.jvmargs="-Xmx4096m -XX:+UseG1GC"
+            :app:testPhoneDebugUnitTest
+            :app:testPhoneStoreDebugUnitTest
+            :app:testKioskDebugUnitTest
+            :tv:testDebugUnitTest
+            :wear:testDebugUnitTest
             :launcher:testDebugUnitTest
+            :app:koverVerifyPhoneDebug
 
       - name: Assemble debug APKs & run store-flavor lint
-        env:
-          GRADLE_OPTS: -Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:+UseG1GC
-        run: |
-          run_gradle_with_429_retry() {
-            local max_attempts=3
-            local attempt=1
-            local log_file
-            log_file=$(mktemp)
-            while true; do
-              set +e
-              "$@" 2>&1 | tee "$log_file"
-              local rc=${PIPESTATUS[0]}
-              set -e
-              if [ "$rc" -eq 0 ]; then
-                rm -f "$log_file"
-                return 0
-              fi
-              if [ "$attempt" -lt "$max_attempts" ] && grep -qE "status code 429|Too Many Requests" "$log_file"; then
-                local wait_s=$((attempt * 20))
-                echo "::warning::Gradle hit HTTP 429 on attempt ${attempt}/${max_attempts}; retrying in ${wait_s}s..."
-                sleep "$wait_s"
-                attempt=$((attempt + 1))
-                continue
-              fi
-              rm -f "$log_file"
-              return "$rc"
-            done
-          }
-          run_gradle_with_429_retry ./gradlew --no-daemon --no-parallel --max-workers=1 --console=plain \
-            -Dkotlin.daemon.jvmargs="-Xmx4096m -XX:+UseG1GC" \
-            :app:assembleKioskDebug \
-            :app:assemblePhoneDebug \
-            :app:assemblePhoneStoreDebug \
-            :app:lintPhoneStoreDebug \
-            :tv:assembleDebug \
-            :wear:assembleDebug \
+        uses: ./.github/actions/gradle-retry
+        with:
+          args: >-
+            --no-daemon --no-parallel --max-workers=1 --console=plain
+            -Dkotlin.daemon.jvmargs="-Xmx4096m -XX:+UseG1GC"
+            :app:assembleKioskDebug
+            :app:assemblePhoneDebug
+            :app:assemblePhoneStoreDebug
+            :app:lintPhoneStoreDebug
+            :tv:assembleDebug
+            :wear:assembleDebug
             :launcher:assembleDebug

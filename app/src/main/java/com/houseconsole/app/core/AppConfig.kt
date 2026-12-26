@@ -746,6 +746,12 @@ data class EntityConfig(
     val autoHideEmptyModules: Boolean = false,
     /** Paddock #5 Preferred UI locale code ("en", "fr", "es", "de", "it", "pl", "ru", "zh", "ja"). */
     val uiLocale: String = "en",
+    /** aura-domu #1 Color-coded waste / bin collection sensors. */
+    val wasteBins: List<WasteBin> = emptyList(),
+    /** aura-domu #2 Low-battery sensor watch alert threshold (%). */
+    val lowBatteryThresholdPct: Int = 25,
+    /** ha-security-panel #1–#6 Readiness exclusions, shutter toggle & Alarmo config. */
+    val securityPanel: SecurityPanelConfig = SecurityPanelConfig(),
 ) {
     /** Returns all configured EVs (falling back to legacy single-EV fields if `evs` is empty). */
     fun resolvedEvs(): List<EvConfig> {

@@ -48,7 +48,8 @@ object RemoteAdminRouter {
 
     fun isAuthorized(authHeader: String?, config: RemoteAdminConfig): Boolean {
         val required = config.apiToken.trim()
-        if (required.isEmpty()) return true
+        // Fail closed: mutating/status API routes require a configured non-empty bearer token.
+        if (required.isEmpty()) return false
         val provided = authHeader?.trim().orEmpty()
             .removePrefix("Bearer ")
             .removePrefix("bearer ")
@@ -56,6 +57,13 @@ object RemoteAdminRouter {
         if (provided.isEmpty()) return false
         return MessageDigest.isEqual(provided.toByteArray(Charsets.UTF_8), required.toByteArray(Charsets.UTF_8))
     }
+
+    fun escapeHtml(raw: String): String = raw
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+        .replace("'", "&#39;")
 
     fun handle(
         method: String,
@@ -73,6 +81,10 @@ object RemoteAdminRouter {
         if (method == "GET" && (cleanPath == "/" || cleanPath == "/index.html")) {
             return RemoteAdminResponse(200, "text/html; charset=utf-8", renderSetupHtml(deviceName, batteryPct, config.fleetGroup))
         }
+        // Fail closed for ALL /api/* routes (including /api/status)
+        if (!isAuthorized(authHeader, config)) {
+            return RemoteAdminResponse(401, "application/json", """{"error":"unauthorized"}""")
+        }
         if (method == "GET" && cleanPath == "/api/status") {
             val payload = buildJsonObject {
                 put("device", deviceName)
@@ -82,9 +94,6 @@ object RemoteAdminRouter {
                 put("theme", currentFleet.theme)
             }.toString()
             return RemoteAdminResponse(200, "application/json", payload)
-        }
-        if (!isAuthorized(authHeader, config)) {
-            return RemoteAdminResponse(401, "application/json", """{"error":"unauthorized"}""")
         }
         return when {
             method == "POST" && cleanPath == "/api/wake" && config.allowWakeCommand -> {
@@ -99,7 +108,11 @@ object RemoteAdminRouter {
             method == "POST" && cleanPath == "/api/navigate" && config.allowNavigateCommand -> {
                 val target = body.trim().take(40).ifBlank { "overview" }
                 onAction("navigate", target)
-                RemoteAdminResponse(200, "application/json", """{"ok":true,"navigate":"$target"}""")
+                val payload = buildJsonObject {
+                    put("ok", true)
+                    put("navigate", target)
+                }.toString()
+                RemoteAdminResponse(200, "application/json", payload)
             }
             method == "POST" && cleanPath == "/api/fleet/profile" -> {
                 val parsed = runCatching { json.decodeFromString<FleetProfile>(body) }.getOrNull()
@@ -113,8 +126,8 @@ object RemoteAdminRouter {
     }
 
     fun renderSetupHtml(deviceName: String, batteryPct: Int, fleetGroup: String): String {
-        val safeName = deviceName.replace("<", "&lt;").replace(">", "&gt;")
-        val safeGroup = fleetGroup.replace("<", "&lt;").replace(">", "&gt;")
+        val safeName = escapeHtml(deviceName)
+        val safeGroup = escapeHtml(fleetGroup)
         return """
             <!doctype html>
             <html><head><meta charset="utf-8"><title>$safeName — House Control Admin</title>
@@ -123,9 +136,11 @@ object RemoteAdminRouter {
             button{background:#3b82f6;color:#fff;border:0;border-radius:10px;padding:10px 14px;cursor:pointer;margin-right:8px}</style></head>
             <body><h2>$safeName</h2>
             <div class="card"><strong>Fleet:</strong> $safeGroup &nbsp;|&nbsp; <strong>Battery:</strong> $batteryPct%</div>
-            <div class="card"><button onclick="fetch('/api/wake',{method:'POST'})">Wake Screen</button>
-            <button onclick="fetch('/api/dim',{method:'POST',body:'15'})">Dim 15%</button>
-            <button onclick="fetch('/api/navigate',{method:'POST',body:'overview'})">Go Home</button></div>
+            <div class="card"><input id="tok" type="password" placeholder="API token" style="padding:8px;border-radius:8px;border:1px solid #24324d;background:#0b1220;color:#fff;margin-right:8px"/>
+            <button onclick="send('/api/wake')">Wake Screen</button>
+            <button onclick="send('/api/dim','15')">Dim 15%</button>
+            <button onclick="send('/api/navigate','overview')">Go Home</button></div>
+            <script>function send(u,b){const t=document.getElementById('tok').value;fetch(u,{method:'POST',headers:{'Authorization':'Bearer '+t},body:b||''});}</script>
             </body></html>
         """.trimIndent()
     }

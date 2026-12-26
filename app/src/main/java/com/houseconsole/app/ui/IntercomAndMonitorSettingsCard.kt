@@ -99,14 +99,16 @@ fun IntercomAndMonitorSettingsCard(
         }
     }
 
+    var showAdvanced by remember { mutableStateOf(false) }
+
     WcCard(padding = 20.dp) {
         Text("INTERCOM, SOUND MONITOR & PRIVACY", style = WcType.label.copy(fontSize = 13.sp), color = t.inkMuted)
         Spacer(Modifier.height(10.dp))
 
-        // #1 Baby / Sound Monitor
+        // #1 Baby / Sound Monitor — plain-English trust copy (#7.4)
         ToggleRow(
-            title = "On-Device Sound Monitor",
-            subtitle = "Detects baby cries, barking, or smoke alarms locally in RAM (never uploaded)",
+            title = "Home Sound Monitor",
+            subtitle = "Audio stays in your home — never recorded or uploaded",
             checked = sm.enabled,
             onCheckedChange = { onUpdate(entityConfig.copy(soundMonitor = sm.copy(enabled = it))) },
         )
@@ -125,7 +127,7 @@ fun IntercomAndMonitorSettingsCard(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text("Sensitivity: ${sm.sensitivity}%", style = WcType.bodySm.copy(fontSize = 12.sp), color = t.inkMuted)
+            Text("Sensitivity: ${sm.sensitivity}%", style = WcType.bodySm.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"), color = t.inkMuted)
             Slider(
                 value = sm.sensitivity.toFloat(),
                 onValueChange = { onUpdate(entityConfig.copy(soundMonitor = sm.copy(sensitivity = it.toInt().coerceIn(0, 100)))) },
@@ -149,24 +151,39 @@ fun IntercomAndMonitorSettingsCard(
 
         Spacer(Modifier.height(14.dp))
 
-        // #2 Scheduled Quiet Hours
+        // #2 Scheduled Quiet Hours + #7.3 1-tap "Quiet for 2 hours" / Naptime preset
         ToggleRow(
             title = "Quiet Hours (${QuietHoursPolicy.formatWindow(qh)})",
-            subtitle = "Silence intercom chimes & doorbell rings overnight while keeping visual alerts",
+            subtitle = "Silence chimes & ringtones while keeping gentle on-screen alerts",
             checked = qh.enabled,
             onCheckedChange = { onUpdate(entityConfig.copy(quietHours = qh.copy(enabled = it))) },
         )
-        if (qh.enabled) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill("Quiet for 2 hours", false) {
+                val now = java.time.LocalTime.now()
+                onUpdate(
+                    entityConfig.copy(
+                        quietHours = qh.copy(
+                            enabled = true,
+                            startHour = now.hour,
+                            startMinute = now.minute,
+                            endHour = (now.hour + 2) % 24,
+                            endMinute = now.minute,
+                        ),
+                    ),
+                )
+            }
+            if (qh.enabled) {
                 Pill("Start ${"%02d:00".format(qh.startHour)}", false) {
-                    val next = (qh.startHour + 1) % 24
-                    onUpdate(entityConfig.copy(quietHours = qh.copy(startHour = next)))
+                    onUpdate(entityConfig.copy(quietHours = qh.copy(startHour = (qh.startHour + 1) % 24)))
                 }
                 Pill("End ${"%02d:00".format(qh.endHour)}", false) {
-                    val next = (qh.endHour + 1) % 24
-                    onUpdate(entityConfig.copy(quietHours = qh.copy(endHour = next)))
+                    onUpdate(entityConfig.copy(quietHours = qh.copy(endHour = (qh.endHour + 1) % 24)))
                 }
             }
+        }
+        if (qh.enabled) {
             ToggleRow(
                 title = "Mute intercom chime",
                 subtitle = "Show banner silently during quiet hours",
@@ -183,85 +200,103 @@ fun IntercomAndMonitorSettingsCard(
 
         Spacer(Modifier.height(14.dp))
 
-        // #4 Doorbell 1-Tap Opener
-        Text("Doorbell 1-Tap Door / Gate Opener", style = WcType.body.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium), color = t.ink)
-        Spacer(Modifier.height(6.dp))
-        OutlinedTextField(
-            value = openerDraft,
-            onValueChange = {
-                openerDraft = it
-                onUpdate(entityConfig.copy(doorbellOpenerEntity = it.trim()))
-            },
-            label = { Text("Entity ID (lock.*, cover.*, or switch.*)", style = WcType.bodySm) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(6.dp))
-        OutlinedTextField(
-            value = openerLabelDraft,
-            onValueChange = {
-                openerLabelDraft = it
-                onUpdate(entityConfig.copy(doorbellOpenerLabel = it.trim().ifBlank { "Open Door" }))
-            },
-            label = { Text("Button label", style = WcType.bodySm) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Spacer(Modifier.height(14.dp))
-
-        // #6 Local HA Whisper STT Voice Message Transcription
+        // #8 Plain-language call privacy summary (#7.4)
         ToggleRow(
-            title = "Voice Note Transcription (HA Whisper)",
-            subtitle = "Transcribe incoming voice messages via Home Assistant STT",
-            checked = stt.enabled,
-            onCheckedChange = { onUpdate(entityConfig.copy(voiceTranscripts = stt.copy(enabled = it))) },
-        )
-        if (stt.enabled) {
-            OutlinedTextField(
-                value = sttEntityDraft,
-                onValueChange = {
-                    sttEntityDraft = it
-                    onUpdate(entityConfig.copy(voiceTranscripts = stt.copy(sttEntityId = it.trim())))
-                },
-                label = { Text("STT entity (e.g. stt.faster_whisper)", style = WcType.bodySm) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            ToggleRow(
-                title = "Home Assistant only (no cloud fallback)",
-                subtitle = "Prevents audio from leaving your local network",
-                checked = stt.haOnly,
-                onCheckedChange = { onUpdate(entityConfig.copy(voiceTranscripts = stt.copy(haOnly = it))) },
-            )
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        // #8 Local-Only STUN/TURN Call Privacy
-        ToggleRow(
-            title = "Local-Only Calls (No Public STUN)",
-            subtitle = RtcPrivacyPolicy.privacySummary(rtc),
+            title = "Keep Calls Inside Your Home",
+            subtitle = if (rtc.localOnly) "Calls stay on your home Wi-Fi — no outside servers used" else RtcPrivacyPolicy.privacySummary(rtc),
             checked = rtc.localOnly,
             onCheckedChange = { onUpdate(entityConfig.copy(rtcPrivacy = rtc.copy(localOnly = it))) },
         )
-        if (!rtc.localOnly) {
+
+        Spacer(Modifier.height(10.dp))
+        // #7.2 Collapsible Advanced setup hides developer entity IDs & protocol strings
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(t.sunken)
+                .clickable { showAdvanced = !showAdvanced }
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MdiIcon(if (showAdvanced) "chevron-up" else "tune-variant", t.inkMuted, Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (showAdvanced) "Hide advanced setup" else "Advanced setup (door opener, transcription, relay)",
+                style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                color = t.inkMuted,
+            )
+        }
+
+        if (showAdvanced) {
+            Spacer(Modifier.height(12.dp))
+            Text("Doorbell 1-Tap Door / Gate Opener", style = WcType.body.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium), color = t.ink)
+            Spacer(Modifier.height(6.dp))
             OutlinedTextField(
-                value = turnDraft,
+                value = openerDraft,
                 onValueChange = {
-                    turnDraft = it
-                    onUpdate(entityConfig.copy(rtcPrivacy = rtc.copy(customTurnUrl = it.trim())))
+                    openerDraft = it
+                    onUpdate(entityConfig.copy(doorbellOpenerEntity = it.trim()))
                 },
-                label = { Text("Custom TURN URL (optional, turn:host:3478)", style = WcType.bodySm) },
+                label = { Text("Door or gate entity", style = WcType.bodySm) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            ToggleRow(
-                title = "Allow public STUN fallback",
-                subtitle = "Contacts Cloudflare STUN only when no custom TURN server is set",
-                checked = rtc.allowPublicStun,
-                onCheckedChange = { onUpdate(entityConfig.copy(rtcPrivacy = rtc.copy(allowPublicStun = it))) },
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = openerLabelDraft,
+                onValueChange = {
+                    openerLabelDraft = it
+                    onUpdate(entityConfig.copy(doorbellOpenerLabel = it.trim().ifBlank { "Open Door" }))
+                },
+                label = { Text("Button label", style = WcType.bodySm) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
             )
+            Spacer(Modifier.height(12.dp))
+            ToggleRow(
+                title = "Voice Note Transcription",
+                subtitle = "Transcribe incoming voice notes using Home Assistant speech-to-text",
+                checked = stt.enabled,
+                onCheckedChange = { onUpdate(entityConfig.copy(voiceTranscripts = stt.copy(enabled = it))) },
+            )
+            if (stt.enabled) {
+                OutlinedTextField(
+                    value = sttEntityDraft,
+                    onValueChange = {
+                        sttEntityDraft = it
+                        onUpdate(entityConfig.copy(voiceTranscripts = stt.copy(sttEntityId = it.trim())))
+                    },
+                    label = { Text("Speech-to-text entity", style = WcType.bodySm) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                ToggleRow(
+                    title = "Home Assistant only (local)",
+                    subtitle = "Prevents audio from leaving your home network",
+                    checked = stt.haOnly,
+                    onCheckedChange = { onUpdate(entityConfig.copy(voiceTranscripts = stt.copy(haOnly = it))) },
+                )
+            }
+            if (!rtc.localOnly) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = turnDraft,
+                    onValueChange = {
+                        turnDraft = it
+                        onUpdate(entityConfig.copy(rtcPrivacy = rtc.copy(customTurnUrl = it.trim())))
+                    },
+                    label = { Text("Custom relay server (turn:host:3478)", style = WcType.bodySm) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                ToggleRow(
+                    title = "Allow public STUN fallback",
+                    subtitle = "Only used when no custom relay server is configured",
+                    checked = rtc.allowPublicStun,
+                    onCheckedChange = { onUpdate(entityConfig.copy(rtcPrivacy = rtc.copy(allowPublicStun = it))) },
+                )
+            }
         }
     }
 }

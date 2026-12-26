@@ -1,6 +1,10 @@
 package com.houseconsole.app.audio
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -228,6 +232,18 @@ class LocalSoundMonitor(private val scope: CoroutineScope) {
     private var listenJob: Job? = null
     private var sleepJob: Job? = null
     private var lastAlertByKind = mutableMapOf<SoundEventKind, Long>()
+
+    /** Runtime-permission-checked entrypoint so background microphone capture never runs silently or crashes. */
+    fun startWithPermissionCheck(context: Context, config: SoundMonitorConfig): Boolean {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            stop()
+            return false
+        }
+        start(config)
+        return _running.value
+    }
 
     @SuppressLint("MissingPermission")
     fun start(config: SoundMonitorConfig) {

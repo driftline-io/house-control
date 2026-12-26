@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.18.0] - 2026-12-27
+
+### Added
+- **Security Readiness, Bin Collection & Low-Battery Watch**: "Is Everything Closed?" readiness report with open durations, detector grouping, Alarmo check, exclusions, shutter toggle, 24h/7d timeline filter, color-coded bin countdowns, and low-battery sensor scanning.
+- **Home Today, Actionable Alerts, Energy Insights & Presence Routines**: Unified **Home Today** surface with **Actionable Alert Center** (Quiet-Hours-aware), **Energy & Mystery Load** room breakdown, **Presence Routine** prompts, **Glance Priority**, in-app **Auto-Discovery**, and live **Runtime Capabilities** diagnostics.
+- **Architecture, CI & Test Harness**: Extracted `ConsoleNavController`, `SettingsCategoryCatalog`, and `AmbientLayoutCalculator`; added `FakeHaHarnessTest`, Kover `minBound(15)` CI gate, `check_module_reachability.py` (`15/15` wired), reusable HTTP 429 retry action, expanded `shared-contracts/` fixtures, and Linux `swift:6.0` CI for `HouseCore`.
+
+### Changed
+- **Settings IA, Plain-Language UX & Motion Pass**: Split **Doorbell & Intercom** out of **Rooms & Sync**, added **Quiet for 2 hours** preset and collapsible **Advanced setup**, migrated new cards to `WcTokens`, `Motion.EaseSheet`/`SpringColor`/`SpringSettle`, `LocalReducedMotion`, swipe-to-dismiss, `tnum`, and replaced deprecated `LocalClipboardManager` calls.
+
+### Security
+- Fail-closed Remote Admin auth (`/api/*` incl. `/api/status`), safe JSON/HTML escaping, keyguard unlock required on every doorbell opener relay, runtime `RECORD_AUDIO` gate, canonical path-traversal guard + TTL purge for visitor snapshots, and strict LAN host validation for WebRTC `localOnly` mode.
+
+---
+
 ## [0.17.0] - 2026-12-26
 
 ### Added

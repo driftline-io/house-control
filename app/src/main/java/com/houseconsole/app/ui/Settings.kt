@@ -36,8 +36,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -102,15 +102,7 @@ fun lastLearned(generated: String?, zone: ZoneId = ZoneId.systemDefault()): Stri
     return if (days <= 0) "today $hhmm" else if (days == 1L) "yesterday $hhmm" else "$days days ago"
 }
 
-fun settingsCategoryTitle(categoryId: String): String = when (categoryId) {
-    "appearance" -> "Appearance"
-    "rooms" -> "Rooms & Sync"
-    "ai" -> "AI & Brain"
-    "household" -> "Household"
-    "kiosk" -> "Wall & Kiosk"
-    "all" -> "All Settings"
-    else -> "Settings"
-}
+fun settingsCategoryTitle(categoryId: String): String = SettingsCategoryCatalog.titleFor(categoryId)
 
 /** The console's Settings view (settings-tab.js + learning-card.js), and this device's own: wall mode, sign out, build. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -169,7 +161,11 @@ fun SettingsPage(
     onCategoryChange: ((String) -> Unit)? = null,
 ) {
     val t = LocalWc.current
-    val clipboard = LocalClipboardManager.current
+    val settingsCtx = androidx.compose.ui.platform.LocalContext.current
+    fun copyText(text: String) {
+        val cm = settingsCtx.getSystemService(ClipboardManager::class.java)
+        cm?.setPrimaryClip(ClipData.newPlainText("House Control", text))
+    }
     val scope = rememberCoroutineScope()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val isTabletDisplay = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600
@@ -256,7 +252,7 @@ fun SettingsPage(
                 OutlinedTextField(
                     value = settingsQuery,
                     onValueChange = { settingsQuery = it },
-                    placeholder = { Text("Search settings (theme, 3D, Wi-Fi, entities, PIN, watch…)", style = WcType.bodySm) },
+                    placeholder = { Text("Search settings (theme, Wi-Fi, entities, PIN, watch…)", style = WcType.bodySm) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     trailingIcon = if (settingsQuery.isNotEmpty()) {
@@ -284,14 +280,7 @@ fun SettingsPage(
                                 Spacer(Modifier.width(5.dp))
                                 Text("Settings", style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = t.accent, maxLines = 1, softWrap = false)
                             }
-                            listOf(
-                                Triple("appearance", "Appearance", "palette"),
-                                Triple("rooms", "Rooms & Sync", "home-edit-outline"),
-                                Triple("ai", "AI & Brain", "brain"),
-                                Triple("household", "Household", "account-group"),
-                                Triple("kiosk", "Wall & Kiosk", "tablet-dashboard"),
-                                Triple("all", "Show All", "format-list-bulleted"),
-                            ).forEach { (id, lbl, icon) ->
+                            SettingsCategoryCatalog.chipItems.forEach { (id, lbl, icon) ->
                                 val sel = currentCategory == id
                                 Row(
                                     Modifier
@@ -311,40 +300,34 @@ fun SettingsPage(
                     }
                     if (currentCategory == "hub") {
                         Spacer(Modifier.height(12.dp))
+                        val readyCount = appConfig.entities.upkeepTasks.count {
+                            com.houseconsole.app.core.MaintenanceLogPolicy.statusAt(it) == com.houseconsole.app.core.MaintenanceStatus.OVERDUE
+                        }
                         val catDefs = listOf(
+                            Triple("today", "Home Today & Readiness", if (readyCount > 0) "$readyCount overdue task${if (readyCount == 1) "" else "s"} · Security, bins & batteries" else "Security readiness, bin collection, batteries & visits"),
                             Triple("appearance", "Appearance & Layout", "Theme, Living Modes, Overview & Menu customization"),
-                            Triple("rooms", "Rooms, Entities & Network", "Connection, Entities, Doorbell, Wi-Fi SSID & OTA, HA Sync"),
+                            Triple("intercom", "Doorbell, Intercom & Quiet Hours", "Doorbell calls, Sound Monitor, Quiet Hours & privacy"),
+                            Triple("rooms", "Rooms, Entities & Network", "Connection, Entities, Wi-Fi SSID & OTA, HA Sync"),
                             Triple("ai", "Assistant & Intelligence", "House Brain, Choreography, Gemma AI, Learning & Activity Log"),
                             Triple("household", "Household, Kids & Access", "User Permissions, Guest Mode, Watch Companion, Updates & Sign Out"),
                             Triple("kiosk", "Wall Tablet & Kiosk", "Room Positioning, Ambient Photo Clock & Kiosk Admin PIN"),
                         )
                         val catIcons = mapOf(
+                            "today" to "check-circle-outline",
                             "appearance" to "palette",
+                            "intercom" to "doorbell-video",
                             "rooms" to "home-edit-outline",
                             "ai" to "brain",
                             "household" to "account-group",
                             "kiosk" to "tablet-dashboard",
                         )
                         catDefs.forEach { (catId, title, sub) ->
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(t.sunken)
-                                    .border(1.dp, t.border, RoundedCornerShape(14.dp))
-                                    .clickable { setCategory(catId) }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                MdiIcon(catIcons[catId] ?: "cog", t.accent, Modifier.size(20.dp))
-                                Spacer(Modifier.width(12.dp))
-                                androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
-                                    Text(title, style = WcType.body.copy(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold), color = t.ink)
-                                    Text(sub, style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                }
-                                MdiIcon("chevron-right", t.inkDim, Modifier.size(18.dp))
-                            }
+                            SettingsCategoryRow(
+                                icon = SettingsCategoryCatalog.iconsByCategory[catId] ?: "cog",
+                                title = title,
+                                subtitle = sub,
+                                onClick = { setCategory(catId) },
+                            )
                         }
                     }
                 }
@@ -777,7 +760,49 @@ fun SettingsPage(
                 }
             }
         }
-        if (showCatItem("rooms", "intercom baby monitor cry smoke alarm quiet hours doorbell opener whisper stt transcript stun turn privacy") && onUpdateEntityConfig != null && !isRestrictedSession && !forcedKidMode) {
+        if (showCatItem("today", "home today readiness closed waste bins battery watch maintenance visits") && !isRestrictedSession && !forcedKidMode) {
+            item(key = "home_today_digest") {
+                val secItems = remember(allEntities) {
+                    allEntities.values.mapNotNull { e ->
+                        val kind = when {
+                            e.id.startsWith("lock.") -> com.houseconsole.app.core.SecurityItemKind.LOCK
+                            e.id.startsWith("cover.") -> com.houseconsole.app.core.SecurityItemKind.SHUTTER
+                            e.id.startsWith("binary_sensor.") && e.id.contains("door") -> com.houseconsole.app.core.SecurityItemKind.DOOR
+                            e.id.startsWith("binary_sensor.") && e.id.contains("window") -> com.houseconsole.app.core.SecurityItemKind.WINDOW
+                            e.id.startsWith("binary_sensor.") && e.id.contains("leak") -> com.houseconsole.app.core.SecurityItemKind.LEAK
+                            else -> return@mapNotNull null
+                        }
+                        val open = e.state.lowercase() in setOf("on", "open", "unlocked", "detected")
+                        com.houseconsole.app.core.SecuritySensorSnapshot(e.id, e.name, kind, open, areaId = areaOf[e.id].orEmpty())
+                    }
+                }
+                val secReport = remember(secItems, appConfig.entities.securityPanel) {
+                    com.houseconsole.app.core.SecurityReadinessPolicy.evaluate(secItems, appConfig.entities.securityPanel)
+                }
+                val lowBats = remember(allEntities, appConfig.entities.lowBatteryThresholdPct) {
+                    com.houseconsole.app.core.LowBatteryWatchPolicy.scan(
+                        allEntities.mapValues { it.value.name to it.value.state },
+                        lowThresholdPct = appConfig.entities.lowBatteryThresholdPct,
+                        onlyFlagged = true,
+                    )
+                }
+                HouseholdReadyCheckSection(
+                    securityReport = secReport,
+                    wasteBins = appConfig.entities.wasteBins,
+                    lowBatteries = lowBats,
+                    upkeepTasks = appConfig.entities.upkeepTasks,
+                    visits = appConfig.entities.frontDoorVisits,
+                    onUpdateUpkeep = { next -> onUpdateEntityConfig?.invoke(appConfig.entities.copy(upkeepTasks = next)) },
+                )
+            }
+            item(key = "runtime_capabilities_diag") {
+                val caps = remember(appConfig) {
+                    com.houseconsole.app.core.RuntimeCapabilityRegistry.snapshot(appConfig)
+                }
+                RuntimeCapabilitiesCard(caps)
+            }
+        }
+        if (showCatItem("intercom", "intercom baby monitor cry smoke alarm quiet hours doorbell opener whisper stt transcript stun turn privacy") && onUpdateEntityConfig != null && !isRestrictedSession && !forcedKidMode) {
             item(key = "intercom_monitor_settings") {
                 IntercomAndMonitorSettingsCard(
                     entityConfig = appConfig.entities,
@@ -838,7 +863,6 @@ fun SettingsPage(
                 var copiedToken by remember { mutableStateOf(false) }
                 var advancedExpanded by remember { mutableStateOf(mcpCfg.enabled) }
                 val showAdvancedBody = advancedExpanded || qTokens.isNotEmpty()
-                val clip = androidx.compose.ui.platform.LocalClipboardManager.current
                 Section("Advanced & Developer") {
                     Row(
                         Modifier
@@ -926,7 +950,7 @@ fun SettingsPage(
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(t.accent.copy(alpha = 0.14f))
                                     .clickable {
-                                        clip.setText(androidx.compose.ui.text.AnnotatedString(mcpCfg.token))
+                                        copyText(mcpCfg.token)
                                         copiedToken = true
                                     }
                                     .padding(horizontal = 12.dp, vertical = 9.dp),
@@ -1360,7 +1384,7 @@ fun SettingsPage(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip("content-copy", "Copy Support Bundle") {
                         val bundle = com.houseconsole.app.core.CrashTelemetry.buildRedactedSupportBundle(appConfig, unitPrefs)
-                        clipboard.setText(AnnotatedString(bundle))
+                        copyText(bundle)
                         telemetryStatus = "Redacted support bundle copied (${bundle.length} chars)."
                     }
                     Chip("bug-check-outline", "Record Test Diagnostic") {
@@ -1603,7 +1627,7 @@ fun SettingsPage(
             },
             confirmButton = {
                 activeSession?.let { s ->
-                    TextButton(onClick = { clipboard.setText(AnnotatedString(s.uri)) }) { Text("Copy Link") }
+                    TextButton(onClick = { copyText(s.uri) }) { Text("Copy Link") }
                 }
             },
             dismissButton = {
@@ -1691,7 +1715,7 @@ fun SettingsPage(
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { clipboard.setText(AnnotatedString(jsonDraft)) }) { Text("Copy") }
+                    TextButton(onClick = { copyText(jsonDraft) }) { Text("Copy") }
                     TextButton(onClick = { showJsonConfig = false }) { Text("Cancel") }
                 }
             },

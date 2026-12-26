@@ -31,9 +31,10 @@ class KioskSatelliteFeaturesTest {
         val cfg = RemoteAdminConfig(enabled = true, apiToken = "secret123", fleetGroup = "kitchen")
         val fleet = FleetProfile(group = "kitchen", theme = "dark", updatedAtMs = 100L)
 
-        // Unauthenticated status & HTML allowed
+        // HTML landing page is readable, while ALL /api/* routes (including /api/status) fail closed without token
         assertEquals(200, RemoteAdminRouter.handle("GET", "/", "", null, cfg, "Kitchen", 85, false, fleet).statusCode)
-        assertEquals(200, RemoteAdminRouter.handle("GET", "/api/status", "", null, cfg, "Kitchen", 85, false, fleet).statusCode)
+        assertEquals(401, RemoteAdminRouter.handle("GET", "/api/status", "", null, cfg, "Kitchen", 85, false, fleet).statusCode)
+        assertEquals(200, RemoteAdminRouter.handle("GET", "/api/status", "", "Bearer secret123", cfg, "Kitchen", 85, false, fleet).statusCode)
 
         // Mutating route requires token
         assertEquals(401, RemoteAdminRouter.handle("POST", "/api/wake", "", null, cfg, "Kitchen", 85, false, fleet).statusCode)

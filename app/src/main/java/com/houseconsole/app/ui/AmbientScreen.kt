@@ -2467,19 +2467,16 @@ private fun AmbientEnergyView(
 
                     if (wideLandscape) {
                         // Wide landscape 2-wing hub (Solar + Battery on left -> Home center -> Grid + EV on right)
-                        val maxTwoRowNodeDp = ((hPx / density) - 18f) * 0.46f
-                        nodeDiameterDp = minOf(hPx * 0.38f / density, maxTwoRowNodeDp, 100f).coerceIn(38f, 100f).dp
-                        homeDiameterDp = (nodeDiameterDp.value * 1.16f).coerceAtMost(((hPx / density) - 8f).coerceAtLeast(42f)).coerceAtMost(116f).dp
+                        val calc = com.houseconsole.app.core.AmbientLayoutCalculator.computeEnergyNodeBounds(hPx / density)
+                        nodeDiameterDp = calc.nodeDiameterDp.dp
+                        homeDiameterDp = calc.homeDiameterDp.dp
                         nodeRadiusPx = (nodeDiameterDp.value * density) * 0.5f
                         homeRadiusPx = (homeDiameterDp.value * density) * 0.5f
                         cy = hPx * 0.5f
                         val wingX = minOf(wPx * 0.31f, hPx * 1.25f)
                             .coerceAtLeast(homeRadiusPx + nodeRadiusPx + 24f * density)
                             .coerceAtMost((wPx * 0.5f - nodeRadiusPx - 12f * density).coerceAtLeast(homeRadiusPx + nodeRadiusPx * 0.5f))
-                        val maxWingY = (hPx * 0.5f - nodeRadiusPx - 4f * density).coerceAtLeast(nodeRadiusPx + 3f * density)
-                        val wingY = (hPx * 0.27f)
-                            .coerceAtLeast(nodeRadiusPx + 4f * density)
-                            .coerceAtMost(maxWingY)
+                        val wingY = calc.wingYDp * density
                         rx = wingX
                         ryTop = wingY
                         ryBot = wingY
@@ -2841,6 +2838,11 @@ private fun AmbientEnergyView(
                         active: Boolean = true,
                     ) {
                         val halfPx = (diameter.value * density) * 0.5f
+                        val animatedRing by animateFloatAsState(
+                            targetValue = (ringFraction ?: 0f).coerceIn(0f, 1f),
+                            animationSpec = Motion.SpringSettle,
+                            label = "orbital_ring_${label}",
+                        )
                         Box(
                             modifier = Modifier
                                 .offset { IntOffset((center.x - halfPx).kotlinRound(), (center.y - halfPx).kotlinRound()) }
@@ -2877,7 +2879,7 @@ private fun AmbientEnergyView(
                                     drawArc(
                                         color = accent,
                                         startAngle = -90f,
-                                        sweepAngle = 360f * ringFraction.coerceIn(0.02f, 1f),
+                                        sweepAngle = 360f * animatedRing.coerceIn(0.02f, 1f),
                                         useCenter = false,
                                         topLeft = Offset(pad, pad),
                                         size = arcSize,
@@ -2914,6 +2916,7 @@ private fun AmbientEnergyView(
                                         },
                                         fontWeight = FontWeight.SemiBold,
                                         letterSpacing = (-0.3).sp,
+                                        fontFeatureSettings = "tnum",
                                     ),
                                     color = Color(0xFFF4F5F7),
                                     maxLines = 1,

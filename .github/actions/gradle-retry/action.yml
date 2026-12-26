@@ -1,0 +1,40 @@
+name: Gradle Run with HTTP 429 Retry
+description: Runs a Gradle command and retries up to 3 times on transient Maven Central HTTP 429 errors.
+inputs:
+  args:
+    description: Gradle arguments to execute
+    required: true
+  gradle_opts:
+    description: GRADLE_OPTS environment string
+    required: false
+    default: "-Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:+UseG1GC"
+runs:
+  using: composite
+  steps:
+    - name: Execute Gradle with 429 retry
+      shell: bash
+      env:
+        GRADLE_OPTS: ${{ inputs.gradle_opts }}
+      run: |
+        max_attempts=3
+        attempt=1
+        log_file=$(mktemp)
+        while true; do
+          set +e
+          ./gradlew ${{ inputs.args }} 2>&1 | tee "$log_file"
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -eq 0 ]; then
+            rm -f "$log_file"
+            exit 0
+          fi
+          if [ "$attempt" -lt "$max_attempts" ] && grep -qE "status code 429|Too Many Requests" "$log_file"; then
+            wait_s=$((attempt * 20))
+            echo "::warning::Gradle hit HTTP 429 on attempt ${attempt}/${max_attempts}; retrying in ${wait_s}s..."
+            sleep "$wait_s"
+            attempt=$((attempt + 1))
+            continue
+          fi
+          rm -f "$log_file"
+          exit "$rc"
+        done

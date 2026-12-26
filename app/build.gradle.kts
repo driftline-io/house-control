@@ -138,3 +138,18 @@ dependencies {
     "phoneStoreImplementation"(libs.car.app.projected)
     testImplementation(libs.junit)
 }
+
+kover {
+    reports {
+        filters {
+            excludes {
+                classes("*.BuildConfig", "*.R", "*.R$*", "*ComposableSingletons*")
+            }
+        }
+        verify {
+            rule {
+                minBound(15)
+            }
+        }
+    }
+}

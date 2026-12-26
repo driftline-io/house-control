@@ -92,7 +92,7 @@ class FeaturesOneToEightTest {
             val s3 = store.save(byteArrayOf(7, 8, 9), "camera.front", "Ring 3", ts = 3000L)!!
             val list = store.list()
             assertEquals(listOf(s3.id, s2.id), list.map { it.id })
-            assertFalse(store.fileFor(s1).exists())
+            assertFalse(store.fileFor(s1)?.exists() == true)
             store.delete(s2.id)
             assertEquals(1, store.list().size)
         } finally {

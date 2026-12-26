@@ -207,19 +207,20 @@ class DoorbellCallActivity : ComponentActivity() {
                                         .clip(RoundedCornerShape(999.dp))
                                         .background(Color(0xEE18864B))
                                         .clickable {
-                                            val isSecurity = openerEntity.startsWith("lock.") || openerEntity.startsWith("cover.")
-                                            val execOpener = {
+                                            // Always require keyguard unlock for any door/gate opener relay (lock.*, cover.*, switch.*, script.*, button.*).
+                                            runAfterKeyguardUnlock {
+                                                if (!allowControls) return@runAfterKeyguardUnlock
                                                 scope.launch {
                                                     val domain = openerEntity.substringBefore('.')
                                                     val svc = when (domain) {
                                                         "lock" -> "unlock"
                                                         "cover" -> "open_cover"
+                                                        "button" -> "press"
                                                         else -> "turn_on"
                                                     }
                                                     runCatching { app.ha.callService(domain, svc, openerEntity) }
                                                 }
                                             }
-                                            if (isSecurity) runAfterKeyguardUnlock { execOpener() } else execOpener()
                                         }
                                         .padding(horizontal = 16.dp, vertical = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically,
