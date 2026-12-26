@@ -777,6 +777,14 @@ fun SettingsPage(
                 }
             }
         }
+        if (showCatItem("rooms", "intercom baby monitor cry smoke alarm quiet hours doorbell opener whisper stt transcript stun turn privacy") && onUpdateEntityConfig != null && !isRestrictedSession && !forcedKidMode) {
+            item(key = "intercom_monitor_settings") {
+                IntercomAndMonitorSettingsCard(
+                    entityConfig = appConfig.entities,
+                    onUpdate = { onUpdateEntityConfig(it) },
+                )
+            }
+        }
         if (showCatItem("kiosk", "room positioning bluetooth ble floor beacon calibrate") && positioning != null && !isRestrictedSession && !forcedKidMode) {
             item {
                 RoomPositioningSection(positioning, areas, pausedUntilIdle = positioningPaused)

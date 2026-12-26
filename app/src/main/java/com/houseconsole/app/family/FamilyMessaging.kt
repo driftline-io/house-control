@@ -38,6 +38,20 @@ data class FamilyMessage(
     val audioDurationSec: Int = 0,
     /** Compact 0..100 amplitude bars for interactive voice bubble waveforms. */
     val audioWaveform: List<Int> = emptyList(),
+    /** #6 Optional HA-local STT transcription for voice messages. */
+    val transcript: String = "",
+    /** #7 Emoji reaction -> list of sender IDs who reacted. */
+    val reactions: Map<String, List<String>> = emptyMap(),
+    /** #7 Optional ID of the message this replies to. */
+    val replyToId: String = "",
+    /** #7 Non-zero epoch ms when the message text was last edited. */
+    val editedAt: Long = 0L,
+    /** #7 Soft-delete tombstone so deleted messages stay deleted across sync merges. */
+    val deleted: Boolean = false,
+    /** #7 Pinned message flag for household announcements. */
+    val pinned: Boolean = false,
+    /** #7 Attribution when forwarded from another sender/thread. */
+    val forwardedFrom: String = "",
 ) {
     val isVoiceNote: Boolean get() = audioMediaId.isNotBlank() || audioBase64.isNotBlank()
 
@@ -152,20 +166,109 @@ object FamilyMessaging {
     ): List<FamilyMessage> {
         val byId = LinkedHashMap<String, FamilyMessage>()
         fun offer(m: FamilyMessage) {
-            if (m.id.isBlank() || (m.text.isBlank() && !m.isVoiceNote)) return
+            if (m.id.isBlank() || (!m.deleted && m.text.isBlank() && !m.isVoiceNote)) return
             val cur = byId[m.id]
-            val shouldReplace = cur == null ||
-                (cur.audioMediaId.isBlank() && m.audioMediaId.isNotBlank()) ||
-                (!cur.pushSent && m.pushSent && (m.audioMediaId.isNotBlank() || cur.audioMediaId.isBlank()))
-            if (shouldReplace) {
+            if (cur == null) {
                 byId[m.id] = m
+                return
             }
+            // Merge metadata deterministically: tombstones win; latest edit wins; non-blank transcript/media preserved
+            val winner = when {
+                m.deleted && !cur.deleted -> m
+                cur.deleted && !m.deleted -> cur
+                m.editedAt > cur.editedAt -> m
+                cur.editedAt > m.editedAt -> cur
+                cur.audioMediaId.isBlank() && m.audioMediaId.isNotBlank() -> m
+                !cur.pushSent && m.pushSent && (m.audioMediaId.isNotBlank() || cur.audioMediaId.isBlank()) -> m
+                else -> cur
+            }
+            val mergedReactions = buildMap<String, List<String>> {
+                val keys = cur.reactions.keys + m.reactions.keys
+                for (k in keys) {
+                    val users = (cur.reactions[k].orEmpty() + m.reactions[k].orEmpty()).distinct()
+                    if (users.isNotEmpty()) put(k, users)
+                }
+            }
+            byId[m.id] = winner.copy(
+                transcript = winner.transcript.ifBlank { m.transcript.ifBlank { cur.transcript } },
+                audioMediaId = winner.audioMediaId.ifBlank { m.audioMediaId.ifBlank { cur.audioMediaId } },
+                pinned = cur.pinned || m.pinned,
+                reactions = mergedReactions,
+            )
         }
         remote.forEach(::offer)
         local.forEach(::offer)
         return byId.values
             .sortedBy { it.ts }
             .takeLast(maxKeep)
+    }
+
+    /** #7 Toggles an emoji reaction by [actorId] on [msg]. */
+    fun toggleReaction(msg: FamilyMessage, emoji: String, actorId: String): FamilyMessage {
+        val cleanEmoji = emoji.trim()
+        val cleanActor = actorId.trim()
+        if (cleanEmoji.isEmpty() || cleanActor.isEmpty()) return msg
+        val existing = msg.reactions[cleanEmoji].orEmpty()
+        val updated = if (cleanActor in existing) existing - cleanActor else existing + cleanActor
+        val nextMap = msg.reactions.toMutableMap()
+        if (updated.isEmpty()) nextMap.remove(cleanEmoji) else nextMap[cleanEmoji] = updated
+        return msg.copy(reactions = nextMap)
+    }
+
+    /** #7 Edits a message's text cleanly and bumps [FamilyMessage.editedAt]. */
+    fun editMessage(msg: FamilyMessage, newText: String, nowMs: Long = System.currentTimeMillis()): FamilyMessage {
+        val trimmed = newText.trim().take(MAX_TEXT_LENGTH)
+        if (trimmed.isBlank() || msg.deleted) return msg
+        return msg.copy(text = trimmed, editedAt = maxOf(nowMs, msg.editedAt + 1L))
+    }
+
+    /** #7 Soft-deletes a message (tombstone survives sync merges). */
+    fun deleteMessage(msg: FamilyMessage, nowMs: Long = System.currentTimeMillis()): FamilyMessage =
+        msg.copy(
+            text = "",
+            audioMediaId = "",
+            audioBase64 = "",
+            transcript = "",
+            deleted = true,
+            pinned = false,
+            reactions = emptyMap(),
+            editedAt = maxOf(nowMs, msg.editedAt + 1L),
+        )
+
+    /** #7 Toggles pinned state on a message. */
+    fun togglePin(msg: FamilyMessage): FamilyMessage =
+        if (msg.deleted) msg else msg.copy(pinned = !msg.pinned)
+
+    /** #7 Builds a forwarded copy addressed to a new recipient. */
+    fun forwardMessage(
+        msg: FamilyMessage,
+        newId: String,
+        senderPersonId: String,
+        senderName: String,
+        recipientPersonId: String,
+        recipientName: String,
+        ts: Long = System.currentTimeMillis(),
+    ): FamilyMessage = FamilyMessage(
+        id = newId,
+        ts = ts,
+        senderPersonId = senderPersonId,
+        senderName = senderName,
+        recipientPersonId = recipientPersonId,
+        recipientName = recipientName,
+        text = msg.text,
+        audioMediaId = msg.audioMediaId,
+        audioDurationSec = msg.audioDurationSec,
+        audioWaveform = msg.audioWaveform,
+        transcript = msg.transcript,
+        forwardedFrom = msg.forwardedFrom.ifBlank { msg.senderName },
+    )
+
+    /** #7 Builds a clean Home Assistant `todo.add_item` summary title from a message or voice transcript. */
+    fun toTodoItemTitle(msg: FamilyMessage, maxLen: Int = 120): String? {
+        if (msg.deleted) return null
+        val raw = msg.text.ifBlank { msg.transcript }.trim()
+        if (raw.isBlank()) return null
+        return raw.replace(Regex("\\s+"), " ").take(maxLen)
     }
 
     fun buildLovelaceDoc(

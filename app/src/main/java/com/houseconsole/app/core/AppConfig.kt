@@ -629,6 +629,9 @@ data class EntityConfig(
     val doorbellTwoWayTalk: Boolean = true,
     val doorbellRingSound: Boolean = true,
     val doorbellAutoDismissSec: Int = 60,
+    /** #4 Optional 1-tap door/gate opener entity (`lock.*`, `cover.*`, or `switch.*`) shown during doorbell calls. */
+    val doorbellOpenerEntity: String = "",
+    val doorbellOpenerLabel: String = "Open Door",
     val broadcastScript: String = "",
     val parkingWatch: String = "",
     val greetingSensor: String = "",
@@ -707,6 +710,14 @@ data class EntityConfig(
     val audioEndpointEnabled: Boolean = false,
     /** Optional LAN auto-discovery & direct peer-to-peer tablet calls (OFF by default). */
     val lanPeerCallsEnabled: Boolean = false,
+    /** #1 On-device Baby / Pet / Smoke sound monitor (OFF by default; audio never leaves device). */
+    val soundMonitor: com.houseconsole.app.audio.SoundMonitorConfig = com.houseconsole.app.audio.SoundMonitorConfig(),
+    /** #2 Scheduled Quiet Hours for intercom chimes and doorbell rings. */
+    val quietHours: QuietHoursConfig = QuietHoursConfig(),
+    /** #6 Optional HA-local voice message transcription (e.g., Wyoming Whisper STT). */
+    val voiceTranscripts: com.houseconsole.app.family.VoiceTranscriptConfig = com.houseconsole.app.family.VoiceTranscriptConfig(),
+    /** #8 Local-only STUN/TURN privacy setting for WebRTC / peer calls. */
+    val rtcPrivacy: RtcPrivacyConfig = RtcPrivacyConfig(),
 ) {
     /** Returns all configured EVs (falling back to legacy single-EV fields if `evs` is empty). */
     fun resolvedEvs(): List<EvConfig> {

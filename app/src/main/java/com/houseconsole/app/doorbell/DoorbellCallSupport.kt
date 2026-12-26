@@ -87,6 +87,15 @@ object DoorbellCallPolicy {
     }
 
     fun isQuietHour(hourOfDay: Int): Boolean = hourOfDay >= 22 || hourOfDay < 7
+
+    /** #2 Evaluates whether the doorbell call should ring audibly or show silently using [QuietHoursConfig]. */
+    fun shouldRingAudibly(
+        config: AppConfig,
+        now: java.time.ZonedDateTime = java.time.ZonedDateTime.now(),
+    ): Boolean {
+        if (!config.entities.doorbellRingSound) return false
+        return !com.houseconsole.app.core.QuietHoursPolicy.shouldMuteDoorbell(config.entities.quietHours, now)
+    }
 }
 
 /**

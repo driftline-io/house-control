@@ -188,34 +188,82 @@ class DoorbellCallActivity : ComponentActivity() {
                         onClose = { hangUpAndFinish() },
                     )
 
-                    // Optional 1-tap fallback for Google Nest SDM doorbells (Google blocks outbound WebRTC talk-back)
-                    if (googleHomeIntent != null && allowControls) {
+                    // #4 Optional 1-tap Door / Gate opener + Google Home talk-back fallback
+                    val openerEntity = appConfig.entities.doorbellOpenerEntity.trim()
+                        .takeIf { it.isNotBlank() && entities.containsKey(it) && allowControls }
+                    val openerLabel = appConfig.entities.doorbellOpenerLabel.trim().ifBlank { "Open Door" }
+                    if (openerEntity != null || (googleHomeIntent != null && allowControls)) {
                         Row(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
-                                .padding(bottom = 14.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Color(0xDD17202E))
-                                .clickable {
-                                    runAfterKeyguardUnlock {
-                                        runCatching {
-                                            startActivity(googleHomeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                        }
-                                        hangUpAndFinish()
-                                    }
-                                }
-                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                                .padding(bottom = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
                         ) {
-                            MdiIcon("microphone", Color(0xFF5292F5), Modifier.size(15.dp))
-                            Spacer(Modifier.width(7.dp))
-                            Text(
-                                "Talk in Google Home",
-                                style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFF1F5F9),
-                            )
+                            if (openerEntity != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color(0xEE18864B))
+                                        .clickable {
+                                            val isSecurity = openerEntity.startsWith("lock.") || openerEntity.startsWith("cover.")
+                                            val execOpener = {
+                                                scope.launch {
+                                                    val domain = openerEntity.substringBefore('.')
+                                                    val svc = when (domain) {
+                                                        "lock" -> "unlock"
+                                                        "cover" -> "open_cover"
+                                                        else -> "turn_on"
+                                                    }
+                                                    runCatching { app.ha.callService(domain, svc, openerEntity) }
+                                                }
+                                            }
+                                            if (isSecurity) runAfterKeyguardUnlock { execOpener() } else execOpener()
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    MdiIcon(
+                                        if (openerEntity.startsWith("cover.")) "gate-open" else "lock-open-outline",
+                                        Color.White,
+                                        Modifier.size(15.dp),
+                                    )
+                                    Spacer(Modifier.width(7.dp))
+                                    Text(
+                                        openerLabel,
+                                        style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                                        color = Color.White,
+                                    )
+                                }
+                            }
+                            if (googleHomeIntent != null && allowControls) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color(0xDD17202E))
+                                        .clickable {
+                                            runAfterKeyguardUnlock {
+                                                runCatching {
+                                                    startActivity(googleHomeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                                }
+                                                hangUpAndFinish()
+                                            }
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    MdiIcon("microphone", Color(0xFF5292F5), Modifier.size(15.dp))
+                                    Spacer(Modifier.width(7.dp))
+                                    Text(
+                                        "Talk in Google Home",
+                                        style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                                        color = Color(0xFFF1F5F9),
+                                    )
+                                }
+                            }
                         }
                     }
                 }

@@ -60,6 +60,46 @@ class LanPeerIntercomManager(
     private val _remoteFrame = MutableStateFlow<ByteArray?>(null)
     val remoteFrame: StateFlow<ByteArray?> = _remoteFrame.asStateFlow()
 
+    /** #3 Tracks sibling peers currently being rung during a Ring-All broadcast call. */
+    private val ringAllTargets = java.util.concurrent.CopyOnWriteArrayList<LanPeer>()
+
+    /**
+     * #3 Rings multiple LAN peers simultaneously. When the first peer accepts, the caller cancels
+     * all remaining ringing stations so only one room picks up.
+     */
+    fun ringAll(targets: List<LanPeer>, videoRequested: Boolean = true): String {
+        val callId = "ringall_${UUID.randomUUID().toString().take(8)}"
+        val valid = targets.filter { it.deviceId != selfDeviceId && LanPeerCallProtocol.isAllowedLanAddress(it.host) }
+        ringAllTargets.clear()
+        ringAllTargets.addAll(valid)
+        if (valid.isEmpty()) return callId
+        _activeCall.value = ActiveLanCall(
+            callId = callId,
+            peerName = "All Stations (${valid.size})",
+            peerRoom = "House",
+            peerHost = valid.first().host,
+            peerPort = valid.first().port,
+            incoming = false,
+            videoRequested = videoRequested,
+            status = "ringing",
+        )
+        valid.forEach { peer ->
+            sendSignalAsync(peer.host, peer.port, SignalType.INVITE, callId, videoRequested)
+        }
+        return callId
+    }
+
+    /** #3 Cancels any remaining ringing peers once one station answers or caller hangs up. */
+    fun cancelOtherRingAllPeers(callId: String, answeredHost: String?) {
+        val snapshot = ringAllTargets.toList()
+        ringAllTargets.clear()
+        snapshot.forEach { peer ->
+            if (answeredHost == null || peer.host != answeredHost) {
+                sendSignalAsync(peer.host, peer.port, SignalType.HANGUP, callId, false)
+            }
+        }
+    }
+
     private var regListener: NsdManager.RegistrationListener? = null
     private var discListener: NsdManager.DiscoveryListener? = null
     @Volatile private var serverSocket: ServerSocket? = null
@@ -235,11 +275,18 @@ class LanPeerIntercomManager(
                         SignalType.ACCEPT -> {
                             val cur = _activeCall.value
                             if (cur != null && cur.callId == sig.callId) {
-                                _activeCall.value = cur.copy(status = "active")
+                                cancelOtherRingAllPeers(sig.callId, answeredHost = peerIp)
+                                _activeCall.value = cur.copy(
+                                    peerName = sig.fromName.ifBlank { cur.peerName },
+                                    peerRoom = sig.fromRoom.ifBlank { cur.peerRoom },
+                                    peerHost = peerIp,
+                                    status = "active",
+                                )
                             }
                         }
                         SignalType.DECLINE, SignalType.BUSY, SignalType.HANGUP -> {
                             if (_activeCall.value?.callId == sig.callId) {
+                                if (sig.type == SignalType.HANGUP) cancelOtherRingAllPeers(sig.callId, answeredHost = null)
                                 _activeCall.value = null
                                 _remoteFrame.value = null
                             }
