@@ -6,6 +6,36 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.17.0] - 2026-12-26
+
+### Added
+- **Intercom, Sound Monitor, Doorbell & Family Chat**:
+  - On-device RAM-only baby/pet/smoke Sound Monitor with Goertzel 3.15 kHz smoke-alarm detection and synthesized sleep sounds (`white_noise`, `rain`, `heartbeat`).
+  - Scheduled Quiet Hours with overnight wrap-around windows, day-of-week filtering, and silent visual-only doorbell/intercom alerts.
+  - Ring-All LAN intercom signaling with automatic cancel of other ringing stations on first accept/hangup.
+  - Doorbell visitor snapshots (bounded local store) and 1-tap door/gate opener action on the lock-screen doorbell call UI (keyguard-protected for locks/covers).
+  - Local broadcast / parcel alert banners (`house_console_broadcast`) with TTL expiry and deduplication.
+  - Local HA Whisper STT voice message transcription (`haOnly = true` by default) and rich family chat actions (reactions, replies, edits, soft-delete tombstones, pinning, forwarding, and To-Do creation).
+  - Local-only STUN/TURN call privacy settings and unified Settings card (`IntercomAndMonitorSettingsCard`).
+- **Home Maintenance Log & Front Door Visits**:
+  - Recurring household upkeep log (`UpkeepTask`) with due-soon/overdue sorting, starter checklist, and 1-tap completion.
+  - Chronological Front Door Visits timeline combining snapshots with delivery/visitor/vehicle classification and filters.
+- **Room Presence Consensus & Location Enrichment**:
+  - Multi-station RSSI quorum voting with doorway hysteresis, dwell holds, Grid-EYE/Omron D6T thermal occupancy support, and `room-assistant`-compatible HA entity/MQTT payloads.
+  - Reverse-geocoded place labels, Haversine distance & approaching/leaving direction from home, GPS jitter filtering (`min 10 m`), and 1-tap Google/Apple/OSM map links.
+- **Kiosk, Fleet, Power Modeling & Onboarding Tools**:
+  - Remote Web Setup/Admin HTTP router (`port 2324`) and latest-wins fleet profile sync with bearer-token authentication.
+  - Alarms & multi-timers with snooze and ambient summary; wake-word Voice Satellite state machine & identity profile matching; compass edge-swipe navigation; smart-plug 20–80% battery charge limiter; and ambient CPU/GPU pause optimizations.
+  - Dynamic virtual power estimation (`fixed`, `light_linear`, `fan_linear`, `media_player`), standby/vampire load tracking, room/category rollups, unaccounted load delta, and daily/monthly cost badges.
+  - `tools/discover_and_validate.py` Home Assistant auto-discover & config validator CLI, auto-hiding empty optional modules, and 9-language core string table (`en`, `fr`, `es`, `de`, `it`, `pl`, `ru`, `zh`, `ja`).
+
+### Fixed
+- **Settings Navigation Stack**: Lifted `settingsCategory` into `MainActivity` so system Back and the top-bar back arrow pop cleanly from a section back to the Settings hub (clearing active search first), with section titles and a highlighted **`← Settings`** chip.
+- **Ambient Mode Phone Landscape**: Added a compact-landscape (`h < 500 dp`) hero metrics branch, `.clipToBounds()` on the energy stage, and height-aware node scaling so orbital circles no longer overlap the date or headline.
+- **Manifest Wear Sync Service**: Fixed `MissingClass` lint error by using the full `com.houseconsole.wear.WearSyncListenerService` class name.
+
+---
+
 ## [0.16.0] - 2026-12-23
 
 Initial public release of **House Control** for Home Assistant (PolyForm Noncommercial License 1.0.0).
