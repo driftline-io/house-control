@@ -14,15 +14,22 @@ on:
   workflow_dispatch:
 
 jobs:
-  housecore-tests:
-    name: HouseCore Swift Package Tests (Linux)
+  secret-scan:
+    name: Secret Scan
     runs-on: ubuntu-latest
-    container:
-      image: swift:6.0
     steps:
       - uses: actions/checkout@v4
       - name: Check repository secrets
         run: python3 tools/check_secrets.py
+
+  housecore-tests:
+    name: HouseCore Swift Package Tests (Linux)
+    runs-on: ubuntu-latest
+    needs: secret-scan
+    container:
+      image: swift:6.0
+    steps:
+      - uses: actions/checkout@v4
       - name: Run HouseCore tests with code coverage
         working-directory: ios/Packages/HouseCore
         run: swift test --enable-code-coverage
