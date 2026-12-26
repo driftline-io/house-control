@@ -86,6 +86,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -351,8 +352,19 @@ data class AmbientHeroMetrics(
 )
 
 fun computeAmbientHeroMetrics(wide: Boolean, screenHeightDp: Float): AmbientHeroMetrics {
-    val h = screenHeightDp.coerceAtLeast(360f)
+    val h = screenHeightDp.coerceAtLeast(320f)
     return when {
+        h < 500f -> AmbientHeroMetrics(
+            topPaddingDp = (h * 0.03f).coerceIn(10f, 18f),
+            bottomReserveDp = 56f,
+            timeFontSp = 54f,
+            timeLineHeightSp = 56f,
+            dateFontSp = 14f,
+            weatherFontSp = 12.5f,
+            weatherIconDp = 15f,
+            eyebrowFontSp = 9.5f,
+        )
+
         wide && h >= 720f -> AmbientHeroMetrics(
             topPaddingDp = (h * 0.08f).coerceIn(48f, 68f),
             bottomReserveDp = 76f,
@@ -1833,7 +1845,7 @@ private fun AmbientNightSkyView(
                 wide = wide,
             )
 
-            Spacer(Modifier.height(if (wide) 8.dp else 10.dp))
+            Spacer(Modifier.height(if (metrics.timeFontSp <= 56f) 4.dp else if (wide) 8.dp else 10.dp))
 
             BoxWithConstraints(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -2384,7 +2396,7 @@ private fun AmbientEnergyView(
                 wide = wide,
             )
 
-            Spacer(Modifier.height(if (wide) 8.dp else 10.dp))
+            Spacer(Modifier.height(if (metrics.timeFontSp <= 56f) 4.dp else if (wide) 8.dp else 10.dp))
 
             Column(
                 modifier = Modifier
@@ -2431,7 +2443,7 @@ private fun AmbientEnergyView(
             } else {
                 // Centerpiece: Live Animated Orbital Energy Constellation
                 BoxWithConstraints(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
                 ) {
                     val density = LocalDensity.current.density
                     val wPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
@@ -2455,17 +2467,19 @@ private fun AmbientEnergyView(
 
                     if (wideLandscape) {
                         // Wide landscape 2-wing hub (Solar + Battery on left -> Home center -> Grid + EV on right)
-                        nodeDiameterDp = (minOf(hPx * 0.37f, 100f * density) / density).coerceIn(70f, 100f).dp
-                        homeDiameterDp = (nodeDiameterDp.value * 1.16f).coerceAtMost(116f).dp
+                        val maxTwoRowNodeDp = ((hPx / density) - 18f) * 0.46f
+                        nodeDiameterDp = minOf(hPx * 0.38f / density, maxTwoRowNodeDp, 100f).coerceIn(38f, 100f).dp
+                        homeDiameterDp = (nodeDiameterDp.value * 1.16f).coerceAtMost(((hPx / density) - 8f).coerceAtLeast(42f)).coerceAtMost(116f).dp
                         nodeRadiusPx = (nodeDiameterDp.value * density) * 0.5f
                         homeRadiusPx = (homeDiameterDp.value * density) * 0.5f
                         cy = hPx * 0.5f
                         val wingX = minOf(wPx * 0.31f, hPx * 1.25f)
-                            .coerceAtLeast(homeRadiusPx + nodeRadiusPx + 36f * density)
-                            .coerceAtMost(wPx * 0.5f - nodeRadiusPx - 12f * density)
+                            .coerceAtLeast(homeRadiusPx + nodeRadiusPx + 24f * density)
+                            .coerceAtMost((wPx * 0.5f - nodeRadiusPx - 12f * density).coerceAtLeast(homeRadiusPx + nodeRadiusPx * 0.5f))
+                        val maxWingY = (hPx * 0.5f - nodeRadiusPx - 4f * density).coerceAtLeast(nodeRadiusPx + 3f * density)
                         val wingY = (hPx * 0.27f)
-                            .coerceAtLeast(nodeRadiusPx + 8f * density)
-                            .coerceAtMost((hPx * 0.5f - nodeRadiusPx - 6f * density).coerceAtLeast(nodeRadiusPx * 0.8f))
+                            .coerceAtLeast(nodeRadiusPx + 4f * density)
+                            .coerceAtMost(maxWingY)
                         rx = wingX
                         ryTop = wingY
                         ryBot = wingY
@@ -2874,19 +2888,30 @@ private fun AmbientEnergyView(
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(horizontal = 8.dp),
+                                modifier = Modifier.padding(horizontal = if (diameter < 64.dp) 4.dp else 8.dp),
                             ) {
                                 Icon(
                                     icon,
                                     contentDescription = label,
                                     tint = if (active) accent else Color(0xFF63625D),
-                                    modifier = Modifier.size(if (diameter >= 110.dp) 22.dp else 17.dp),
+                                    modifier = Modifier.size(
+                                        when {
+                                            diameter >= 110.dp -> 22.dp
+                                            diameter >= 72.dp -> 17.dp
+                                            else -> 13.dp
+                                        },
+                                    ),
                                 )
-                                Spacer(Modifier.height(2.dp))
+                                Spacer(Modifier.height(if (diameter < 64.dp) 1.dp else 2.dp))
                                 Text(
                                     primary,
                                     style = WcType.headlineSm.copy(
-                                        fontSize = if (diameter >= 120.dp) 21.sp else if (diameter >= 100.dp) 18.sp else 14.5.sp,
+                                        fontSize = when {
+                                            diameter >= 120.dp -> 21.sp
+                                            diameter >= 100.dp -> 18.sp
+                                            diameter >= 72.dp -> 14.5.sp
+                                            else -> 11.5.sp
+                                        },
                                         fontWeight = FontWeight.SemiBold,
                                         letterSpacing = (-0.3).sp,
                                     ),
@@ -2894,21 +2919,23 @@ private fun AmbientEnergyView(
                                     maxLines = 1,
                                     softWrap = false,
                                 )
-                                if (!secondary.isNullOrBlank()) {
-                                    Text(
-                                        secondary,
-                                        style = WcType.label.copy(fontSize = if (wide) 10.sp else 9.sp),
-                                        color = if (active) accent.copy(alpha = 0.92f) else Color(0xFF63625D),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                } else {
-                                    Text(
-                                        label.uppercase(),
-                                        style = WcType.label.copy(fontSize = if (wide) 9.5.sp else 8.5.sp, letterSpacing = 0.8.sp),
-                                        color = Color(0xFF9D9B95),
-                                        maxLines = 1,
-                                    )
+                                if (diameter >= 58.dp) {
+                                    if (!secondary.isNullOrBlank()) {
+                                        Text(
+                                            secondary,
+                                            style = WcType.label.copy(fontSize = if (diameter < 72.dp) 7.5.sp else if (wide) 10.sp else 9.sp),
+                                            color = if (active) accent.copy(alpha = 0.92f) else Color(0xFF63625D),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    } else {
+                                        Text(
+                                            label.uppercase(),
+                                            style = WcType.label.copy(fontSize = if (diameter < 72.dp) 7.5.sp else if (wide) 9.5.sp else 8.5.sp, letterSpacing = 0.8.sp),
+                                            color = Color(0xFF9D9B95),
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -3036,7 +3063,7 @@ private fun AmbientEnergyView(
                     }
                 }
 
-                Spacer(Modifier.height(if (wide) 14.dp else 10.dp))
+                Spacer(Modifier.height(if (metrics.timeFontSp <= 56f) 6.dp else if (wide) 14.dp else 10.dp))
 
                 // Bottom daily telemetry pills (Solar Today, Home Today, Self-Powered, Grid Export/Import, Stored)
                 FlowRow(
