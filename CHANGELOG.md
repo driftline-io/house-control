@@ -6,6 +6,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.19.0] - 2026-12-27
+
+### Added
+- **CI Guardrails & Secret Scanning**: Ratcheting Kotlin file-size gate (`tools/check_file_size.py` + baseline, new-file cap `600`), `.gitleaks.toml` + `tools/check_secrets.py` in Android and iOS CI, and strict non-registry reachability checks in `tools/check_module_reachability.py`.
+- **Sign-Out Scope Manifest & Account-Switch Guard**: Full manifest-driven `SignOutSweeper` covering all 27 `SharedPreferences` files and cache directories plus `AccountSwitchGuard` home/user fingerprinting.
+- **Tablet Reliability Pack**: Battery temperature HA sensor publishing with `ReconnectBackoff`, `SilencedCaptureWatch` zero-PCM microphone detection, and `WakeRedrawWatchdog`.
+- **Motion `Still` Tier & Scheduled Theme/Dim**: In-app `Full / Reduced / Still` motion selector, scheduled night Dim window, and scheduled Light/Dark Auto override (`ThemeSchedulePolicy`).
+- **Voice UX, Multi-Tablet Lease & Audio Sync**: Quick Voice & AI Preset (`Simple` / `Local` / `Custom`), wake-word ack beep (`VoiceAckCue`), `CapabilityLeaseArbiter`, `SharedAudioBuffer`, NTP-style `ClockDriftFilter`, and ref-counted `VoiceDuckController`.
+- **NVR / Frigate Clip Playback UX**: `NvrClipEvent`, `NvrTimelineMath`, LAN/HTTPS-validated `FrigateApiParser`, and `CameraClipReviewStrip` (Live toggle, day bar, 24h scrubber, clip strip; defaults to live + muted).
+
+### Changed
+- Gated all remaining `AmbientScreen` loops on `LocalReducedMotion`; fixed phone-landscape Energy node clipping, Now Playing pill overlap, `RuntimeCapabilitiesCard` label wrapping, and `LowBatteryWatchPolicy` solar/inverter sensor false positives.
+
+### Security
+- Stripped `remoteAdmin.apiToken` from `sanitizedForSharedSync()`, added Keystore-backed `RemoteAdminSecretStore`, RFC1918 subnet enforcement (`403`), rate limiting/lockout (`429`), `NonceLedger` replay protection (`409`), `FleetProfilePolicy` allowlist clamps, and token-free `RemoteAdminAuditLog`.
+
+---
+
 ## [0.18.0] - 2026-12-27
 
 ### Added

@@ -59,8 +59,11 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Check module reachability (no dark code)
-        run: python3 tools/check_module_reachability.py
+      - name: Check module reachability, file-size ratchet, and secrets
+        run: |
+          python3 tools/check_module_reachability.py
+          python3 tools/check_file_size.py
+          python3 tools/check_secrets.py
 
       - name: Run unit tests across app, tv, wear, and launcher
         uses: ./.github/actions/gradle-retry

@@ -45,6 +45,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.houseconsole.app.ai.GemmaModelCatalog
 import com.houseconsole.app.ai.OnDeviceGemmaManager
+import com.houseconsole.app.assistant.CapabilityLeaseArbiter
+import com.houseconsole.app.assistant.VoiceAckCue
+import com.houseconsole.app.assistant.VoiceSatelliteConfig
+import com.houseconsole.app.core.AppConfigStore
 import kotlinx.coroutines.launch
 
 private val GEMMA_VIOLET = Color(0xFF7C3AED)
@@ -52,10 +56,15 @@ private val GEMMA_EMERALD = Color(0xFF119B67)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun OnDeviceAiSettingsCard(manager: OnDeviceGemmaManager) {
+fun OnDeviceAiSettingsCard(
+    manager: OnDeviceGemmaManager,
+    configStore: AppConfigStore? = null,
+) {
     val t = LocalWc.current
     val scope = rememberCoroutineScope()
     val settings by manager.settings.collectAsState()
+    val appConfigState = configStore?.config?.collectAsState()
+    val voiceCfg = appConfigState?.value?.entities?.voiceSatellite ?: VoiceSatelliteConfig()
     val dlState by manager.downloadState.collectAsState()
     val engState by manager.engineState.collectAsState()
     val downloadedIds by manager.downloadedIds.collectAsState()
@@ -69,6 +78,64 @@ fun OnDeviceAiSettingsCard(manager: OnDeviceGemmaManager) {
     }
 
     WcCard(padding = 20.dp) {
+        // Guided Voice & AI Preset (simple first, advanced Gemma controls below)
+        if (configStore != null) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(t.sunken)
+                    .border(1.dp, t.border, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("QUICK VOICE & AI PRESET", style = WcType.label.copy(fontSize = 10.5.sp, letterSpacing = 1.sp), color = t.inkMuted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        VoiceSatelliteConfig.PRESET_SIMPLE to "Simple (HA Assist)",
+                        VoiceSatelliteConfig.PRESET_LOCAL to "Local (On-Device)",
+                        VoiceSatelliteConfig.PRESET_CUSTOM to "Custom",
+                    ).forEach { (presetId, label) ->
+                        val active = voiceCfg.setupPreset == presetId
+                        AiMiniPill(
+                            label = label,
+                            bg = if (active) t.accent else t.surface,
+                            fg = if (active) Color.White else t.ink,
+                        ) {
+                            configStore.update { cur ->
+                                cur.copy(entities = cur.entities.copy(voiceSatellite = cur.entities.voiceSatellite.copy(setupPreset = presetId)))
+                            }
+                            if (presetId == VoiceSatelliteConfig.PRESET_LOCAL && !settings.enabled) {
+                                manager.updateSettings { it.copy(enabled = true) }
+                            } else if (presetId == VoiceSatelliteConfig.PRESET_SIMPLE && settings.enabled) {
+                                manager.updateSettings { it.copy(enabled = false) }
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Wake-word confirmation beep", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
+                        Text(
+                            "Soft chime when listening starts · multi-tablet lease ${if (voiceCfg.multiTabletLeaseEnabled) "on (${CapabilityLeaseArbiter.DEFAULT_TTL_MS / 1000}s)" else "off"}",
+                            style = WcType.bodySm.copy(fontSize = 11.sp),
+                            color = t.inkMuted,
+                        )
+                    }
+                    Switch(
+                        checked = voiceCfg.ackBeepEnabled,
+                        onCheckedChange = { on ->
+                            configStore.update { cur ->
+                                cur.copy(entities = cur.entities.copy(voiceSatellite = cur.entities.voiceSatellite.copy(ackBeepEnabled = on)))
+                            }
+                            if (on) VoiceAckCue.playAckBeep(true)
+                        },
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(GEMMA_VIOLET.copy(alpha = 0.14f)),

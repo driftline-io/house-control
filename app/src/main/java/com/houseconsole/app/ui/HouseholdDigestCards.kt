@@ -154,8 +154,23 @@ fun RuntimeCapabilitiesCard(items: List<CapabilityStatus>) {
                         fontSize = 11.sp,
                         modifier = Modifier.width(16.dp),
                     )
-                    Text(cap.label, style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink, modifier = Modifier.weight(1f))
-                    Text(cap.summary, style = WcType.label.copy(fontSize = 10.5.sp, fontFeatureSettings = "tnum"), color = t.inkMuted)
+                    Text(
+                        cap.label,
+                        style = WcType.bodySm.copy(fontWeight = FontWeight.Medium),
+                        color = t.ink,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        cap.summary,
+                        style = WcType.label.copy(fontSize = 10.5.sp, fontFeatureSettings = "tnum"),
+                        color = t.inkMuted,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    )
                 }
             }
         }

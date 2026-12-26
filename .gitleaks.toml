@@ -1,0 +1,50 @@
+title = "House Control secret scan configuration"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "github-pat-fine-grained"
+description = "GitHub fine-grained personal access token"
+regex = '''github_pat_[A-Za-z0-9_]{22,}'''
+tags = ["key", "github"]
+
+[[rules]]
+id = "github-pat-classic"
+description = "GitHub classic personal access token"
+regex = '''gh[pousr]_[A-Za-z0-9]{36,}'''
+tags = ["key", "github"]
+
+[[rules]]
+id = "google-api-key"
+description = "Google / Firebase API key"
+regex = '''AIza[0-9A-Za-z\-_]{35}'''
+tags = ["key", "google"]
+
+[[rules]]
+id = "private-key-block"
+description = "PEM private key header"
+regex = '''-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----'''
+tags = ["key", "pem"]
+
+[[rules]]
+id = "ha-long-lived-jwt"
+description = "Hardcoded Home Assistant long-lived access token (JWT)"
+regex = '''eyJ[A-Za-z0-9_-]{20,}\.eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}'''
+tags = ["token", "home-assistant"]
+
+[allowlist]
+description = "Allow test fixtures and documentation placeholders"
+paths = [
+  '''^shared-contracts/fixtures/''',
+  '''^app/src/test/''',
+  '''^ios/Packages/HouseCore/Tests/''',
+  '''^docs/''',
+  '''\.gitleaks\.toml$''',
+  '''tools/check_secrets\.py$''',
+]
+regexes = [
+  '''<your-token>''',
+  '''YOUR_TOKEN''',
+  '''EXAMPLE_TOKEN''',
+]

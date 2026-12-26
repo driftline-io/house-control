@@ -368,11 +368,10 @@ fun SettingsPage(
                         AppConfig.CONTRAST_STANDARD to "Standard",
                         AppConfig.CONTRAST_HIGH to "High Contrast",
                     ).forEach { (id, label) ->
-                        Chip("brightness-6", label, appConfig.highContrastMode == id) {
-                            configStore?.update { it.copy(highContrastMode = id) }
-                        }
+                        Chip("brightness-6", label, appConfig.highContrastMode == id) { configStore?.update { it.copy(highContrastMode = id) } }
                     }
                 }
+                if (configStore != null) MotionAndScheduleSection(appConfig, configStore)
             }
         }
         if (showCatItem("ai", "choreography quiet night movie dim focus fridge todo") && onUpdateEntityConfig != null && !isRestrictedSession && !forcedKidMode) {
@@ -851,9 +850,7 @@ fun SettingsPage(
             }
         }
         if (showCatItem("ai", "gemma on device ai local llm model voice intelligence") && gemmaManager != null && !isRestrictedSession && !forcedKidMode) {
-            item {
-                OnDeviceAiSettingsCard(gemmaManager)
-            }
+            item { OnDeviceAiSettingsCard(gemmaManager, configStore) }
         }
         if (showCatItem("ai", "mcp local tool gateway ai server bearer token api advanced developer labs") && !isRestrictedSession && !forcedKidMode) {
             item(key = "local_mcp_gateway") {

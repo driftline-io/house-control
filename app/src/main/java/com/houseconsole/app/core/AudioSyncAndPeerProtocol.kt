@@ -47,6 +47,63 @@ object AudioSyncPlanner {
     }
 }
 
+/**
+ * Clean-room NTP-style clock-drift estimator with median smoothing & outlier rejection,
+ * replacing static `clockOffsetMs = 0L` across sibling room tablets.
+ */
+class ClockDriftFilter(private val windowSize: Int = 7, private val maxRttMs: Long = 250L) {
+    private val samples = ArrayDeque<Long>()
+
+    @Synchronized
+    fun recordExchange(t0LocalSend: Long, t1RemoteRecv: Long, t2RemoteSend: Long, t3LocalRecv: Long): Long {
+        val rtt = (t3LocalRecv - t0LocalSend) - (t2RemoteSend - t1RemoteRecv)
+        if (rtt in 0L..maxRttMs) {
+            val offset = ((t1RemoteRecv - t0LocalSend) + (t2RemoteSend - t3LocalRecv)) / 2L
+            samples.addLast(offset)
+            while (samples.size > windowSize) samples.removeFirst()
+        }
+        return currentOffsetMs()
+    }
+
+    @Synchronized
+    fun currentOffsetMs(): Long {
+        if (samples.isEmpty()) return 0L
+        val sorted = samples.sorted()
+        return sorted[sorted.size / 2]
+    }
+
+    @Synchronized
+    fun reset() = samples.clear()
+}
+
+/** Reference-counted local audio ducking state machine for voice prompts & doorbell announcements. */
+class VoiceDuckController(private val duckFactor: Float = 0.25f) {
+    private var activeHolders = 0
+    private var savedVolume: Float? = null
+
+    @Synchronized
+    fun acquireDuck(currentVolume: Float): Float {
+        if (activeHolders == 0) savedVolume = currentVolume.coerceIn(0f, 1f)
+        activeHolders++
+        return (savedVolume ?: currentVolume) * duckFactor.coerceIn(0.05f, 0.8f)
+    }
+
+    @Synchronized
+    fun releaseDuck(currentVolume: Float): Float {
+        if (activeHolders <= 0) return currentVolume
+        activeHolders--
+        if (activeHolders == 0) {
+            val restore = savedVolume ?: currentVolume
+            savedVolume = null
+            return restore
+        }
+        return currentVolume
+    }
+
+    @Synchronized
+    fun isDucked(): Boolean = activeHolders > 0
+}
+
 /* -------------------------------------------------------------------------- */
 /* #3 DEVICE-LOCAL OFFLINE ALARM SCHEDULING MATH                              */
 /* -------------------------------------------------------------------------- */

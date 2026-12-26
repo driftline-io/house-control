@@ -80,7 +80,29 @@ object Motion {
     fun wordStep(count: Int) = (180 / maxOf(1, count)).coerceIn(18, 46)
 }
 
-/** True when OS animator duration scale is disabled (`<= 0.1f`). */
+/** Explicit user-selectable motion tier (independent of OS developer animator scale). */
+enum class MotionLevel(val id: String, val label: String) {
+    FULL("full", "Full"),
+    REDUCED("reduced", "Reduced"),
+    STILL("still", "Still");
+
+    companion object {
+        fun fromPref(raw: String): MotionLevel = when (raw.trim().lowercase()) {
+            "still" -> STILL
+            "reduced" -> REDUCED
+            else -> FULL
+        }
+
+        fun resolve(pref: String, osReduced: Boolean): MotionLevel {
+            val chosen = fromPref(pref)
+            return if (osReduced && chosen == FULL) REDUCED else chosen
+        }
+    }
+}
+
+val LocalMotionLevel = compositionLocalOf { MotionLevel.FULL }
+
+/** True when OS animator duration scale is disabled (`<= 0.1f`) or user picked `Reduced` / `Still`. */
 val LocalReducedMotion = compositionLocalOf { false }
 
 @Composable

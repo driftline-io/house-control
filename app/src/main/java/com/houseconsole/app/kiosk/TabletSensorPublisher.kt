@@ -50,6 +50,7 @@ class TabletSensorPublisher(
     private var publishedFace: Boolean? = null
     private var publishedScreen: Boolean? = null
     private var lastNumericPushMs = 0L
+    private val numericBackoff = ReconnectBackoff()
 
     fun start() {
         if (loopJob != null) return
@@ -147,9 +148,10 @@ class TabletSensorPublisher(
             if (ok) publishedScreen = screenActive
         }
 
-        // Numeric sensors (battery & ambient lux) every 60s
-        if (now - lastNumericPushMs >= NUMERIC_INTERVAL_MS) {
+        // Numeric sensors (battery, temperature & ambient lux) every 60s with exponential backoff on failure
+        if (now - lastNumericPushMs >= NUMERIC_INTERVAL_MS && numericBackoff.shouldAttempt(now)) {
             lastNumericPushMs = now
+            var anyOk = false
             val bat = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             if (bat != null) {
                 val lvl = bat.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
@@ -158,7 +160,7 @@ class TabletSensorPublisher(
                 val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
                 if (lvl >= 0) {
                     val pct = (lvl * 100f / scale).roundToInt().coerceIn(0, 100)
-                    ha.publishSensorState(
+                    anyOk = ha.publishSensorState(
                         "sensor.house_console_${slug}_battery",
                         pct.toString(),
                         buildJsonObject {
@@ -167,11 +169,25 @@ class TabletSensorPublisher(
                             put("unit_of_measurement", "%")
                             put("charging", charging)
                         },
-                    )
+                    ) || anyOk
+                }
+                val tempTenths = bat.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+                if (tempTenths != Int.MIN_VALUE && tempTenths in -200..900) {
+                    val tempC = tempTenths / 10.0
+                    anyOk = ha.publishSensorState(
+                        "sensor.house_console_${slug}_battery_temperature",
+                        String.format(Locale.US, "%.1f", tempC),
+                        buildJsonObject {
+                            put("friendly_name", "$friendlyPrefix Battery Temperature")
+                            put("device_class", "temperature")
+                            put("unit_of_measurement", "°C")
+                            put("charging", charging)
+                        },
+                    ) || anyOk
                 }
             }
             latestLux?.let { lux ->
-                ha.publishSensorState(
+                anyOk = ha.publishSensorState(
                     "sensor.house_console_${slug}_lux",
                     lux.roundToInt().toString(),
                     buildJsonObject {
@@ -179,8 +195,9 @@ class TabletSensorPublisher(
                         put("device_class", "illuminance")
                         put("unit_of_measurement", "lx")
                     },
-                )
+                ) || anyOk
             }
+            if (anyOk) numericBackoff.recordSuccess() else numericBackoff.recordFailure(now)
         }
     }
 

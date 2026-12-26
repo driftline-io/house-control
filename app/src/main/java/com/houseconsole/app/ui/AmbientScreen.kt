@@ -769,19 +769,7 @@ fun AmbientDisplayOverlay(
                     } else {
                         lastPlayingSnapshot
                     }
-                    if (snap != null) {
-                        AmbientNowPlayingView(
-                            player = snap.first,
-                            title = snap.second,
-                            artist = snap.third,
-                            now = now,
-                            wide = wide,
-                            showLyrics = settings.showLyrics,
-                            proxyArt = proxyArt,
-                            onMediaAction = onMediaAction,
-                            onWake = onWake,
-                        )
-                    }
+                    if (snap != null) AmbientNowPlayingView(snap.first, snap.second, snap.third, now, wide, settings.showLyrics, proxyArt, onMediaAction, onWake, heroMetrics.timeFontSp <= 56f, heroMetrics.bottomReserveDp.dp)
                 }
 
                 "photos" -> {
@@ -1149,40 +1137,15 @@ private fun AmbientClockView(
     upcomingEvents: List<Event>,
 ) {
     // Classic Clock (Digital / Analog / Minimal) with slowly drifting multi-orb ambient gradient
+    val reducedClock = LocalReducedMotion.current
     val isRaining = rawCond in setOf("rainy", "pouring", "lightning-rainy")
-    val bgInf = rememberInfiniteTransition(label = "ambient_clock_bg")
-    val orb1Phase = bgInf.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(42_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "orb1",
-    )
-    val orb2Phase = bgInf.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(59_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "orb2",
-    )
-    val orb3Phase = bgInf.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(73_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "orb3",
-    )
-    val washPhase = bgInf.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(90_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "wash",
-    )
-    val rainAnim: androidx.compose.runtime.State<Float> = if (isRaining) {
-        bgInf.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(4_000, easing = LinearEasing), RepeatMode.Restart),
-            label = "rain",
-        )
-    } else remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val bgInf = if (!reducedClock) rememberInfiniteTransition(label = "ambient_clock_bg") else null
+    val zeroF = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val orb1Phase = if (bgInf != null) bgInf.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(42_000, easing = LinearEasing), RepeatMode.Restart), label = "orb1") else zeroF
+    val orb2Phase = if (bgInf != null) bgInf.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(59_000, easing = LinearEasing), RepeatMode.Restart), label = "orb2") else zeroF
+    val orb3Phase = if (bgInf != null) bgInf.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(73_000, easing = LinearEasing), RepeatMode.Restart), label = "orb3") else zeroF
+    val washPhase = if (bgInf != null) bgInf.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(90_000, easing = LinearEasing), RepeatMode.Restart), label = "wash") else zeroF
+    val rainAnim: androidx.compose.runtime.State<Float> = if (isRaining && bgInf != null) bgInf.animateFloat(0f, 1f, infiniteRepeatable(tween(4_000, easing = LinearEasing), RepeatMode.Restart), label = "rain") else zeroF
     Box(Modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
@@ -1587,9 +1550,10 @@ private fun AmbientWeatherMoodView(
     wide: Boolean,
     upcomingEvents: List<Event>,
 ) {
-    val inf = rememberInfiniteTransition(label = "wx_mood")
-    val anim by inf.animateFloat(0f, 1f, infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart), label = "wx_phase")
-    val skyDrift = inf.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(52_000, easing = LinearEasing), RepeatMode.Restart), label = "wx_sky_drift")
+    val wxReduced = LocalReducedMotion.current
+    val inf = if (!wxReduced) rememberInfiniteTransition(label = "wx_mood") else null
+    val anim = if (inf != null) inf.animateFloat(0f, 1f, infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart), label = "wx_phase").value else 0f
+    val skyDrift = if (inf != null) inf.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(52_000, easing = LinearEasing), RepeatMode.Restart), label = "wx_sky_drift") else remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
 
     val isNight = sunElev < -3.0
     val isTwilight = sunElev in -3.0..8.0
@@ -1780,8 +1744,8 @@ private fun AmbientNightSkyView(
     driftY: Dp,
     wide: Boolean,
 ) {
-    val inf = rememberInfiniteTransition(label = "sky_twinkle")
-    val phase by inf.animateFloat(0f, 1f, infiniteRepeatable(tween(7500, easing = LinearEasing), RepeatMode.Restart), label = "twinkle")
+    val skyReduced = LocalReducedMotion.current
+    val phase = if (!skyReduced) rememberInfiniteTransition(label = "sky_twinkle").animateFloat(0f, 1f, infiniteRepeatable(tween(7500, easing = LinearEasing), RepeatMode.Restart), label = "twinkle").value else 0.5f
 
     // Smooth ~15fps wall clock for gentle 2.6s label fade-in / fade-out and slow rolling star-name rotation
     var animNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -2201,19 +2165,10 @@ private fun AmbientEnergyView(
     pillBorder: Color,
     wide: Boolean,
 ) {
-    val inf = rememberInfiniteTransition(label = "ambient_energy")
-    val breathe by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(11_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "energy_breathe",
-    )
-    val auraDrift by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(42_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "energy_aura_drift",
-    )
+    val enReduced = LocalReducedMotion.current
+    val enInf = if (!enReduced) rememberInfiniteTransition(label = "ambient_energy") else null
+    val breathe = if (enInf != null) enInf.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(11_000, easing = LinearEasing), RepeatMode.Restart), label = "energy_breathe").value else 0f
+    val auraDrift = if (enInf != null) enInf.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(42_000, easing = LinearEasing), RepeatMode.Restart), label = "energy_aura_drift").value else 0f
 
     val solar = (energy.solarKw ?: 0.0).coerceAtLeast(0.0)
     val load = (energy.loadKw ?: 0.0).coerceAtLeast(0.0)
@@ -2245,8 +2200,8 @@ private fun AmbientEnergyView(
         flows.gridToHome > 0.05 ||
         flows.gridToBattery > 0.05 ||
         flows.homeToEv > 0.05
-    LaunchedEffect(hasData, hasActiveFlows) {
-        if (!hasData || !hasActiveFlows) return@LaunchedEffect
+    LaunchedEffect(hasData, hasActiveFlows, enReduced) {
+        if (!hasData || !hasActiveFlows || enReduced) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             withFrameNanos { frameNanos ->
@@ -2906,21 +2861,22 @@ private fun AmbientEnergyView(
                                 )
                                 Spacer(Modifier.height(if (diameter < 64.dp) 1.dp else 2.dp))
                                 Text(
-                                    primary,
+                                    if (diameter < 72.dp) primary.replace(" kW", "k").replace(" W", "W") else primary,
                                     style = WcType.headlineSm.copy(
                                         fontSize = when {
                                             diameter >= 120.dp -> 21.sp
                                             diameter >= 100.dp -> 18.sp
                                             diameter >= 72.dp -> 14.5.sp
-                                            else -> 11.5.sp
+                                            else -> 10.sp
                                         },
                                         fontWeight = FontWeight.SemiBold,
-                                        letterSpacing = (-0.3).sp,
+                                        letterSpacing = (-0.4).sp,
                                         fontFeatureSettings = "tnum",
                                     ),
                                     color = Color(0xFFF4F5F7),
                                     maxLines = 1,
                                     softWrap = false,
+                                    overflow = TextOverflow.Clip,
                                 )
                                 if (diameter >= 58.dp) {
                                     if (!secondary.isNullOrBlank()) {
@@ -3279,6 +3235,8 @@ private fun AmbientNowPlayingView(
     proxyArt: (suspend (String) -> ByteArray)?,
     onMediaAction: ((String, String) -> Unit)?,
     onWake: () -> Unit,
+    compactLandscape: Boolean = false,
+    bottomReserveDp: Dp = 84.dp,
 ) {
     val artPath = player.str("entity_picture")
     val isPlaying = player.state == "playing"
@@ -3395,12 +3353,12 @@ private fun AmbientNowPlayingView(
             }
         } else {
             Column(
-                Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 28.dp),
+                Modifier.align(Alignment.Center).fillMaxWidth().padding(start = 28.dp, end = 28.dp, bottom = if (compactLandscape) bottomReserveDp else 0.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compactLandscape) 8.dp else 18.dp),
             ) {
-                NowPlayingCore(player, title, artist, artwork, accentColor, if (wide) 244.dp else 184.dp, hasLyrics, lyricsOn, { lyricsOn = !lyricsOn }, onMediaAction, Modifier.fillMaxWidth())
-                if (showLyricsPanel) {
+                NowPlayingCore(player, title, artist, artwork, accentColor, if (compactLandscape) 128.dp else if (wide) 244.dp else 184.dp, hasLyrics, lyricsOn, { lyricsOn = !lyricsOn }, onMediaAction, Modifier.fillMaxWidth())
+                if (showLyricsPanel && !compactLandscape) {
                     LyricsPanel(player, title, artist, lightOnDark = true, accentColor = accentColor, modifier = Modifier.fillMaxWidth().height(180.dp), preloaded = lyricsResult)
                 }
             }

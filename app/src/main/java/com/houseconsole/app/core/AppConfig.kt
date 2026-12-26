@@ -781,6 +781,7 @@ data class EntityConfig(
     fun sanitizedForSharedSync(): EntityConfig = copy(
         evs = evs.map { it.sanitizedForSharedSync() },
         guestStay = guestStay.copy(wifiPassword = ""),
+        remoteAdmin = remoteAdmin.copy(apiToken = ""),
         evImageUrl = evImageUrl.takeUnless { it.trim().startsWith("file://", ignoreCase = true) }.orEmpty(),
         evDrivingImageUrl = evDrivingImageUrl.takeUnless { it.trim().startsWith("file://", ignoreCase = true) }.orEmpty(),
         evChargingImageUrl = evChargingImageUrl.takeUnless { it.trim().startsWith("file://", ignoreCase = true) }.orEmpty(),
@@ -871,6 +872,10 @@ data class AppConfig(
     /** Opt-in privacy-preserving crash & diagnostic telemetry settings. */
     val crashTelemetryEnabled: Boolean = false,
     val crashTelemetryEndpoint: String = "",
+    /** Motion (`full|reduced|still`), Dim window, and Light/Dark schedule (used when Theme is Auto). */
+    val motionLevel: String = "full",
+    val dimScheduleEnabled: Boolean = false, val dimStartHour: Int = 21, val dimEndHour: Int = 5,
+    val themeScheduleEnabled: Boolean = false, val darkStartHour: Int = 19, val lightStartHour: Int = 7,
 ) {
     val hasHaUrl: Boolean get() = haLocalUrl.isNotBlank() || haRemoteUrl.isNotBlank()
     val hasHouseUrl: Boolean get() = houseLocalUrl.isNotBlank() || houseRemoteUrl.isNotBlank()
@@ -901,18 +906,13 @@ data class AppConfig(
     )
 
     companion object {
-        const val AUTH_TOKEN = "token"
-        const val AUTH_OAUTH = "oauth"
-        const val UI_MODE_STANDARD = "standard"
-        const val UI_MODE_SIMPLE = "simple"
-        const val UI_MODE_SENIOR = "senior"
+        const val AUTH_TOKEN = "token"; const val AUTH_OAUTH = "oauth"
+        const val UI_MODE_STANDARD = "standard"; const val UI_MODE_SIMPLE = "simple"; const val UI_MODE_SENIOR = "senior"
         const val HA_CONFIG_STORAGE_URL_PATH = "house-console-config"
         const val HA_CONFIG_ENTITY_ID = "sensor.house_console_config"
         const val HA_CONFIG_EVENT_TYPE = "house_console_config_updated"
         const val HA_INTERCOM_EVENT_TYPE = "house_console_intercom"
-        const val CONTRAST_AUTO = "auto"
-        const val CONTRAST_STANDARD = "standard"
-        const val CONTRAST_HIGH = "high"
+        const val CONTRAST_AUTO = "auto"; const val CONTRAST_STANDARD = "standard"; const val CONTRAST_HIGH = "high"
 
         val HA_CONFIG_YAML_SNIPPET = """
             template:

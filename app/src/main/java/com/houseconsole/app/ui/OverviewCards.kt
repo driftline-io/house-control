@@ -1491,6 +1491,7 @@ fun CameraSheet(
     onDescribeWithAi: (suspend () -> Result<String>)? = null,
     onAskWithAi: (suspend (String) -> Result<String>)? = null,
     autoDescribeOnOpen: Boolean = false,
+    nvrClips: List<com.houseconsole.app.core.NvrClipEvent> = emptyList(),
     onClose: () -> Unit,
 ) {
     val t = LocalWc.current
@@ -2119,12 +2120,8 @@ fun CameraSheet(
                             }
                         }
                     }
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 360.dp)
-                            .verticalScroll(rememberScrollState()),
-                    ) {
+                    Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                        if (nvrClips.isNotEmpty()) CameraClipReviewStrip(events = nvrClips, isLiveMode = true, selectedEventId = null, onSelectLive = { live = true }, onSelectClip = { interacted = true }, modifier = Modifier.padding(top = 12.dp))
                         if (onDescribeWithAi != null) {
                             val gemmaCol = Color(0xFF7C3AED)
                             Spacer(Modifier.height(12.dp))

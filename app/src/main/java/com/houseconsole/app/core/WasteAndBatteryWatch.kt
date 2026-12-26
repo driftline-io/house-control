@@ -76,6 +76,31 @@ object LowBatteryWatchPolicy {
     const val DEFAULT_LOW_THRESHOLD = 25
     const val CRITICAL_THRESHOLD = 10
 
+    private val NON_DEVICE_BATTERY_TOKENS = listOf(
+        "power",
+        "discharge",
+        "charge_today",
+        "charge today",
+        "capacity",
+        "solar",
+        "inverter",
+        "powerwall",
+        "home_battery",
+        "home battery",
+        "house_battery",
+        "house battery",
+        "grid",
+        "kwh",
+        "watt",
+    )
+
+    fun isDeviceBatterySensor(entityId: String, friendlyName: String): Boolean {
+        val idLow = entityId.lowercase()
+        val nameLow = friendlyName.lowercase()
+        if (!idLow.contains("battery") && !nameLow.contains("battery")) return false
+        return NON_DEVICE_BATTERY_TOKENS.none { tok -> idLow.contains(tok) || nameLow.contains(tok) }
+    }
+
     fun scan(
         entities: Map<String, Pair<String, String>>, // entityId -> (friendlyName, rawState)
         lowThresholdPct: Int = DEFAULT_LOW_THRESHOLD,
@@ -84,7 +109,7 @@ object LowBatteryWatchPolicy {
         val low = lowThresholdPct.coerceIn(5, 50)
         return entities.entries.mapNotNull { (id, pair) ->
             val (name, raw) = pair
-            if (!id.lowercase().contains("battery") && !name.lowercase().contains("battery")) return@mapNotNull null
+            if (!isDeviceBatterySensor(id, name)) return@mapNotNull null
             val pct = raw.trim().removeSuffix("%").toDoubleOrNull()?.toInt() ?: return@mapNotNull null
             if (pct !in 0..100) return@mapNotNull null
             val status = when {

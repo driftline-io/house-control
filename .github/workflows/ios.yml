@@ -21,6 +21,8 @@ jobs:
       image: swift:6.0
     steps:
       - uses: actions/checkout@v4
+      - name: Check repository secrets
+        run: python3 tools/check_secrets.py
       - name: Run HouseCore tests with code coverage
         working-directory: ios/Packages/HouseCore
         run: swift test --enable-code-coverage

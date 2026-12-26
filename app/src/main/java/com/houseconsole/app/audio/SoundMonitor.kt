@@ -216,6 +216,33 @@ object SleepSoundSynthesizer {
 }
 
 /**
+ * Detects Android silently returning all-zero PCM buffers (e.g. background mic revocation or OS mute)
+ * so the UI can warn the user instead of pretending the sound monitor is actively listening.
+ */
+class SilencedCaptureWatch(private val consecutiveZeroFramesLimit: Int = 15) {
+    private var zeroFrames = 0
+    @Volatile var silenced: Boolean = false
+        private set
+
+    fun observe(samples: ShortArray): Boolean {
+        val allZero = samples.isNotEmpty() && samples.all { it.toInt() == 0 }
+        if (allZero) {
+            zeroFrames++
+            if (zeroFrames >= consecutiveZeroFramesLimit) silenced = true
+        } else {
+            zeroFrames = 0
+            silenced = false
+        }
+        return silenced
+    }
+
+    fun reset() {
+        zeroFrames = 0
+        silenced = false
+    }
+}
+
+/**
  * Local foreground microphone monitor + optional sleep sound player.
  * Caller must ensure `RECORD_AUDIO` runtime permission has been granted before calling [start].
  */
@@ -223,12 +250,19 @@ class LocalSoundMonitor(private val scope: CoroutineScope) {
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running.asStateFlow()
 
+    private val _micSilenced = MutableStateFlow(false)
+    val micSilenced: StateFlow<Boolean> = _micSilenced.asStateFlow()
+
+    private val _permissionDenied = MutableStateFlow(false)
+    val permissionDenied: StateFlow<Boolean> = _permissionDenied.asStateFlow()
+
     private val _currentDbfs = MutableStateFlow(-96.0)
     val currentDbfs: StateFlow<Double> = _currentDbfs.asStateFlow()
 
     private val _alerts = MutableSharedFlow<SoundAlertEvent>(extraBufferCapacity = 8)
     val alerts: SharedFlow<SoundAlertEvent> = _alerts.asSharedFlow()
 
+    private val silenceWatch = SilencedCaptureWatch()
     private var listenJob: Job? = null
     private var sleepJob: Job? = null
     private var lastAlertByKind = mutableMapOf<SoundEventKind, Long>()
@@ -237,6 +271,7 @@ class LocalSoundMonitor(private val scope: CoroutineScope) {
     fun startWithPermissionCheck(context: Context, config: SoundMonitorConfig): Boolean {
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
+        _permissionDenied.value = !granted
         if (!granted) {
             stop()
             return false
@@ -249,6 +284,8 @@ class LocalSoundMonitor(private val scope: CoroutineScope) {
     fun start(config: SoundMonitorConfig) {
         stop()
         if (!config.enabled) return
+        silenceWatch.reset()
+        _micSilenced.value = false
         _running.value = true
         listenJob = scope.launch(Dispatchers.IO) {
             val sr = SoundEventClassifier.DEFAULT_SAMPLE_RATE
@@ -276,6 +313,7 @@ class LocalSoundMonitor(private val scope: CoroutineScope) {
                     val read = recorder.read(frame, 0, frame.size)
                     if (read > 256) {
                         val slice = if (read == frame.size) frame else frame.copyOf(read)
+                        _micSilenced.value = silenceWatch.observe(slice)
                         _currentDbfs.value = SoundEventClassifier.rmsDbfs(slice)
                         val ev = SoundEventClassifier.classify(slice, config, sr)
                         if (ev != null) {

@@ -271,6 +271,10 @@ class MainActivity : ComponentActivity() {
         var dark by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(prefs.getBoolean("dark", false)) }
         androidx.compose.runtime.LaunchedEffect(dark) { prefs.edit().putBoolean("dark", dark).apply() }
         if (elev != null) { if (elev!! < -2) dark = true else if (elev!! > 2) dark = false }
+        com.houseconsole.app.core.ThemeSchedulePolicy.scheduledDark(
+            java.time.Instant.ofEpochMilli(com.houseconsole.app.ui.clockMinute()).atZone(app.ha.homeZone.collectAsState().value).hour,
+            appConfig,
+        )?.let { dark = it }
         when (consoleSettings.value.theme) { "light" -> dark = false; "dark" -> dark = true }
         val homeZone by app.ha.homeZone.collectAsState()
         val haUnitSystem by app.ha.unitSystem.collectAsState()
@@ -287,7 +291,7 @@ class MainActivity : ComponentActivity() {
         }
         val tokens = com.houseconsole.app.ui.WcTokens.resolve(
             dark = dark,
-            isDimHour = hour >= 21 || hour < 5,
+            isDimHour = com.houseconsole.app.core.ThemeSchedulePolicy.isDimHour(hour, appConfig),
             highContrast = useHighContrast,
         )
         val kioskActiveForUi by app.kioskPrefs.enabled.collectAsState()
@@ -2540,8 +2544,12 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-        val reducedMotion = com.houseconsole.app.ui.rememberReducedMotion()
-        androidx.compose.runtime.CompositionLocalProvider(com.houseconsole.app.ui.LocalReducedMotion provides reducedMotion) {
+        val motionLvl = com.houseconsole.app.ui.MotionLevel.resolve(appConfig.motionLevel, com.houseconsole.app.ui.rememberReducedMotion())
+        val reducedMotion = motionLvl != com.houseconsole.app.ui.MotionLevel.FULL
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.houseconsole.app.ui.LocalMotionLevel provides motionLvl,
+            com.houseconsole.app.ui.LocalReducedMotion provides reducedMotion,
+        ) {
         com.houseconsole.app.ui.ConsoleShell(
             activeShellTab,
             { navigateTo(it) },
@@ -5290,8 +5298,12 @@ class MainActivity : ComponentActivity() {
             enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(450)),
             exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(260)),
         ) {
-            val ambientReduced = com.houseconsole.app.ui.rememberReducedMotion()
-            androidx.compose.runtime.CompositionLocalProvider(com.houseconsole.app.ui.LocalReducedMotion provides ambientReduced) {
+            val ambientMotionLvl = com.houseconsole.app.ui.MotionLevel.resolve(appConfig.motionLevel, com.houseconsole.app.ui.rememberReducedMotion())
+            val ambientReduced = ambientMotionLvl != com.houseconsole.app.ui.MotionLevel.FULL
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.houseconsole.app.ui.LocalMotionLevel provides ambientMotionLvl,
+                com.houseconsole.app.ui.LocalReducedMotion provides ambientReduced,
+            ) {
             com.houseconsole.app.ui.AmbientDisplayOverlay(
                 entities = entities,
                 lightsOn = summaries.sumOf { it.lightsOn },
@@ -5419,21 +5431,7 @@ class MainActivity : ComponentActivity() {
                 house.familyLocator.clearLocalData()
                 house.config.clearHouseholdDataOnSignOut()
                 com.houseconsole.app.ui.GuestModeStore(this@MainActivity, house.secrets).clear()
-                runCatching {
-                    java.io.File(filesDir, "snapshots").deleteRecursively()
-                    java.io.File(filesDir, "model").deleteRecursively()
-                    listOf(
-                        "plan.json",
-                        "assistant_memory.json",
-                        "assistant_habits.json",
-                        "assistant_log.json",
-                        "vacation_light_history.json",
-                        "ha-cache.json",
-                        "ha-cache.json.tmp",
-                    ).forEach { java.io.File(filesDir, it).delete() }
-                    android.webkit.CookieManager.getInstance().removeAllCookies(null)
-                    android.webkit.WebStorage.getInstance().deleteAllData()
-                }
+                com.houseconsole.app.core.SignOutSweeper.sweep(this@MainActivity, filesDir)
             }
         }
     }

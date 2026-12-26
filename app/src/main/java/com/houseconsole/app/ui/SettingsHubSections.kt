@@ -3,14 +3,19 @@ package com.houseconsole.app.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -20,6 +25,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.houseconsole.app.core.AppConfig
+import com.houseconsole.app.core.AppConfigStore
+import com.houseconsole.app.core.ThemeSchedulePolicy
 
 /**
  * #1.2 / #2.2 / #4.2 / #5.2 Extracted Settings Hub catalog & row UI from Settings.kt.
@@ -85,5 +93,70 @@ fun SettingsCategoryRow(
             Text(subtitle, style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         MdiIcon("chevron-right", t.inkDim, Modifier.size(18.dp))
+    }
+}
+
+/**
+ * Clean-room Motion Level (`Full / Reduced / Still`) and scheduled Light/Dark & Dim controls.
+ * Kept outside `Settings.kt` so the legacy monolith stays under its ratcheted file-size cap.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MotionAndScheduleSection(appConfig: AppConfig, configStore: AppConfigStore) {
+    val t = LocalWc.current
+    Spacer(Modifier.height(14.dp))
+    Text("MOTION LEVEL", style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.sp), color = t.inkDim)
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "Still freezes ambient background animations for calm bedrooms, OLED screens, and TVs.",
+        style = WcType.bodySm.copy(fontSize = 11.5.sp),
+        color = t.inkMuted,
+    )
+    Spacer(Modifier.height(8.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(
+            ThemeSchedulePolicy.MOTION_FULL to "Full",
+            ThemeSchedulePolicy.MOTION_REDUCED to "Reduced",
+            ThemeSchedulePolicy.MOTION_STILL to "Still",
+        ).forEach { (id, label) ->
+            val selected = appConfig.motionLevel.equals(id, ignoreCase = true)
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (selected) t.accent else t.sunken)
+                    .border(1.dp, if (selected) t.accent else t.border, RoundedCornerShape(50))
+                    .clickable { configStore.update { it.copy(motionLevel = id) } }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    label,
+                    style = WcType.bodySm.copy(fontWeight = FontWeight.Medium),
+                    color = if (selected) androidx.compose.ui.graphics.Color.White else t.ink,
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(14.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Scheduled Night Dim (${"%02d".format(appConfig.dimStartHour)}:00–${"%02d".format(appConfig.dimEndHour)}:00)", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
+            Text("Crossfade to the dimmer night palette on your schedule", style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted)
+        }
+        Switch(
+            checked = appConfig.dimScheduleEnabled,
+            onCheckedChange = { on -> configStore.update { it.copy(dimScheduleEnabled = on) } },
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Scheduled Light/Dark (${"%02d".format(appConfig.darkStartHour)}:00–${"%02d".format(appConfig.lightStartHour)}:00)", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
+            Text("Override sun elevation when Theme is set to Auto", style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted)
+        }
+        Switch(
+            checked = appConfig.themeScheduleEnabled,
+            onCheckedChange = { on -> configStore.update { it.copy(themeScheduleEnabled = on) } },
+        )
     }
 }

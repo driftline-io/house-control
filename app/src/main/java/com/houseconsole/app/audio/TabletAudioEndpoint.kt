@@ -5,8 +5,10 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.util.Log
 import com.houseconsole.app.core.AudioSyncPlanner
+import com.houseconsole.app.core.ClockDriftFilter
 import com.houseconsole.app.core.LanPeerCallProtocol
 import com.houseconsole.app.core.Secrets
+import com.houseconsole.app.core.VoiceDuckController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -55,8 +57,22 @@ class TabletAudioEndpoint(
     private val scope: CoroutineScope,
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val clockDrift = ClockDriftFilter()
+    private val duckController = VoiceDuckController()
     private val _state = MutableStateFlow(AudioEndpointState())
     val state: StateFlow<AudioEndpointState> = _state.asStateFlow()
+
+    fun currentClockOffsetMs(): Long = clockDrift.currentOffsetMs()
+
+    fun recordClockSync(t0: Long, t1: Long, t2: Long, t3: Long): Long =
+        clockDrift.recordExchange(t0, t1, t2, t3)
+
+    fun applyVoiceDuck(duck: Boolean) {
+        val cur = _state.value.volume
+        val next = if (duck) duckController.acquireDuck(cur) else duckController.releaseDuck(cur)
+        runCatching { player?.setVolume(next, next) }
+        _state.value = _state.value.copy(volume = next)
+    }
 
     @Volatile
     private var serverSocket: ServerSocket? = null
