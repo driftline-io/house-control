@@ -785,6 +785,21 @@ fun SettingsPage(
                 )
             }
         }
+        if (showCatItem("household", "maintenance log chores filter smoke alarm gutters upkeep") && onUpdateEntityConfig != null && !isRestrictedSession && !forcedKidMode) {
+            item(key = "maintenance_log_card") {
+                MaintenanceLogCard(
+                    tasks = appConfig.entities.upkeepTasks,
+                    onUpdateTasks = { next -> onUpdateEntityConfig(appConfig.entities.copy(upkeepTasks = next)) },
+                )
+            }
+        }
+        if (showCatItem("rooms", "front door visits timeline delivery parcel visitor") && !isRestrictedSession && !forcedKidMode) {
+            item(key = "front_door_visits_card") {
+                FrontDoorVisitsCard(
+                    visits = appConfig.entities.frontDoorVisits,
+                )
+            }
+        }
         if (showCatItem("kiosk", "room positioning bluetooth ble floor beacon calibrate") && positioning != null && !isRestrictedSession && !forcedKidMode) {
             item {
                 RoomPositioningSection(positioning, areas, pausedUntilIdle = positioningPaused)

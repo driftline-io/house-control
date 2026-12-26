@@ -718,6 +718,34 @@ data class EntityConfig(
     val voiceTranscripts: com.houseconsole.app.family.VoiceTranscriptConfig = com.houseconsole.app.family.VoiceTranscriptConfig(),
     /** #8 Local-only STUN/TURN privacy setting for WebRTC / peer calls. */
     val rtcPrivacy: RtcPrivacyConfig = RtcPrivacyConfig(),
+    /** #1 Recurring home maintenance log tasks. */
+    val upkeepTasks: List<UpkeepTask> = emptyList(),
+    /** #2 Chronological front door visits timeline. */
+    val frontDoorVisits: List<FrontDoorVisit> = emptyList(),
+    /** Multi-station room-presence consensus, doorway hysteresis, thermal occupancy & MQTT/HA contract. */
+    val presenceConsensus: com.houseconsole.app.positioning.PresenceConsensusConfig = com.houseconsole.app.positioning.PresenceConsensusConfig(),
+    /** kiosk-satellite #1/#2 Remote web admin & fleet sync. */
+    val remoteAdmin: com.houseconsole.app.kiosk.RemoteAdminConfig = com.houseconsole.app.kiosk.RemoteAdminConfig(),
+    /** kiosk-satellite #3 Alarms & multi-timers. */
+    val homeAlarms: List<HomeAlarm> = emptyList(),
+    val homeTimers: List<HomeTimer> = emptyList(),
+    /** kiosk-satellite #4/#5 Native voice satellite & identity match. */
+    val voiceSatellite: com.houseconsole.app.assistant.VoiceSatelliteConfig = com.houseconsole.app.assistant.VoiceSatelliteConfig(),
+    val identityMatchProfiles: List<com.houseconsole.app.assistant.IdentityMatchProfile> = emptyList(),
+    /** kiosk-satellite #7 Compass edge-swipe navigation. */
+    val compassNav: com.houseconsole.app.ui.CompassNavConfig = com.houseconsole.app.ui.CompassNavConfig(),
+    /** kiosk-satellite #8 Smart-plug battery charge limiter. */
+    val batteryLimiter: com.houseconsole.app.kiosk.BatteryLimiterConfig = com.houseconsole.app.kiosk.BatteryLimiterConfig(),
+    /** kiosk-satellite #9 Ambient CPU/GPU pause optimizations. */
+    val ambientPerf: com.houseconsole.app.ambient.AmbientPerfConfig = com.houseconsole.app.ambient.AmbientPerfConfig(),
+    /** PowerCalc-inspired virtual power profiles (dynamic wattage, standby, rollups & cost). */
+    val virtualPowerProfiles: List<VirtualPowerProfile> = emptyList(),
+    /** `places`-inspired reverse-geocode display, distance/direction, jitter filter & map links. */
+    val places: PlacesConfig = PlacesConfig(),
+    /** Paddock #3 Automatically hide tabs/modules with zero configured or discovered entities. */
+    val autoHideEmptyModules: Boolean = false,
+    /** Paddock #5 Preferred UI locale code ("en", "fr", "es", "de", "it", "pl", "ru", "zh", "ja"). */
+    val uiLocale: String = "en",
 ) {
     /** Returns all configured EVs (falling back to legacy single-EV fields if `evs` is empty). */
     fun resolvedEvs(): List<EvConfig> {
