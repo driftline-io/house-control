@@ -153,6 +153,9 @@ class HouseControlBrainTests(unittest.TestCase):
             )
             self.assertEqual(res, case["expected"])
         self.assertEqual(tuple(brain_c["trackedSections"]), push_hub_mod.TRACKED_SECTIONS)
+        mig_cases = data.get("spaceMigration", {}).get("cases", [])
+        self.assertTrue(len(mig_cases) >= 10)
+        self.assertTrue(any(c["input"] == "UnknownLegacyTab" and c["expectedSubViews"] == [] for c in mig_cases))
 
     def test_push_hub_delta_subscription_and_auto_prune(self):
         st = store_mod.HouseControlState()
@@ -187,6 +190,87 @@ class HouseControlBrainTests(unittest.TestCase):
         st.claim_appliance("sensor.dryer", "Dryer", "Sam", now_ms=3_000)
         hub.publish(st.data, ["appliance_claims"])
         self.assertEqual(len(received), 2)
+
+
+    def test_installer_skips_colliding_helpers_and_parses_cleanly(self):
+        installer = pathlib.Path(__file__).resolve().parent.parent / "install-ha.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            t = pathlib.Path(tmp)
+            (t / "configuration.yaml").write_text(
+                "homeassistant:\n  packages: !include_dir_named packages\ninput_boolean:\n  clothes_dryer_running:\n    name: Existing\n",
+                encoding="utf-8",
+            )
+            (t / "scripts.yaml").write_text("broadcast_message:\n  alias: Existing\n", encoding="utf-8")
+            (t / "automations.yaml").write_text("- id: clothes_dryer_running_state\n  alias: Existing\n", encoding="utf-8")
+            (t / "packages").mkdir()
+            (t / "packages" / "house_console_helpers.yaml").write_text("stale: true\n", encoding="utf-8")
+            res = subprocess.run(["bash", str(installer), "--target", tmp, "--skip-restart"], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertFalse((t / "packages" / "house_console_helpers.yaml").exists())
+            cfg_txt = (t / "configuration.yaml").read_text(encoding="utf-8")
+            self.assertEqual(cfg_txt.count("packages:"), 1)
+
+    def test_non_admin_redaction_and_shared_config_allowlist(self):
+        st = store_mod.HouseControlState()
+        patch = store_mod.validate_shared_config_patch({"homeName": "Oakridge", "haBrainMode": True})
+        st.update_shared_config(patch)
+        st.ack_baton("meds", "Evening Meds", True, "Sam")
+        st.claim_appliance("binary_sensor.washer", "Washer", "Jordan")
+        st.sync_promises([{"id": "p1", "label": "Lock up", "domain": "lock", "service": "lock", "entityId": "lock.front"}])
+        st.sync_thermostats([{"id": "t1", "switchEntityId": "switch.heater", "tempSensorEntityId": "sensor.temp"}])
+        with self.assertRaises(ValueError):
+            store_mod.validate_shared_config_patch({"wifiPassword": "secret"})
+        with self.assertRaises(ValueError):
+            store_mod.validate_shared_config_patch({"homeName": {"nested_api_token": "abc"}})
+        non_admin = store_mod.sanitize_state_for_user(st.data, is_admin=False)
+        self.assertEqual(non_admin["promises"], [])
+        self.assertEqual(non_admin["thermostats"], [])
+        self.assertIn("meds", non_admin["batons"])
+        self.assertIn("binary_sensor.washer", non_admin["appliance_claims"])
+        self.assertEqual(non_admin["shared_config"].get("homeName"), "Oakridge")
+        admin = store_mod.sanitize_state_for_user(st.data, is_admin=True)
+        self.assertEqual(len(admin["promises"]), 1)
+        self.assertEqual(len(admin["thermostats"]), 1)
+        admin_events, guest_events = [], []
+        hub = push_hub_mod.HouseControlPushHub()
+        hub.subscribe(1, admin_events.append, is_admin=True)
+        hub.subscribe(2, guest_events.append, is_admin=False)
+        hub.publish(st.data, ["promises", "thermostats"])
+        self.assertEqual(len(admin_events), 1)
+        self.assertEqual(len(guest_events), 0)
+        hub.publish(st.data, ["batons"])
+        self.assertEqual(len(guest_events), 1)
+        self.assertIn("batons", guest_events[0])
+
+    def test_helpers_yaml_and_partial_collision_valid_yaml(self):
+        pkg_yaml = pathlib.Path(__file__).resolve().parent.parent / "packages" / "house_console_helpers.yaml"
+        installer = pathlib.Path(__file__).resolve().parent.parent / "install-ha.sh"
+        try:
+            import yaml
+        except ImportError:
+            yaml = None
+        if yaml is not None:
+            loaded = yaml.safe_load(pkg_yaml.read_text(encoding="utf-8"))
+            self.assertIsInstance(loaded, dict)
+            self.assertIn("script", loaded)
+            self.assertIn("input_boolean", loaded)
+            self.assertIn("automation", loaded)
+        with tempfile.TemporaryDirectory() as tmp:
+            t = pathlib.Path(tmp)
+            (t / "configuration.yaml").write_text("packages: !include_dir_named packages\n", encoding="utf-8")
+            (t / "scripts.yaml").write_text("broadcast_message:\n  alias: Existing\n", encoding="utf-8")
+            res = subprocess.run(["bash", str(installer), "--target", tmp, "--skip-restart"], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            out_file = t / "packages" / "house_console_helpers.yaml"
+            self.assertTrue(out_file.exists())
+            out_txt = out_file.read_text(encoding="utf-8")
+            self.assertNotIn("broadcast_message:", out_txt)
+            self.assertIn("clothes_dryer_running:", out_txt)
+            if yaml is not None:
+                parsed = yaml.safe_load(out_txt)
+                self.assertIsInstance(parsed, dict)
+                self.assertNotIn("script", parsed)
+                self.assertIn("input_boolean", parsed)
 
 
 if __name__ == "__main__":

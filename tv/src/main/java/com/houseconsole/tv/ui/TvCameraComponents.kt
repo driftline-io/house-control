@@ -34,21 +34,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun rememberTvReducedMotion(): Boolean {
-    val ctx = LocalContext.current
-    fun readScale(): Boolean = runCatching {
-        Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) <= 0.1f
-    }.getOrDefault(false)
-    var reduced by remember(ctx) { mutableStateOf(readScale()) }
-    DisposableEffect(ctx) {
-        val obs = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) { reduced = readScale() }
-        }
-        runCatching { ctx.contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, obs) }
-        onDispose { runCatching { ctx.contentResolver.unregisterContentObserver(obs) } }
-    }
-    return reduced
-}
+internal fun rememberTvReducedMotion(): Boolean = LocalTvReducedMotion.current
+
+@Composable
+internal fun rememberTvMotionLevel(): TvMotionLevel = LocalTvMotionLevel.current
 
 internal fun resolveTvCameraBadge(
     available: Boolean,

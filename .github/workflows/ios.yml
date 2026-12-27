@@ -5,13 +5,21 @@ on:
     paths:
       - "ios/**"
       - "shared-contracts/**"
+      - "core-ha/**"
+      - "tools/**"
       - ".github/workflows/ios.yml"
   pull_request:
     paths:
       - "ios/**"
       - "shared-contracts/**"
+      - "core-ha/**"
+      - "tools/**"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   secret-scan:
@@ -36,13 +44,19 @@ jobs:
 
   ios-app-build:
     name: Build HouseConsole & HouseWidgets (iOS Simulator)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
+    timeout-minutes: 25
     needs: housecore-tests
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v4
+      - name: Cache Homebrew downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/Homebrew
+          key: brew-xcodegen-${{ runner.os }}
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
       - name: Generate Xcode project
         working-directory: ios
         run: xcodegen generate

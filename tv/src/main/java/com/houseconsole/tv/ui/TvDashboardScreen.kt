@@ -342,7 +342,7 @@ fun TvDashboardScreen(
                     )
                     DashboardGlanceCard(
                         title = "Security Cameras",
-                        value = "${cameras.size} live",
+                        value = "${cameras.size} camera${if (cameras.size == 1) "" else "s"}",
                         subtitle = if (cameras.isNotEmpty()) cameras.first().entity.name else "No cameras found",
                         icon = Icons.Filled.Videocam,
                         accent = TvColors.Sky,

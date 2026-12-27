@@ -97,7 +97,8 @@ class Phase4MagicalEnginesTest {
         val active = UserAccessControl.resolveActivePolicy("u_guest", "Weekend Guest", false, listOf(policy), nowMs + 3_600_000L)
         assertNotNull(active)
         assertFalse(UserAccessControl.isExpiredPolicy(active, nowMs + 3_600_000L))
-        assertTrue(UserAccessControl.isTabAllowed(Tab.Lights, active))
+        assertTrue(UserAccessControl.isTabAllowed(Tab.Areas, active))
+        assertTrue(UserAccessControl.isSubViewAllowed("lights", active))
         assertFalse(UserAccessControl.isTabAllowed(Tab.Security, active))
 
         // After expiry: FAIL-CLOSED — non-admin guest must NEVER elevate to unrestricted

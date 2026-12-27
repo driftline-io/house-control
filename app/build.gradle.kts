@@ -107,6 +107,11 @@ android {
     }
     buildFeatures { compose = true; buildConfig = true; resValues = true }
     defaultConfig { ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") } }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
 dependencies {
@@ -133,11 +138,17 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.hls)
     implementation(libs.media3.ui)
+    implementation(libs.media3.datasource.okhttp)
     implementation(libs.litertlm)
     implementation(libs.car.app)
     "phoneImplementation"(libs.car.app.projected)
     "phoneStoreImplementation"(libs.car.app.projected)
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(platform(libs.compose.bom))
+    debugImplementation(libs.compose.ui.test.manifest)
 }
 
 kover {
@@ -149,7 +160,7 @@ kover {
         }
         verify {
             rule {
-                minBound(15)
+                minBound(20)
             }
         }
     }

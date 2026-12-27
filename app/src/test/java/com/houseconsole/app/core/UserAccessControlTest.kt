@@ -68,19 +68,19 @@ class UserAccessControlTest {
         )
         assertNotNull(resolved)
 
-        // Navigation tabs & hidden Overview
-        assertEquals(setOf(Tab.Areas, Tab.Calendar, Tab.Family), UserAccessControl.allowedTabs(resolved))
+        // Navigation Spaces & hidden Overview (Areas + Calendar + Family -> Areas & Family Spaces)
+        assertEquals(setOf(Tab.Areas, Tab.Family), UserAccessControl.allowedTabs(resolved))
         assertFalse(UserAccessControl.isTabAllowed(Tab.Overview, resolved))
         assertFalse(UserAccessControl.isTabAllowed(Tab.Energy, resolved))
         assertTrue(UserAccessControl.isTabAllowed(Tab.Areas, resolved))
-        assertTrue(UserAccessControl.isTabAllowed(Tab.Calendar, resolved))
+        assertTrue(UserAccessControl.isSubViewAllowed("calendar", resolved))
         assertTrue(UserAccessControl.isTabAllowed(Tab.Family, resolved))
         assertEquals(Tab.Areas, UserAccessControl.fallbackTab(resolved))
 
         val disallowedTabs = Tab.entries.filterNot { UserAccessControl.isTabAllowed(it, resolved) }.toSet()
         val visibleNav = visibleTabsFor(emptyList(), disallowedTabs, allowHideOverview = true)
-        assertEquals(setOf(Tab.Areas, Tab.Calendar, Tab.Family), visibleNav.toSet())
-        assertEquals(3, visibleNav.size)
+        assertEquals(setOf(Tab.Areas, Tab.Family), visibleNav.toSet())
+        assertEquals(2, visibleNav.size)
         assertFalse(Tab.Overview in visibleNav)
 
         // Area filtering
@@ -276,5 +276,48 @@ class UserAccessControlTest {
         assertFalse("sensor.solar_power" in visible)
         assertTrue("person.jordan" in visible)
         assertTrue("calendar.family" in visible)
+    }
+
+    @Test
+    fun legacySpaceMigrationNeverEscalatesOrFailsOpen() {
+        val lightsOnly = UserAccessPolicy(
+            userId = "u_lights",
+            enabled = true,
+            allowedTabs = listOf("Lights"),
+        )
+        assertEquals(setOf(Tab.Areas), UserAccessControl.allowedTabs(lightsOnly))
+        assertEquals(setOf("lights"), UserAccessControl.allowedSubViews(lightsOnly))
+        assertFalse(UserAccessControl.isSubViewAllowed("covers", lightsOnly))
+        val ents = mapOf(
+            "light.hall" to entity("light.hall"),
+            "cover.garage" to entity("cover.garage", "closed", "Garage", mapOf("device_class" to JsonPrimitive("garage"))),
+            "lock.front" to entity("lock.front", "locked"),
+            "camera.porch" to entity("camera.porch", "idle"),
+        )
+        val filteredLights = UserAccessControl.filterEntities(ents, emptyMap(), lightsOnly)
+        assertTrue("light.hall" in filteredLights)
+        assertFalse("cover.garage" in filteredLights)
+        assertFalse("lock.front" in filteredLights)
+        assertFalse("camera.porch" in filteredLights)
+
+        val netOnly = UserAccessPolicy(
+            userId = "u_net",
+            enabled = true,
+            allowedTabs = listOf("Network"),
+        )
+        assertEquals(setOf(Tab.Security), UserAccessControl.allowedTabs(netOnly))
+        assertEquals(setOf("network"), UserAccessControl.allowedSubViews(netOnly))
+        val filteredNet = UserAccessControl.filterEntities(ents, emptyMap(), netOnly)
+        assertFalse("lock.front" in filteredNet)
+        assertFalse("camera.porch" in filteredNet)
+
+        val unknown = UserAccessPolicy(
+            userId = "u_unknown",
+            enabled = true,
+            allowedTabs = listOf("FutureSpace99"),
+        )
+        assertEquals(setOf(Tab.Overview), UserAccessControl.allowedTabs(unknown))
+        assertEquals(emptySet<String>(), UserAccessControl.allowedSubViews(unknown))
+        assertTrue(UserAccessControl.filterEntities(ents, emptyMap(), unknown).isEmpty())
     }
 }

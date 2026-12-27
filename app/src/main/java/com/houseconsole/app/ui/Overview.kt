@@ -307,7 +307,7 @@ fun HomeHeroHeader(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable { onGo(Tab.Calendar) }
+                    .clickable { onGo(Tab.Family) }
                     .padding(horizontal = 4.dp, vertical = 2.dp),
             )
             if (onCustomizeOverview != null) {
@@ -378,7 +378,7 @@ fun HomeHeroHeader(
                     tint = if (lightsOn > 0) WcTokens.Amber else t.inkMuted,
                     title = if (lightsOn == 0) "All off" else "$lightsOn on",
                     sub = "LIGHTS",
-                    onClick = { onGo(Tab.Lights) },
+                    onClick = { onGo(Tab.Areas) },
                 )
             }
             if (x.soc != null) {

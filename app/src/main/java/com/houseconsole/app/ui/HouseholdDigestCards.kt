@@ -49,6 +49,7 @@ fun HouseholdReadyCheckSection(
     onUpdateUpkeep: (List<UpkeepTask>) -> Unit,
     onActionSecurity: ((SecuritySensorSnapshot) -> Unit)? = null,
     onMapWasteSensors: (() -> Unit)? = null,
+    onOpenVisit: ((FrontDoorVisit) -> Unit)? = null,
     energySummary: PowerBreakdownSummary? = null,
     energyRatePerKwh: Double = 0.30,
 ) {
@@ -65,7 +66,7 @@ fun HouseholdReadyCheckSection(
         }
         MaintenanceLogCard(tasks = upkeepTasks, onUpdateTasks = onUpdateUpkeep)
         if (visits.isNotEmpty()) {
-            FrontDoorVisitsCard(visits = visits)
+            FrontDoorVisitsCard(visits = visits, onOpenVisit = onOpenVisit)
         }
     }
 }

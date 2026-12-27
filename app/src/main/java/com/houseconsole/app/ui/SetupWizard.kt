@@ -241,7 +241,7 @@ fun SetupWizardScreen(
                             Text(
                                 if (done) "✓" else "${idx + 1}",
                                 style = WcType.label.copy(fontSize = 11.sp),
-                                color = if (active || done) Color.White else t.inkMuted,
+                                color = if (active || done) t.onAccent else t.inkMuted,
                             )
                         }
                         Text(
@@ -366,7 +366,7 @@ fun SetupWizardScreen(
                                     Text(
                                         label,
                                         style = WcType.bodySm.copy(fontWeight = FontWeight.Medium),
-                                        color = if (selected) Color.White else t.ink,
+                                        color = if (selected) t.onAccent else t.ink,
                                     )
                                 }
                             }
@@ -459,7 +459,7 @@ fun SetupWizardScreen(
                             }
                             Button(
                                 enabled = !busy,
-                                colors = ButtonDefaults.buttonColors(containerColor = t.accent, contentColor = Color.White),
+                                colors = ButtonDefaults.buttonColors(containerColor = t.accent, contentColor = t.onAccent),
                                 onClick = {
                                     errorMsg = null
                                     statusMsg = null
@@ -516,7 +516,7 @@ fun SetupWizardScreen(
                                 },
                             ) {
                                 if (busy) {
-                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = t.onAccent)
                                     Spacer(Modifier.width(8.dp))
                                 }
                                 Text(

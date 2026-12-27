@@ -5,6 +5,8 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.view.WindowCompat
@@ -34,7 +36,8 @@ class TvMainActivity : ComponentActivity() {
         handleIntent(intent)
 
         setContent {
-            TvTheme {
+            val prefs by tvApp.store.ambientPrefs.collectAsState()
+            TvTheme(motionPref = prefs.motionLevel) {
                 HouseTvRoot(
                     app = tvApp,
                     lastInteractionMs = lastInteractionMs.longValue,

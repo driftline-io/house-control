@@ -345,11 +345,35 @@ public enum HousingModesEngine {
     public static func evaluateSharedAppliances(
         config: AppConfig,
         entities: [String: Entity],
-        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        haBrainState: HouseControlProtocol.StateSnapshot? = nil
     ) -> [SharedApplianceSlot] {
         let ec = config.entities
         guard ec.sharedLiving.enabled else { return [] }
-        let claims = Dictionary(uniqueKeysWithValues: ec.sharedLiving.applianceClaims.map { ($0.entityId, $0) })
+        var claims = Dictionary(uniqueKeysWithValues: ec.sharedLiving.applianceClaims.map { ($0.entityId, $0) })
+        for (eid, var claim) in claims {
+            let (by, atMs) = HouseControlProtocol.mergeApplianceClaimState(
+                entityId: eid,
+                localClaimedBy: claim.claimedBy,
+                localClaimedAtMs: claim.claimedAtMs,
+                snapshot: haBrainState
+            )
+            if by != claim.claimedBy || atMs != claim.claimedAtMs {
+                claim.claimedBy = by
+                claim.claimedAtMs = atMs
+                claims[eid] = claim
+            }
+        }
+        if let brainClaims = haBrainState?.applianceClaims {
+            for (eid, entry) in brainClaims where claims[eid] == nil && entry.claimedAtMs > 0 {
+                claims[eid] = ApplianceClaim(
+                    entityId: eid,
+                    applianceName: entry.applianceName,
+                    claimedBy: entry.claimedBy,
+                    claimedAtMs: entry.claimedAtMs
+                )
+            }
+        }
 
         var candidates: [(String, String)] = []
         if !ec.washerStatus.isBlank, entities[ec.washerStatus] != nil { candidates.append((ec.washerStatus, "Washer")) }

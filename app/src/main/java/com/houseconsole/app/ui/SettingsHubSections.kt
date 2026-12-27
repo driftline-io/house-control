@@ -40,14 +40,12 @@ object SettingsCategoryCatalog {
         "ai" -> "AI & Brain"
         "household" -> "Household"
         "kiosk" -> "Wall & Kiosk"
-        "today" -> "Home Today"
         "advanced" -> "Advanced & Developer"
         "all" -> "All Settings"
         else -> "Settings"
     }
 
     val chipItems: List<Triple<String, String, String>> = listOf(
-        Triple("today", "Home Today", "check-circle-outline"),
         Triple("appearance", "Appearance", "palette"),
         Triple("intercom", "Intercom", "doorbell-video"),
         Triple("rooms", "Rooms & Sync", "home-edit-outline"),
@@ -67,7 +65,6 @@ object SettingsCategoryCatalog {
 
     fun visibleHubCategories(readyCount: Int, forcedKidMode: Boolean, isRestrictedSession: Boolean): List<Triple<String, String, String>> {
         val all = listOf(
-            Triple("today", "Home Today & Readiness", if (readyCount > 0) "$readyCount overdue task${if (readyCount == 1) "" else "s"} · Security, bins & batteries" else "Security readiness, bin collection, batteries & visits"),
             Triple("appearance", "Appearance & Layout", "Theme, Living Modes, Overview & Menu customization"),
             Triple("intercom", "Doorbell, Intercom & Quiet Hours", "Doorbell calls, Quiet Hours & privacy"),
             Triple("rooms", "Rooms, Entities & Network", "Connection, Entities, Wi-Fi SSID & HA Sync"),
@@ -84,7 +81,6 @@ object SettingsCategoryCatalog {
     }
 
     val iconsByCategory: Map<String, String> = mapOf(
-        "today" to "check-circle-outline",
         "appearance" to "palette",
         "intercom" to "doorbell-video",
         "rooms" to "home-edit-outline",

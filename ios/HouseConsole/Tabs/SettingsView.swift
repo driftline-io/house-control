@@ -60,6 +60,9 @@ struct SettingsView: View {
                         if showCatItem("rooms", "doorbell video intercom camera quick replies talk") && !app.isRestrictedSession && !app.forcedKidMode {
                             doorbellIntercomSection
                         }
+                        if showCatItem("ai", "home assistant brain dual mode sync promises thermostats") && !app.isRestrictedSession && !app.forcedKidMode {
+                            haBrainSection
+                        }
                         if showCatItem("ai", "choreography movie dim focus fridge todo") && !app.isRestrictedSession && !app.forcedKidMode && app.haState.isAdmin {
                             choreographyLivingCard
                         }
@@ -312,7 +315,7 @@ struct SettingsView: View {
                         Text("Keep Screen Awake")
                             .font(WcFont.bodyMedium)
                             .foregroundStyle(t.ink)
-                        Text("Prevents iOS auto-lock while House Console is open")
+                        Text("Prevents iOS auto-lock while House Control is open")
                             .font(WcFont.bodySm)
                             .foregroundStyle(t.inkMuted)
                     }
@@ -550,7 +553,7 @@ struct SettingsView: View {
                             Text("Customize Menu Order")
                                 .font(WcFont.bodyMedium)
                                 .foregroundStyle(t.ink)
-                            Text("Reorder the \(ConsoleTab.allCases.count) tabs in the left rail and drawer")
+                            Text("Reorder the \(ConsoleTab.allCases.count) spaces in the left rail and drawer")
                                 .font(WcFont.bodySm)
                                 .foregroundStyle(t.inkMuted)
                         }
@@ -671,6 +674,34 @@ struct SettingsView: View {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // MARK: - Home Assistant Brain
+
+    private var haBrainSection: some View {
+        let brainActive = app.useHaBrain
+        return WcCard(padding: 18) {
+            VStack(alignment: .leading, spacing: 10) {
+                WcSectionHeader(
+                    "Home Assistant Brain Sync",
+                    subtitle: brainActive
+                        ? "Active · Promises, Thermostat Guard & Batons run on HA"
+                        : (app.haState.haBrainActive
+                            ? "Detected in HA · Using on-device fallback"
+                            : "Optional HA integration not detected · Using on-device brain")
+                )
+                Toggle(isOn: Binding(
+                    get: { app.config.preferHaBrain },
+                    set: { app.setPreferHaBrain($0) }
+                )) {
+                    Text("Prefer Home Assistant Brain")
+                        .font(WcFont.body)
+                        .foregroundStyle(t.ink)
+                }
+                .disabled(!app.haState.haBrainActive)
+                .tint(t.accent)
             }
         }
     }

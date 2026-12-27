@@ -75,6 +75,7 @@ fun CoversTab(
     val summary = remember(covers) { computeCoversSummary(covers) }
     val openCount = summary.fullyOpenCount + summary.partialCount + summary.movingCount
     TabGrid(360.dp, 14.dp, state = gridState) {
+        if (covers.isNotEmpty()) {
         item(key = "covers_summary", span = FullLine) {
             CoversSummaryCard(
                 summary = summary,
@@ -103,7 +104,6 @@ fun CoversTab(
                 onSelectCover = onOpen,
             )
         }
-        if (covers.isNotEmpty()) {
         item(key = "covers_hdr_main", span = FullLine) {
             Row(Modifier.rise().fillMaxWidth().padding(top = 4.dp, start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(

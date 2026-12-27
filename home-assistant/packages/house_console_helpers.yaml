@@ -1,6 +1,6 @@
-# Optional Home Assistant Package for House Console
+# Optional Home Assistant Package for House Control
 # Copy to <HA config>/packages/house_console_helpers.yaml, customize entity IDs, and restart HA.
-# Remove or comment out any section you don't need.
+# Or run ./home-assistant/install-ha.sh --target <HA config>, which omits keys you already define.
 #
 # Note: Household Config Auto-Sync is now built into Home Assistant via admin-only Lovelace
 # storage (`house-console-config`) — zero YAML required. The legacy `sensor.house_console_config`
@@ -12,7 +12,7 @@
 script:
   broadcast_message:
     alias: Broadcast Message
-    description: Announce a spoken message from House Console to household speakers.
+    description: Announce a spoken message from House Control to household speakers.
     fields:
       message:
         description: The message text to announce
@@ -71,17 +71,19 @@ automation:
 
 # ==============================================================================
 # 3. AC Auto-Off Timer Pattern (optional)
-#    House Console automatically detects timers named:
+#    House Control automatically detects timers named:
 #      timer.<climate_slug>_ac_auto_off  (or timer.<climate_slug>_auto_off)
 #    For example, for `climate.living_room_ac` (slug: `living_room`):
+#    Add timer below at top level, and append the automation item under the single
+#    `automation:` key above (never repeat a second top-level `automation:` key).
 # ==============================================================================
 # timer:
 #   living_room_ac_auto_off:
 #     name: Living Room AC Auto Off
 #
-# automation:
+#   # Append under `automation:` above:
 #   - id: house_console_living_room_ac_auto_off
-#     alias: "House Console: Living Room AC Auto Off"
+#     alias: "House Control: Living Room AC Auto Off"
 #     triggers:
 #       - trigger: event
 #         event_type: timer.finished

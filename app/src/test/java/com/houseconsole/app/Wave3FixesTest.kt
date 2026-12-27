@@ -81,7 +81,7 @@ class Wave3FixesTest {
         var tab = Tab.Overview
         var settingsOpen = false
         var settingsCat = "hub"
-        val allowed = setOf(Tab.Overview, Tab.Areas, Tab.Lights)
+        val allowed = setOf(Tab.Overview, Tab.Areas, Tab.Family)
 
         nav.navigateTo(
             currentTab = tab,

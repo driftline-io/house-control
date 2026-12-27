@@ -4,6 +4,7 @@ import com.houseconsole.app.ha.Area
 import com.houseconsole.app.ha.Entity
 import com.houseconsole.app.ha.HaSocket
 import com.houseconsole.app.ui.Tab
+import com.houseconsole.core.ha.SpaceMigration
 
 /** Household role derived from tamper-proof Home Assistant Labels (`adult` / `parent` / `child` / `kid`). */
 enum class PersonRole {
@@ -98,6 +99,7 @@ object UserAccessControl {
         if (matched.expiresAtMs > 0L && nowMs >= matched.expiresAtMs) {
             return matched.copy(
                 allowedTabs = emptyList(),
+                allowedSubViews = emptyList(),
                 allowedAreaIds = listOf(EXPIRED_LOCKDOWN_AREA),
                 allowedEntitiesByArea = mapOf(EXPIRED_LOCKDOWN_AREA to emptyList()),
             )
@@ -110,6 +112,7 @@ object UserAccessControl {
 
     fun hasAccessRestrictions(policy: UserAccessPolicy): Boolean =
         policy.allowedTabs.isNotEmpty() ||
+            policy.allowedSubViews.isNotEmpty() ||
             policy.allowedAreaIds.isNotEmpty() ||
             policy.allowedEntitiesByArea.values.any { it.isNotEmpty() } ||
             policy.hideExactGps ||
@@ -131,12 +134,37 @@ object UserAccessControl {
     /** True when the active policy requires hiding exact street coordinates / addresses on the Family map. */
     fun shouldHideExactGps(policy: UserAccessPolicy?): Boolean = policy?.hideExactGps == true
 
-    /** Returns the set of [Tab]s this user is permitted to open. */
+    /** Resolves granular sub-view capability tags (e.g. `lights`, `covers`, `network`, `security`, `cars`). */
+    fun allowedSubViews(policy: UserAccessPolicy?): Set<String> {
+        if (policy == null) return SpaceMigration.SUBVIEWS_BY_SPACE.values.flatten().toSet()
+        return SpaceMigration.resolveAllowedSubViews(
+            allowedTabs = policy.allowedTabs,
+            allowedSubViews = policy.allowedSubViews,
+            schemaVersion = policy.schemaVersion,
+        )
+    }
+
+    fun isSubViewAllowed(subView: String, policy: UserAccessPolicy?): Boolean =
+        subView.trim().lowercase() in allowedSubViews(policy)
+
+    /** Returns the set of [Tab] Spaces this user is permitted to open (migrating legacy 15-tab policies, fail-closed on unknown). */
     fun allowedTabs(policy: UserAccessPolicy?): Set<Tab> {
-        if (policy == null || policy.allowedTabs.isEmpty()) return Tab.entries.toSet()
+        if (policy == null || (policy.allowedTabs.isEmpty() && policy.allowedSubViews.isEmpty())) {
+            return Tab.entries.toSet()
+        }
         val byName = Tab.entries.associateBy { it.name.lowercase() }
-        val resolved = policy.allowedTabs.mapNotNull { byName[it.trim().lowercase()] }.toSet()
-        return resolved.ifEmpty { setOf(Tab.Areas) }
+        val resolvedFromTabs = policy.allowedTabs.mapNotNull { raw ->
+            SpaceMigration.migrateTabKey(raw)?.let { canon -> byName[canon.lowercase()] }
+        }.toSet()
+        if (resolvedFromTabs.isNotEmpty()) return resolvedFromTabs
+        if (policy.allowedTabs.isEmpty() && policy.allowedSubViews.isNotEmpty()) {
+            val subViews = allowedSubViews(policy)
+            val fromSubs = SpaceMigration.SUBVIEWS_BY_SPACE.entries.mapNotNull { (space, svList) ->
+                if (svList.any { it in subViews }) byName[space.lowercase()] else null
+            }.toSet()
+            return fromSubs.ifEmpty { setOf(Tab.Overview) }
+        }
+        return setOf(Tab.Overview)
     }
 
     fun isTabAllowed(tab: Tab, policy: UserAccessPolicy?): Boolean =
@@ -188,15 +216,24 @@ object UserAccessControl {
         if (policy == null) return true
         val hasAreaRules = policy.allowedAreaIds.isNotEmpty()
         val hasEntityRules = policy.allowedEntitiesByArea.values.any { it.isNotEmpty() }
-        val hasTabRules = policy.allowedTabs.isNotEmpty()
+        val hasTabRules = policy.allowedTabs.isNotEmpty() || policy.allowedSubViews.isNotEmpty()
         if (!hasAreaRules && !hasEntityRules && !hasTabRules) return true
 
-        val allowedTabs = allowedTabs(policy)
-        val securityTabAllowed = !hasTabRules || Tab.Security in allowedTabs
-        val energyTabAllowed = !hasTabRules || Tab.Energy in allowedTabs || Tab.Cars in allowedTabs || Tab.Overview in allowedTabs
-        val anyControlTab = !hasTabRules || allowedTabs.any {
-            it in setOf(Tab.Overview, Tab.Areas, Tab.Lights, Tab.Climate, Tab.Covers, Tab.Media, Tab.Devices, Tab.Security, Tab.Energy, Tab.Cars, Tab.Network)
-        }
+        val subViews = allowedSubViews(policy)
+        val isEv = EntityResolver.isEvEntity(Endpoints.currentConfig(), entity.id)
+        val securityTabAllowed = !hasTabRules ||
+            SpaceMigration.SUBVIEW_SECURITY in subViews ||
+            SpaceMigration.SUBVIEW_OVERVIEW in subViews
+        val energyTabAllowed = !hasTabRules ||
+            SpaceMigration.SUBVIEW_ENERGY in subViews ||
+            SpaceMigration.SUBVIEW_CARS in subViews ||
+            SpaceMigration.SUBVIEW_OVERVIEW in subViews
+        val carsAllowed = !hasTabRules ||
+            SpaceMigration.SUBVIEW_CARS in subViews ||
+            SpaceMigration.SUBVIEW_ROOMS in subViews ||
+            SpaceMigration.SUBVIEW_OVERVIEW in subViews
+        val anyControlTab = !hasTabRules ||
+            (subViews - SpaceMigration.SUBVIEW_NETWORK - SpaceMigration.SUBVIEW_WEATHER - SpaceMigration.SUBVIEW_CALENDAR).isNotEmpty()
 
         val areaId = areaOf[entity.id]
         if (areaId != null) {
@@ -208,7 +245,15 @@ object UserAccessControl {
             if (entity.domain in setOf("lock", "alarm_control_panel", "siren", "camera") && !securityTabAllowed) {
                 return false
             }
+            if (isEv && !carsAllowed) {
+                return false
+            }
             if (!anyControlTab && entity.domain in RESTRICTED_CONTROLLABLE_DOMAINS) {
+                return false
+            }
+            if (hasTabRules && entity.domain in RESTRICTED_CONTROLLABLE_DOMAINS && !isEv &&
+                !isDomainAllowedBySubViews(entity.domain, subViews)
+            ) {
                 return false
             }
             return true
@@ -224,10 +269,11 @@ object UserAccessControl {
         }
         if (entity.domain in RESTRICTED_CONTROLLABLE_DOMAINS) {
             if (!hasAreaRules && !hasEntityRules && anyControlTab) {
+                if (isEv) return carsAllowed
                 if (entity.domain in setOf("lock", "alarm_control_panel", "siren", "camera")) {
                     return securityTabAllowed
                 }
-                return isDomainAllowedByTabs(entity.domain, allowedTabs)
+                return isDomainAllowedBySubViews(entity.domain, subViews)
             }
             return false
         }
@@ -246,15 +292,15 @@ object UserAccessControl {
         return false
     }
 
-    private fun isDomainAllowedByTabs(domain: String, allowedTabs: Set<Tab>): Boolean {
-        if (Tab.Overview in allowedTabs || Tab.Areas in allowedTabs) return true
+    private fun isDomainAllowedBySubViews(domain: String, subViews: Set<String>): Boolean {
+        if (SpaceMigration.SUBVIEW_OVERVIEW in subViews || SpaceMigration.SUBVIEW_ROOMS in subViews) return true
         return when (domain) {
-            "light" -> Tab.Lights in allowedTabs
-            "climate", "humidifier" -> Tab.Climate in allowedTabs
-            "cover", "fan" -> Tab.Covers in allowedTabs || Tab.Climate in allowedTabs
-            "media_player", "remote" -> Tab.Media in allowedTabs
-            "switch", "vacuum", "water_heater" -> Tab.Devices in allowedTabs
-            "lock", "camera", "alarm_control_panel", "siren" -> Tab.Security in allowedTabs
+            "light" -> SpaceMigration.SUBVIEW_LIGHTS in subViews
+            "climate", "humidifier" -> SpaceMigration.SUBVIEW_CLIMATE in subViews
+            "cover", "fan" -> SpaceMigration.SUBVIEW_COVERS in subViews || SpaceMigration.SUBVIEW_CLIMATE in subViews
+            "media_player", "remote" -> SpaceMigration.SUBVIEW_MEDIA in subViews
+            "switch", "vacuum", "water_heater" -> SpaceMigration.SUBVIEW_DEVICES in subViews
+            "lock", "camera", "alarm_control_panel", "siren" -> SpaceMigration.SUBVIEW_SECURITY in subViews
             else -> false
         }
     }
@@ -267,7 +313,7 @@ object UserAccessControl {
         if (policy == null) return entities
         val hasAreaRules = policy.allowedAreaIds.isNotEmpty()
         val hasEntityRules = policy.allowedEntitiesByArea.values.any { it.isNotEmpty() }
-        val hasTabRules = policy.allowedTabs.isNotEmpty()
+        val hasTabRules = policy.allowedTabs.isNotEmpty() || policy.allowedSubViews.isNotEmpty()
         if (!hasAreaRules && !hasEntityRules && !hasTabRules) return entities
         val trackers = personLinkedTrackers(entities)
         return entities.filterValues { isEntityAllowed(it, areaOf, policy, trackers) }

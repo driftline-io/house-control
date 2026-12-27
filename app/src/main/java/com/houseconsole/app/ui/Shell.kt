@@ -82,21 +82,13 @@ enum class Tab(
     val shortLabel: String = label,
     val isToolTab: Boolean = false,
 ) {
-    Overview("Overview", "home-variant", "Home"),
-    Areas("Areas", "view-grid", "Rooms"),
+    Overview("Home", "home-variant", "Home"),
+    Areas("Rooms", "view-grid", "Rooms"),
+    Family("Family", "account-group", "Family"),
+    Security("Security", "shield-home", "Security"),
     Climate("Climate", "air-conditioner", "Climate"),
     Energy("Energy", "lightning-bolt", "Energy"),
-    Weather("Weather", "weather-partly-cloudy", "Weather"),
-    Lights("Lights", "lightbulb-group", "Lights"),
-    Covers("Covers", "blinds", "Covers"),
-    Devices("Devices", "home-automation", "Devices", isToolTab = true),
-    Cars("Cars", "car-electric", "Cars"),
-    Family("Family", "account-group", "Family"),
-    Network("Network", "router-network", "Network", isToolTab = true),
-    Security("Security", "shield-home", "Security"),
-    Flows("Flows", "auto-fix", "Flows", isToolTab = true),
-    Calendar("Calendar", "calendar-month", "Calendar", isToolTab = true),
-    Media("Media", "play-box-multiple", "Media");
+    Devices("Manage", "home-automation", "Manage");
     val icon: ImageVector get() = MdiIcons.of(mdi)
 }
 

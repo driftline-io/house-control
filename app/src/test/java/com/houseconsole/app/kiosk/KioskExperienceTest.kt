@@ -280,40 +280,40 @@ class KioskExperienceTest {
 
     @Test
     fun nightSkyProjectionMatchesLookingUpAstronomyAndHemisphere() {
-        val jd = com.houseconsole.app.ui.NightSkyEngine.julianDate(1_796_554_800.0) // 2026-12-06 11:00 UTC
-        val lstSouth = com.houseconsole.app.ui.NightSkyEngine.localSiderealDegrees(jd, 151.21)
-        val polarisSouth = com.houseconsole.app.ui.NightSkyEngine.equatorialToHorizontal(2.5303, 89.2641, lstSouth, -33.87)
+        val jd = com.houseconsole.core.ha.NightSkyEngine.julianDate(1_796_554_800.0) // 2026-12-06 11:00 UTC
+        val lstSouth = com.houseconsole.core.ha.NightSkyEngine.localSiderealDegrees(jd, 151.21)
+        val polarisSouth = com.houseconsole.core.ha.NightSkyEngine.equatorialToHorizontal(2.5303, 89.2641, lstSouth, -33.87)
         assertTrue("Polaris must be below horizon in southern hemisphere", polarisSouth.altDeg < -30.0)
 
-        val lstNorth = com.houseconsole.app.ui.NightSkyEngine.localSiderealDegrees(jd, -0.12)
-        val polarisNorth = com.houseconsole.app.ui.NightSkyEngine.equatorialToHorizontal(2.5303, 89.2641, lstNorth, 51.51)
+        val lstNorth = com.houseconsole.core.ha.NightSkyEngine.localSiderealDegrees(jd, -0.12)
+        val polarisNorth = com.houseconsole.core.ha.NightSkyEngine.equatorialToHorizontal(2.5303, 89.2641, lstNorth, 51.51)
         assertTrue("Polaris must be ~51° up in northern hemisphere", polarisNorth.altDeg in 49.0..54.0)
 
         // Looking-up sky chart orientation: N top, E left, S bottom, W right
-        val north = com.houseconsole.app.ui.NightSkyEngine.projectLookingUp(45.0, 0.0, 500f, 500f, 300f)
-        val east = com.houseconsole.app.ui.NightSkyEngine.projectLookingUp(45.0, 90.0, 500f, 500f, 300f)
-        val south = com.houseconsole.app.ui.NightSkyEngine.projectLookingUp(45.0, 180.0, 500f, 500f, 300f)
-        val west = com.houseconsole.app.ui.NightSkyEngine.projectLookingUp(45.0, 270.0, 500f, 500f, 300f)
+        val north = com.houseconsole.core.ha.NightSkyEngine.projectLookingUp(45.0, 0.0, 500f, 500f, 300f)
+        val east = com.houseconsole.core.ha.NightSkyEngine.projectLookingUp(45.0, 90.0, 500f, 500f, 300f)
+        val south = com.houseconsole.core.ha.NightSkyEngine.projectLookingUp(45.0, 180.0, 500f, 500f, 300f)
+        val west = com.houseconsole.core.ha.NightSkyEngine.projectLookingUp(45.0, 270.0, 500f, 500f, 300f)
         assertTrue(north.y < 500f)
         assertTrue(east.x < 500f)
         assertTrue(south.y > 500f)
         assertTrue(west.x > 500f)
 
-        val planets = com.houseconsole.app.ui.NightSkyEngine.planetPositions(jd)
+        val planets = com.houseconsole.core.ha.NightSkyEngine.planetPositions(jd)
         assertEquals(5, planets.size)
         planets.forEach { p ->
             assertTrue(p.raHours in 0.0..24.0)
             assertTrue(p.decDeg in -90.0..90.0)
         }
-        val moon = com.houseconsole.app.ui.NightSkyEngine.moonPosition(jd)
+        val moon = com.houseconsole.core.ha.NightSkyEngine.moonPosition(jd)
         assertTrue(moon.raHours in 0.0..24.0)
         assertTrue(moon.phaseName.isNotBlank())
     }
 
     @Test
     fun nightSkyLabelSchedulerRotatesSlowlyWithoutClumpingOrOverlap() {
-        val jd = com.houseconsole.app.ui.NightSkyEngine.julianDate(1_796_554_800.0)
-        val lst = com.houseconsole.app.ui.NightSkyEngine.localSiderealDegrees(jd, 151.21)
+        val jd = com.houseconsole.core.ha.NightSkyEngine.julianDate(1_796_554_800.0)
+        val lst = com.houseconsole.core.ha.NightSkyEngine.localSiderealDegrees(jd, 151.21)
         val canvasW = 1080f
         val canvasH = 2200f
         val density = 3f
@@ -321,11 +321,11 @@ class KioskExperienceTest {
         val cy = 860f
         val skyR = 470f
 
-        val bodies = com.houseconsole.app.ui.NightSkyEngine.BRIGHT_STARS.mapNotNull { s ->
-            val hz = com.houseconsole.app.ui.NightSkyEngine.equatorialToHorizontal(s.raHours, s.decDeg, lst, -33.87)
+        val bodies = com.houseconsole.core.ha.NightSkyEngine.BRIGHT_STARS.mapNotNull { s ->
+            val hz = com.houseconsole.core.ha.NightSkyEngine.equatorialToHorizontal(s.raHours, s.decDeg, lst, -33.87)
             if (hz.altDeg <= 0.5) return@mapNotNull null
-            val pt = com.houseconsole.app.ui.NightSkyEngine.projectLookingUp(hz.altDeg, hz.azDeg, cx, cy, skyR)
-            com.houseconsole.app.ui.NightSkyEngine.ProjectedBody(
+            val pt = com.houseconsole.core.ha.NightSkyEngine.projectLookingUp(hz.altDeg, hz.azDeg, cx, cy, skyR)
+            com.houseconsole.core.ha.NightSkyEngine.ProjectedBody(
                 id = "star:${s.name}",
                 name = s.name,
                 subtitle = s.constellation,
@@ -340,10 +340,10 @@ class KioskExperienceTest {
         assertTrue("Expected plenty of visible catalog stars overhead", bodies.size >= 25)
 
         val excluded = listOf(
-            com.houseconsole.app.ui.NightSkyEngine.SkyRect(0f, 0f, canvasW, 132f),
-            com.houseconsole.app.ui.NightSkyEngine.SkyRect(0f, canvasH - 546f, canvasW, canvasH),
+            com.houseconsole.core.ha.NightSkyEngine.SkyRect(0f, 0f, canvasW, 132f),
+            com.houseconsole.core.ha.NightSkyEngine.SkyRect(0f, canvasH - 546f, canvasW, canvasH),
         )
-        val scheduler = com.houseconsole.app.ui.NightSkyEngine.SkyLabelScheduler()
+        val scheduler = com.houseconsole.core.ha.NightSkyEngine.SkyLabelScheduler()
         val seenNames = mutableSetOf<String>()
         val minRequiredStarSep = maxOf(skyR * 0.44f, 118f * density) - 1f
 

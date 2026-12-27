@@ -373,19 +373,11 @@ enum WcFont {
 enum ConsoleTab: String, CaseIterable, Identifiable, Codable, Hashable, Sendable {
     case overview = "Overview"
     case areas = "Areas"
-    case lights = "Lights"
-    case climate = "Climate"
-    case covers = "Covers"
-    case devices = "Devices"
-    case cars = "Cars"
     case family = "Family"
-    case network = "Network"
-    case energy = "Energy"
-    case weather = "Weather"
     case security = "Security"
-    case flows = "Flows"
-    case calendar = "Calendar"
-    case media = "Media"
+    case climate = "Climate"
+    case energy = "Energy"
+    case devices = "Devices"
 
     var id: String { rawValue }
 
@@ -393,60 +385,37 @@ enum ConsoleTab: String, CaseIterable, Identifiable, Codable, Hashable, Sendable
         switch self {
         case .overview: return "house.fill"
         case .areas: return "square.grid.2x2.fill"
-        case .lights: return "lightbulb.fill"
-        case .climate: return "snowflake"
-        case .covers: return "blinds.horizontal.closed"
-        case .devices: return "cpu.fill"
-        case .cars: return "car.fill"
         case .family: return "person.2.fill"
-        case .network: return "network"
-        case .energy: return "bolt.fill"
-        case .weather: return "cloud.sun.fill"
         case .security: return "shield.fill"
-        case .flows: return "wand.and.stars"
-        case .calendar: return "calendar"
-        case .media: return "play.rectangle.on.rectangle.fill"
+        case .climate: return "snowflake"
+        case .energy: return "bolt.fill"
+        case .devices: return "cpu.fill"
         }
     }
 
     var shortLabel: String {
         switch self {
         case .overview: return "Home"
-        case .areas: return "Areas"
-        case .lights: return "Lights"
-        case .climate: return "Climate"
-        case .covers: return "Covers"
-        case .devices: return "Devices"
-        case .cars: return "Cars"
+        case .areas: return "Rooms"
         case .family: return "Family"
-        case .network: return "Network"
-        case .energy: return "Energy"
-        case .weather: return "Weather"
         case .security: return "Security"
-        case .flows: return "Flows"
-        case .calendar: return "Calendar"
-        case .media: return "Media"
+        case .climate: return "Climate"
+        case .energy: return "Energy"
+        case .devices: return "Manage"
         }
     }
 
-    var isToolTab: Bool {
-        switch self {
-        case .devices, .network, .flows, .calendar: return true
-        default: return false
-        }
-    }
+    var isToolTab: Bool { false }
 
     static let defaultOrder: [ConsoleTab] = [
-        .overview, .areas, .lights, .climate, .covers, .devices,
-        .cars, .family, .network,
-        .energy, .weather, .security, .flows, .calendar, .media,
+        .overview, .areas, .family, .security, .climate, .energy, .devices,
     ]
 
     static func normalizedOrder(_ saved: [String]) -> [ConsoleTab] {
         var result: [ConsoleTab] = []
         var seen = Set<ConsoleTab>()
-        for raw in saved {
-            if let tab = ConsoleTab(rawValue: raw), seen.insert(tab).inserted {
+        for canon in SpaceMigration.migrateOrder(saved) {
+            if let tab = ConsoleTab(rawValue: canon), seen.insert(tab).inserted {
                 result.append(tab)
             }
         }

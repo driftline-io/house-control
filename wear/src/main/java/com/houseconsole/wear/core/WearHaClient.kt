@@ -64,6 +64,7 @@ data class WearLiveState(
     val homeZone: ZoneId = ZoneId.systemDefault(),
     val isFahrenheit: Boolean = false,
     val isImperialDistance: Boolean = false,
+    val haBrainState: com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot? = null,
     val error: String? = null,
 ) {
     val isAdmin: Boolean get() = currentUser?.isAdmin == true
@@ -658,11 +659,22 @@ class WearHaClient(
         com.houseconsole.core.ha.HaBrainSubscription.probeAndSubscribe(
             pingRpc = { callWs(com.houseconsole.core.ha.HouseControlProtocol.CMD_PING); true },
             nextId = nextId, pending = pending, eventSubs = eventSubs, sendText = sendTxt, scope = scope,
-            onActiveChanged = { _haBrainActive.value = it },
-            onSnapshot = { _haBrainState.value = it },
+            onActiveChanged = { on ->
+                _haBrainActive.value = on
+                if (!on) {
+                    _haBrainState.value = null
+                    _state.value = _state.value.copy(haBrainState = null)
+                }
+            },
+            onSnapshot = { snap ->
+                _haBrainState.value = snap
+                _state.value = _state.value.copy(haBrainState = snap)
+            },
             onDelta = { delta ->
                 val cur = _haBrainState.value ?: com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot()
-                _haBrainState.value = com.houseconsole.core.ha.HouseControlProtocol.applyDelta(cur, delta)
+                val next = com.houseconsole.core.ha.HouseControlProtocol.applyDelta(cur, delta)
+                _haBrainState.value = next
+                _state.value = _state.value.copy(haBrainState = next)
             },
             onSharedConfigReloadNeeded = reloadShared,
         )
@@ -765,36 +777,8 @@ class WearHaClient(
         }
     }
 
-    private fun applyCompressedDelta(base: Map<String, WearEntity>, ev: JsonObject): Map<String, WearEntity> {
-        val out = base.toMutableMap()
-        ev["a"]?.asObj()?.forEach { (id, v) ->
-            val o = v.asObj() ?: return@forEach
-            out[id] = WearEntity(
-                id = id,
-                state = o.str("s") ?: "",
-                attrs = o["a"]?.asObj() ?: JsonObject(emptyMap()),
-                lastChangedSec = (o["lc"] as? JsonPrimitive)?.doubleOrNull ?: 0.0,
-            )
-        }
-        ev["c"]?.asObj()?.forEach { (id, v) ->
-            val cur = out[id] ?: WearEntity(id, "")
-            val diff = v.asObj() ?: return@forEach
-            val plus = diff["+"]?.asObj()
-            val minus = diff["-"]?.asObj()
-            val attrs = cur.attrs.toMutableMap()
-            minus?.get("a")?.asArr()?.forEach { k -> (k as? JsonPrimitive)?.content?.let { attrs.remove(it) } }
-            plus?.get("a")?.asObj()?.forEach { (k, av) -> attrs[k] = av }
-            out[id] = cur.copy(
-                state = plus?.str("s") ?: cur.state,
-                attrs = JsonObject(attrs),
-                lastChangedSec = (plus?.get("lc") as? JsonPrimitive)?.doubleOrNull ?: cur.lastChangedSec,
-            )
-        }
-        ev["r"]?.asArr()?.forEach { el ->
-            (el as? JsonPrimitive)?.content?.let { out.remove(it) }
-        }
-        return out
-    }
+    private fun applyCompressedDelta(base: Map<String, WearEntity>, ev: JsonObject): Map<String, WearEntity> =
+        WearHaDeltaParser.applyCompressedDelta(base, ev)
 
     private fun JsonElement.asObj(): JsonObject? = this as? JsonObject
     private fun JsonElement.asArr(): JsonArray? = this as? JsonArray

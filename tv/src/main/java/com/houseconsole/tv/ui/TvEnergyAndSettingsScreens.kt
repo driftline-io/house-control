@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Nightlight
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -213,7 +214,7 @@ fun TvEnergyEvScreen(
                                 Text(
                                     buildString {
                                         append(primaryEv.chargingState)
-                                        if (primaryEv.isCharging && primaryEv.chargerKw != null) append(" · +%.1f kW".format(primaryEv.chargerKw))
+                                        if (primaryEv.isCharging && primaryEv.chargerKw != null) append(" · +%.2f kW".format(primaryEv.chargerKw))
                                         primaryEv.insideTempC?.let { append(" · Cabin ${it.roundToInt()}°") }
                                     },
                                     style = TvType.bodySm,
@@ -486,95 +487,75 @@ fun TvSettingsScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     val modes = listOf("energy" to "Energy Flow", "clock" to "Classic Clock", "night_sky" to "Night Sky", "weather" to "Weather Mood", "photo_frame" to "Home Cameras")
                     val curModeLabel = modes.firstOrNull { it.first == prefs.defaultMode }?.second ?: "Energy Flow"
-                    TvFocusCard(
-                        onClick = {
-                            val idx = modes.indexOfFirst { it.first == prefs.defaultMode }.coerceAtLeast(0)
-                            app.store.updateAmbientPrefs(prefs.copy(defaultMode = modes[(idx + 1) % modes.size].first))
-                        },
+                    TvSettingsTile(
+                        title = "Default Mode: $curModeLabel",
+                        subtitle = "Press OK to cycle",
+                        icon = Icons.Filled.Nightlight,
                         accent = TvColors.Violet,
                         modifier = Modifier.weight(1f).height(112.dp),
                     ) {
-                        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                            Icon(Icons.Filled.Nightlight, null, tint = TvColors.Violet, modifier = Modifier.size(24.dp))
-                            Column {
-                                Text("Default Mode: $curModeLabel", style = TvType.h3, color = TvColors.Ink)
-                                Text("Press OK to cycle", style = TvType.bodySm, color = TvColors.InkMuted)
-                            }
-                        }
+                        val idx = modes.indexOfFirst { it.first == prefs.defaultMode }.coerceAtLeast(0)
+                        app.store.updateAmbientPrefs(prefs.copy(defaultMode = modes[(idx + 1) % modes.size].first))
                     }
 
                     val timeouts = listOf(0 to "Off", 120 to "2 min", 300 to "5 min", 600 to "10 min")
                     val curToLabel = timeouts.firstOrNull { it.first == prefs.autoAmbientIdleSec }?.second ?: "5 min"
-                    TvFocusCard(
-                        onClick = {
-                            val idx = timeouts.indexOfFirst { it.first == prefs.autoAmbientIdleSec }.coerceAtLeast(0)
-                            app.store.updateAmbientPrefs(prefs.copy(autoAmbientIdleSec = timeouts[(idx + 1) % timeouts.size].first))
-                        },
+                    TvSettingsTile(
+                        title = "Auto-Ambient: $curToLabel",
+                        subtitle = "In-app idle screensaver",
+                        icon = Icons.Filled.Tv,
                         accent = TvColors.Sky,
                         modifier = Modifier.weight(1f).height(112.dp),
                     ) {
-                        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                            Icon(Icons.Filled.Tv, null, tint = TvColors.Sky, modifier = Modifier.size(24.dp))
-                            Column {
-                                Text("Auto-Ambient: $curToLabel", style = TvType.h3, color = TvColors.Ink)
-                                Text("In-app idle screensaver", style = TvType.bodySm, color = TvColors.InkMuted)
-                            }
-                        }
+                        val idx = timeouts.indexOfFirst { it.first == prefs.autoAmbientIdleSec }.coerceAtLeast(0)
+                        app.store.updateAmbientPrefs(prefs.copy(autoAmbientIdleSec = timeouts[(idx + 1) % timeouts.size].first))
                     }
 
-                    TvFocusCard(
-                        onClick = onLaunchAmbient,
+                    val curMotion = TvMotionLevel.resolve(prefs.motionLevel, false)
+                    TvSettingsTile(
+                        title = "Motion: ${curMotion.label}",
+                        subtitle = "Full / Reduced / Still",
+                        icon = Icons.Filled.Tune,
+                        accent = TvColors.Gold,
+                        modifier = Modifier.weight(0.95f).height(112.dp),
+                    ) {
+                        val opts = TvMotionLevel.entries
+                        val idx = opts.indexOfFirst { it.prefKey.equals(prefs.motionLevel, ignoreCase = true) }.coerceAtLeast(0)
+                        app.store.updateAmbientPrefs(prefs.copy(motionLevel = opts[(idx + 1) % opts.size].prefKey))
+                    }
+
+                    TvSettingsTile(
+                        title = "Preview Ambient",
+                        subtitle = "Launch full screen now",
+                        icon = Icons.Filled.Nightlight,
                         accent = TvColors.Emerald,
                         active = true,
-                        modifier = Modifier.weight(0.9f).height(112.dp),
-                    ) {
-                        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                            Icon(Icons.Filled.Nightlight, null, tint = TvColors.Emerald, modifier = Modifier.size(24.dp))
-                            Column {
-                                Text("Preview Ambient", style = TvType.h3, color = TvColors.Ink)
-                                Text("Launch full screen now", style = TvType.bodySm, color = TvColors.Emerald)
-                            }
-                        }
-                    }
+                        modifier = Modifier.weight(0.85f).height(112.dp),
+                        onClick = onLaunchAmbient,
+                    )
                 }
 
                 if (!live.isRestricted) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        TvFocusCard(
-                            onClick = { HouseTvDreamService.openSystemScreenSaverSettings(ctx) },
+                        TvSettingsTile(
+                            title = "Google TV System Screen Saver",
+                            subtitle = "Select 'House Ambient' in Android TV Settings",
+                            icon = Icons.Filled.Tv,
                             accent = TvColors.Sky,
                             modifier = Modifier.weight(1f).height(106.dp),
-                        ) {
-                            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                                Icon(Icons.Filled.Tv, null, tint = TvColors.Sky, modifier = Modifier.size(24.dp))
-                                Column {
-                                    Text("Google TV System Screen Saver", style = TvType.h3, color = TvColors.Ink)
-                                    Text("Select 'House Ambient' in Android TV Settings", style = TvType.bodySm, color = TvColors.InkMuted)
-                                }
-                            }
-                        }
+                        ) { HouseTvDreamService.openSystemScreenSaverSettings(ctx) }
 
-                        TvFocusCard(
-                            onClick = { app.store.updateAmbientPrefs(prefs.copy(enableHlsStreams = !prefs.enableHlsStreams)) },
+                        TvSettingsTile(
+                            title = "Live HLS Camera Streams",
+                            subtitle = if (prefs.enableHlsStreams) "Enabled (auto snapshot fallback)" else "Snapshot refresh only",
+                            icon = Icons.Filled.Videocam,
                             accent = TvColors.Teal,
                             active = prefs.enableHlsStreams,
                             modifier = Modifier.weight(1f).height(106.dp),
-                        ) {
-                            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                                Icon(Icons.Filled.Videocam, null, tint = TvColors.Teal, modifier = Modifier.size(24.dp))
-                                Column {
-                                    Text("Live HLS Camera Streams", style = TvType.h3, color = TvColors.Ink)
-                                    Text(if (prefs.enableHlsStreams) "Enabled (auto snapshot fallback)" else "Snapshot refresh only", style = TvType.bodySm, color = TvColors.InkMuted)
-                                }
-                            }
-                        }
+                        ) { app.store.updateAmbientPrefs(prefs.copy(enableHlsStreams = !prefs.enableHlsStreams)) }
 
                         TvHoldToConfirmCard(
-                            onConfirmed = {
-                                app.ha.stopAndClear()
-                                app.store.clearCredentials()
-                                onSignedOut()
-                            },
+                            onConfirmed = { app.ha.stopAndClear(); app.store.clearCredentials(); onSignedOut() },
                             accent = TvColors.Rose,
                             modifier = Modifier.weight(0.9f).height(106.dp),
                         ) { _, holding, _ ->
@@ -588,6 +569,27 @@ fun TvSettingsScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvSettingsTile(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+    onClick: () -> Unit,
+) {
+    TvFocusCard(onClick = onClick, accent = accent, active = active, modifier = modifier) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+            Icon(icon, null, tint = accent, modifier = Modifier.size(24.dp))
+            Column {
+                Text(title, style = TvType.h3, color = TvColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = TvType.bodySm, color = if (active) accent else TvColors.InkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

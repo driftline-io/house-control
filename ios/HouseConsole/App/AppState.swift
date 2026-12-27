@@ -89,6 +89,12 @@ final class AppState {
     // MARK: - Navigation & Modal State
     var activeTab: ConsoleTab = .overview
     var focusedAreaId: String?
+    var roomsSubView: String = SpaceMigration.subviewRooms
+    var familySubView: String = SpaceMigration.subviewFamily
+    var securitySubView: String = SpaceMigration.subviewSecurity
+    var climateSubView: String = SpaceMigration.subviewClimate
+    var energySubView: String = SpaceMigration.subviewEnergy
+    var manageSubView: String = SpaceMigration.subviewDevices
     var open3DHouse: Bool = false
     var showSettings: Bool = false
     var showSetupWizard: Bool = false
@@ -623,32 +629,27 @@ final class AppState {
         if tariffClimateAdvice != nextTariffAdvice { tariffClimateAdvice = nextTariffAdvice }
 
         var badges: [ConsoleTab: Int] = [:]
-        if nextLightsOn > 0 { badges[.lights] = nextLightsOn }
+        let openCovers = covers.filter { $0.state == "open" || $0.state == "opening" }.count
+        let roomsBadge = nextLightsOn + openCovers
+        if roomsBadge > 0 { badges[.areas] = roomsBadge }
         let activeClimates = climates.filter { $0.available && $0.state != "off" }.count
         if activeClimates > 0 { badges[.climate] = activeClimates }
-        let openCovers = covers.filter { $0.state == "open" || $0.state == "opening" }.count
-        if openCovers > 0 { badges[.covers] = openCovers }
-        let activeCoffee = config.entities.coffeeSwitch.nilIfBlank.flatMap { entities[$0]?.isOn } == true ? 1 : 0
-        let activeDevices = activeVacuums + activeCoffee + DomainHelpers.activeApplianceCycles(config: config, entities: entities).count
-        if activeDevices > 0 { badges[.devices] = activeDevices }
 
         let evList = VehicleDiscovery.discover(config: config, entities: visible, haDefaultIsF: haState.homeUnitSystem.isFahrenheit)
         let evAttention = evList.filter { $0.isCharging || $0.motionState == .driving }.count
-        if evAttention > 0 { badges[.cars] = evAttention }
+        if evAttention > 0 { badges[.energy] = evAttention }
 
         let unreadFamily = totalUnreadFamilyMessages
         if unreadFamily > 0 { badges[.family] = unreadFamily }
 
         let netSnap = NetworkDiscovery.discover(entities: visible)
         let offlineNet = netSnap.nodes.filter { !$0.online }.count + (netSnap.internetOk == false ? 1 : 0)
-        if offlineNet > 0 { badges[.network] = offlineNet }
-
         let openPerimeter = SecurityClassifier.selectPerimeterSensors(
             entities: visible,
             labelsOf: haState.labelsOf,
             config: config
         ).sensors.filter { $0.isOn || $0.state == "open" || $0.state == "opening" }.count
-        let securityAttention = unlockedLocks + openPerimeter
+        let securityAttention = unlockedLocks + openPerimeter + offlineNet
         if securityAttention > 0 { badges[.security] = securityAttention }
 
         let playingMedia = MediaHelpers.discoverMediaDevices(
@@ -656,7 +657,9 @@ final class AppState {
             entities: visible,
             deviceOf: haState.deviceOf
         ).filter { visible[$0.id]?.state == "playing" }.count
-        if playingMedia > 0 { badges[.media] = playingMedia }
+        let activeCoffee = config.entities.coffeeSwitch.nilIfBlank.flatMap { entities[$0]?.isOn } == true ? 1 : 0
+        let activeManage = activeVacuums + activeCoffee + playingMedia + DomainHelpers.activeApplianceCycles(config: config, entities: entities).count
+        if activeManage > 0 { badges[.devices] = activeManage }
 
         if tabBadges != badges { tabBadges = badges }
 
@@ -783,12 +786,44 @@ final class AppState {
         activeAccessPolicy != nil || forcedKidMode
     }
 
+    var allowedSubViews: Set<String> {
+        UserAccessControl.allowedSubViews(policy: activeAccessPolicy)
+    }
+
     var allowedTabs: [ConsoleTab] {
-        guard let policy = activeAccessPolicy, !policy.allowedTabs.isEmpty else {
+        guard let policy = activeAccessPolicy, !policy.allowedTabs.isEmpty || !policy.allowedSubViews.isEmpty else {
             return tabOrder
         }
-        let filtered = tabOrder.filter { UserAccessControl.isTabNameAllowed($0.rawValue, policy: policy) }
+        let spaces = UserAccessControl.allowedSpaces(policy: policy)
+        let filtered = tabOrder.filter { spaces.contains($0.rawValue) }
         return filtered.isEmpty ? [.overview] : filtered
+    }
+
+    func navigateToSpaceKey(_ rawKey: String, areaId: String? = nil) {
+        guard let spaceRaw = SpaceMigration.migrateTabKey(rawKey),
+              let dest = ConsoleTab(rawValue: spaceRaw),
+              allowedTabs.contains(dest) else { return }
+        if let sub = SpaceMigration.defaultSubViewForKey(rawKey) {
+            guard allowedSubViews.contains(sub) else { return }
+            switch sub {
+            case SpaceMigration.subviewRooms, SpaceMigration.subviewLights, SpaceMigration.subviewCovers:
+                roomsSubView = sub
+            case SpaceMigration.subviewFamily, SpaceMigration.subviewCalendar:
+                familySubView = sub
+            case SpaceMigration.subviewSecurity, SpaceMigration.subviewHomeToday, SpaceMigration.subviewNetwork:
+                securitySubView = sub
+            case SpaceMigration.subviewClimate, SpaceMigration.subviewWeather:
+                climateSubView = sub
+            case SpaceMigration.subviewEnergy, SpaceMigration.subviewCars:
+                energySubView = sub
+            case SpaceMigration.subviewDevices, SpaceMigration.subviewMedia, SpaceMigration.subviewFlows:
+                manageSubView = sub
+            default:
+                break
+            }
+        }
+        focusedAreaId = areaId
+        activeTab = dest
     }
 
     var canUse3D: Bool { false }
@@ -1195,11 +1230,8 @@ final class AppState {
                 if allowedTabs.contains(.areas) { activeTab = .areas }
             }
         case "console":
-            if let seg = url.pathComponents.dropFirst().first?.lowercased(),
-               let tab = ConsoleTab.allCases.first(where: { $0.rawValue.lowercased() == seg }),
-               allowedTabs.contains(tab) {
-                focusedAreaId = nil
-                activeTab = tab
+            if let seg = url.pathComponents.dropFirst().first?.lowercased() {
+                navigateToSpaceKey(seg)
             }
         default:
             break
@@ -1590,6 +1622,11 @@ final class AppState {
 
     var useHaBrain: Bool { haState.haBrainActive && config.preferHaBrain }
 
+    func setPreferHaBrain(_ enabled: Bool) {
+        configStore.update { $0.preferHaBrain = enabled }
+        config = configStore.current
+    }
+
     private func updateEntityConfigAndSync(_ mutate: @escaping (inout EntityConfig) -> Void) {
         let prevPromises = configStore.current.entities.promises
         let prevThermostats = configStore.current.entities.renter.virtualThermostats
@@ -1949,7 +1986,20 @@ final class AppState {
     }
 
     var batonStatuses: [HouseholdLivingEngine.BatonStatus] {
-        HouseholdLivingEngine.evaluateBatons(config: config, entities: haState.entities, timeZone: haState.homeTimeZone)
+        HouseholdLivingEngine.evaluateBatons(
+            config: config,
+            entities: haState.entities,
+            timeZone: haState.homeTimeZone,
+            haBrainState: useHaBrain ? haState.haBrainState : nil
+        )
+    }
+
+    var sharedApplianceSlots: [HousingModesEngine.SharedApplianceSlot] {
+        HousingModesEngine.evaluateSharedAppliances(
+            config: config,
+            entities: haState.entities,
+            haBrainState: useHaBrain ? haState.haBrainState : nil
+        )
     }
 
     var safetyPlugAlerts: [HousingModesEngine.SafetyPlugAlert] {
@@ -1969,10 +2019,6 @@ final class AppState {
             currentUserId: haState.currentUser?.id,
             timeZone: haState.homeTimeZone
         ).filter { $0.isActiveWindow || $0.doneCount > 0 || forcedKidMode }
-    }
-
-    var sharedApplianceSlots: [HousingModesEngine.SharedApplianceSlot] {
-        HousingModesEngine.evaluateSharedAppliances(config: config, entities: haState.entities)
     }
 
     var runningPlugCosts: [HousingModesEngine.RunningPlugCost] {
@@ -3104,11 +3150,7 @@ final class AppState {
         case "intercom":
             showIntercom = true
         default:
-            if let tab = ConsoleTab.allCases.first(where: { $0.rawValue.lowercased() == dest }),
-               allowedTabs.contains(tab) {
-                focusedAreaId = nil
-                activeTab = tab
-            }
+            navigateToSpaceKey(dest)
         }
     }
 }

@@ -371,7 +371,7 @@ class HaSocket(
         return com.houseconsole.app.core.UserAccessControl.filterAreas(all, activeAccessPolicy)
     }
 
-    private fun enforceCameraAllowed(entityId: String) {
+    internal fun enforceCameraAllowed(entityId: String) {
         if (guestModeActive) throw SecurityException("Cameras are unavailable in Guest Mode")
         if (!_policyReady.value && (persistedRestricted || !lastVerifiedAdmin)) {
             throw SecurityException("Access policy not yet verified")
@@ -380,12 +380,13 @@ class HaSocket(
             throw SecurityException("Cameras are restricted for child accounts")
         }
         val policy = activeAccessPolicy ?: return
-        val allowedTabs = com.houseconsole.app.core.UserAccessControl.allowedTabs(policy)
+        val subViews = com.houseconsole.app.core.UserAccessControl.allowedSubViews(policy)
         val ent = _entities.value[entityId] ?: Entity(entityId, "unknown", JsonObject(emptyMap()), 0.0)
         val areaAllowed = com.houseconsole.app.core.UserAccessControl.isEntityAllowed(ent, _areaOf.value, policy)
         val inAllowedArea = _areaOf.value[entityId]?.let { it in policy.allowedAreaIds } == true
-        val securityTabAllowed = com.houseconsole.app.ui.Tab.Security in allowedTabs
-        if (!areaAllowed || (!securityTabAllowed && policy.allowedTabs.isNotEmpty() && !inAllowedArea)) {
+        val securityTabAllowed = com.houseconsole.core.ha.SpaceMigration.SUBVIEW_SECURITY in subViews ||
+            com.houseconsole.core.ha.SpaceMigration.SUBVIEW_OVERVIEW in subViews
+        if (!areaAllowed || (!securityTabAllowed && (policy.allowedTabs.isNotEmpty() || policy.allowedSubViews.isNotEmpty()) && !inAllowedArea)) {
             throw SecurityException("Camera $entityId is not permitted under this access policy")
         }
     }
@@ -881,16 +882,35 @@ class HaSocket(
         }.toString())
     }
 
-    /** A camera's live HLS stream URL via HA's camera/stream WS command (null if unsupported). */
+    /**
+     * Same-origin no-redirect OkHttpClient for Media3 playback (enforces HouseApp's local cleartext
+     * guard, disables redirects, and injects HA Bearer only on verified same-origin HA requests).
+     */
+    fun buildMediaDataSourceClient(): OkHttpClient {
+        return noRedirectHttp.newBuilder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val haBase = kotlinx.coroutines.runBlocking { runCatching { Endpoints.ha(http) }.getOrDefault("") }
+                val next = if (haBase.isNotBlank() && Endpoints.isSameOrigin(req.url.toString(), haBase)) {
+                    val tok = kotlinx.coroutines.runBlocking { runCatching { auth.token() }.getOrNull().orEmpty() }
+                    if (tok.isNotBlank()) req.newBuilder().header("Authorization", "Bearer $tok").build() else req
+                } else req
+                chain.proceed(next)
+            }
+            .build()
+    }
+
+    /** A camera's live HLS stream URL via HA's camera/stream WS command (null if unsupported or off-origin). */
     suspend fun cameraStreamUrl(entityId: String): String? = runCatching {
         enforceCameraAllowed(entityId)
         val r = call("camera/stream", buildJsonObject { put("entity_id", entityId); put("format", "hls") }).obj()
         val path = r?.s("url") ?: return@runCatching null
+        val haBase = Endpoints.ha(http)
         if (path.startsWith("http://") || path.startsWith("https://")) {
-            path
+            path.takeIf { haBase.isNotBlank() && Endpoints.isSameOrigin(path, haBase) }
         } else {
             require(path.startsWith("/") && !path.startsWith("//")) { "Invalid stream path" }
-            "${Endpoints.ha(http)}$path"
+            "$haBase$path"
         }
     }.getOrNull()
 
@@ -912,7 +932,7 @@ class HaSocket(
             "$haBase$resolved"
         }
         val sameOrigin = haBase.isNotBlank() && Endpoints.isSameOrigin(full, haBase)
-        if (isRestrictedOrChildSession()) com.houseconsole.app.core.SafetyAndTruthHelpers.checkRestrictedHaImagePath(resolved, sameOrigin, ::enforceCameraAllowed)
+        if (isRestrictedOrChildSession()) com.houseconsole.app.core.SafetyAndTruthHelpers.checkRestrictedHaImagePath(full, sameOrigin, ::enforceCameraAllowed)
         val b = Request.Builder().url(full)
         if (sameOrigin) {
             b.header("Authorization", "Bearer ${auth.token()}")
@@ -1253,15 +1273,16 @@ class HaSocket(
         }
     }
 
-    /** Resolves an HA media_source URI into a signed playable URL. */
+    /** Resolves an HA media_source URI into a signed playable URL on the HA origin. */
     suspend fun resolveMediaUrl(mediaContentId: String): String? = runCatching {
         val r = call("media_source/resolve_media", buildJsonObject { put("media_content_id", mediaContentId) }).obj()
         val path = r?.s("url") ?: return@runCatching null
+        val haBase = Endpoints.ha(http)
         if (path.startsWith("http://") || path.startsWith("https://")) {
-            path
+            path.takeIf { haBase.isNotBlank() && Endpoints.isSameOrigin(path, haBase) }
         } else {
             require(path.startsWith("/") && !path.startsWith("//")) { "Invalid media path" }
-            "${Endpoints.ha(http)}$path"
+            "$haBase$path"
         }
     }.getOrNull()
 
@@ -2138,7 +2159,7 @@ class HaSocket(
             recipientPersonId == com.houseconsole.app.family.FamilyMessaging.HOME_ID -> "Sent to Home Tablet"
             pushCount > 1 -> "In-app + pushed to $pushCount devices"
             pushCount == 1 -> "In-app + phone push sent"
-            else -> "Delivered in House Console"
+            else -> "Delivered in House Control"
         }
         val message = com.houseconsole.app.family.FamilyMessage(
             id = msgId,
@@ -2281,7 +2302,7 @@ class HaSocket(
             recipientPersonId == com.houseconsole.app.family.FamilyMessaging.HOME_ID -> "Voice note sent to Home Tablet"
             pushCount > 1 -> "Voice note + pushed to $pushCount devices"
             pushCount == 1 -> "Voice note + phone push sent"
-            else -> "Voice note delivered in House Console"
+            else -> "Voice note delivered in House Control"
         }
         val message = com.houseconsole.app.family.FamilyMessage(
             id = msgId,
@@ -2418,63 +2439,8 @@ class HaSocket(
             labelRegistry: List<JsonObject>,
             deviceRegistry: List<JsonObject>,
             entityRegistry: List<JsonObject>,
-        ): Map<String, Set<String>> {
-            fun JsonObject.strVal(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it.isString }?.content
-            fun JsonObject.strArr(k: String) = (this[k] as? kotlinx.serialization.json.JsonArray)
-                ?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
-                .orEmpty()
+        ): Map<String, Set<String>> = HaSocketHelpers.resolveEntityLabels(labelRegistry, deviceRegistry, entityRegistry)
 
-            val labelTokens = mutableMapOf<String, Set<String>>()
-            for (l in labelRegistry) {
-                val id = l.strVal("label_id")?.trim() ?: continue
-                val name = l.strVal("name")?.trim().orEmpty()
-                labelTokens[id] = buildSet {
-                    add(id.lowercase())
-                    if (name.isNotEmpty()) add(name.lowercase())
-                }
-            }
-            fun expand(rawIds: List<String>): Set<String> = buildSet {
-                for (id in rawIds) {
-                    val clean = id.trim()
-                    if (clean.isEmpty()) continue
-                    add(clean.lowercase())
-                    labelTokens[clean]?.let { addAll(it) }
-                }
-            }
-
-            val devLabels = deviceRegistry.mapNotNull { d ->
-                val did = d.strVal("id") ?: return@mapNotNull null
-                val exp = expand(d.strArr("labels"))
-                if (exp.isEmpty()) null else did to exp
-            }.toMap()
-
-            val out = HashMap<String, Set<String>>()
-            for (e in entityRegistry) {
-                val eid = e.strVal("entity_id") ?: e.strVal("ei") ?: continue
-                val own = expand(e.strArr("labels").ifEmpty { e.strArr("lb") })
-                val fromDev = (e.strVal("device_id") ?: e.strVal("di"))?.let { devLabels[it] }.orEmpty()
-                if (own.isNotEmpty() || fromDev.isNotEmpty()) {
-                    out[eid] = own + fromDev
-                }
-            }
-            return out
-        }
-
-        fun parseIntercomEvent(ev: JsonObject): IntercomEvent? {
-            val d = ev["data"].obj() ?: ev
-            val msg = d.s("message")?.trim().orEmpty()
-            val mediaId = d.s("media_content_id")?.trim()?.takeIf { it.isNotEmpty() }
-            if (msg.isEmpty() && mediaId == null) return null
-            val ts = (d["timestamp"] as? JsonPrimitive)?.longOrNull ?: System.currentTimeMillis()
-            return IntercomEvent(
-                id = d.s("id")?.takeIf { it.isNotBlank() } ?: "$ts",
-                sender = d.s("sender")?.takeIf { it.isNotBlank() } ?: "House Console",
-                senderId = d.s("sender_id").orEmpty(),
-                target = d.s("target")?.takeIf { it.isNotBlank() } ?: "all",
-                message = msg,
-                mediaContentId = mediaId,
-                timestamp = ts,
-            )
-        }
+        fun parseIntercomEvent(ev: JsonObject): IntercomEvent? = HaSocketHelpers.parseIntercomEvent(ev)
     }
 }

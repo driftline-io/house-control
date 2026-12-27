@@ -315,10 +315,10 @@ object TvAccessControl {
         return buildSet {
             if ("overview" in raw || "home" in raw) add("Home")
             if ("security" in raw || "cameras" in raw) add("Cameras")
-            if ("areas" in raw || "rooms" in raw || "lights" in raw || "covers" in raw || "media" in raw) add("Rooms")
-            if ("energy" in raw || "vehicles" in raw || "energy & ev" in raw) add("Energy")
+            if ("areas" in raw || "rooms" in raw || "lights" in raw || "covers" in raw || "media" in raw || "devices" in raw || "manage" in raw) add("Rooms")
+            if ("energy" in raw || "cars" in raw || "vehicles" in raw || "energy & ev" in raw) add("Energy")
             if ("climate" in raw) add("Climate")
-            if ("family" in raw) add("Family")
+            if ("family" in raw || "calendar" in raw) add("Family")
             if (isEmpty()) add("Home")
             add("Settings")
         }
@@ -1055,82 +1055,5 @@ object TvDomainResolver {
             else -> "${totalMin / 60L}h ${totalMin % 60L}m"
         }
         return "Off in $fmt"
-    }
-}
-
-// MARK: - Lightweight Astronomical Ephemeris for TV Night Sky Screensaver
-
-object TvNightSkyEngine {
-    data class Star(val name: String, val constellation: String, val raHours: Double, val decDeg: Double, val mag: Double)
-    data class HorizontalCoord(val altDeg: Double, val azDeg: Double)
-
-    // Curated brightest stars spanning both Northern & Southern hemispheres
-    val BRIGHT_STARS = listOf(
-        Star("Sirius", "Canis Major", 6.752, -16.716, -1.46),
-        Star("Canopus", "Carina", 6.399, -52.696, -0.74),
-        Star("Rigil Kentaurus", "Centaurus", 14.660, -60.834, -0.27),
-        Star("Arcturus", "Boötes", 14.261, 19.182, -0.05),
-        Star("Vega", "Lyra", 18.615, 38.784, 0.03),
-        Star("Capella", "Auriga", 5.278, 45.998, 0.08),
-        Star("Rigel", "Orion", 5.242, -8.202, 0.13),
-        Star("Procyon", "Canis Minor", 7.655, 5.225, 0.34),
-        Star("Achernar", "Eridanus", 1.629, -57.237, 0.46),
-        Star("Betelgeuse", "Orion", 5.919, 7.407, 0.50),
-        Star("Hadar", "Centaurus", 14.064, -60.373, 0.61),
-        Star("Altair", "Aquila", 19.846, 8.868, 0.77),
-        Star("Acrux", "Crux", 12.443, -63.099, 0.76),
-        Star("Aldebaran", "Taurus", 4.599, 16.509, 0.86),
-        Star("Antares", "Scorpius", 16.490, -26.432, 0.96),
-        Star("Spica", "Virgo", 13.420, -11.161, 0.97),
-        Star("Pollux", "Gemini", 7.755, 28.026, 1.14),
-        Star("Fomalhaut", "Piscis Austrinus", 22.961, -29.622, 1.16),
-        Star("Deneb", "Cygnus", 20.690, 45.280, 1.25),
-        Star("Mimosa", "Crux", 12.795, -59.689, 1.25),
-        Star("Regulus", "Leo", 10.140, 11.967, 1.35),
-        Star("Adhara", "Canis Major", 6.977, -28.972, 1.50),
-        Star("Castor", "Gemini", 7.577, 31.888, 1.58),
-        Star("Gacrux", "Crux", 12.519, -57.113, 1.64),
-        Star("Shaula", "Scorpius", 17.560, -37.104, 1.62),
-        Star("Bellatrix", "Orion", 5.419, 6.350, 1.64),
-        Star("Alnilam", "Orion", 5.603, -1.202, 1.69),
-        Star("Alnair", "Grus", 22.137, -46.961, 1.74),
-        Star("Polaris", "Ursa Minor", 2.530, 89.264, 1.98),
-        Star("Dubhe", "Ursa Major", 11.062, 61.751, 1.79),
-    )
-
-    fun julianDate(epochSec: Double): Double = epochSec / 86400.0 + 2440587.5
-
-    fun localSiderealDegrees(jd: Double, lonDeg: Double): Double {
-        val d = jd - 2451545.0
-        val gmst = (280.46061837 + 360.98564736629 * d) % 360.0
-        return ((gmst + lonDeg) % 360.0 + 360.0) % 360.0
-    }
-
-    fun equatorialToHorizontal(raHours: Double, decDeg: Double, lstDeg: Double, latDeg: Double): HorizontalCoord {
-        val haRad = Math.toRadians(((lstDeg - raHours * 15.0) % 360.0 + 360.0) % 360.0)
-        val decRad = Math.toRadians(decDeg)
-        val latRad = Math.toRadians(latDeg)
-        val sinAlt = sin(decRad) * sin(latRad) + cos(decRad) * cos(latRad) * cos(haRad)
-        val altRad = asin(sinAlt.coerceIn(-1.0, 1.0))
-        val y = -sin(haRad) * cos(decRad)
-        val x = sin(decRad) * cos(latRad) - cos(decRad) * sin(latRad) * cos(haRad)
-        val azDeg = (Math.toDegrees(atan2(y, x)) + 360.0) % 360.0
-        return HorizontalCoord(Math.toDegrees(altRad), azDeg)
-    }
-
-    fun moonPhaseName(now: ZonedDateTime): String {
-        val jd = julianDate(now.toInstant().epochSecond.toDouble())
-        val synodic = 29.53058867
-        val cycle = (((jd - 2451550.1) / synodic) % 1.0 + 1.0) % 1.0
-        return when ((floor(cycle * 8.0 + 0.5).toInt()) % 8) {
-            0 -> "New Moon"
-            1 -> "Waxing Crescent"
-            2 -> "First Quarter"
-            3 -> "Waxing Gibbous"
-            4 -> "Full Moon"
-            5 -> "Waning Gibbous"
-            6 -> "Last Quarter"
-            else -> "Waning Crescent"
-        }
     }
 }

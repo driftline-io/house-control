@@ -138,6 +138,8 @@ object SignOutSweeper {
                 WebStorage.getInstance().deleteAllData()
             }
         }
+        runCatching { com.houseconsole.app.ui.CameraStreamPool.releaseAll() }
+        runCatching { NvrClipRepository.clearCaches() }
         return clearedCount
     }
 

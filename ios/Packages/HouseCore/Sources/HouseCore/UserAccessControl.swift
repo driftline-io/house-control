@@ -177,15 +177,24 @@ public enum UserAccessControl {
         guard let policy else { return true }
         let hasAreaRules = !policy.allowedAreaIds.isEmpty
         let hasEntityRules = policy.allowedEntitiesByArea.values.contains { !$0.isEmpty }
-        let hasTabRules = !policy.allowedTabs.isEmpty
+        let hasTabRules = !policy.allowedTabs.isEmpty || !policy.allowedSubViews.isEmpty
         if !hasAreaRules && !hasEntityRules && !hasTabRules { return true }
 
-        let tabsLow = Set(policy.allowedTabs.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
-        let securityTabAllowed = !hasTabRules || tabsLow.contains("security") || tabsLow.contains("cameras")
-        let energyTabAllowed = !hasTabRules || tabsLow.contains("energy") || tabsLow.contains("vehicles") || tabsLow.contains("cars") || tabsLow.contains("overview")
-        let anyControlTab = !hasTabRules || tabsLow.contains(where: {
-            ["overview", "areas", "lights", "climate", "covers", "media", "devices", "appliances", "security", "energy", "vehicles", "cars", "network"].contains($0)
-        })
+        let subViews = allowedSubViews(policy: policy)
+        let isEv = EntityResolver.isEvEntity(config: Endpoints.currentConfig(), entityId: entity.id)
+        let securityTabAllowed = !hasTabRules
+            || subViews.contains(SpaceMigration.subviewSecurity)
+            || subViews.contains(SpaceMigration.subviewOverview)
+        let energyTabAllowed = !hasTabRules
+            || subViews.contains(SpaceMigration.subviewEnergy)
+            || subViews.contains(SpaceMigration.subviewCars)
+            || subViews.contains(SpaceMigration.subviewOverview)
+        let carsAllowed = !hasTabRules
+            || subViews.contains(SpaceMigration.subviewCars)
+            || subViews.contains(SpaceMigration.subviewRooms)
+            || subViews.contains(SpaceMigration.subviewOverview)
+        let excludedNonControl: Set<String> = [SpaceMigration.subviewNetwork, SpaceMigration.subviewWeather, SpaceMigration.subviewCalendar]
+        let anyControlTab = !hasTabRules || !subViews.subtracting(excludedNonControl).isEmpty
 
         if let areaId = areaOf[entity.id] {
             if hasAreaRules && !policy.allowedAreaIds.contains(areaId) { return false }
@@ -196,7 +205,14 @@ public enum UserAccessControl {
             if ["lock", "alarm_control_panel", "siren", "camera"].contains(entity.domain) && !securityTabAllowed {
                 return false
             }
+            if isEv && !carsAllowed {
+                return false
+            }
             if !anyControlTab && restrictedControllableDomains.contains(entity.domain) {
+                return false
+            }
+            if hasTabRules && restrictedControllableDomains.contains(entity.domain) && !isEv &&
+                !isDomainAllowedBySubViews(entity.domain, subViews: subViews) {
                 return false
             }
             return true
@@ -212,10 +228,11 @@ public enum UserAccessControl {
         }
         if restrictedControllableDomains.contains(entity.domain) {
             if !hasAreaRules && !hasEntityRules && anyControlTab {
+                if isEv { return carsAllowed }
                 if ["lock", "alarm_control_panel", "siren", "camera"].contains(entity.domain) {
                     return securityTabAllowed
                 }
-                return isDomainAllowedByTabs(entity.domain, tabsLow: tabsLow)
+                return isDomainAllowedBySubViews(entity.domain, subViews: subViews)
             }
             return false
         }
@@ -234,15 +251,15 @@ public enum UserAccessControl {
         return false
     }
 
-    private static func isDomainAllowedByTabs(_ domain: String, tabsLow: Set<String>) -> Bool {
-        if tabsLow.contains("overview") || tabsLow.contains("areas") { return true }
+    private static func isDomainAllowedBySubViews(_ domain: String, subViews: Set<String>) -> Bool {
+        if subViews.contains(SpaceMigration.subviewOverview) || subViews.contains(SpaceMigration.subviewRooms) { return true }
         switch domain {
-        case "light": return tabsLow.contains("lights")
-        case "climate", "humidifier": return tabsLow.contains("climate")
-        case "cover", "fan": return tabsLow.contains("covers") || tabsLow.contains("climate")
-        case "media_player", "remote": return tabsLow.contains("media")
-        case "switch", "vacuum", "water_heater": return tabsLow.contains("devices") || tabsLow.contains("appliances")
-        case "lock", "camera", "alarm_control_panel", "siren": return tabsLow.contains("security") || tabsLow.contains("cameras")
+        case "light": return subViews.contains(SpaceMigration.subviewLights)
+        case "climate", "humidifier": return subViews.contains(SpaceMigration.subviewClimate)
+        case "cover", "fan": return subViews.contains(SpaceMigration.subviewCovers) || subViews.contains(SpaceMigration.subviewClimate)
+        case "media_player", "remote": return subViews.contains(SpaceMigration.subviewMedia)
+        case "switch", "vacuum", "water_heater": return subViews.contains(SpaceMigration.subviewDevices)
+        case "lock", "camera", "alarm_control_panel", "siren": return subViews.contains(SpaceMigration.subviewSecurity)
         default: return false
         }
     }
@@ -255,7 +272,7 @@ public enum UserAccessControl {
         guard let policy else { return entities }
         let hasAreaRules = !policy.allowedAreaIds.isEmpty
         let hasEntityRules = policy.allowedEntitiesByArea.values.contains { !$0.isEmpty }
-        let hasTabRules = !policy.allowedTabs.isEmpty
+        let hasTabRules = !policy.allowedTabs.isEmpty || !policy.allowedSubViews.isEmpty
         if !hasAreaRules && !hasEntityRules && !hasTabRules { return entities }
         let trackers = personLinkedTrackers(in: entities)
         return entities.filter { isEntityAllowed($0.value, areaOf: areaOf, policy: policy, personTrackerIds: trackers) }

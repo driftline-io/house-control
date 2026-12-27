@@ -111,30 +111,6 @@ struct SpatialFloorplanView: View {
                     .padding(3)
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(t.sunken))
                 }
-
-                HStack(spacing: 10) {
-                    Text(hoursAgo == 0 ? "LIVE" : "\(hoursAgo)H AGO")
-                        .font(WcFont.micro)
-                        .foregroundStyle(hoursAgo == 0 ? t.accent : t.amber)
-                    Slider(
-                        value: Binding(
-                            get: { Double(24 - hoursAgo) },
-                            set: { hoursAgo = min(max(24 - Int($0.rounded()), 0), 24) }
-                        ),
-                        in: 0...24,
-                        step: 1
-                    )
-                    .tint(t.accent)
-                    if hoursAgo != 0 {
-                        Button("Now") { hoursAgo = 0 }
-                            .font(WcFont.micro)
-                            .foregroundStyle(t.accent)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(t.accent.opacity(0.12)))
-                            .buttonStyle(.plain)
-                    }
-                }
             }
             .padding(14)
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(t.surface))

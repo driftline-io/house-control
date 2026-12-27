@@ -181,5 +181,87 @@
         "expected": "turn_on"
       }
     ]
+  },
+  "spaceMigration": {
+    "cases": [
+      {
+        "input": "Lights",
+        "expectedSpace": "Areas",
+        "expectedSubViews": [
+          "lights"
+        ]
+      },
+      {
+        "input": "Covers",
+        "expectedSpace": "Areas",
+        "expectedSubViews": [
+          "covers"
+        ]
+      },
+      {
+        "input": "Rooms",
+        "expectedSpace": "Areas",
+        "expectedSubViews": [
+          "rooms",
+          "lights",
+          "covers"
+        ]
+      },
+      {
+        "input": "Network",
+        "expectedSpace": "Security",
+        "expectedSubViews": [
+          "network"
+        ]
+      },
+      {
+        "input": "Security",
+        "expectedSpace": "Security",
+        "expectedSubViews": [
+          "security",
+          "home_today"
+        ]
+      },
+      {
+        "input": "Energy",
+        "expectedSpace": "Energy",
+        "expectedSubViews": [
+          "energy"
+        ]
+      },
+      {
+        "input": "Cars",
+        "expectedSpace": "Energy",
+        "expectedSubViews": [
+          "cars"
+        ]
+      },
+      {
+        "input": "Calendar",
+        "expectedSpace": "Family",
+        "expectedSubViews": [
+          "calendar"
+        ]
+      },
+      {
+        "input": "Weather",
+        "expectedSpace": "Climate",
+        "expectedSubViews": [
+          "weather"
+        ]
+      },
+      {
+        "input": "Media",
+        "expectedSpace": "Devices",
+        "expectedSubViews": [
+          "media"
+        ]
+      },
+      {
+        "input": "UnknownLegacyTab",
+        "expectedSpace": null,
+        "expectedSubViews": []
+      }
+    ]
   }
 }

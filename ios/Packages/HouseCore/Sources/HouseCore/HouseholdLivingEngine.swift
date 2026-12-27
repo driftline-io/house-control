@@ -92,7 +92,8 @@ public enum HouseholdLivingEngine {
         config: AppConfig,
         entities: [String: Entity],
         nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
-        timeZone: TimeZone = .current
+        timeZone: TimeZone = .current,
+        haBrainState: HouseControlProtocol.StateSnapshot? = nil
     ) -> [BatonStatus] {
         let bc = config.entities.batons
         guard !bc.batons.isEmpty else { return [] }
@@ -104,7 +105,16 @@ public enum HouseholdLivingEngine {
         let isoDow = foundationDow == 1 ? 7 : (foundationDow - 1)
         let snoozed = bc.nudgesSnoozedUntilMs > nowMs
 
-        return bc.batons.map { b in
+        return bc.batons.map { rawBaton in
+            let (mergedDoneAtMs, mergedDoneBy) = HouseControlProtocol.mergeBatonState(
+                batonId: rawBaton.id,
+                localDoneAtMs: rawBaton.doneAtMs,
+                localDoneBy: rawBaton.doneBy,
+                snapshot: haBrainState
+            )
+            var b = rawBaton
+            b.doneAtMs = mergedDoneAtMs
+            b.doneBy = mergedDoneBy
             let cycleStart = currentCycleStartMs(b, nowMs: nowMs, timeZone: timeZone)
             let sensor: Entity? = {
                 if !b.autoSensorEntityId.isBlank { return entities[b.autoSensorEntityId] }

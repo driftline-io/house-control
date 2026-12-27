@@ -89,5 +89,16 @@ final class LightDynamicsAndContractsTests: XCTestCase {
             let got = await endpoints.isTrustedCompanionOrigin(url)
             XCTAssertEqual(got, want, "Mismatch for \(url)")
         }
+
+        if let mig = obj["spaceMigration"] as? [String: Any],
+           let cases = mig["cases"] as? [[String: Any]] {
+            for c in cases {
+                let input = c["input"] as! String
+                let wantSpace = c["expectedSpace"] as? String
+                let wantSubs = Set(c["expectedSubViews"] as? [String] ?? [])
+                XCTAssertEqual(SpaceMigration.migrateTabKey(input), wantSpace, "migrateTabKey(\(input))")
+                XCTAssertEqual(SpaceMigration.resolveAllowedSubViews(allowedTabs: [input]), wantSubs, "subViews(\(input))")
+            }
+        }
     }
 }

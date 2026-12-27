@@ -711,6 +711,7 @@ fun SpeakerGroupingCard(
 fun HomeHealthDialog(
     report: HomeHealthScanner.HealthReport,
     anomalies: List<com.houseconsole.app.core.ApplianceAnomalyEngine.HealthAnomaly> = emptyList(),
+    doctorReport: com.houseconsole.core.ha.EntityHealthDoctor.HealthDoctorReport? = null,
     onInstallUpdate: (String) -> Unit,
     onSetBatteryType: (String, String) -> Unit,
     onClose: () -> Unit,
@@ -833,14 +834,10 @@ fun HomeHealthDialog(
 
                 if (report.weakSignal.isNotEmpty()) {
                     HealthHeader(Icons.Filled.WifiOff, "Weak signal (${report.weakSignal.size})", SEC_AMBER)
-                    report.weakSignal.take(10).forEach { i ->
-                        HealthIssueRow(i)
-                    }
+                    report.weakSignal.take(10).forEach { i -> HealthIssueRow(i) }
                 }
-
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onClose) { Text("Done") }
-                }
+                doctorReport?.let { EntityHealthDoctorSection(report = it, onConfirmApplyPatch = null) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { TextButton(onClick = onClose) { Text("Done") } }
             }
         }
     }

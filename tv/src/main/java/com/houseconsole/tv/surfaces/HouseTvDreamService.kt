@@ -84,7 +84,7 @@ class HouseTvDreamService :
                     if (app.store.signedIn.value) app.ha.start()
                 }
 
-                TvTheme {
+                TvTheme(motionPref = prefs.motionLevel) {
                     TvAmbientScreensaver(
                         live = live,
                         prefs = prefs,

@@ -1,4 +1,5 @@
 import SwiftUI
+import AVKit
 import AudioToolbox
 import HouseCore
 
@@ -75,6 +76,25 @@ struct SecurityTab: View {
                         notificationsCard
                     }
                     securityTimelineCard
+                    if app.haState.isAdmin && !app.isRestrictedSession && !app.forcedKidMode {
+                        let doctorReport = EntityDoctorAdapter.scan(config: app.config.entities, entities: app.haState.entities, areaOf: app.haState.areaOf)
+                        if doctorReport.totalIssues > 0 {
+                            WcCard(padding: 16) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    WcSectionHeader("Setup Doctor (Read-Only)", subtitle: "\(doctorReport.scannedRefs) configured mappings")
+                                    ForEach(Array((doctorReport.missingIssues + doctorReport.unavailableIssues).prefix(5))) { issue in
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("\(issue.friendlyName) · \(issue.category)").font(WcFont.bodySmSemi).foregroundStyle(t.ink)
+                                            Text(issue.detail).font(WcFont.micro).foregroundStyle(t.inkMuted)
+                                        }
+                                    }
+                                    Text("Open Settings -> Configure Entities -> Check Setup to review fixes.")
+                                        .font(WcFont.micro)
+                                        .foregroundStyle(t.inkDim)
+                                }
+                            }
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -434,6 +454,13 @@ struct FullscreenCameraSheet: View {
     @State private var showRepliesPanel = true
     @State private var customReply = ""
     @State private var statusBanner: String? = nil
+    @State private var clipMode = false
+    @State private var nvrClips: [NvrEventClip] = []
+    @State private var clipsLoading = false
+    @State private var clipFilter: NvrEventKind = .all
+    @State private var selectedClip: NvrEventClip? = nil
+    @State private var clipPlayer: AVPlayer? = nil
+    @State private var clipFallbackImage: Data? = nil
 
     private var isDoorbell: Bool {
         EntityResolver.doorbellCamera(config: app.config, entities: app.haState.entities)?.id == camera.id
@@ -453,26 +480,104 @@ struct FullscreenCameraSheet: View {
                             callStatusBanner
                         }
 
-                        CameraSurfaceView(
-                            entityId: camera.id,
-                            liveRequested: true,
-                            muted: muted,
-                            twoWayAudio: wantTwoWay,
-                            micMuted: !liveMicActive,
-                            onTwoWayStatus: { supported in
-                                twoWaySupported = supported
-                                if supported {
-                                    statusBanner = "Live two-way talk connected"
-                                } else if wantTwoWay {
-                                    wantTwoWay = false
-                                    liveMicActive = false
-                                    statusBanner = "Camera is listen-only — tap Talk to send a speaker voice reply"
+                        if clipMode {
+                            Group {
+                                if let player = clipPlayer {
+                                    VideoPlayer(player: player)
+                                } else {
+                                    ZStack {
+                                        Color(hex: 0x0B0F17)
+                                        if let imgData = clipFallbackImage, let uiImg = UIImage(data: imgData) {
+                                            Image(uiImage: uiImg).resizable().scaledToFill()
+                                        }
+                                        Text(selectedClip == nil ? "No recorded clips in last 24h" : "Loading recorded clip…")
+                                            .font(WcFont.bodySm)
+                                            .foregroundStyle(.white.opacity(0.85))
+                                            .padding(10)
+                                            .background(Color.black.opacity(0.65), in: Capsule())
+                                    }
                                 }
                             }
-                        )
-                        .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(t.border, lineWidth: 1))
+                            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(t.border, lineWidth: 1))
+                        } else {
+                            CameraSurfaceView(
+                                entityId: camera.id,
+                                liveRequested: true,
+                                muted: muted,
+                                twoWayAudio: wantTwoWay,
+                                micMuted: !liveMicActive,
+                                onTwoWayStatus: { supported in
+                                    twoWaySupported = supported
+                                    if supported {
+                                        statusBanner = "Live two-way talk connected"
+                                    } else if wantTwoWay {
+                                        wantTwoWay = false
+                                        liveMicActive = false
+                                        statusBanner = "Camera is listen-only — tap Talk to send a speaker voice reply"
+                                    }
+                                }
+                            )
+                            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(t.border, lineWidth: 1))
+                        }
+
+                        HStack(spacing: 8) {
+                            WcChip("Live Stream", symbol: "dot.radiowaves.left.and.right", active: !clipMode, activeColor: t.accent2) {
+                                clipMode = false
+                                clipPlayer?.pause()
+                            }
+                            WcChip(clipsLoading ? "Loading Clips…" : "Recorded Clips (\(nvrClips.count))", symbol: "film.stack", active: clipMode, activeColor: t.accent) {
+                                clipMode = true
+                                if selectedClip == nil { selectedClip = nvrClips.first }
+                            }
+                        }
+
+                        if clipMode {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text("24H RECORDED CLIPS · MUTED BY DEFAULT")
+                                        .font(WcFont.label)
+                                        .foregroundStyle(t.accent)
+                                    Spacer()
+                                    WcChip("Jump to Live", active: false) {
+                                        clipMode = false
+                                        clipPlayer?.pause()
+                                    }
+                                }
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 6) {
+                                        ForEach([NvrEventKind.all, .person, .vehicle, .parcel, .pet], id: \.rawValue) { kind in
+                                            WcChip(kind.label, active: clipFilter == kind) {
+                                                clipFilter = kind
+                                                let pool = kind == .all ? nvrClips : nvrClips.filter { $0.kind == kind }
+                                                if let sel = selectedClip, !pool.contains(sel) { selectedClip = pool.first }
+                                            }
+                                        }
+                                    }
+                                }
+                                let shown = clipFilter == .all ? nvrClips : nvrClips.filter { $0.kind == clipFilter }
+                                if shown.isEmpty {
+                                    Text("No matching clips recorded in the last 24 hours.")
+                                        .font(WcFont.bodySm)
+                                        .foregroundStyle(t.inkMuted)
+                                } else {
+                                    ScrollView(.horizontal, showsIndicators: false) {
+                                        HStack(spacing: 8) {
+                                            ForEach(shown) { clip in
+                                                WcChip("\(clip.label) · \(Date(timeIntervalSince1970: Double(clip.startMs) / 1000.0).formatted(date: .omitted, time: .shortened))", active: selectedClip?.id == clip.id) {
+                                                    selectedClip = clip
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(12)
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(t.surface))
+                        }
 
                         if isDoorbell && allowDoorbellControls {
                             doorbellCallBar
@@ -581,12 +686,41 @@ struct FullscreenCameraSheet: View {
                 }
             }
             .onDisappear {
+                clipPlayer?.pause()
+                clipPlayer = nil
                 app.intercomAudio.cancelRecording()
                 if wantTwoWay {
                     wantTwoWay = false
                     liveMicActive = false
                     CameraStreamPool.shared.invalidate(camera.id)
                 }
+            }
+            .task(id: camera.id) {
+                clipsLoading = true
+                let loaded = await app.ha.loadNvrClips(cameraEntityId: camera.id, cameraName: camera.name)
+                nvrClips = loaded
+                if selectedClip == nil { selectedClip = loaded.first }
+                clipsLoading = false
+            }
+            .task(id: "\(clipMode)_\(selectedClip?.id ?? "")") {
+                clipPlayer?.pause()
+                clipPlayer = nil
+                clipFallbackImage = nil
+                guard clipMode, let clip = selectedClip, let url = URL(string: clip.clipUrl) else { return }
+                let headers = await app.ha.trustedMediaAuthHeaders(for: clip.clipUrl)
+                let asset = headers.isEmpty
+                    ? AVURLAsset(url: url)
+                    : AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+                let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+                player.isMuted = muted
+                player.play()
+                clipPlayer = player
+                if !clip.snapshotUrl.isEmpty, let snap = try? await app.ha.proxyImage(path: clip.snapshotUrl) {
+                    clipFallbackImage = snap
+                }
+            }
+            .onChange(of: muted) { _, nextMuted in
+                clipPlayer?.isMuted = nextMuted
             }
         }
     }

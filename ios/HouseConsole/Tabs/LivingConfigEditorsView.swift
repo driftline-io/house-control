@@ -170,6 +170,8 @@ struct EntityConfigEditorSheet: View {
     @State private var searchText = ""
     @State private var pickingField: EntityFieldBinding?
     @State private var detectBanner: String?
+    @State private var showSetupDoctor = false
+    @State private var pendingDoctorPatch: EntityDoctorPatch?
 
     var body: some View {
         let allEntities = app.haState.entities
@@ -185,6 +187,9 @@ struct EntityConfigEditorSheet: View {
                                 detectBanner = res.filledCount > 0
                                     ? "Filled \(res.filledCount) entity mappings — review and tap Save."
                                     : "No additional unconfigured matches found."
+                            }
+                            WcChip("Check Setup", symbol: "wrench.and.screwdriver") {
+                                showSetupDoctor = true
                             }
                             WcChip("JSON", symbol: "curlybraces") {
                                 dismiss()
@@ -283,6 +288,85 @@ struct EntityConfigEditorSheet: View {
                 var copy = draft
                 field.set(&copy, pickedId)
                 draft = copy
+            }
+        }
+        .sheet(isPresented: $showSetupDoctor) {
+            let report = EntityDoctorAdapter.scan(config: draft, entities: allEntities, areaOf: app.haState.areaOf)
+            NavigationStack {
+                List {
+                    Section {
+                        Text("Read-only scan of \(report.scannedRefs) configured mappings. Review any replacement below before applying.")
+                            .font(WcFont.bodySm)
+                            .foregroundStyle(t.inkMuted)
+                    }
+                    if report.totalIssues == 0 {
+                        Section {
+                            Label("All \(report.scannedRefs) configured entity mappings are healthy.", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(t.accent2)
+                        }
+                    }
+                    if !report.missingIssues.isEmpty {
+                        Section("Missing Entities") {
+                            ForEach(report.missingIssues) { issue in
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("\(issue.friendlyName) (\(issue.category))").font(WcFont.bodySmSemi)
+                                        Text(issue.detail).font(WcFont.micro).foregroundStyle(t.inkMuted)
+                                    }
+                                    Spacer()
+                                    if let patch = issue.patch {
+                                        Button("Review Fix") { pendingDoctorPatch = patch }
+                                            .buttonStyle(.borderedProminent)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !report.unavailableIssues.isEmpty {
+                        Section("Unavailable 24h+") {
+                            ForEach(report.unavailableIssues.prefix(10)) { issue in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(issue.friendlyName).font(WcFont.bodySmSemi)
+                                    Text(issue.detail).font(WcFont.micro).foregroundStyle(t.inkMuted)
+                                }
+                            }
+                        }
+                    }
+                    if !report.unassignedAreaIssues.isEmpty {
+                        Section("Unassigned Room / Area") {
+                            ForEach(report.unassignedAreaIssues.prefix(8)) { issue in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(issue.friendlyName).font(WcFont.bodySmSemi)
+                                    Text(issue.detail).font(WcFont.micro).foregroundStyle(t.inkMuted)
+                                }
+                            }
+                        }
+                    }
+                }
+                .navigationTitle("Setup Doctor")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showSetupDoctor = false }
+                    }
+                }
+                .alert(
+                    "Apply Entity Replacement?",
+                    isPresented: Binding(get: { pendingDoctorPatch != nil }, set: { if !$0 { pendingDoctorPatch = nil } })
+                ) {
+                    Button("Apply Fix") {
+                        if let patch = pendingDoctorPatch {
+                            draft = EntityDoctorAdapter.applyPatch(config: draft, patch: patch)
+                            detectBanner = "Applied fix for \(patch.slotLabel) — tap Save to keep changes."
+                        }
+                        pendingDoctorPatch = nil
+                    }
+                    Button("Cancel", role: .cancel) { pendingDoctorPatch = nil }
+                } message: {
+                    if let patch = pendingDoctorPatch {
+                        Text("Replace missing '\(patch.fromEntityId)' with '\(patch.toEntityId)' (\(patch.candidateName))? (\(patch.reason))")
+                    }
+                }
             }
         }
     }
@@ -568,19 +652,51 @@ private struct SingleUserAccessEditorSheet: View {
                     Toggle("Hide Exact Family GPS (Home/Away only)", isOn: $draft.hideExactGps)
                 }
 
-                Section("Allowed Tabs (Empty = All)") {
+                Section("Allowed Spaces (Empty = All)") {
                     ForEach(ConsoleTab.allCases) { tab in
-                        let sel = draft.allowedTabs.contains(tab.rawValue)
-                        Toggle(tab.rawValue, isOn: Binding(
+                        let sel = draft.allowedTabs.contains(where: { SpaceMigration.migrateTabKey($0) == tab.rawValue })
+                        Toggle(tab.shortLabel, isOn: Binding(
                             get: { sel },
                             set: { on in
+                                let subs = SpaceMigration.subViewsBySpace[tab.rawValue] ?? []
                                 if on {
-                                    if !draft.allowedTabs.contains(tab.rawValue) { draft.allowedTabs.append(tab.rawValue) }
+                                    var next = draft.allowedTabs.filter { SpaceMigration.migrateTabKey($0) != tab.rawValue }
+                                    next.append(tab.rawValue)
+                                    draft.allowedTabs = next
+                                    let defaults = subs.filter { $0 != SpaceMigration.subviewNetwork }
+                                    for sv in (defaults.isEmpty ? subs : defaults) where !draft.allowedSubViews.contains(sv) {
+                                        draft.allowedSubViews.append(sv)
+                                    }
+                                    draft.schemaVersion = 2
                                 } else {
-                                    draft.allowedTabs.removeAll { $0 == tab.rawValue }
+                                    draft.allowedTabs.removeAll { SpaceMigration.migrateTabKey($0) == tab.rawValue }
+                                    draft.allowedSubViews.removeAll { subs.contains($0) }
                                 }
                             }
                         ))
+                    }
+                }
+
+                let selectedSubs = ConsoleTab.allCases
+                    .filter { t in draft.allowedTabs.contains(where: { SpaceMigration.migrateTabKey($0) == t.rawValue }) }
+                    .flatMap { SpaceMigration.subViewsBySpace[$0.rawValue] ?? [] }
+                    .filter { $0 != SpaceMigration.subviewOverview }
+                if !selectedSubs.isEmpty {
+                    Section("Sub-View Permissions") {
+                        ForEach(selectedSubs, id: \.self) { sv in
+                            let svOn = draft.allowedSubViews.contains(sv)
+                            Toggle(sv.replacingOccurrences(of: "_", with: " ").capitalized, isOn: Binding(
+                                get: { svOn },
+                                set: { on in
+                                    if on {
+                                        if !draft.allowedSubViews.contains(sv) { draft.allowedSubViews.append(sv) }
+                                    } else {
+                                        draft.allowedSubViews.removeAll { $0 == sv }
+                                    }
+                                    draft.schemaVersion = 2
+                                }
+                            ))
+                        }
                     }
                 }
 

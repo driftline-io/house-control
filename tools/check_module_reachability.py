@@ -46,6 +46,10 @@ STRICT_NON_REGISTRY = {
     "SpeakerAnnouncementCoordinator",
     "HaUrlPolicy",
     "HouseControlProtocol",
+    "SpaceMigration",
+    "EntityHealthDoctor",
+    "EntityDoctorAdapter",
+    "NvrClipRepository",
 }
 
 

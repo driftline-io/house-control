@@ -208,6 +208,64 @@ public enum HouseControlProtocol {
         )
     }
 
+    /// Merges a live HA Brain baton entry onto a locally-stored baton record without
+    /// clobbering a strictly newer optimistic local tap or reviving a remote undo.
+    public static func mergeBatonState(
+        batonId: String,
+        localDoneAtMs: Int64,
+        localDoneBy: String,
+        snapshot: StateSnapshot?
+    ) -> (Int64, String) {
+        guard let entry = snapshot?.batons[batonId] else { return (localDoneAtMs, localDoneBy) }
+        if entry.doneAtMs > 0 && entry.doneAtMs >= localDoneAtMs {
+            return (entry.doneAtMs, entry.doneBy.isEmpty ? localDoneBy : entry.doneBy)
+        }
+        if entry.doneAtMs == 0, let snap = snapshot, snap.updatedAtMs > localDoneAtMs {
+            return (0, "")
+        }
+        return (localDoneAtMs, localDoneBy)
+    }
+
+    /// Merges a live HA Brain appliance-claim entry onto a locally-stored claim.
+    public static func mergeApplianceClaimState(
+        entityId: String,
+        localClaimedBy: String,
+        localClaimedAtMs: Int64,
+        snapshot: StateSnapshot?
+    ) -> (String, Int64) {
+        guard let entry = snapshot?.applianceClaims[entityId] else { return (localClaimedBy, localClaimedAtMs) }
+        if entry.claimedAtMs > 0 && entry.claimedAtMs >= localClaimedAtMs {
+            return (entry.claimedBy.isEmpty ? localClaimedBy : entry.claimedBy, entry.claimedAtMs)
+        }
+        if entry.claimedAtMs == 0, let snap = snapshot, snap.updatedAtMs > localClaimedAtMs {
+            return ("", 0)
+        }
+        return (localClaimedBy, localClaimedAtMs)
+    }
+
+    /// Restricted-session image path guard mirroring Android's `SafetyAndTruthHelpers.checkRestrictedHaImagePath`.
+    public static func isRestrictedHaImagePathAllowed(
+        _ fullOrPath: String,
+        sameOrigin: Bool,
+        isCameraAllowed: (String) -> Bool
+    ) -> Bool {
+        let rawPath = URL(string: fullOrPath)?.path ?? fullOrPath
+        let lowered = rawPath.lowercased()
+        if lowered.contains("/api/camera_proxy") {
+            let parts = rawPath.split(separator: "/").map(String.init)
+            guard let camId = parts.last(where: { $0.hasPrefix("camera.") }) else { return false }
+            return isCameraAllowed(camId)
+        }
+        let blockedMarkers = ["/api/frigate/", "/api/hassio_ingress/", "/api/states", "/api/history", "/api/config"]
+        if blockedMarkers.contains(where: { lowered.contains($0) }) {
+            return false
+        }
+        if sameOrigin {
+            return rawPath.hasPrefix("/api/media_player_proxy/") || rawPath.hasPrefix("/api/image_proxy/")
+        }
+        return true
+    }
+
     private static func parseBatonsMap(_ obj: JSONObject) -> [String: BatonEntry] {
         var out: [String: BatonEntry] = [:]
         for (k, v) in obj {

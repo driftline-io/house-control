@@ -128,13 +128,23 @@ object HouseholdLivingEngine {
         entities: Map<String, Entity>,
         nowMs: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
+        haBrainState: com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot? = null,
     ): List<BatonStatus> {
         val bc = config.entities.batons
         if (bc.batons.isEmpty()) return emptyList()
         val zdt = Instant.ofEpochMilli(nowMs).atZone(zone)
         val snoozed = bc.nudgesSnoozedUntilMs > nowMs
 
-        return bc.batons.map { b ->
+        return bc.batons.map { rawBaton ->
+            val (mergedDoneAtMs, mergedDoneBy) = com.houseconsole.core.ha.HouseControlProtocol.mergeBatonState(
+                batonId = rawBaton.id,
+                localDoneAtMs = rawBaton.doneAtMs,
+                localDoneBy = rawBaton.doneBy,
+                snapshot = haBrainState,
+            )
+            val b = if (mergedDoneAtMs != rawBaton.doneAtMs || mergedDoneBy != rawBaton.doneBy) {
+                rawBaton.copy(doneAtMs = mergedDoneAtMs, doneBy = mergedDoneBy)
+            } else rawBaton
             val cycleStart = currentCycleStartMs(b, nowMs, zone)
             val sensor = b.autoSensorEntityId.takeIf { it.isNotBlank() }?.let { entities[it] }
                 ?: if (b.kind == "dishwasher" && config.entities.dishwasherStatus.isNotBlank()) {
@@ -627,45 +637,9 @@ object HouseholdLivingEngine {
         val progress: Float get() = if (totalCount == 0) 0f else doneCount.toFloat() / totalCount.toFloat()
     }
 
-    fun starterKidMorningRoutine(): KidRoutine = KidRoutine(
-        id = "kid_morning",
-        name = "Morning Launch",
-        kind = "morning",
-        windowStartHhMm = "06:30",
-        targetTimeHhMm = "08:15",
-        weekdays = listOf(1, 2, 3, 4, 5),
-        steps = listOf(
-            KidRoutineStep("ks_dress", "Get dressed", "human-male-child"),
-            KidRoutineStep("ks_teeth", "Brush teeth", "check-circle"),
-            KidRoutineStep("ks_bag", "Pack school bag", "school"),
-            KidRoutineStep("ks_lights", "Bedroom light off", "lightbulb-off-outline"),
-        ),
-        rewardTitle = "Ready on time!",
-    )
+    fun starterKidMorningRoutine(): KidRoutine = HouseholdKidRoutineEngine.starterKidMorningRoutine()
 
-    fun starterKidBedtimeRoutine(): KidRoutine = KidRoutine(
-        id = "kid_bedtime",
-        name = "Bedtime Wind-Down",
-        kind = "bedtime",
-        windowStartHhMm = "19:00",
-        targetTimeHhMm = "20:30",
-        weekdays = listOf(1, 2, 3, 4, 5, 6, 7),
-        steps = listOf(
-            KidRoutineStep("kb_pjs", "Pyjamas on", "weather-night"),
-            KidRoutineStep("kb_teeth", "Brush teeth", "check-circle"),
-            KidRoutineStep("kb_tidy", "Tidy floor", "auto-fix"),
-            KidRoutineStep("kb_read", "Reading time", "text-box-outline"),
-        ),
-        rewardTitle = "Bedtime star!",
-    )
-
-    private fun parseHhMmMinutes(raw: String, fallbackMin: Int): Int {
-        val parts = raw.trim().split(":")
-        if (parts.size != 2) return fallbackMin
-        val h = parts[0].toIntOrNull()?.coerceIn(0, 23) ?: return fallbackMin
-        val m = parts[1].toIntOrNull()?.coerceIn(0, 59) ?: return fallbackMin
-        return h * 60 + m
-    }
+    fun starterKidBedtimeRoutine(): KidRoutine = HouseholdKidRoutineEngine.starterKidBedtimeRoutine()
 
     fun evaluateKidRoutines(
         routines: List<KidRoutine>,
@@ -675,70 +649,13 @@ object HouseholdLivingEngine {
         currentUserId: String? = null,
         nowMs: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
-    ): List<KidRoutineStatus> {
-        val zdt = Instant.ofEpochMilli(nowMs).atZone(zone)
-        val todayIso = "%04d-%02d-%02d".format(zdt.year, zdt.monthValue, zdt.dayOfMonth)
-        val nowMin = zdt.hour * 60 + zdt.minute
-        val dow = zdt.dayOfWeek.value
-
-        return routines.filter { it.enabled }.mapNotNull { r ->
-            if (r.assignedUserIds.isNotEmpty() && !currentUserId.isNullOrBlank() && currentUserId !in r.assignedUserIds) {
-                return@mapNotNull null
-            }
-            val startMin = parseHhMmMinutes(r.windowStartHhMm, 7 * 60)
-            val targetMin = parseHhMmMinutes(r.targetTimeHhMm, 8 * 60 + 15)
-            val endMin = (targetMin + 30).coerceAtMost(24 * 60 - 1)
-            val inDay = r.weekdays.isEmpty() || dow in r.weekdays
-            val inWindow = inDay && nowMin in startMin..endMin
-
-            val stepStatuses = r.steps.map { step ->
-                val autoHit = step.autoEntityId.isNotBlank() &&
-                    entities[step.autoEntityId]?.let { e ->
-                        e.available && e.state.equals(step.autoTargetState, ignoreCase = true)
-                    } == true
-                val manualDone = step.doneDateIso == todayIso
-                KidStepStatus(step = step, isDone = manualDone || autoHit, autoTicked = autoHit && !manualDone)
-            }
-            val doneCount = stepStatuses.count { it.isDone }
-            val weatherHint = if (r.kind == "morning") {
-                when {
-                    rainSoon -> "Pack a rain jacket"
-                    outsideTempC != null && outsideTempC <= 16.0 -> "Grab a warm jumper (${outsideTempC.roundToInt()}°)"
-                    outsideTempC != null && outsideTempC >= 29.0 -> "Pack a hat & water (${outsideTempC.roundToInt()}°)"
-                    else -> null
-                }
-            } else null
-
-            KidRoutineStatus(
-                routine = r,
-                steps = stepStatuses,
-                doneCount = doneCount,
-                totalCount = stepStatuses.size,
-                minutesToTarget = (targetMin - nowMin).coerceAtLeast(0),
-                isActiveWindow = inWindow,
-                allDone = stepStatuses.isNotEmpty() && doneCount == stepStatuses.size,
-                weatherHint = weatherHint,
-                todayIso = todayIso,
-            )
-        }
-    }
+    ): List<KidRoutineStatus> = HouseholdKidRoutineEngine.evaluateKidRoutines(
+        routines, entities, rainSoon, outsideTempC, currentUserId, nowMs, zone,
+    )
 
     fun toggleKidStep(
         routine: KidRoutine,
         stepId: String,
         todayIso: String,
-    ): KidRoutine {
-        val updatedSteps = routine.steps.map { s ->
-            if (s.id == stepId) s.copy(doneDateIso = if (s.doneDateIso == todayIso) "" else todayIso) else s
-        }
-        val allDoneNow = updatedSteps.isNotEmpty() && updatedSteps.all { it.doneDateIso == todayIso }
-        val nextStreak = if (allDoneNow && routine.lastCompletedDateIso != todayIso) {
-            routine.streakDays + 1
-        } else routine.streakDays
-        return routine.copy(
-            steps = updatedSteps,
-            streakDays = nextStreak,
-            lastCompletedDateIso = if (allDoneNow) todayIso else routine.lastCompletedDateIso,
-        )
-    }
+    ): KidRoutine = HouseholdKidRoutineEngine.toggleKidStep(routine, stepId, todayIso)
 }

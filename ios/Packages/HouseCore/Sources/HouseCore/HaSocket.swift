@@ -135,6 +135,7 @@ public actor HaSocket {
 
     private var capabilitiesCache: [String: (Int64, [String])] = [:]
     private var webrtcClientConfigCache: [String: (Int64, String)] = [:]
+    private var nvrClipCache: [String: (Int64, [NvrEventClip])] = [:]
     private var activePolicy: UserAccessPolicy?
     private var forcedChildSession: Bool = false
     private var lastAccessContextUserId: String?
@@ -345,6 +346,7 @@ public actor HaSocket {
         stop()
         capabilitiesCache.removeAll()
         webrtcClientConfigCache.removeAll()
+        nvrClipCache.removeAll()
         snapshot = HaStateSnapshot()
         if let cacheFileURL {
             try? FileManager.default.removeItem(at: cacheFileURL)
@@ -471,8 +473,8 @@ public actor HaSocket {
         }
         guard let policy = activePolicy else { return }
         let secAllowed = policy.allowedTabs.isEmpty
-            || UserAccessControl.isTabNameAllowed("Security", policy: policy)
-            || UserAccessControl.isTabNameAllowed("Cameras", policy: policy)
+            || UserAccessControl.isSubViewAllowed(SpaceMigration.subviewSecurity, policy: policy)
+            || UserAccessControl.isSubViewAllowed(SpaceMigration.subviewOverview, policy: policy)
         if !secAllowed {
             throw HaSocketError.accessDenied("Camera access restricted for \(entityId)")
         }
@@ -1687,13 +1689,6 @@ public actor HaSocket {
         if trimmed.isEmpty || lower.hasPrefix("file://") || lower.hasPrefix("content://") {
             throw HaSocketError.invalidURL(trimmed)
         }
-        if let range = trimmed.range(of: "/api/camera_proxy") {
-            let tail = String(trimmed[range.upperBound...])
-            let parts = tail.split(separator: "/").map(String.init)
-            if let camId = parts.last(where: { $0.hasPrefix("camera.") }) {
-                try enforceCameraAllowed(entityId: camId)
-            }
-        }
         let haBase = await endpoints.ha()
         let full: String
         if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
@@ -1704,10 +1699,19 @@ public actor HaSocket {
             }
             full = "\(haBase)\(trimmed)"
         }
+        let sameOrigin = !haBase.isBlank && Endpoints.isSameOrigin(full, base: haBase)
+        if !snapshot.isAdmin && isRestrictedOrChildSession() {
+            let allowed = HouseControlProtocol.isRestrictedHaImagePathAllowed(full, sameOrigin: sameOrigin) { camId in
+                (try? enforceCameraAllowed(entityId: camId)) != nil
+            }
+            if !allowed {
+                throw HaSocketError.accessDenied("Restricted session cannot access image path")
+            }
+        }
         guard let url = URL(string: full) else { throw HaSocketError.invalidURL(full) }
         var headers: [String: String] = [:]
         // Attach HA Bearer token ONLY when the resolved URL strictly matches the configured HA origin.
-        if !haBase.isBlank && Endpoints.isSameOrigin(full, base: haBase) {
+        if sameOrigin {
             headers["Authorization"] = "Bearer \(try await auth.token())"
         }
         let res = try await http.send(HAHTTPRequest(url: url, headers: headers))
@@ -1952,9 +1956,12 @@ public actor HaSocket {
         guard let r = try? await call("media_source/resolve_media", extra: [
             "media_content_id": .string(mediaContentId),
         ]).objectValue, let path = r.str("url") else { return nil }
-        if path.hasPrefix("http://") || path.hasPrefix("https://") { return path }
+        let base = await endpoints.ha()
+        if path.hasPrefix("http://") || path.hasPrefix("https://") {
+            return Endpoints.isSameOrigin(path, base: base) ? path : nil
+        }
         guard path.hasPrefix("/"), !path.hasPrefix("//") else { return nil }
-        return "\(await endpoints.ha())\(path)"
+        return "\(base)\(path)"
     }
 
     /// Resolves an intercom `media_content_id` only if it originates from HA local media storage
@@ -1971,6 +1978,73 @@ public actor HaSocket {
             return nil
         }
         return resolved
+    }
+
+    public func trustedMediaAuthHeaders(for rawUrl: String) async -> [String: String] {
+        let haBase = await endpoints.ha()
+        guard !haBase.isBlank,
+              Endpoints.isSameOrigin(rawUrl, base: haBase),
+              let tok = try? await auth.token(),
+              !tok.isBlank else {
+            return [:]
+        }
+        return ["Authorization": "Bearer \(tok)"]
+    }
+
+    public func loadNvrClips(
+        cameraEntityId: String,
+        cameraName: String,
+        pinnedFrigateUrl: String = "",
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) async -> [NvrEventClip] {
+        guard (try? enforceCameraAllowed(entityId: cameraEntityId)) != nil else { return [] }
+        if let cached = nvrClipCache[cameraEntityId], (nowMs - cached.0) < 180_000 {
+            return cached.1
+        }
+        let haBase = await endpoints.ha()
+        let camSlug = cameraEntityId.split(separator: ".", maxSplits: 1).last.map { String($0).lowercased() } ?? ""
+        let afterSec = max(Int64(0), (nowMs - NvrTimelineMath.windowMs) / 1000)
+        var byId: [String: NvrEventClip] = [:]
+
+        if !isRestrictedOrChildSession() {
+            let encSlug = camSlug.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? camSlug
+            if let rawVal = try? await rest(path: "frigate/notifications/events?cameras=\(encSlug)&limit=40&after=\(afterSec)"),
+               let rawStr = try? rawVal.encodedString() {
+                for clip in FrigateApiParser.parseEventsJson(rawStr, cameraEntityId: cameraEntityId, haBaseUrl: haBase, pinnedFrigateBaseUrl: pinnedFrigateUrl, nowMs: nowMs) {
+                    byId[clip.id] = clip
+                }
+            }
+        }
+        if let res = try? await call("media_source/browse_media", extra: ["media_content_id": .string("media-source://frigate")]).objectValue {
+            let items = FrigateApiParser.collectMediaSourceItems(node: res, cameraSlug: camSlug, cameraName: cameraName)
+            for (idx, item) in items.prefix(20).enumerated() {
+                guard let resolved = await resolveMediaURL(mediaContentId: item.mediaId),
+                      let safeClip = FrigateApiParser.normalizeClipUrl(resolved, haBaseUrl: haBase, pinnedFrigateBaseUrl: pinnedFrigateUrl) else { continue }
+                let safeThumb = item.thumb.flatMap { FrigateApiParser.normalizeClipUrl($0, haBaseUrl: haBase, pinnedFrigateBaseUrl: pinnedFrigateUrl) } ?? ""
+                let startApprox = nowMs - Int64(idx + 1) * 180_000
+                let clipId = "ms_\(item.mediaId)"
+                if byId[clipId] == nil {
+                    byId[clipId] = NvrEventClip(
+                        id: clipId,
+                        cameraEntityId: cameraEntityId,
+                        frigateCamera: camSlug,
+                        label: item.title.isEmpty ? "Recorded Clip" : item.title,
+                        kind: NvrTimelineMath.classifyLabel(item.title),
+                        startMs: startApprox,
+                        endMs: startApprox + 15_000,
+                        clipUrl: safeClip,
+                        snapshotUrl: safeThumb,
+                        source: "media_source"
+                    )
+                }
+            }
+        }
+        let sorted = byId.values.sorted { $0.startMs > $1.startMs }
+        if nvrClipCache.count >= 16, let firstKey = nvrClipCache.keys.first {
+            nvrClipCache.removeValue(forKey: firstKey)
+        }
+        nvrClipCache[cameraEntityId] = (nowMs, sorted)
+        return sorted
     }
 
     public struct BroadcastDeliveryReport: Equatable, Sendable {

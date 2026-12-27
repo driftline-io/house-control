@@ -56,7 +56,7 @@ import com.houseconsole.app.core.ServiceCallSpec
 import com.houseconsole.app.ha.Entity
 import kotlin.math.roundToInt
 
-private val HL_EMERALD = Color(0xFF119B67)
+private val HL_EMERALD = Color(0xFF0E7C52)
 private val HL_CORAL = Color(0xFFD93832)
 private val HL_COOL = Color(0xFF5B8DEF)
 private val HL_TEAL = Color(0xFF14B8A6)
@@ -180,145 +180,6 @@ fun PassTheBatonCard(
                         )
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-fun BatonManagerDialog(
-    config: BatonConfig,
-    onSave: (BatonConfig) -> Unit,
-    onClose: () -> Unit,
-) {
-    val t = LocalWc.current
-    var batons by remember(config) { mutableStateOf(config.batons) }
-    var newTitle by remember { mutableStateOf("") }
-    var newSchedule by remember { mutableStateOf("daily") }
-
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier
-                .fillMaxWidth(0.94f)
-                .heightIn(max = 680.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(t.surface)
-                .border(1.dp, t.border, RoundedCornerShape(24.dp))
-                .padding(20.dp),
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Pass the Baton · Check-Offs", style = WcType.headlineSm.copy(fontWeight = FontWeight.SemiBold), color = t.ink, modifier = Modifier.weight(1f))
-                Box(Modifier.size(36.dp).clip(CircleShape).background(t.sunken).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-                    MdiIcon("close", t.ink, Modifier.size(18.dp))
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            Text("Shared auto-resetting check-offs synced across every phone, tablet & watch.", style = WcType.bodySm, color = t.inkMuted)
-            Spacer(Modifier.height(12.dp))
-
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (batons.isEmpty()) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(HL_EMERALD.copy(alpha = if (t.dark) 0.16f else 0.10f))
-                            .border(1.dp, HL_EMERALD.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                            .clickable { batons = HouseholdLivingEngine.starterBatons() }
-                            .padding(14.dp),
-                    ) {
-                        Text(
-                            "+ Add Starter Pack (Feed Pets, Dishwasher, Meds, Bins, Plants)",
-                            style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold),
-                            color = HL_EMERALD,
-                        )
-                    }
-                }
-                batons.forEach { b ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(13.dp))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        MdiIcon(b.icon.ifBlank { "check-circle" }, t.accent, Modifier.size(18.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(b.title, style = WcType.body.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = t.ink)
-                            Text(
-                                "Resets: ${b.resetSchedule.replace('_', ' ')}",
-                                style = WcType.bodySm.copy(fontSize = 11.5.sp),
-                                color = t.inkMuted,
-                            )
-                        }
-                        Box(
-                            Modifier.size(32.dp).clip(CircleShape).clickable { batons = batons.filterNot { it.id == b.id } },
-                            contentAlignment = Alignment.Center,
-                        ) { MdiIcon("delete-outline", HL_CORAL, Modifier.size(17.dp)) }
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = newTitle,
-                    onValueChange = { newTitle = it },
-                    label = { Text("New check-off (e.g. Feed Cat, Lock Shed)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("daily" to "Daily", "twice_daily" to "2× Day", "weekly" to "Weekly", "manual" to "Manual").forEach { (k, lbl) ->
-                        val sel = newSchedule == k
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (sel) t.accent.copy(alpha = 0.18f) else t.sunken)
-                                .border(1.dp, if (sel) t.accent else t.border, RoundedCornerShape(10.dp))
-                                .clickable { newSchedule = k }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(lbl, style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold), color = if (sel) t.accent else t.inkMuted)
-                        }
-                    }
-                }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(t.sunken)
-                        .border(1.dp, t.border, RoundedCornerShape(12.dp))
-                        .clickable {
-                            val clean = newTitle.trim()
-                            if (clean.isNotBlank()) {
-                                batons = batons + HouseholdBaton(
-                                    id = "baton_${System.currentTimeMillis()}",
-                                    title = clean,
-                                    icon = "check-circle",
-                                    resetSchedule = newSchedule,
-                                )
-                                newTitle = ""
-                            }
-                        }
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("+ Add Check-Off", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(t.accent)
-                    .clickable {
-                        onSave(config.copy(batons = batons))
-                        onClose()
-                    }
-                    .padding(vertical = 13.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("Save Check-Offs", style = WcType.body.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
             }
         }
     }
@@ -456,7 +317,7 @@ fun PreFlightLeavingDialog(
                     Text(
                         "Fix All & Lock Up (${report.allFixCalls.size} actions)",
                         style = WcType.body.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
+                        color = Color(0xFF111318),
                     )
                 }
             }
@@ -514,7 +375,7 @@ fun PetGuardianCard(
                             .clickable(onClick = onRecover)
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                     ) {
-                        Text(status.recoveryLabel, style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1, softWrap = false)
+                        Text(status.recoveryLabel, style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = if (isAlert) Color.White else Color(0xFF111318), maxLines = 1, softWrap = false)
                     }
                 } else {
                     Box(
@@ -696,6 +557,8 @@ fun AdaptiveHomeScreen(
     onOpenGuestGuide: () -> Unit,
     onCallFamily: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenFamilyChat: (() -> Unit)? = null,
+    onOpenSchedule: (() -> Unit)? = null,
 ) {
     val t = LocalWc.current
     val isSenior = mode == AppConfig.UI_MODE_SENIOR
@@ -778,25 +641,67 @@ fun AdaptiveHomeScreen(
             }
         }
 
-        // Senior Mode prominent 1-tap Call Family / Intercom SOS button
+        // Senior Mode prominent 1-tap Call Family / Chat / Schedule buttons (work even when locked by policy)
         if (isSenior) {
             item(key = "senior_call_family") {
-                Row(
-                    Modifier
-                        .rise()
-                        .fillMaxWidth()
-                        .height(84.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(HL_CORAL)
-                        .clickable(onClick = onCallFamily)
-                        .padding(horizontal = 22.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    MdiIcon("bullhorn", Color.White, Modifier.size(34.dp))
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Call Family", style = WcType.headlineSm.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold), color = Color.White)
-                        Text("Send voice alert to family devices", style = WcType.body.copy(fontSize = 15.sp), color = Color.White.copy(alpha = 0.9f))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        Modifier
+                            .rise()
+                            .fillMaxWidth()
+                            .height(84.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(HL_CORAL)
+                            .clickable(onClick = onCallFamily)
+                            .padding(horizontal = 22.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MdiIcon("bullhorn", Color.White, Modifier.size(34.dp))
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Call Family", style = WcType.headlineSm.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold), color = Color.White)
+                            Text("Send voice alert to family devices", style = WcType.body.copy(fontSize = 15.sp), color = Color.White.copy(alpha = 0.9f))
+                        }
+                    }
+                    if (onOpenFamilyChat != null || onOpenSchedule != null) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (onOpenFamilyChat != null) {
+                                Row(
+                                    Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 68.dp)
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(t.surface)
+                                        .border(2.dp, t.border, RoundedCornerShape(18.dp))
+                                        .clickable(onClick = onOpenFamilyChat)
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    MdiIcon("message", t.accent, Modifier.size(24.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Family Chat", style = WcType.body.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            if (onOpenSchedule != null) {
+                                Row(
+                                    Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 68.dp)
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(t.surface)
+                                        .border(2.dp, t.border, RoundedCornerShape(18.dp))
+                                        .clickable(onClick = onOpenSchedule)
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    MdiIcon("calendar-month", t.accent, Modifier.size(24.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Schedule", style = WcType.body.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
                     }
                 }
             }

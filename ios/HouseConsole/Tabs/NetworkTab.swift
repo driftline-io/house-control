@@ -481,6 +481,7 @@ private struct WifiQrModal: View {
 
     let ssid: WifiSsid
     @State private var haImage: UIImage?
+    @State private var revealedGuestQr = false
 
     var body: some View {
         NavigationStack {
@@ -499,18 +500,36 @@ private struct WifiQrModal: View {
                             .frame(width: 240, height: 240)
                             .padding(14)
                             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.white))
-                    } else if !app.config.entities.guestStay.wifiSsid.isEmpty,
-                              let fallback = makeWifiQr(HousingModesEngine.buildWifiQrString(
-                                  ssid: ssid.name,
-                                  password: app.config.entities.guestStay.wifiPassword
-                              )) {
-                        Image(uiImage: fallback)
-                            .interpolation(.none)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 240, height: 240)
-                            .padding(14)
-                            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.white))
+                    } else if let guestSsid = Optional(app.config.entities.guestStay.wifiSsid).filter({ !$0.isBlank }),
+                              ssid.name.caseInsensitiveCompare(guestSsid) == .orderedSame,
+                              app.haState.isAdmin,
+                              !app.isRestrictedSession {
+                        if revealedGuestQr,
+                           let fallback = makeWifiQr(HousingModesEngine.buildWifiQrString(
+                               ssid: ssid.name,
+                               password: app.config.entities.guestStay.wifiPassword
+                           )) {
+                            Image(uiImage: fallback)
+                                .interpolation(.none)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 240, height: 240)
+                                .padding(14)
+                                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.white))
+                            WcChip("Hide Guest QR", symbol: "eye.slash") {
+                                revealedGuestQr = false
+                            }
+                        } else {
+                            VStack(spacing: 10) {
+                                Text("Guest Wi-Fi credentials are masked until revealed by an admin.")
+                                    .font(WcFont.bodySm)
+                                    .foregroundStyle(t.inkMuted)
+                                    .multilineTextAlignment(.center)
+                                WcChip("Reveal Guest Wi-Fi QR", symbol: "qrcode", active: true) {
+                                    revealedGuestQr = true
+                                }
+                            }
+                        }
                     } else {
                         Text("QR code is unavailable until configured in Home Assistant.")
                             .font(WcFont.bodySm)

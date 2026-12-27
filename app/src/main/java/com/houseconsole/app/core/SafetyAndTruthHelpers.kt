@@ -165,15 +165,23 @@ object SafetyAndTruthHelpers {
     }
 
     private val CAM_PROXY_REGEX = Regex("""/api/camera_proxy(?:_stream)?/(camera\.[a-zA-Z0-9_]+)""")
+    private val RESTRICTED_PATH_MARKERS = listOf("/api/frigate/", "/api/hassio_ingress/", "/api/states", "/api/history", "/api/config")
 
     fun checkRestrictedHaImagePath(cleanPath: String, sameOrigin: Boolean, enforceCam: (String) -> Unit) {
-        val camMatch = CAM_PROXY_REGEX.find(cleanPath)
+        val rawPath = runCatching { java.net.URI(cleanPath).path }.getOrNull()?.takeIf { it.isNotBlank() } ?: cleanPath
+        val camMatch = CAM_PROXY_REGEX.find(rawPath)
         if (camMatch != null) {
             enforceCam(camMatch.groupValues[1])
             return
         }
-        if (sameOrigin && !cleanPath.startsWith("/api/media_player_proxy/") && !cleanPath.startsWith("/api/image_proxy/")) {
-            throw SecurityException("Restricted session cannot access internal path: $cleanPath")
+        if (rawPath.contains("/api/camera_proxy", ignoreCase = true)) {
+            throw SecurityException("Restricted session requires explicit camera entity: $rawPath")
+        }
+        if (RESTRICTED_PATH_MARKERS.any { rawPath.contains(it, ignoreCase = true) }) {
+            throw SecurityException("Restricted session cannot access internal HA integration path: $rawPath")
+        }
+        if (sameOrigin && !rawPath.startsWith("/api/media_player_proxy/") && !rawPath.startsWith("/api/image_proxy/")) {
+            throw SecurityException("Restricted session cannot access internal path: $rawPath")
         }
     }
 
@@ -238,49 +246,41 @@ object SafetyAndTruthHelpers {
     fun haBrainClaimAppliancePayload(entityId: String, applianceName: String, actor: String): JsonObject =
         com.houseconsole.core.ha.HouseControlProtocol.claimAppliancePayload(entityId, applianceName, actor)
 
-    fun haBrainSyncPromisesPayload(promises: List<HousePromise>): JsonObject = buildJsonObject {
-        put(
-            "promises",
-            JsonArray(
-                promises.map { p ->
-                    buildJsonObject {
-                        put("id", p.id)
-                        put("label", p.label)
-                        put("entityId", p.entityId)
-                        put("domain", p.domain)
-                        put("service", p.service)
-                        put("serviceDataJson", p.serviceDataJson)
-                        put("triggerKind", p.triggerKind)
-                        put("triggerAtMs", p.triggerAtMs)
-                        put("triggerConditionEntity", p.triggerConditionEntity)
-                        put("triggerConditionState", p.triggerConditionState)
-                        put("notifyOnly", p.notifyOnly)
-                        put("createdAt", p.createdAt)
-                    }
-                },
-            ),
+    fun haBrainSyncPromisesPayload(promises: List<HousePromise>): JsonObject =
+        com.houseconsole.core.ha.HouseControlProtocol.syncPromisesPayload(
+            promises.map { p ->
+                com.houseconsole.core.ha.HouseControlProtocol.PromiseSyncSpec(
+                    id = p.id,
+                    label = p.label,
+                    entityId = p.entityId,
+                    domain = p.domain,
+                    service = p.service,
+                    serviceDataJson = p.serviceDataJson,
+                    triggerKind = p.triggerKind,
+                    triggerAtMs = p.triggerAtMs,
+                    triggerConditionEntity = p.triggerConditionEntity,
+                    triggerConditionState = p.triggerConditionState,
+                    notifyOnly = p.notifyOnly,
+                    createdAt = p.createdAt,
+                )
+            },
         )
-    }
 
-    fun haBrainSyncThermostatsPayload(thermostats: List<VirtualThermostatConfig>): JsonObject = buildJsonObject {
-        put(
-            "thermostats",
-            JsonArray(
-                thermostats.map { vt ->
-                    buildJsonObject {
-                        put("id", vt.id)
-                        put("name", vt.name)
-                        put("switchEntityId", vt.switchEntityId)
-                        put("tempSensorEntityId", vt.tempSensorEntityId)
-                        put("mode", vt.mode)
-                        put("targetTempC", vt.targetTempC)
-                        put("hysteresisC", vt.hysteresisC)
-                        put("enabled", vt.enabled)
-                    }
-                },
-            ),
+    fun haBrainSyncThermostatsPayload(thermostats: List<VirtualThermostatConfig>): JsonObject =
+        com.houseconsole.core.ha.HouseControlProtocol.syncThermostatsPayload(
+            thermostats.map { vt ->
+                com.houseconsole.core.ha.HouseControlProtocol.ThermostatSyncSpec(
+                    id = vt.id,
+                    name = vt.name,
+                    switchEntityId = vt.switchEntityId,
+                    tempSensorEntityId = vt.tempSensorEntityId,
+                    mode = vt.mode,
+                    targetTempC = vt.targetTempC,
+                    hysteresisC = vt.hysteresisC,
+                    enabled = vt.enabled,
+                )
+            },
         )
-    }
 
     suspend fun syncHaBrainRules(
         ha: HaSocket,

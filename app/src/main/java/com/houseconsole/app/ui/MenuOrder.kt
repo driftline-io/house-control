@@ -67,11 +67,13 @@ fun normalizeTabOrder(order: List<Tab>): List<Tab> {
     return seen.toList()
 }
 
-/** Parses a persisted comma-separated list of [Tab.name] values into a complete normalized order. */
+/** Parses a persisted comma-separated list of legacy or canonical tab names into a complete normalized 7-Space order. */
 fun parseTabOrder(raw: String?): List<Tab> {
     if (raw.isNullOrBlank()) return Tab.entries.toList()
     val byName = Tab.entries.associateBy { it.name }
-    val parsed = raw.split(',').mapNotNull { byName[it.trim()] }
+    val tokens = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    val migrated = com.houseconsole.core.ha.SpaceMigration.migrateOrder(tokens)
+    val parsed = migrated.mapNotNull { byName[it] }
     return normalizeTabOrder(parsed)
 }
 
@@ -83,8 +85,9 @@ fun serializeTabOrder(order: List<Tab>): String =
 fun parseHiddenTabs(raw: String?): Set<Tab> {
     if (raw.isNullOrBlank()) return emptySet()
     val byName = Tab.entries.associateBy { it.name }
-    return raw.split(',')
-        .mapNotNull { byName[it.trim()] }
+    val tokens = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    return com.houseconsole.core.ha.SpaceMigration.migrateHidden(tokens)
+        .mapNotNull { byName[it] }
         .filter { it != Tab.Overview }
         .toSet()
 }
@@ -101,7 +104,7 @@ fun visibleTabsFor(order: List<Tab>, hidden: Set<Tab>, allowHideOverview: Boolea
 
 /** Default 4-slot phone dock prioritizes family essentials: Home · Rooms · Family · Security. */
 val DEFAULT_FAMILY_DOCK_ORDER: List<Tab> = normalizeTabOrder(
-    listOf(Tab.Overview, Tab.Areas, Tab.Family, Tab.Security, Tab.Lights, Tab.Climate, Tab.Energy),
+    listOf(Tab.Overview, Tab.Areas, Tab.Family, Tab.Security, Tab.Climate, Tab.Energy, Tab.Devices),
 )
 
 /** Per-device local storage for the left navigation rail / drawer tab order and visibility. */

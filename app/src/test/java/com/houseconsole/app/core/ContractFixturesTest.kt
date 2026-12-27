@@ -73,5 +73,15 @@ class ContractFixturesTest {
         val blocked = brain["blockedPromiseDomains"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet()
         assertEquals(0, allowed.intersect(blocked).size)
         assertEquals(4, brain["claimTtlHours"]!!.jsonPrimitive.int)
+
+        val migCases = root["spaceMigration"]!!.jsonObject["cases"]!!.jsonArray
+        migCases.forEach { el ->
+            val obj = el.jsonObject
+            val input = obj["input"]!!.jsonPrimitive.content
+            val wantSpace = obj["expectedSpace"]?.let { if (it is kotlinx.serialization.json.JsonNull) null else it.jsonPrimitive.content }
+            val wantSub = obj["expectedSubViews"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet()
+            assertEquals("migrateTabKey($input)", wantSpace, com.houseconsole.core.ha.SpaceMigration.migrateTabKey(input))
+            assertEquals("resolveAllowedSubViews($input)", wantSub, com.houseconsole.core.ha.SpaceMigration.resolveAllowedSubViews(listOf(input)))
+        }
     }
 }

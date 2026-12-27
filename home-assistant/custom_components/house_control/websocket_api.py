@@ -10,6 +10,17 @@ from homeassistant.core import HomeAssistant, callback
 
 from .brain import is_valid_entity_id, normalize_thermostat, validate_promise
 from .const import DOMAIN
+from .store import (
+    MAX_PROMISES_COUNT,
+    MAX_THERMOSTATS_COUNT,
+    sanitize_state_for_user,
+    validate_shared_config_patch,
+)
+
+
+def _is_admin(connection: websocket_api.ActiveConnection) -> bool:
+    user = getattr(connection, "user", None)
+    return bool(getattr(user, "is_admin", False)) if user else False
 
 
 def _actor_name(connection: websocket_api.ActiveConnection) -> str:
@@ -56,7 +67,7 @@ def ws_get_state(
     msg: dict[str, Any],
 ) -> None:
     runtime = hass.data[DOMAIN]
-    connection.send_result(msg["id"], runtime["state"].data)
+    connection.send_result(msg["id"], sanitize_state_for_user(runtime["state"].data, _is_admin(connection)))
 
 
 @websocket_api.websocket_command({vol.Required("type"): "house_control/subscribe"})
@@ -69,11 +80,13 @@ def ws_subscribe(
     runtime = hass.data[DOMAIN]
     sub_id = msg["id"]
     hub = runtime["push_hub"]
+    is_admin = _is_admin(connection)
     connection.subscriptions[sub_id] = hub.subscribe(
         sub_id,
         lambda delta: connection.send_message(websocket_api.event_message(sub_id, delta)),
+        is_admin=is_admin,
     )
-    data = runtime["state"].data
+    data = sanitize_state_for_user(runtime["state"].data, is_admin)
     connection.send_result(sub_id, {"version": data.get("version", 0), "state": data})
 
 
@@ -90,9 +103,14 @@ async def ws_update_config(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
+    try:
+        validated_patch = validate_shared_config_patch(msg["patch"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
     runtime = hass.data[DOMAIN]
     async with runtime["lock"]:
-        data = runtime["state"].update_shared_config(msg["patch"])
+        data = runtime["state"].update_shared_config(validated_patch)
         await runtime["save"]()
     runtime["notify"](["shared_config"])
     connection.send_result(msg["id"], {"version": data["version"], "updated_at_ms": data["updated_at_ms"]})
@@ -174,6 +192,11 @@ async def ws_add_promise(
         return
     runtime = hass.data[DOMAIN]
     async with runtime["lock"]:
+        existing = list(runtime["state"].data.get("promises") or [])
+        pid = str(validated.get("id") or "").strip()
+        if pid not in {p.get("id") for p in existing} and len(existing) >= MAX_PROMISES_COUNT:
+            connection.send_error(msg["id"], "invalid_format", f"Promise limit exceeded ({MAX_PROMISES_COUNT})")
+            return
         promises = runtime["state"].add_promise(validated)
         await runtime["save"]()
     runtime["notify"](["promises"])
@@ -216,6 +239,9 @@ async def ws_sync_promises(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
+    if len(msg["promises"]) > MAX_PROMISES_COUNT:
+        connection.send_error(msg["id"], "invalid_format", f"Promise limit exceeded ({MAX_PROMISES_COUNT})")
+        return
     try:
         validated = [validate_promise(p) for p in msg["promises"]]
     except ValueError as err:
@@ -242,6 +268,9 @@ async def ws_sync_thermostats(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
+    if len(msg["thermostats"]) > MAX_THERMOSTATS_COUNT:
+        connection.send_error(msg["id"], "invalid_format", f"Thermostat limit exceeded ({MAX_THERMOSTATS_COUNT})")
+        return
     try:
         validated = [normalize_thermostat(vt) for vt in msg["thermostats"]]
     except ValueError as err:

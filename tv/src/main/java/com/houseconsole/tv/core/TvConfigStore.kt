@@ -27,6 +27,7 @@ data class TvAmbientPrefs(
     val autoNowPlaying: Boolean = true,
     val cameraRefreshSec: Int = 3,
     val enableHlsStreams: Boolean = true,
+    val motionLevel: String = "full",
 )
 
 /**

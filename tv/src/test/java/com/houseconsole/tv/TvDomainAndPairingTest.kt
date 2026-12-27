@@ -8,7 +8,7 @@ import com.houseconsole.tv.core.TvEvConfig
 import com.houseconsole.tv.core.TvForecastDay
 import com.houseconsole.tv.core.TvHaUser
 import com.houseconsole.tv.core.TvLiveState
-import com.houseconsole.tv.core.TvNightSkyEngine
+import com.houseconsole.core.ha.NightSkyEngine
 import com.houseconsole.tv.core.TvPairingServer
 import com.houseconsole.tv.core.TvPairingSession
 import com.houseconsole.tv.core.TvPersonRole
@@ -279,7 +279,7 @@ class TvDomainAndPairingTest {
         val childState = TvLiveState(personRole = TvPersonRole.CHILD, policyReady = true)
         assertTrue(childState.forcedKidMode)
 
-        val phases = (0..29).map { d -> TvNightSkyEngine.moonPhaseName(ZonedDateTime.of(2026, 12, 1, 0, 0, 0, 0, ZoneOffset.UTC).plusDays(d.toLong())) }.toSet()
+        val phases = (0..29).map { d -> NightSkyEngine.moonPhaseName(ZonedDateTime.of(2026, 12, 1, 0, 0, 0, 0, ZoneOffset.UTC).plusDays(d.toLong())) }.toSet()
         assertTrue("Expected at least 6 distinct moon phases across 30 days, got $phases", phases.size >= 6)
 
         val ent = TvEntity("sensor.list", "ok", JsonObject(mapOf("items" to JsonArray(listOf(JsonPrimitive("a"), JsonPrimitive("b"))))))

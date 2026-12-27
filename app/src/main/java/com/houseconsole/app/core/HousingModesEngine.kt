@@ -398,10 +398,27 @@ object HousingModesEngine {
         config: AppConfig,
         entities: Map<String, Entity>,
         nowMs: Long = System.currentTimeMillis(),
+        haBrainState: com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot? = null,
     ): List<SharedApplianceSlot> {
         val ec = config.entities
         if (!ec.sharedLiving.enabled) return emptyList()
-        val claims = ec.sharedLiving.applianceClaims.associateBy { it.entityId }
+        val baseClaims = ec.sharedLiving.applianceClaims.associateBy { it.entityId }
+        val mergedClaims = HashMap<String, ApplianceClaim>(baseClaims.size + (haBrainState?.applianceClaims?.size ?: 0))
+        for ((eid, claim) in baseClaims) {
+            val (by, atMs) = com.houseconsole.core.ha.HouseControlProtocol.mergeApplianceClaimState(eid, claim.claimedBy, claim.claimedAtMs, haBrainState)
+            mergedClaims[eid] = if (by != claim.claimedBy || atMs != claim.claimedAtMs) claim.copy(claimedBy = by, claimedAtMs = atMs) else claim
+        }
+        haBrainState?.applianceClaims?.forEach { (eid, entry) ->
+            if (eid !in mergedClaims && entry.claimedAtMs > 0L) {
+                mergedClaims[eid] = ApplianceClaim(
+                    entityId = eid,
+                    applianceName = entry.applianceName,
+                    claimedBy = entry.claimedBy,
+                    claimedAtMs = entry.claimedAtMs,
+                )
+            }
+        }
+        val claims = mergedClaims
 
         val candidateIds = buildList {
             if (ec.washerStatus.isNotBlank() && entities[ec.washerStatus] != null) add(ec.washerStatus to "Washer")

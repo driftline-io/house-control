@@ -2,11 +2,155 @@
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Any
 import uuid
 
 from .const import APPLIANCE_CLAIM_TTL_SEC
+
+ALLOWED_SHARED_CONFIG_KEYS: frozenset[str] = frozenset(
+    {
+        "home_name",
+        "homeName",
+        "timezone",
+        "config_version",
+        "configVersion",
+        "active_space_schema",
+        "activeSpaceSchema",
+        "ha_brain_mode",
+        "haBrainMode",
+        "quiet_hours_active",
+        "quietHoursActive",
+        "entity_health_summary",
+        "entityHealthSummary",
+    }
+)
+
+NON_ADMIN_SHARED_CONFIG_KEYS: frozenset[str] = frozenset(
+    {
+        "home_name",
+        "homeName",
+        "config_version",
+        "configVersion",
+        "ha_brain_mode",
+        "haBrainMode",
+        "quiet_hours_active",
+        "quietHoursActive",
+    }
+)
+
+_SENSITIVE_KEY_TOKENS: tuple[str, ...] = (
+    "password",
+    "token",
+    "secret",
+    "api_key",
+    "apikey",
+    "pin",
+    "credential",
+    "private_key",
+    "ssh_key",
+)
+
+MAX_SHARED_CONFIG_KEYS = 32
+MAX_SHARED_CONFIG_BYTES = 16384
+MAX_PROMISES_COUNT = 250
+MAX_THERMOSTATS_COUNT = 64
+
+
+def _contains_sensitive_key(obj: Any) -> bool:
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            kl = str(k).lower()
+            if any(tok in kl for tok in _SENSITIVE_KEY_TOKENS):
+                return True
+            if _contains_sensitive_key(v):
+                return True
+    elif isinstance(obj, list):
+        for item in obj:
+            if _contains_sensitive_key(item):
+                return True
+    return False
+
+
+def validate_shared_config_patch(patch: Any) -> dict[str, Any]:
+    """Validate and bound `shared_config` patch keys/values."""
+    if not isinstance(patch, dict):
+        raise ValueError("Patch must be a JSON object")
+    if len(patch) > MAX_SHARED_CONFIG_KEYS:
+        raise ValueError(f"Patch exceeds max key count ({MAX_SHARED_CONFIG_KEYS})")
+    for k, v in patch.items():
+        ks = str(k)
+        if ks not in ALLOWED_SHARED_CONFIG_KEYS:
+            raise ValueError(f"Disallowed shared_config key: {ks!r}")
+        if _contains_sensitive_key(v):
+            raise ValueError(f"Sensitive nested field disallowed in {ks!r}")
+        if isinstance(v, str) and len(v) > 512:
+            raise ValueError(f"Value too long for {ks!r}")
+    encoded = json.dumps(patch, separators=(",", ":"), ensure_ascii=False)
+    if len(encoded.encode("utf-8")) > MAX_SHARED_CONFIG_BYTES:
+        raise ValueError(f"Patch exceeds max size ({MAX_SHARED_CONFIG_BYTES} bytes)")
+    return dict(patch)
+
+
+def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, Any]:
+    """Return user-scoped state snapshot: non-admins only see safe config, batons, and claims."""
+    raw_cfg = data.get("shared_config") or {}
+    if is_admin:
+        safe_cfg = {
+            k: v for k, v in raw_cfg.items()
+            if k in ALLOWED_SHARED_CONFIG_KEYS and not _contains_sensitive_key(v)
+        }
+        return {
+            "version": int(data.get("version", 0)),
+            "updated_at_ms": int(data.get("updated_at_ms", 0)),
+            "shared_config": safe_cfg,
+            "batons": dict(data.get("batons") or {}),
+            "appliance_claims": dict(data.get("appliance_claims") or {}),
+            "promises": list(data.get("promises") or []),
+            "thermostats": list(data.get("thermostats") or []),
+        }
+    non_admin_cfg = {
+        k: v for k, v in raw_cfg.items()
+        if k in NON_ADMIN_SHARED_CONFIG_KEYS and not _contains_sensitive_key(v)
+    }
+    return {
+        "version": int(data.get("version", 0)),
+        "updated_at_ms": int(data.get("updated_at_ms", 0)),
+        "shared_config": non_admin_cfg,
+        "batons": dict(data.get("batons") or {}),
+        "appliance_claims": dict(data.get("appliance_claims") or {}),
+        "promises": [],
+        "thermostats": [],
+    }
+
+
+def sanitize_delta_for_user(delta: dict[str, Any], is_admin: bool) -> dict[str, Any] | None:
+    """Scope push delta events so non-admins never receive admin-only sections."""
+    if is_admin:
+        return dict(delta)
+    allowed_changed = [
+        k for k in (delta.get("changed") or [])
+        if k in ("batons", "appliance_claims", "shared_config")
+    ]
+    if not allowed_changed:
+        return None
+    out: dict[str, Any] = {
+        "version": int(delta.get("version", 0)),
+        "updated_at_ms": int(delta.get("updated_at_ms", 0)),
+        "changed": allowed_changed,
+    }
+    if "batons" in delta:
+        out["batons"] = dict(delta["batons"] or {})
+    if "appliance_claims" in delta:
+        out["appliance_claims"] = dict(delta["appliance_claims"] or {})
+    if "shared_config" in delta:
+        raw_cfg = delta.get("shared_config") or {}
+        out["shared_config"] = {
+            k: v for k, v in raw_cfg.items()
+            if k in NON_ADMIN_SHARED_CONFIG_KEYS and not _contains_sensitive_key(v)
+        }
+    return out
 
 
 def default_state() -> dict[str, Any]:

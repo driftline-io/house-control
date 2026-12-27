@@ -63,9 +63,9 @@ To enable any of them, open **Settings → Connection & Home → Entity Config J
 
 To share your home name and Entity Config JSON automatically across every tablet and phone in your household — even when family members sign in with their own Home Assistant accounts:
 
-1. Add the 10-line trigger template sensor from [`packages/house_console_helpers.yaml`](packages/house_console_helpers.yaml) (or tap **Settings → Household Config Sync → Copy HA YAML** in the app) to your Home Assistant `configuration.yaml` (or `packages/house_console_helpers.yaml`), then reload **Template Entities** (or restart HA).
-2. On your primary device, open **Settings → Household Config Sync → Push to HA**.
-3. Home Assistant persists the config in `sensor.house_console_config` across restarts. Every other device signed into that Home Assistant instance automatically pulls the shared config on sign-in and live whenever you update it.
+1. No YAML or template sensor is required: household configuration auto-syncs through Home Assistant's admin-only Lovelace storage (`house-console-config`) and the optional `house_control` integration installed by [`install-ha.sh`](install-ha.sh).
+2. On your primary admin device, open **Settings → Household Config Sync → Push to HA** (or **Save**).
+3. Every other device signed into that Home Assistant instance automatically pulls the non-secret shared config on sign-in and receives live updates on change; personal tokens, PINs, and guest Wi-Fi passwords never sync through HA.
 
 > **Privacy note:** Personal credentials (HA URLs, tokens, OAuth sessions) and per-device settings (theme, wall/kiosk mode, room positioning) are **never** synced — only the shared home config.
 

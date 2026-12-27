@@ -323,7 +323,7 @@ fun SettingsPage(
                         Chip(icon, label, s.theme == id) { act.theme(id) }
                     }
                     if (onOpenGuestMode != null) {
-                        Chip("account-circle", "Guest Mode") { onOpenGuestMode() }
+                        Chip("account-circle", "Guest Mode") { runWithAdminPinIfSet { onOpenGuestMode() } }
                     }
                     if (onOpenLivingModes != null) {
                         val modeTag = when (appConfig.uiMode) {
@@ -734,42 +734,6 @@ fun SettingsPage(
                 }
             }
         }
-        if (showCatItem("today", "home today readiness closed waste bins battery watch maintenance visits") && !isRestrictedSession && !forcedKidMode) {
-            item(key = "home_today_digest") {
-                val secItems = remember(allEntities) {
-                    allEntities.values.mapNotNull { e ->
-                        val kind = when {
-                            e.id.startsWith("lock.") -> com.houseconsole.app.core.SecurityItemKind.LOCK
-                            e.id.startsWith("cover.") -> com.houseconsole.app.core.SecurityItemKind.SHUTTER
-                            e.id.startsWith("binary_sensor.") && e.id.contains("door") -> com.houseconsole.app.core.SecurityItemKind.DOOR
-                            e.id.startsWith("binary_sensor.") && e.id.contains("window") -> com.houseconsole.app.core.SecurityItemKind.WINDOW
-                            e.id.startsWith("binary_sensor.") && e.id.contains("leak") -> com.houseconsole.app.core.SecurityItemKind.LEAK
-                            else -> return@mapNotNull null
-                        }
-                        val open = e.state.lowercase() in setOf("on", "open", "unlocked", "detected")
-                        com.houseconsole.app.core.SecuritySensorSnapshot(e.id, e.name, kind, open, areaId = areaOf[e.id].orEmpty())
-                    }
-                }
-                val secReport = remember(secItems, appConfig.entities.securityPanel) {
-                    com.houseconsole.app.core.SecurityReadinessPolicy.evaluate(secItems, appConfig.entities.securityPanel)
-                }
-                val lowBats = remember(allEntities, appConfig.entities.lowBatteryThresholdPct) {
-                    com.houseconsole.app.core.LowBatteryWatchPolicy.scan(
-                        allEntities.mapValues { it.value.name to it.value.state },
-                        lowThresholdPct = appConfig.entities.lowBatteryThresholdPct,
-                        onlyFlagged = true,
-                    )
-                }
-                HouseholdReadyCheckSection(
-                    securityReport = secReport,
-                    wasteBins = appConfig.entities.wasteBins,
-                    lowBatteries = lowBats,
-                    upkeepTasks = appConfig.entities.upkeepTasks,
-                    visits = appConfig.entities.frontDoorVisits,
-                    onUpdateUpkeep = { next -> onUpdateEntityConfig?.invoke(appConfig.entities.copy(upkeepTasks = next)) },
-                )
-            }
-        }
         if (showCatItem("intercom", "intercom quiet hours doorbell opener stun turn privacy") && onUpdateEntityConfig != null && !isRestrictedSession && !forcedKidMode) {
             item(key = "intercom_monitor_settings") {
                 IntercomAndMonitorSettingsCard(
@@ -783,13 +747,6 @@ fun SettingsPage(
                 MaintenanceLogCard(
                     tasks = appConfig.entities.upkeepTasks,
                     onUpdateTasks = { next -> onUpdateEntityConfig(appConfig.entities.copy(upkeepTasks = next)) },
-                )
-            }
-        }
-        if (showCatItem("today", "front door visits timeline delivery parcel visitor") && !isRestrictedSession && !forcedKidMode) {
-            item(key = "front_door_visits_card") {
-                FrontDoorVisitsCard(
-                    visits = appConfig.entities.frontDoorVisits,
                 )
             }
         }
@@ -1521,6 +1478,7 @@ fun SettingsPage(
         EntityConfigEditorDialog(
             initial = appConfig.entities,
             entities = entities,
+            areaOf = areaOf,
             onSave = { updatedEntities ->
                 configStore.update { it.copy(entities = updatedEntities) }
                 showEntityEditor = false

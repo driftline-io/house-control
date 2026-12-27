@@ -1719,7 +1719,7 @@ class AssistantEngine(private val app: HouseApp) {
             wall && model.isNotEmpty() -> "$model (Wall)"
             wall -> "Wall Tablet"
             model.isNotEmpty() -> model
-            else -> "House Console"
+            else -> "House Control"
         }
     }
 

@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.21.0] - 2026-12-27
+
+### Added
+- **7 Unified Spaces Architecture**: Consolidated Android navigation from 15 flat tabs into 7 primary Spaces (**Home**, **Rooms**, **Family**, **Security**, **Climate**, **Energy**, **Manage**) with `SpaceSubViewBar` switching, strict sub-view RBAC isolation (`allowedSubViews`), `HomeTodaySecuritySubPane`, and high-contrast `SeniorScheduleDialog` / `SeniorFamilyChatDialog`.
+- **Setup Doctor (`EntityHealthDoctor`, `EntityDoctorAdapter`, iOS `EntityDoctorAdapter.swift`)**: Admin-only setup health scanner across Android and iOS that surfaces missing, unavailable, or area-unassigned entities and requires explicit per-patch confirmation before altering config.
+- **Real NVR / Frigate Event Clip Playback (`NvrClipModels`, `CameraClipTimelineUi`, iOS `NvrClipModels.swift`)**: Added **Live Stream** / **Recorded Clips** toggle, event-kind filters, 24h density scrubber, `ExoPlayer`/`AVKit` muted clip playback, same-origin/LAN SSRF guards, camera RBAC enforcement, and cache clearing on Sign Out / Guest Mode.
+- **Google TV Night Sky & Motion Parity**: Shared `:core-ha` astronomic `NightSkyEngine`, full Google TV constellation/star/moon ambient dome, `MontserratTypography`, `TvMotionLevel` (`Full`/`Reduced`/`Still`), unified EV power display, and accurate camera counts.
+- **Robolectric Compose UI Suite & Raised Kover Gate**: Added 13 Robolectric Compose UI tests (`ConsoleUiComponentsTest`) across 7-Space RBAC, lock safety, sweep receipts, double-dose checks, Guest PIN gate, Setup Doctor, NVR clips, and Privacy/Care dialogs, and raised Kover `minBound` to `20`.
+
+### Changed & Fixed
+- **Mega-File Splits & Strict File-Size Ratchet**: Split `AmbientScreen.kt`, `NetworkUi.kt`, and `Vehicles.kt` into focused components (`ui/ambient/`, `ui/network/`, `ui/vehicles/`) alongside 11 extracted helpers/dialogs, ratcheting `tools/file-size-baseline.txt` down from `71` to `65` legacy baselined files with zero violations.
+- **Icons, Contrast, Motion & Security**: Added 20 missing MDI SVG icons (`MdiIconsCoverageTest`), high-contrast `t.onAccent` buttons, 48 dp touch targets, complete `LocalReducedMotion` loop gating, Media3 `@OptIn(UnstableApi::class)` lint fixes, `LauncherPrefs` salted PBKDF2 PIN protection, same-origin no-redirect media auth, iOS guest QR PIN guard, zero-config `install-ha.sh` helpers, and `ios.yml` (`secret-scan` + `macos-15-intel`).
+
 ## [0.20.0] - 2026-12-27
 
 ### Security & Safety

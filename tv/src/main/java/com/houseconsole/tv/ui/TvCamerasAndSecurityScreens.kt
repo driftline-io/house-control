@@ -64,7 +64,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
@@ -296,8 +296,7 @@ private fun TvCameraTheater(
         }
         if (liveHls != null && !hlsFailed) {
             val player = remember(liveHls) {
-                val httpFactory = DefaultHttpDataSource.Factory()
-                    .setAllowCrossProtocolRedirects(false)
+                val httpFactory = OkHttpDataSource.Factory(ha.buildMediaDataSourceClient())
                 ExoPlayer.Builder(ctx)
                     .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
                     .build()

@@ -84,6 +84,34 @@ object HouseControlProtocol {
         val thermostatCount: Int = 0,
     )
 
+    @Serializable
+    data class PromiseSyncSpec(
+        val id: String = "",
+        val label: String = "",
+        val entityId: String = "",
+        val domain: String = "",
+        val service: String = "",
+        val serviceDataJson: String = "",
+        val triggerKind: String = "",
+        val triggerAtMs: Long = 0L,
+        val triggerConditionEntity: String = "",
+        val triggerConditionState: String = "",
+        val notifyOnly: Boolean = false,
+        val createdAt: Long = 0L,
+    )
+
+    @Serializable
+    data class ThermostatSyncSpec(
+        val id: String = "",
+        val name: String = "",
+        val switchEntityId: String = "",
+        val tempSensorEntityId: String = "",
+        val mode: String = "heat",
+        val targetTempC: Double = 21.0,
+        val hysteresisC: Double = 0.5,
+        val enabled: Boolean = true,
+    )
+
     fun ackBatonPayload(batonId: String, title: String, done: Boolean, actor: String): JsonObject =
         buildJsonObject {
             put("baton_id", batonId)
@@ -98,6 +126,89 @@ object HouseControlProtocol {
             put("appliance_name", applianceName)
             put("actor", actor)
         }
+
+    fun syncPromisesPayload(promises: List<PromiseSyncSpec>): JsonObject = buildJsonObject {
+        put(
+            "promises",
+            JsonArray(
+                promises.map { p ->
+                    buildJsonObject {
+                        put("id", p.id)
+                        put("label", p.label)
+                        put("entityId", p.entityId)
+                        put("domain", p.domain)
+                        put("service", p.service)
+                        put("serviceDataJson", p.serviceDataJson)
+                        put("triggerKind", p.triggerKind)
+                        put("triggerAtMs", p.triggerAtMs)
+                        put("triggerConditionEntity", p.triggerConditionEntity)
+                        put("triggerConditionState", p.triggerConditionState)
+                        put("notifyOnly", p.notifyOnly)
+                        put("createdAt", p.createdAt)
+                    }
+                },
+            ),
+        )
+    }
+
+    fun syncThermostatsPayload(thermostats: List<ThermostatSyncSpec>): JsonObject = buildJsonObject {
+        put(
+            "thermostats",
+            JsonArray(
+                thermostats.map { vt ->
+                    buildJsonObject {
+                        put("id", vt.id)
+                        put("name", vt.name)
+                        put("switchEntityId", vt.switchEntityId)
+                        put("tempSensorEntityId", vt.tempSensorEntityId)
+                        put("mode", vt.mode)
+                        put("targetTempC", vt.targetTempC)
+                        put("hysteresisC", vt.hysteresisC)
+                        put("enabled", vt.enabled)
+                    }
+                },
+            ),
+        )
+    }
+
+    /**
+     * Merges a live HA Brain `batons` entry onto a locally-stored baton record without
+     * clobbering a strictly newer optimistic local tap or re-enabling a remote undo.
+     */
+    fun mergeBatonState(
+        batonId: String,
+        localDoneAtMs: Long,
+        localDoneBy: String,
+        snapshot: StateSnapshot?,
+    ): Pair<Long, String> {
+        val entry = snapshot?.batons?.get(batonId) ?: return localDoneAtMs to localDoneBy
+        return when {
+            entry.doneAtMs > 0L && entry.doneAtMs >= localDoneAtMs ->
+                entry.doneAtMs to entry.doneBy.ifBlank { localDoneBy }
+            entry.doneAtMs == 0L && snapshot.updatedAtMs > localDoneAtMs ->
+                0L to ""
+            else -> localDoneAtMs to localDoneBy
+        }
+    }
+
+    /**
+     * Merges a live HA Brain `appliance_claims` entry onto a locally-stored claim.
+     */
+    fun mergeApplianceClaimState(
+        entityId: String,
+        localClaimedBy: String,
+        localClaimedAtMs: Long,
+        snapshot: StateSnapshot?,
+    ): Pair<String, Long> {
+        val entry = snapshot?.applianceClaims?.get(entityId) ?: return localClaimedBy to localClaimedAtMs
+        return when {
+            entry.claimedAtMs > 0L && entry.claimedAtMs >= localClaimedAtMs ->
+                entry.claimedBy.ifBlank { localClaimedBy } to entry.claimedAtMs
+            entry.claimedAtMs == 0L && snapshot.updatedAtMs > localClaimedAtMs ->
+                "" to 0L
+            else -> localClaimedBy to localClaimedAtMs
+        }
+    }
 
     fun deletePromisePayload(promiseId: String): JsonObject =
         buildJsonObject {

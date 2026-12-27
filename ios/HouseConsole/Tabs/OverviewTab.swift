@@ -332,7 +332,7 @@ struct OverviewTab: View {
             HStack(alignment: .firstTextBaseline) {
                 Button {
                     Haptics.selection()
-                    app.activeTab = .calendar
+                    app.navigateToSpaceKey("calendar")
                 } label: {
                     Text(now, format: .dateTime.weekday(.wide).day().month(.wide))
                         .font(WcFont.regular(20))
@@ -400,7 +400,7 @@ struct OverviewTab: View {
                         title: app.lightsOnCount == 0 ? "All off" : "\(app.lightsOnCount) on",
                         sub: "LIGHTS"
                     ) {
-                        app.activeTab = .lights
+                        app.navigateToSpaceKey("lights")
                     }
 
                     let activeClimates = app.houseClimates.filter { $0.available && $0.state != "off" }.count
@@ -893,7 +893,8 @@ struct OverviewTab: View {
                     tint: t.accent
                 )
                 snapshotTile(
-                    tab: .lights,
+                    tab: .areas,
+                    subViewKey: "lights",
                     value: "\(app.lightsOnCount)/\(app.allIndividualLights.count)",
                     subtitle: "Lights on",
                     tint: app.lightsOnCount > 0 ? t.amber : t.inkMuted
@@ -907,7 +908,8 @@ struct OverviewTab: View {
                     tint: WcTokens.skyHex
                 )
                 snapshotTile(
-                    tab: .covers,
+                    tab: .areas,
+                    subViewKey: "covers",
                     value: "\(app.houseCovers.filter { $0.state == "open" || $0.state == "opening" }.count)/\(app.houseCovers.count)",
                     subtitle: "Blinds open",
                     tint: t.accent2
@@ -916,11 +918,15 @@ struct OverviewTab: View {
         }
     }
 
-    private func snapshotTile(tab: ConsoleTab, value: String, subtitle: String, tint: Color) -> some View {
+    private func snapshotTile(tab: ConsoleTab, subViewKey: String? = nil, value: String, subtitle: String, tint: Color) -> some View {
         Button {
             Haptics.selection()
-            app.focusedAreaId = nil
-            app.activeTab = tab
+            if let subViewKey {
+                app.navigateToSpaceKey(subViewKey)
+            } else {
+                app.focusedAreaId = nil
+                app.activeTab = tab
+            }
         } label: {
             WcCard(padding: 16, cornerRadius: 20) {
                 VStack(alignment: .leading, spacing: 8) {

@@ -307,6 +307,23 @@ final class HaSocketAndAuthTests: XCTestCase {
         XCTAssertNil(filtered["camera.porch"])
         XCTAssertNil(filtered["light.kitchen"])
         XCTAssertNotNil(filtered["person.maya"])
+
+        // 5. Legacy 15->7 Space migration never escalates Lights->Covers, Network->Security, or Energy->Cars
+        let lightsOnly = UserAccessPolicy(userId: "u_l", allowedTabs: ["Lights"])
+        XCTAssertEqual(UserAccessControl.allowedSpaces(policy: lightsOnly), [SpaceMigration.spaceRooms])
+        XCTAssertEqual(UserAccessControl.allowedSubViews(policy: lightsOnly), [SpaceMigration.subviewLights])
+        XCTAssertFalse(UserAccessControl.isSubViewAllowed(SpaceMigration.subviewCovers, policy: lightsOnly))
+
+        let netOnly = UserAccessPolicy(userId: "u_n", allowedTabs: ["Network"])
+        XCTAssertEqual(UserAccessControl.allowedSpaces(policy: netOnly), [SpaceMigration.spaceSecurity])
+        XCTAssertEqual(UserAccessControl.allowedSubViews(policy: netOnly), [SpaceMigration.subviewNetwork])
+        XCTAssertNil(UserAccessControl.filterEntities(ents, areaOf: [:], policy: netOnly)["lock.front"])
+        XCTAssertNil(UserAccessControl.filterEntities(ents, areaOf: [:], policy: netOnly)["camera.porch"])
+
+        let unknown = UserAccessPolicy(userId: "u_u", allowedTabs: ["UnknownTab99"])
+        XCTAssertEqual(UserAccessControl.allowedSpaces(policy: unknown), [SpaceMigration.spaceHome])
+        XCTAssertTrue(UserAccessControl.allowedSubViews(policy: unknown).isEmpty)
+        XCTAssertNil(UserAccessControl.filterEntities(ents, areaOf: ["light.kitchen": "kitchen"], policy: unknown)["light.kitchen"])
     }
 
     func testHouseControlProtocolPayloadsAndDeltaMerge() throws {

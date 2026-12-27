@@ -1,5 +1,6 @@
 package com.houseconsole.tv.ui
 
+import android.provider.Settings
 import android.view.KeyEvent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -24,7 +25,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,11 +47,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.houseconsole.tv.R
 
 /** Cinematic 10-foot living-room dark obsidian color palette tuned for OLED/QLED TVs. */
 object TvColors {
@@ -75,16 +83,59 @@ object TvColors {
     val Red = Color(0xFFF25F58)
 }
 
+enum class TvMotionLevel(val prefKey: String, val label: String) {
+    FULL("full", "Full"),
+    REDUCED("reduced", "Reduced"),
+    STILL("still", "Still");
+
+    companion object {
+        fun resolve(prefRaw: String, osReduced: Boolean): TvMotionLevel = when (prefRaw.trim().lowercase()) {
+            "still" -> STILL
+            "reduced" -> REDUCED
+            "off" -> STILL
+            else -> if (osReduced) REDUCED else FULL
+        }
+    }
+}
+
+val LocalTvMotionLevel = compositionLocalOf { TvMotionLevel.FULL }
+val LocalTvReducedMotion = compositionLocalOf { false }
+
+@Composable
+private fun rememberTvSystemReducedMotion(): Boolean {
+    val ctx = LocalContext.current
+    fun readScale(): Boolean = runCatching {
+        Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) <= 0.1f
+    }.getOrDefault(false)
+    var reduced by remember(ctx) { mutableStateOf(readScale()) }
+    DisposableEffect(ctx) {
+        val obs = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { reduced = readScale() }
+        }
+        runCatching { ctx.contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, obs) }
+        onDispose { runCatching { ctx.contentResolver.unregisterContentObserver(obs) } }
+    }
+    return reduced
+}
+
+private val TvMontserratFamily = FontFamily(
+    Font(R.font.montserrat_light, FontWeight.Light),
+    Font(R.font.montserrat_regular, FontWeight.Normal),
+    Font(R.font.montserrat_medium, FontWeight.Medium),
+    Font(R.font.montserrat_semibold, FontWeight.SemiBold),
+    Font(R.font.montserrat_bold, FontWeight.Bold),
+)
+
 /** 10-foot TV typography hierarchy calibrated for 1080p Google TV (960×540dp @ 320dpi). */
 object TvType {
-    val heroClock = TextStyle(fontSize = 68.sp, fontWeight = FontWeight.ExtraLight, letterSpacing = (-1.5).sp, fontFeatureSettings = "tnum")
-    val display = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
-    val h1 = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
-    val h2 = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-    val h3 = TextStyle(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-    val body = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Normal, lineHeight = 18.sp)
-    val bodySm = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-    val eyebrow = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+    val heroClock = TextStyle(fontFamily = TvMontserratFamily, fontSize = 68.sp, fontWeight = FontWeight.Light, letterSpacing = (-1.5).sp, fontFeatureSettings = "tnum")
+    val display = TextStyle(fontFamily = TvMontserratFamily, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp, fontFeatureSettings = "tnum")
+    val h1 = TextStyle(fontFamily = TvMontserratFamily, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp, fontFeatureSettings = "tnum")
+    val h2 = TextStyle(fontFamily = TvMontserratFamily, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+    val h3 = TextStyle(fontFamily = TvMontserratFamily, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+    val body = TextStyle(fontFamily = TvMontserratFamily, fontSize = 13.sp, fontWeight = FontWeight.Normal, lineHeight = 18.sp)
+    val bodySm = TextStyle(fontFamily = TvMontserratFamily, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
+    val eyebrow = TextStyle(fontFamily = TvMontserratFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
 }
 
 private val TvDarkScheme = darkColorScheme(
@@ -99,8 +150,15 @@ private val TvDarkScheme = darkColorScheme(
 )
 
 @Composable
-fun TvTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = TvDarkScheme, content = content)
+fun TvTheme(motionPref: String = "full", content: @Composable () -> Unit) {
+    val osReduced = rememberTvSystemReducedMotion()
+    val motionLevel = TvMotionLevel.resolve(motionPref, osReduced)
+    CompositionLocalProvider(
+        LocalTvMotionLevel provides motionLevel,
+        LocalTvReducedMotion provides (motionLevel != TvMotionLevel.FULL),
+    ) {
+        MaterialTheme(colorScheme = TvDarkScheme, content = content)
+    }
 }
 
 /**
@@ -122,9 +180,11 @@ fun TvFocusCard(
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val motionLevel = LocalTvMotionLevel.current
+    val isStill = motionLevel == TvMotionLevel.STILL
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.04f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        targetValue = if (focused && !isStill) 1.04f else 1f,
+        animationSpec = if (isStill) tween(0) else spring(dampingRatio = 0.72f, stiffness = 420f),
         label = "tv_card_scale",
     )
     val bgColor by animateColorAsState(
@@ -134,7 +194,7 @@ fun TvFocusCard(
             active -> accent.copy(alpha = 0.14f)
             else -> TvColors.Surface
         },
-        animationSpec = tween(180, easing = FastOutSlowInEasing),
+        animationSpec = if (isStill) tween(0) else tween(180, easing = FastOutSlowInEasing),
         label = "tv_card_bg",
     )
     val borderColor by animateColorAsState(
@@ -143,7 +203,7 @@ fun TvFocusCard(
             active -> accent.copy(alpha = 0.48f)
             else -> TvColors.Border
         },
-        animationSpec = tween(160),
+        animationSpec = if (isStill) tween(0) else tween(160),
         label = "tv_card_border",
     )
     val borderWidth = if (focused) 2.5.dp else 1.dp
@@ -235,13 +295,15 @@ fun TvHoldToConfirmCard(
         }
     }
 
+    val isStillHold = LocalTvMotionLevel.current == TvMotionLevel.STILL
     val scale by animateFloatAsState(
         targetValue = when {
+            isStillHold -> 1f
             holding -> 1.02f
             focused -> 1.04f
             else -> 1f
         },
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        animationSpec = if (isStillHold) tween(0) else spring(dampingRatio = 0.72f, stiffness = 420f),
         label = "tv_hold_scale",
     )
 

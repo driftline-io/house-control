@@ -45,14 +45,86 @@ install_into_dir() {
   ts="$(date +%Y%m%d_%H%M%S)"
   mkdir -p "$cfg_dir/custom_components/house_control" "$cfg_dir/packages"
   find "$cfg_dir/custom_components/house_control" -maxdepth 1 -type f -delete 2>/dev/null || true
-  cp -R "$COMP_SRC/." "$cfg_dir/custom_components/house_control/"
+  (cd "$COMP_SRC" && tar --exclude='__pycache__' --exclude='*.pyc' -cf - .) | (cd "$cfg_dir/custom_components/house_control" && tar -xf -)
   if [ -f "$PKG_SRC" ]; then
-    cp "$PKG_SRC" "$cfg_dir/packages/house_console_helpers.yaml"
+    python3 - "$PKG_SRC" "$cfg_dir" "$cfg_dir/packages/house_console_helpers.yaml" <<'PY'
+import pathlib, re, sys
+
+pkg_src = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+cfg_dir = pathlib.Path(sys.argv[2])
+pkg_dst = pathlib.Path(sys.argv[3])
+
+scan_texts = []
+for name in ("configuration.yaml", "scripts.yaml", "automations.yaml", "input_boolean.yaml"):
+    p = cfg_dir / name
+    if p.is_file():
+        scan_texts.append(p.read_text(encoding="utf-8", errors="ignore"))
+pkg_dir = cfg_dir / "packages"
+if pkg_dir.is_dir():
+    for p in sorted(pkg_dir.glob("*.yaml")):
+        if p.name != "house_console_helpers.yaml":
+            scan_texts.append(p.read_text(encoding="utf-8", errors="ignore"))
+existing = "\n".join(scan_texts)
+
+has_broadcast = bool(re.search(r"(?m)^\s*broadcast_message\s*:", existing))
+has_dryer_bool = bool(re.search(r"(?m)^\s*clothes_dryer_running\s*:", existing))
+has_dryer_auto = bool(re.search(
+    r"(?m)^\s*(?:-\s*)?id\s*:\s*['\"]?(?:house_console_dryer_running_state|clothes_dryer_running_state)['\"]?(?:\s|$)",
+    existing,
+))
+
+omitted = []
+sec1, rest = pkg_src.split("# 2. Smart-Plug Clothes Dryer Tracking", 1) if "# 2. Smart-Plug Clothes Dryer Tracking" in pkg_src else (pkg_src, "")
+sec2, sec3 = rest.split("# 3. AC Auto-Off Timer Pattern", 1) if "# 3. AC Auto-Off Timer Pattern" in rest else (rest, "")
+
+kept_blocks = []
+if not has_broadcast:
+    kept_blocks.append(sec1.rstrip())
+else:
+    omitted.append("script.broadcast_message")
+
+has_sec2_active = False
+if sec2:
+    # Split sec2 into header + input_boolean block + automation block cleanly
+    header_end = sec2.find("\ninput_boolean:")
+    auto_start = sec2.find("\nautomation:")
+    sec2_head = ("# 2. Smart-Plug Clothes Dryer Tracking" + sec2[:header_end]) if header_end != -1 else ""
+    bool_blk = sec2[header_end + 1:auto_start] if (header_end != -1 and auto_start != -1) else ""
+    auto_blk = sec2[auto_start + 1:] if auto_start != -1 else ""
+    parts = []
+    if bool_blk and not has_dryer_bool:
+        parts.append(bool_blk.rstrip())
+    elif bool_blk:
+        omitted.append("input_boolean.clothes_dryer_running")
+    if auto_blk and not has_dryer_auto:
+        parts.append(auto_blk.rstrip())
+    elif auto_blk:
+        omitted.append("automation.clothes_dryer_running_state")
+    if parts:
+        has_sec2_active = True
+        banner = "# ==============================================================================\n" + sec2_head.strip()
+        kept_blocks.append(banner + "\n" + "\n\n".join(parts))
+
+if not kept_blocks:
+    if pkg_dst.exists():
+        pkg_dst.unlink()
+    print("Packages: omitted house_console_helpers.yaml because all helpers already exist (" + ", ".join(omitted) + ").")
+else:
+    out_parts = list(kept_blocks)
+    if sec3:
+        out_parts.append("# ==============================================================================\n# 3. AC Auto-Off Timer Pattern" + sec3.rstrip())
+    if omitted:
+        note = "# Collision check (House Control install-ha.sh): omitted already-defined keys: " + ", ".join(omitted) + "\n"
+        out_text = note + "\n\n".join(out_parts) + "\n"
+    else:
+        out_text = "\n\n".join(out_parts) + "\n"
+    pkg_dst.write_text(out_text, encoding="utf-8")
+PY
   fi
   local cfg_yaml="$cfg_dir/configuration.yaml"
   if [ -f "$cfg_yaml" ]; then
     cp "$cfg_yaml" "$cfg_yaml.bak.$ts"
-    if ! grep -qE 'packages:\s*!include_dir_named\s+packages' "$cfg_yaml"; then
+    if ! grep -qE '^\s*packages:' "$cfg_yaml"; then
       if grep -qE '^homeassistant:' "$cfg_yaml"; then
         python3 - "$cfg_yaml" <<'PY'
 import sys, pathlib

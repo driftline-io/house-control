@@ -470,7 +470,7 @@ class MainActivity : ComponentActivity() {
                 guestAreaIds = guestAllowedAreas,
                 guestEntityIds = guestEntityIds,
             )
-            if (guestState.active) { app.wearSync.clearWatchCredentials(); com.houseconsole.app.ui.CameraStreamPool.releaseAll() }
+            if (guestState.active) { app.wearSync.clearWatchCredentials(); com.houseconsole.app.ui.CameraStreamPool.releaseAll(); com.houseconsole.app.core.NvrClipRepository.clearCaches() }
         }
         androidx.compose.runtime.LaunchedEffect(haUser?.id, appConfig.haLocalUrl, appConfig.haRemoteUrl) {
             val uid = haUser?.id ?: return@LaunchedEffect
@@ -527,6 +527,25 @@ class MainActivity : ComponentActivity() {
         androidx.compose.runtime.SideEffect { in3dMode.value = full3d }
         val navController = remember { com.houseconsole.app.core.ConsoleNavController() }
         var openArea by navController.openAreaState
+        val allowedSubViews = remember(activeAccessPolicy) { com.houseconsole.app.core.UserAccessControl.allowedSubViews(activeAccessPolicy) }
+        var roomsSubView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("rooms") }
+        var familySubView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("family") }
+        var securitySubView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("security") }
+        var climateSubView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("climate") }
+        var energySubView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("energy") }
+        var manageSubView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("devices") }
+        var openSeniorChat by remember { mutableStateOf(false) }
+        var openSeniorSchedule by remember { mutableStateOf(false) }
+        fun applySubViewForKey(rawKey: String) {
+            when (com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)) {
+                "rooms", "lights", "covers" -> roomsSubView = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)!!
+                "family", "calendar" -> familySubView = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)!!
+                "security", "home_today", "network" -> securitySubView = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)!!
+                "climate", "weather" -> climateSubView = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)!!
+                "energy", "cars" -> energySubView = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)!!
+                "devices", "media", "flows" -> manageSubView = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)!!
+            }
+        }
         androidx.compose.runtime.LaunchedEffect(room, activeAccessPolicy) {
             val r = room ?: return@LaunchedEffect
             if (com.houseconsole.app.core.UserAccessControl.isTabAllowed(com.houseconsole.app.ui.Tab.Areas, activeAccessPolicy) &&
@@ -547,8 +566,14 @@ class MainActivity : ComponentActivity() {
                 }
                 else -> {
                     settingsOpen.value = false
-                    com.houseconsole.app.ui.Tab.entries.firstOrNull { it.name.equals(s, ignoreCase = true) }?.let { tTarget ->
-                        if (com.houseconsole.app.core.UserAccessControl.isTabAllowed(tTarget, activeAccessPolicy)) tab = tTarget
+                    val spaceKey = com.houseconsole.core.ha.SpaceMigration.migrateTabKey(s)
+                    val tTarget = spaceKey?.let { key -> com.houseconsole.app.ui.Tab.entries.firstOrNull { it.name.equals(key, ignoreCase = true) } }
+                    val subKey = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(s)
+                    if (tTarget != null && com.houseconsole.app.core.UserAccessControl.isTabAllowed(tTarget, activeAccessPolicy) &&
+                        (subKey == null || subKey in allowedSubViews)
+                    ) {
+                        tab = tTarget
+                        applySubViewForKey(s)
                     }
                 }
             }
@@ -557,6 +582,7 @@ class MainActivity : ComponentActivity() {
         var openClimate by remember { mutableStateOf<String?>(null) }
         var openCover by remember { mutableStateOf<String?>(null) }
         var openCamera by remember { mutableStateOf<Pair<String, String>?>(null) }
+        var openCameraClipTsMs by remember { mutableStateOf<Long?>(null) }
         var openCameraWall by remember { mutableStateOf(false) }
         var haNotifications by remember { mutableStateOf<List<HaSocket.HaNotification>>(emptyList()) }
         androidx.compose.runtime.LaunchedEffect(online) {
@@ -616,12 +642,6 @@ class MainActivity : ComponentActivity() {
         var openCustomizeMenu by remember { mutableStateOf(false) }
         var openDoorbellSettings by remember { mutableStateOf(false) }
         var pendingUndo by remember { mutableStateOf<com.houseconsole.app.ui.UndoAction?>(null) }
-        data class CaptureMoodReq(
-            val scopeLabel: String,
-            val areaId: String?,
-            val candidates: List<com.houseconsole.app.ha.Entity>,
-            val existing: com.houseconsole.app.core.SavedScene? = null,
-        )
         var captureMoodReq by remember { mutableStateOf<CaptureMoodReq?>(null) }
         var manageMood by remember { mutableStateOf<com.houseconsole.app.core.SavedScene?>(null) }
         val overviewLayoutStore = remember { com.houseconsole.app.ui.OverviewLayoutStore(this@MainActivity) }
@@ -1426,6 +1446,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val haBrainPresent by app.ha.haBrainActive.collectAsState()
+        val haBrainState by app.ha.haBrainState.collectAsState()
         val useHaBrain = com.houseconsole.app.core.SafetyAndTruthHelpers.shouldUseHaBrain(haBrainPresent, appConfig.preferHaBrain)
         fun commitBatonToggle(bs: com.houseconsole.app.core.HouseholdLivingEngine.BatonStatus) {
             val u = com.houseconsole.app.core.HouseholdLivingEngine.toggleBaton(bs.baton, bs.isDone, familySenderName, System.currentTimeMillis())
@@ -1708,6 +1729,14 @@ class MainActivity : ComponentActivity() {
                 settingsOpen.value = nextSettings
             }
         }
+        fun navigateToSpaceKey(key: String, areaId: String? = null) {
+            val spaceName = com.houseconsole.core.ha.SpaceMigration.migrateTabKey(key) ?: return
+            val destTab = com.houseconsole.app.ui.Tab.entries.firstOrNull { it.name.equals(spaceName, ignoreCase = true) } ?: return
+            val subKey = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(key)
+            if (subKey != null && subKey !in allowedSubViews) return
+            applySubViewForKey(key)
+            navigateTo(destTab, newArea = areaId)
+        }
         fun navigateBack() {
             userNavigated()
             navController.navigateBack(
@@ -1886,6 +1915,40 @@ class MainActivity : ComponentActivity() {
         val effectiveUiMode = remember(appConfig.uiMode, uiAccessPolicy) {
             com.houseconsole.app.core.UserAccessControl.effectiveUiMode(appConfig.uiMode, uiAccessPolicy)
         }
+        val env = remember(
+            appConfig, entities, areas, summaries, areaOf, platformOf, deviceOf, labelsOf,
+            isHaAdmin, haUser, activeAccessPolicy, forcedKidMode, kidMode, guestState.active,
+            canUse3d, useHaBrain, haBrainState, brainStatus, brainLogs, healthReport, vacationActive,
+            online, isTabletMode, homeName, senderName, familySenderId, familySenderName, homeZone, unitPrefs,
+        ) {
+            MainConsoleEnv(
+                app = app, cmd = cmd, assistant = assistant, scope = scope, rest = rest,
+                online = online, wide = false, isTabletMode = isTabletMode, homeName = homeName,
+                senderName = senderName, familySenderId = familySenderId, familySenderName = familySenderName,
+                deviceId = deviceId, homeZone = homeZone, unitPrefs = unitPrefs, appConfig = appConfig,
+                entities = entities, areas = areas, summaries = summaries, areaOf = areaOf,
+                platformOf = platformOf, deviceOf = deviceOf, labelsOf = labelsOf,
+                isHaAdmin = isHaAdmin, haUser = haUser, activeAccessPolicy = activeAccessPolicy,
+                forcedKidMode = forcedKidMode, kidMode = kidMode, guestActive = guestState.active,
+                canUse3d = canUse3d, useHaBrain = useHaBrain, haBrainState = haBrainState,
+                brainStatus = brainStatus, brainLogs = brainLogs, healthReport = healthReport,
+                vacationActive = vacationActive, toggle = toggle, bright = bright,
+                runHa = ::runHa, recordUndo = ::recordUndo, saveAndSyncEntityConfig = ::saveAndSyncEntityConfig,
+                onNavigate = { navigateTo(it) },
+                onNavigateToArea = { navigateTo(com.houseconsole.app.ui.Tab.Areas, newArea = it) },
+                onNavigateToSpaceKey = { navigateToSpaceKey(it) },
+                onActionError = { actionError = it },
+                onOpen3d = { areaId, banner -> if (canUse3d) { swoopRoomId = areaId; swoopBanner = banner; full3d = true } },
+                onOpenHistory = { openHistory = it },
+                onOpenCamera = { id, name -> openCameraClipTsMs = null; openCamera = id to name },
+                onOpenCameraAt = { id, name, tsMs -> openCameraClipTsMs = tsMs; openCamera = id to name },
+                onOpenClimate = { openClimate = it },
+                onOpenCover = { openCover = it },
+                onOpenMedia = { openMedia = it },
+                onOpenVacuum = { openVacuum = it },
+                onExplainEntity = { explainEntityId = it },
+            )
+        }
         if (full3d) { full3d = false; swoopRoomId = null; swoopBanner = null }
         run {
         val topWeatherCond = com.houseconsole.app.core.EntityResolver.currentWeatherCondition(appConfig, entities)
@@ -2002,7 +2065,7 @@ class MainActivity : ComponentActivity() {
         com.houseconsole.app.ui.ConsoleShell(
             activeShellTab,
             { navigateTo(it) },
-            mapOf(com.houseconsole.app.ui.Tab.Lights to summaries.sumOf { it.lightsOn }, com.houseconsole.app.ui.Tab.Covers to summaries.sumOf { it.coversOpen }),
+            mapOf(com.houseconsole.app.ui.Tab.Areas to (summaries.sumOf { it.lightsOn } + summaries.sumOf { it.coversOpen })),
             tabOrder = navTabOrder,
             hiddenTabs = effectiveHiddenTabs,
             allowHideOverview = allowHideOverview,
@@ -2098,8 +2161,8 @@ class MainActivity : ComponentActivity() {
                         )
                     } ?: "—",
                     wide,
-                    onWeather = { if (com.houseconsole.app.ui.Tab.Weather in allowedTabSet) navigateTo(com.houseconsole.app.ui.Tab.Weather) },
-                    onCalendar = { if (com.houseconsole.app.ui.Tab.Calendar in allowedTabSet) navigateTo(com.houseconsole.app.ui.Tab.Calendar) },
+                    onWeather = { if ("weather" in allowedSubViews) navigateToSpaceKey("weather") },
+                    onCalendar = { if ("calendar" in allowedSubViews) navigateToSpaceKey("calendar") },
                     onSearch = { openSearch = true },
                     onTimers = { openTimers = true },
                     activeTimerCount = activeTimerCount,
@@ -2138,7 +2201,11 @@ class MainActivity : ComponentActivity() {
                 val shownEpoch = remember(shown) { epochs[0]++; com.houseconsole.app.ui.ViewEpoch(epochs[0], System.currentTimeMillis()) }
                 androidx.compose.runtime.CompositionLocalProvider(com.houseconsole.app.ui.LocalViewEpoch provides shownEpoch) { Column {
                 val areaShown = shown.removePrefix("area:").takeIf { shown.startsWith("area:") }
-                val shownTab = if (areaShown != null || shown == "settings") com.houseconsole.app.ui.Tab.Areas else com.houseconsole.app.ui.Tab.valueOf(shown)
+                val shownTab = if (areaShown != null || shown == "settings") {
+                    com.houseconsole.app.ui.Tab.Areas
+                } else {
+                    com.houseconsole.app.ui.Tab.entries.firstOrNull { it.name == shown } ?: com.houseconsole.app.ui.Tab.Overview
+                }
                 if (shown == "settings") {
                     com.houseconsole.app.ui.SettingsPage(
                         consoleSettings.value, entities, wallMode.value, ambientMode.value, BuildConfig.VERSION_NAME,
@@ -2258,1321 +2325,106 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 } else when (shownTab) {
-                    com.houseconsole.app.ui.Tab.Areas -> com.houseconsole.app.ui.AreasGrid(
-                        summaries = summaries,
-                        wide = wide,
-                        entities = entities,
-                        areaOf = areaOf,
-                        calibration = positioningProfile,
-                        detectedAreaId = detectedRoom?.areaId,
-                        onThrowAudio = { src, dst, _ -> handoffAudio(src, dst) },
-                        loadHistory = { ids, a, b -> app.ha.history(ids, a, b, significantChangesOnly = true, minimalResponse = true, noAttributes = true) },
-                        onApplyHorizonHour = { targetHour ->
-                            val target = com.houseconsole.app.core.LightDynamics.circadianTarget(targetHour, indoorLux = null)
-                            val litLights = entities.values.filter { it.domain == "light" && it.on && it.available && it.attrs["entity_id"] == null }
-                            if (litLights.isNotEmpty()) {
-                                val bri = ((target.brightnessPct / 100f) * 255f).toInt().coerceIn(1, 255)
-                                val base = buildJsonObject {
-                                    put("brightness", kotlinx.serialization.json.JsonPrimitive(bri))
-                                    put("color_temp_kelvin", kotlinx.serialization.json.JsonPrimitive(target.kelvin))
-                                }
-                                val payload = com.houseconsole.app.core.LightDynamics.withTransition(base, 3)
-                                recordUndo("Horizon · ${target.phaseLabel}", litLights)
-                                runHa("Horizon · ${target.phaseLabel}") {
-                                    app.ha.callService("light", "turn_on", litLights.map { it.id }, payload)
-                                }
-                            }
-                        },
-                        onToggleGlareGuard = { areaId ->
-                            val cur = appConfig.entities.glareGuardedRoomIds
-                            val next = if (areaId in cur) cur - areaId else cur + areaId
-                            saveAndSyncEntityConfig(appConfig.entities.copy(glareGuardedRoomIds = next))
-                        },
-                    ) { navigateTo(com.houseconsole.app.ui.Tab.Areas, newArea = it) }
-                    com.houseconsole.app.ui.Tab.Covers -> com.houseconsole.app.ui.CoversTab(
-                        entities = entities,
-                        act = covers,
-                        onOpenAll = {
-                            val targets = entities.values.filter { e ->
-                                if (e.domain != "cover" || com.houseconsole.app.core.EntityResolver.isEvEntity(appConfig, e.id)) return@filter false
-                                if (com.houseconsole.app.core.EntityResolver.isGarageOrGateCover(e)) return@filter false
-                                if (!e.available || e.state == "opening") return@filter false
-                                val pos = e.int("current_position")
-                                if (pos != null) pos < 100 else e.state != "open"
-                            }
-                            if (targets.isNotEmpty()) {
-                                recordUndo("Opened ${targets.size} cover${if (targets.size == 1) "" else "s"}", targets)
-                                runHa("open all covers") { app.ha.callService("cover", "open_cover", targets.map { it.id }) }
-                            }
-                        },
-                        onCloseAll = {
-                            val targets = entities.values.filter { e ->
-                                if (e.domain != "cover" || com.houseconsole.app.core.EntityResolver.isEvEntity(appConfig, e.id)) return@filter false
-                                if (!e.available || e.state == "closing") return@filter false
-                                val pos = e.int("current_position")
-                                if (pos != null) pos > 0 else (e.state == "open" || e.state == "opening")
-                            }
-                            if (targets.isNotEmpty()) {
-                                recordUndo("Closed ${targets.size} cover${if (targets.size == 1) "" else "s"}", targets)
-                                runHa("close all covers") { app.ha.callService("cover", "close_cover", targets.map { it.id }) }
-                            }
-                        },
-                        onOpen = { openCover = it },
+                    com.houseconsole.app.ui.Tab.Areas -> AreasSpaceHost(
+                        env = env.copy(wide = wide),
+                        allowedSubViews = allowedSubViews, roomsSubView = roomsSubView, onSelectSubView = { roomsSubView = it },
+                        covers = covers, positioningProfile = positioningProfile, detectedRoom = detectedRoom,
                     )
-                    com.houseconsole.app.ui.Tab.Devices -> com.houseconsole.app.ui.DevicesTab(
-                        entities = entities,
-                        act = appliances,
-                        onOpenVacuum = { openVacuum = it },
-                        onTogglePool = { id ->
-                            com.houseconsole.app.ui.EntityRecencyStore.record(id)
-                            scope.launch { runCatching { app.ha.callService(id.substringBefore('.'), "toggle", id) } }
-                        },
+                    com.houseconsole.app.ui.Tab.Family -> FamilySpaceHost(
+                        env = env.copy(wide = wide),
+                        allowedSubViews = allowedSubViews, familySubView = familySubView, onSelectSubView = { familySubView = it },
+                        canPauseOwnLocation = canPauseOwnLocation,
+                        familyMessages = familyMessages, notifyServices = notifyServices,
+                        pendingFamilyChatPeerId = pendingFamilyChatPeerId, onClearPendingChatPeer = { pendingFamilyChatPeerId = null },
+                        familyReadByThread = familyReadByThread,
+                        onMarkReadByThread = { k, ts -> familyReadByThread = familyReadByThread + (k to maxOf(familyReadByThread[k] ?: 0L, ts)) },
                     )
-                    com.houseconsole.app.ui.Tab.Cars -> com.houseconsole.app.ui.CarsTab(
-                        config = appConfig,
-                        entities = entities,
-                        wide = wide,
-                        imageLoader = { p -> app.ha.proxyImage(p) },
-                        onService = { d, s, data -> runHa("$d.$s") { app.ha.service(d, s, data) } },
-                        onUpdateEv = { idx, updated ->
-                            val cur = appConfig.entities.resolvedEvs().toMutableList()
-                            if (idx in cur.indices) cur[idx] = updated else cur += updated
-                            saveAndSyncEntityConfig(appConfig.entities.withEvs(cur))
-                        },
-                        isAdmin = isHaAdmin,
-                        onUploadVehiclePhoto = { fileName, bytes ->
-                            app.ha.uploadImage(fileName, bytes, "image/jpeg")
-                        },
-                        onDeleteVehiclePhoto = { staleUrl ->
-                            scope.launch { app.ha.deleteUploadedImage(staleUrl) }
-                        },
+                    com.houseconsole.app.ui.Tab.Security -> SecuritySpaceHost(
+                        env = env.copy(wide = wide),
+                        allowedSubViews = allowedSubViews, securitySubView = securitySubView, onSelectSubView = { securitySubView = it },
+                        scrapbook = scrapbook, scrapbookEntries = scrapbookEntries,
+                        onOpenVacationSchedule = { openVacationSchedule = true }, onOpenHealth = { openHealth = true },
+                    )
+                    com.houseconsole.app.ui.Tab.Climate -> ClimateSpaceHost(
+                        env = env.copy(wide = wide),
+                        allowedSubViews = allowedSubViews, climateSubView = climateSubView, onSelectSubView = { climateSubView = it },
+                        weatherFacts = weatherFacts, weatherId = weatherId, climate = climate,
+                    )
+                    com.houseconsole.app.ui.Tab.Energy -> EnergySpaceHost(
+                        env = env.copy(wide = wide),
+                        allowedSubViews = allowedSubViews, energySubView = energySubView, onSelectSubView = { energySubView = it },
                         onOpenSettings = { navigateTo(tab, newSettings = true) },
                     )
-                    com.houseconsole.app.ui.Tab.Family -> com.houseconsole.app.ui.FamilyTab(
-                        config = appConfig,
-                        entities = entities,
-                        wide = wide,
-                        isAdmin = isHaAdmin,
-                        haUserId = haUser?.id,
-                        haUserName = haUser?.name,
-                        canPauseLocation = canPauseOwnLocation,
-                        hideExactGps = com.houseconsole.app.core.UserAccessControl.shouldHideExactGps(activeAccessPolicy),
-                        manager = app.familyLocator,
-                        imageLoader = { p -> app.ha.proxyImage(p) },
-                        historyLoader = { ids, a, b -> app.ha.history(ids, a, b, timeoutMs = 25_000L) },
-                        onUpdateFamilyConfig = { nextFl ->
-                            saveAndSyncEntityConfig(appConfig.entities.copy(familyLocator = nextFl))
-                        },
-                        messages = familyMessages,
-                        notifyServices = notifyServices,
-                        thisDeviceId = deviceId,
-                        isTabletMode = isTabletMode,
-                        senderPersonId = familySenderId,
-                        initialChatPeerId = pendingFamilyChatPeerId,
-                        onInitialChatHandled = { pendingFamilyChatPeerId = null },
-                        lastReadByThread = familyReadByThread,
-                        onMarkThreadRead = { threadKey, ts ->
-                            com.houseconsole.app.ui.FamilyChatReadStore.markRead(this@MainActivity, threadKey, ts)
-                            familyReadByThread = familyReadByThread + (threadKey to maxOf(familyReadByThread[threadKey] ?: 0L, ts))
-                        },
-                        onRefreshMessages = {
-                            if (isHaAdmin) app.ha.ingestRelayedFamilyMessages()
-                            app.ha.loadFamilyMessages()
-                        },
-                        onSendMessage = if (!guestState.active) ({ recipientId, recipientName, text ->
-                            runCatching {
-                                app.ha.sendFamilyMessage(
-                                    senderPersonId = familySenderId,
-                                    senderName = familySenderName,
-                                    senderDeviceId = deviceId,
-                                    recipientPersonId = recipientId,
-                                    recipientName = recipientName,
-                                    text = text,
-                                )
-                            }
-                        }) else null,
-                        onSendVoiceMessage = if (!guestState.active) ({ recipientId, recipientName, clip ->
-                            runCatching { app.ha.sendFamilyVoiceMessage(familySenderId, familySenderName, deviceId, recipientId, recipientName, clip.bytes, clip.durationSec, clip.waveform) }
-                        }) else null,
-                        onResolveVoiceUrl = { mediaId -> app.ha.resolveTrustedIntercomMediaUrl(mediaId) },
-                        onRingPhone = { svc -> com.houseconsole.app.core.HouseholdDFeatures.ringLostPhone(app.ha, svc) },
-                    )
-                    com.houseconsole.app.ui.Tab.Network -> com.houseconsole.app.ui.NetworkTab(
-                        entities = entities,
-                        wide = wide,
-                        imageLoader = { p -> app.ha.proxyImage(p) },
-                        onService = { d, s, data -> runHa("$d.$s") { app.ha.service(d, s, data) } },
-                        historyLoader = { ids, a, b -> app.ha.history(ids, a, b, timeoutMs = 15_000L) },
-                    )
-                    com.houseconsole.app.ui.Tab.Security -> com.houseconsole.app.ui.SecurityTab(
-                        entities = entities,
-                        areas = areas,
-                        areaOf = areaOf,
-                        labelsOf = labelsOf,
-                        config = appConfig,
-                        ha = app.ha,
-                        still = { id -> app.ha.cameraStill(id) },
-                        snapshots = scrapbookEntries,
-                        snapshotFile = { scrapbook.fileOf(it) },
-                        healthReport = healthReport,
-                        vacationConfig = appConfig.entities.vacation,
-                        vacationActive = vacationActive,
-                        has3d = canUse3d,
-                        onAlarmAction = { id, svc, code ->
-                            val data = if (!code.isNullOrBlank()) kotlinx.serialization.json.JsonObject(mapOf("code" to kotlinx.serialization.json.JsonPrimitive(code))) else kotlinx.serialization.json.JsonObject(emptyMap())
-                            runHa(svc) { app.ha.callService("alarm_control_panel", svc, id, data) }
-                        },
-                        onToggleLock = { lockEnt ->
-                            val svc = if (lockEnt.state == "locked") "unlock" else "lock"
-                            runHa("$svc ${lockEnt.name}") { app.ha.callService("lock", svc, lockEnt.id) }
-                        },
-                        onOpenCamera = { cam -> openCamera = cam.id to cam.name },
-                        onToggleVacation = { on -> assistant.setVacation(appConfig.entities.vacation.copy(enabled = on)) },
-                        onOpenVacationSchedule = { openVacationSchedule = true },
-                        onOpenHealth = { openHealth = true },
-                        onShowIn3d = { areaId, banner -> if (canUse3d) { swoopRoomId = areaId; swoopBanner = banner; full3d = true } },
-                        onExplainEntity = { explainEntityId = it },
-                    )
-                    com.houseconsole.app.ui.Tab.Flows -> com.houseconsole.app.ui.FlowsTab(
-                        entities = entities,
-                        areas = areas,
-                        areaOf = areaOf,
-                        flows = appConfig.entities.flows,
-                        brainLogs = brainLogs,
-                        has3d = canUse3d,
-                        loadLogbook = { a, b -> app.ha.logbookEvents(a, b) },
-                        onSaveFlow = { flow, mirror -> assistant.saveFlow(flow, mirror) },
-                        onToggleFlow = { id, on -> assistant.toggleFlow(id, on) },
-                        onDeleteFlow = { id -> assistant.deleteFlow(id) },
-                        onRunFlow = { flow -> assistant.runFlowNow(flow) },
-                        onToggleHaAutomation = { id, on ->
-                            runHa("automation $id") { app.ha.callService("automation", if (on) "turn_on" else "turn_off", id) }
-                        },
-                        onTriggerHaAutomation = { id ->
-                            runHa("trigger $id") { app.ha.callService("automation", "trigger", id) }
-                        },
-                        onPauseHaAutomation = { id ->
-                            val autoName = entities[id]?.name ?: id
-                            val hold = com.houseconsole.app.core.RoomHold("auto:$id", autoName, listOf(id), System.currentTimeMillis() + 2 * 3_600_000L)
-                            saveAndSyncEntityConfig(appConfig.entities.copy(roomHolds = appConfig.entities.roomHolds.filterNot { it.areaId == hold.areaId } + hold))
-                            runHa("pause $autoName 2h") { app.ha.callService("automation", "turn_off", id) }
-                        },
-                        onUndoEntity = { e ->
-                            if (e.domain == "lock" && e.state == "locked") {
-                                actionError = "Unlock ${e.name} directly in Security (hold to unlock)."
-                            } else {
-                                val svc = when (e.domain) {
-                                    "cover" -> if (e.state in setOf("open", "opening")) "close_cover" else "open_cover"
-                                    "lock" -> "lock"
-                                    else -> if (e.on) "turn_off" else "turn_on"
-                                }
-                                runHa("undo ${e.name}") { app.ha.callService(e.domain, svc, e.id) }
-                            }
-                        },
-                        onShowIn3d = { areaId, banner ->
-                            if (canUse3d) {
-                                swoopRoomId = areaId
-                                swoopBanner = banner
-                                full3d = true
-                            }
-                        },
-                        onParseFlowWithAi = if (gemmaFlowReady) ({ prompt ->
-                            app.gemma.parseFlowWithAi(prompt, entities, areas, appConfig)
-                        }) else null,
-                        onUndoCalls = { calls, label ->
-                            runHa("undo $label") { app.ha.executeServiceCalls(calls, recordHabit = false) }
-                        },
+                    com.houseconsole.app.ui.Tab.Devices -> DevicesSpaceHost(
+                        env = env.copy(wide = wide),
+                        allowedSubViews = allowedSubViews, manageSubView = manageSubView, onSelectSubView = { manageSubView = it },
+                        media = media, appliances = appliances, gemmaFlowReady = gemmaFlowReady,
+                        onOpenMediaLibrary = { pid -> browseLibraryPlayerId = pid; openMediaLibrary = true },
+                        onLaunchYouTubeMusic = { com.houseconsole.app.kiosk.KioskLockManager.launchYouTubeMusic(this@MainActivity) },
                         onOpenBrainLog = { openBrainLog = true },
-                        onExplainEntity = { explainEntityId = it },
-                        habitState = assistant.habits.state,
-                    )
-                    com.houseconsole.app.ui.Tab.Media -> {
-                        val detRoom by app.positioning.detectedRoom.collectAsState()
-                        com.houseconsole.app.ui.MediaTab(
-                            entities,
-                            remember(entities.keys, deviceOf) { com.houseconsole.app.ui.mediaDevices(entities, deviceOf) },
-                            media,
-                            { p -> app.ha.proxyImage(p) },
-                            onOpen = { openMedia = it },
-                            kioskEnabled = app.kioskPrefs.enabled.collectAsState().value,
-                            onLaunchYouTubeMusic = { com.houseconsole.app.kiosk.KioskLockManager.launchYouTubeMusic(this@MainActivity) },
-                            areaOf = areaOf,
-                            currentRoomAreaId = detRoom?.areaId,
-                            currentRoomName = detRoom?.roomName,
-                            onBrowseLibrary = { pid ->
-                                browseLibraryPlayerId = pid
-                                openMediaLibrary = true
-                            },
-                            areas = areas,
-                            onFlickThrowAudio = { src, dst, dstAreaId, dstAreaName ->
-                                handoffAudio(src, dst)
-                                if (dstAreaId.isNotBlank()) {
-                                    val roomLights = entities.values.filter { areaOf[it.id] == dstAreaId && it.domain == "light" && it.available && !it.on }
-                                    if (roomLights.isNotEmpty()) {
-                                        val payload = com.houseconsole.app.core.LightDynamics.withTransition(
-                                            buildJsonObject {
-                                                put("brightness_pct", kotlinx.serialization.json.JsonPrimitive(45))
-                                                put("color_temp_kelvin", kotlinx.serialization.json.JsonPrimitive(2700))
-                                            },
-                                            3,
-                                        )
-                                        runHa("Welcome light · $dstAreaName") {
-                                            app.ha.callService("light", "turn_on", roomLights.map { it.id }, payload)
-                                        }
-                                    }
-                                }
-                            },
-                        )
-                    }
-                    com.houseconsole.app.ui.Tab.Calendar -> com.houseconsole.app.ui.CalendarTab(
-                        rest = rest,
-                        online = online,
-                        entities = entities,
-                        onCreateEvent = { calId, summary, start, end, allDay, loc, desc ->
-                            app.ha.createCalendarEvent(calId, summary, start, end, allDay, loc, desc)
-                        },
-                    )
-                    com.houseconsole.app.ui.Tab.Weather -> com.houseconsole.app.ui.WeatherTab(entities, online, weatherFacts, { calls -> runHa("weather action") { calls.forEach { (d, sv, data) -> app.ha.service(d, sv, data) } } }) { type -> weatherId?.let { app.ha.forecast(it, type) } ?: emptyList() }
-                    com.houseconsole.app.ui.Tab.Energy -> com.houseconsole.app.ui.EnergyTab(
-                        entities = entities,
-                        online = online,
-                        stats = { ids, a, b, period -> app.ha.statistics(ids, a, b, period) },
-                        onOpenHistory = { openHistory = it },
-                        onSaveEntityConfig = { nextEc -> saveAndSyncEntityConfig(nextEc) },
-                        onTurnOffEntity = { eid -> runHa("turn off $eid") { app.ha.callService(eid.substringBefore('.'), "turn_off", eid) } },
-                        onRunAutopilotCalls = if (activeAccessPolicy == null && !forcedKidMode && !guestState.active) ({ calls, label ->
-                            val affected = calls.mapNotNull { entities[it.entityId] }
-                            recordUndo(label, affected)
-                            runHa(label) { app.ha.executeServiceCalls(calls) }
-                        }) else null,
-                    )
-                    com.houseconsole.app.ui.Tab.Climate -> {
-                        val climateNow = com.houseconsole.app.ui.clockMinute()
-                        val mouldRisks = remember(appConfig, entities, areas, areaOf, unitPrefs) {
-                            com.houseconsole.app.core.ClimateIntelligence.assessRoomMouldRisks(appConfig, entities, areas, areaOf, unitPrefs = unitPrefs)
-                        }
-                        val tariffAdvice = remember(appConfig, entities, homeZone, unitPrefs, climateNow / 60_000L) {
-                            com.houseconsole.app.core.ClimateIntelligence.evaluateTariffClimateAdvice(
-                                config = appConfig,
-                                entities = entities,
-                                overrides = appConfig.entities.climateOverrides,
-                                nowMs = climateNow,
-                                zone = homeZone,
-                                unitPrefs = unitPrefs,
-                            )
-                        }
-                        val virtualThermostats = remember(appConfig.entities.renter.virtualThermostats, entities) {
-                            com.houseconsole.app.core.HousingModesEngine.evaluateVirtualThermostats(
-                                appConfig.entities.renter.virtualThermostats,
-                                entities,
-                            )
-                        }
-                        com.houseconsole.app.ui.ClimateTab(
-                            entities = entities,
-                            act = climate,
-                            onAllOff = {
-                                val activeZones = entities.values.filter {
-                                    it.domain == "climate" &&
-                                        !com.houseconsole.app.ui.ClimateRules.isVehicle(it.id) &&
-                                        it.available &&
-                                        it.state != "off"
-                                }
-                                if (activeZones.isNotEmpty()) {
-                                    val zoneIds = activeZones.map { it.id }.toSet()
-                                    if (appConfig.entities.climateOverrides.any { it.entityId in zoneIds }) {
-                                        saveAndSyncEntityConfig(
-                                            appConfig.entities.copy(
-                                                climateOverrides = appConfig.entities.climateOverrides.filterNot { it.entityId in zoneIds },
-                                            ),
-                                        )
-                                    }
-                                    recordUndo("Turned off ${activeZones.size} climate zone${if (activeZones.size == 1) "" else "s"}", activeZones)
-                                    runHa("all climate off") { app.ha.callService("climate", "turn_off", activeZones.map { it.id }) }
-                                }
-                            },
-                            onOpen = { openClimate = it },
-                            activeOverrides = appConfig.entities.climateOverrides,
-                            mouldRisks = mouldRisks,
-                            tariffAdvice = tariffAdvice,
-                            tariffClimateConfig = appConfig.entities.tariffClimate,
-                            onCancelOverride = { cid -> cancelClimateOverride(cid) },
-                            onApplyTariffAdvice = { adv -> applyClimateOverridePlans(adv.plans, adv.title) },
-                            onRevertTariffAdvice = { adv -> revertTariffClimateAdvice(adv) },
-                            onUpdateTariffClimateConfig = if (activeAccessPolicy == null && !forcedKidMode) ({ nextTc ->
-                                saveAndSyncEntityConfig(appConfig.entities.copy(tariffClimate = nextTc))
-                            }) else null,
-                            onMitigateMould = { risk, preferDry -> mitigateMouldRisk(risk, preferDry) },
-                            onOpenArea = { areaId -> navigateTo(com.houseconsole.app.ui.Tab.Areas, newArea = areaId) },
-                            virtualThermostats = virtualThermostats,
-                            onToggleVirtualThermostat = { vtId ->
-                                val nextList = appConfig.entities.renter.virtualThermostats.map {
-                                    if (it.id == vtId) it.copy(enabled = !it.enabled) else it
-                                }
-                                saveAndSyncEntityConfig(appConfig.entities.copy(renter = appConfig.entities.renter.copy(virtualThermostats = nextList)))
-                            },
-                            onSetVirtualThermostatTarget = { vtId, targetC ->
-                                val nextList = appConfig.entities.renter.virtualThermostats.map {
-                                    if (it.id == vtId) it.copy(targetTempC = targetC) else it
-                                }
-                                saveAndSyncEntityConfig(appConfig.entities.copy(renter = appConfig.entities.renter.copy(virtualThermostats = nextList)))
-                            },
-                        )
-                    }
-                    com.houseconsole.app.ui.Tab.Lights -> com.houseconsole.app.ui.CohesiveLightsTab(
-                        summaries = summaries,
-                        entities = entities,
-                        areaOf = areaOf,
-                        onAllOff = {
-                            val lit = summaries.flatMap { it.lightIds }.distinct().mapNotNull { entities[it] }.filter { it.on }
-                            if (lit.isNotEmpty()) {
-                                recordUndo("Turned off ${lit.size} light${if (lit.size == 1) "" else "s"}", lit)
-                                runHa("all lights off") { app.ha.callService("light", "turn_off", lit.map { it.id }) }
-                            }
-                        },
-                        onToggleAll = { ls, turnOn -> setGroupLightsPower("Lights", ls, turnOn) },
-                        onGroupBrightness = { label, ls, pct -> setGroupLightsBrightness(label, ls, pct) },
-                        onApplyPreset = { label, ls, preset, preferLitOnly -> applyGroupLightPreset(label, ls, preset, preferLitOnly) },
-                        onGroupKelvin = { label, ls, k -> setGroupLightsKelvin(label, ls, k) },
-                        onGroupRgb = { label, ls, rgb -> setGroupLightsRgb(label, ls, rgb) },
-                        onArea = { navigateTo(com.houseconsole.app.ui.Tab.Lights, newArea = it.area.id) },
-                        onToggleArea = { s ->
-                            val off = s.lightsOn > 0
-                            val targetEntities = (if (off) s.lightIds.filter { entities[it]?.on == true } else s.lightIds).mapNotNull { entities[it] }
-                            if (targetEntities.isNotEmpty()) {
-                                recordUndo("${s.area.name}: lights ${if (off) "off" else "on"}", targetEntities)
-                                runHa("toggle ${s.area.name} lights") { app.ha.callService("light", if (off) "turn_off" else "turn_on", targetEntities.map { it.id }) }
-                            }
-                        },
-                        onToggleLight = toggle,
-                        onLightBrightness = bright,
-                        onLightData = { e, data -> scope.launch { runCatching { app.ha.callService("light", "turn_on", e.id, data) } } },
-                        onActivateScene = { sc -> triggerSceneOrScriptWithUndo(sc) },
-                        onLightCall = { service, ids, data ->
-                            val targetEntities = ids.mapNotNull { entities[it] }
-                            if (targetEntities.isNotEmpty()) {
-                                recordUndo("${if (service == "turn_off") "Off" else "On"}: ${targetEntities.size} light${if (targetEntities.size == 1) "" else "s"}", targetEntities)
-                                runHa("lights $service") { app.ha.callService("light", service, ids, data) }
-                            }
-                        },
                     )
                     // (a tablet or the wall: the console's masonry, two or three columns; a phone: one)
-                    com.houseconsole.app.ui.Tab.Overview -> {
-                        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                        val livingNowMs = com.houseconsole.app.ui.clockMinute()
-                        val batonStatuses = remember(appConfig, entities, homeZone, livingNowMs / 60_000L) {
-                            com.houseconsole.app.core.HouseholdLivingEngine.evaluateBatons(appConfig, entities, livingNowMs, zone = homeZone)
-                        }
-                        var runwayDismissedKey by remember { mutableStateOf("") }
-                        val nextTimedEvent = remember(upcomingEvents, livingNowMs) {
-                            upcomingEvents.firstOrNull { !it.allDay && it.start.toInstant().toEpochMilli() > livingNowMs }
-                        }
-                        val runwayPlan = remember(nextTimedEvent, entities, appConfig, livingNowMs, homeZone) {
-                            val evObj = nextTimedEvent ?: return@remember null
-                            val en = com.houseconsole.app.core.EnergyNow(entities, appConfig)
-                            val wxCond = com.houseconsole.app.core.EntityResolver.currentWeatherCondition(appConfig, entities)
-                            com.houseconsole.app.core.HouseRunwayEngine.evaluate(
-                                com.houseconsole.app.core.HouseRunwayEngine.RunwayInput(
-                                    eventTitle = evObj.summary,
-                                    eventStartMs = evObj.start.toInstant().toEpochMilli(),
-                                    weatherCondition = wxCond,
-                                    ev = en.primaryEv,
-                                    nowMs = livingNowMs,
-                                    homeZone = homeZone,
-                                ),
-                            )
-                        }
-                        var dismissedSlipIds by remember { mutableStateOf(emptySet<String>()) }
-                        val slipstreamCues = remember(batonStatuses, fridgeTodoEntity?.state, appConfig.entities.lifeEventModes, livingNowMs, homeZone, dismissedSlipIds, entities) {
-                            val overdueBaton = batonStatuses.firstOrNull { it.isOverdue && !it.isDone }?.baton?.title
-                            val openShop = fridgeTodoEntity?.state?.toIntOrNull() ?: 0
-                            val muted = com.houseconsole.app.core.LifeEventModesEngine.mutedAreaIds(appConfig, livingNowMs)
-                            val anyPlayerPaused = entities.values.any { it.domain == "media_player" && it.state == "paused" }
-                            val nowSec = livingNowMs / 1000.0
-                            val recentArrival = entities.values.any {
-                                it.domain == "person" && it.state.equals("home", ignoreCase = true) && (nowSec - it.lastChanged) in 0.0..1200.0
-                            }
-                            com.houseconsole.app.core.ChoreSlipstreamEngine.evaluate(
-                                com.houseconsole.app.core.ChoreSlipstreamEngine.SlipstreamInput(
-                                    movieJustPaused = anyPlayerPaused,
-                                    justArrivedHome = recentArrival,
-                                    overdueEveningBatonLabel = overdueBaton,
-                                    openShoppingCount = openShop,
-                                    mutedAreaIds = muted,
-                                    nowMs = livingNowMs,
-                                    homeZone = homeZone,
-                                ),
-                            ).filterNot { it.id in dismissedSlipIds }
-                        }
-                        var empathyApplied by remember { mutableStateOf(false) }
-                        var empathyDismissed by remember { mutableStateOf(false) }
-                        val empathyPlan = remember(appConfig.entities.lifeEventModes, livingNowMs, homeZone) {
-                            val sickActive = com.houseconsole.app.core.LifeEventModesEngine.activeModes(appConfig, livingNowMs)
-                                .any { it.kind == com.houseconsole.app.core.LifeEventModesEngine.KIND_SICK_DAY }
-                            com.houseconsole.app.core.EmpathyPulseEngine.evaluate(
-                                com.houseconsole.app.core.EmpathyPulseEngine.EmpathyInput(
-                                    sickOrRestDayActive = sickActive,
-                                    nowMs = livingNowMs,
-                                    homeZone = homeZone,
-                                ),
-                            )
-                        }
-                        val safetyPlugAlerts = remember(appConfig, entities, livingNowMs / 60_000L) {
-                            com.houseconsole.app.core.HousingModesEngine.evaluateSafetyPlugs(appConfig, entities, livingNowMs)
-                        }
-                        val petStatus = remember(appConfig, entities, areas, areaOf) {
-                            com.houseconsole.app.core.HouseholdLivingEngine.evaluatePetGuardian(appConfig, entities, areas, areaOf)
-                        }
-                        val kidRoutines = remember(appConfig, entities, weatherFacts, haUser?.id, homeZone, livingNowMs / 60_000L) {
-                            val rainSoon = com.houseconsole.app.ui.rainWarning(weatherFacts, entities) != null
-                            com.houseconsole.app.core.HouseholdLivingEngine.evaluateKidRoutines(
-                                routines = appConfig.entities.kidRoutines,
-                                entities = entities,
-                                rainSoon = rainSoon,
-                                outsideTempC = topWeatherTemp,
-                                currentUserId = haUser?.id,
-                                nowMs = livingNowMs,
-                                zone = homeZone,
-                            ).filter { it.isActiveWindow || it.doneCount > 0 || forcedKidMode }
-                        }
-                        val sharedAppliances = remember(appConfig, entities, livingNowMs / 60_000L) {
-                            com.houseconsole.app.core.HousingModesEngine.evaluateSharedAppliances(appConfig, entities, livingNowMs)
-                        }
-                        val mouldDismissRev = com.houseconsole.app.ui.MouldDismissStore.revision
-                        val attnCtx = androidx.compose.ui.platform.LocalContext.current
-                        val showAttention = remember(entities, areas, areaOf, mouldDismissRev, unitPrefs) {
-                            com.houseconsole.app.ui.hasAttention(entities, areas, areaOf, attnCtx, unitPrefs = unitPrefs)
-                        }
-                        val showBedtime = com.houseconsole.app.ui.isBedtimeNow()
-                        val activeVehicles = remember(appConfig, entities) { com.houseconsole.app.core.EntityResolver.activeVehicles(appConfig, entities) }
-                        val parkingId = remember(appConfig, entities) { com.houseconsole.app.core.EntityResolver.parkingWatchId(appConfig, entities) }
-                        val showParking = parkingId != null
-                        val broadcastId = remember(appConfig, entities) { com.houseconsole.app.core.EntityResolver.broadcastScript(appConfig, entities) }
-                        val primaryLock = remember(appConfig, entities) { com.houseconsole.app.core.EntityResolver.primaryLock(appConfig, entities) }
-                        val showSecurity = remember(appConfig, entities, primaryLock) {
-                            primaryLock != null || com.houseconsole.app.core.EntityResolver.primaryAlarm(entities) != null || com.houseconsole.app.core.EntityResolver.cameras(entities).isNotEmpty()
-                        }
-                        val showCalendars = remember(entities) { com.houseconsole.app.core.EntityResolver.calendars(entities).isNotEmpty() }
-                        val showPower = remember(entities) { com.houseconsole.app.ui.hasEnergyData(entities) }
-                        val showAir = remember(entities) { com.houseconsole.app.ui.hasAirQualityData(entities) }
-                        val showNowPlaying = remember(entities) { entities.values.any { it.domain == "media_player" && it.state == "playing" } }
-                        val lightsOnCount = remember(summaries) { summaries.sumOf { it.lightsOn } }
-                        val lightsTotalCount = remember(summaries) { summaries.sumOf { it.lights } }
-                        val predictedActions = remember(appConfig, entities, areas, areaOf, detectedRoom?.areaId, predictiveLearning, homeZone, livingNowMs / 60_000L) {
-                            com.houseconsole.app.core.PredictiveActionEngine.evaluate(
-                                config = appConfig,
-                                entities = entities,
-                                areas = areas,
-                                areaOf = areaOf,
-                                currentAreaId = detectedRoom?.areaId,
-                                learning = predictiveLearning,
-                                nowMs = livingNowMs,
-                                zoneId = homeZone,
-                            )
-                        }
-                        val activeLifeModes = remember(appConfig.entities.lifeEventModes, livingNowMs / 60_000L) {
-                            com.houseconsole.app.core.LifeEventModesEngine.activeModes(appConfig, livingNowMs)
-                        }
-                        val stormSurvivalStatus = remember(appConfig, entities, livingNowMs / 60_000L) {
-                            com.houseconsole.app.core.LifeEventModesEngine.evaluateStormSurvival(appConfig, entities, livingNowMs)
-                        }
-                        var morningDismissedDate by remember { mutableStateOf("") }
-                        val nowZonedOverview = remember(livingNowMs / 60_000L, homeZone) {
-                            java.time.Instant.ofEpochMilli(livingNowMs).atZone(homeZone)
-                        }
-                        val todayMorningKey = nowZonedOverview.toLocalDate().toString()
-                        val calMorningTitles = remember(entities) {
-                            com.houseconsole.app.core.EntityResolver.calendars(entities)
-                                .mapNotNull { it.str("message")?.takeIf { m -> m.isNotBlank() } }
-                        }
-                        val morningBrief = remember(appConfig, entities, areas, areaOf, calMorningTitles, nowZonedOverview, forcedKidMode, guestState.active) {
-                            if (forcedKidMode || guestState.active) null
-                            else com.houseconsole.app.core.MorningWhisperEngine.evaluate(
-                                config = appConfig,
-                                entities = entities,
-                                areas = areas,
-                                areaOf = areaOf,
-                                calendarSummaries = calMorningTitles,
-                                now = nowZonedOverview,
-                                unitPrefs = unitPrefs,
-                            )
-                        }
-                        val wallMoments = remember(entities, appConfig, livingNowMs / 60_000L, homeZone) {
-                            com.houseconsole.app.core.HouseholdDFeatures.evaluateWallMoments(entities, appConfig, livingNowMs, java.time.Instant.ofEpochMilli(livingNowMs).atZone(homeZone).hour)
-                        }
-                        val dockClearance = com.houseconsole.app.ui.LocalBottomDockClearance.current
-                        androidx.activity.compose.BackHandler(overviewEditMode) { overviewEditMode = false }
-                        val gridState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
-                        androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid(
-                            columns = androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells.Adaptive(if (wide) 360.dp else 2000.dp),
-                            state = gridState,
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp + navBottom + dockClearance),
-                            verticalItemSpacing = 14.dp, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
-                            if (showAttention) item(key = "overview_attention", span = com.houseconsole.app.ui.FullLine) {
-                                com.houseconsole.app.ui.AttentionStrip(
-                                    entities = entities,
-                                    areas = areas,
-                                    areaOf = areaOf,
-                                    onOpenSecurity = { navigateTo(com.houseconsole.app.ui.Tab.Security) },
-                                    onOpenArea = { areaId -> navigateTo(com.houseconsole.app.ui.Tab.Areas, newArea = areaId) },
-                                    onLockDoor = { lockId -> runHa("lock door") { app.ha.callService("lock", "lock", lockId) } },
-                                    onMitigateMould = { risk, preferDry -> mitigateMouldRisk(risk, preferDry) },
-                                )
-                            }
-                            val vacationActiveNow = com.houseconsole.app.core.EntityResolver.vacationStatus(
-                                config = appConfig,
-                                entities = entities,
-                                simulatorActive = vacationActive,
-                            ).active
-                            if (vacationActiveNow) {
-                                item(key = "overview_vacation_mode", span = com.houseconsole.app.ui.FullLine) {
-                                    val status = com.houseconsole.app.core.EntityResolver.vacationStatus(
-                                        config = appConfig,
-                                        entities = entities,
-                                        simulatorActive = vacationActive,
-                                        nowSec = com.houseconsole.app.ui.clockMinute() / 1000.0,
-                                    )
-                                    val canTurnOff = status.toggleEntityId != null || status.simulatorEnabled
-                                    com.houseconsole.app.ui.VacationModeBanner(
-                                        status = status,
-                                        onTurnOff = if (canTurnOff) {
-                                            {
-                                                status.toggleEntityId?.let { id ->
-                                                    val domain = id.substringBefore('.')
-                                                    runHa("turn off ${status.title.lowercase()}") {
-                                                        app.ha.callService(domain, "turn_off", id)
-                                                    }
-                                                }
-                                                if (status.simulatorEnabled) {
-                                                    assistant.setVacation(appConfig.entities.vacation.copy(enabled = false))
-                                                }
-                                            }
-                                        } else null,
-                                        onOpenSchedule = { openVacationSchedule = true },
-                                        onOpenSecurity = { navigateTo(com.houseconsole.app.ui.Tab.Security) },
-                                    )
-                                }
-                            }
-                            if (posEnabled && detectedRoom != null && !forcedKidMode) {
-                                val det = detectedRoom!!
-                                val matchedSummary = summaries.firstOrNull {
-                                    (det.areaId != null && it.area.id == det.areaId) ||
-                                        it.area.name.equals(det.roomName, ignoreCase = true) ||
-                                        it.area.id.equals(det.roomName, ignoreCase = true)
-                                }
-                                if (matchedSummary != null) {
-                                    item(key = "overview_follow_me_room", span = com.houseconsole.app.ui.FullLine) {
-                                        val tc = com.houseconsole.app.ui.LocalWc.current
-                                        androidx.compose.foundation.layout.Row(
-                                            Modifier
-                                                .rise()
-                                                .fillMaxWidth()
-                                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
-                                                .background(tc.accent.copy(alpha = 0.11f))
-                                                .border(1.dp, tc.accent.copy(alpha = 0.30f), androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
-                                                .clickable {
-                                                    navigateTo(com.houseconsole.app.ui.Tab.Areas, newArea = matchedSummary.area.id)
-                                                }
-                                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
-                                        ) {
-                                            com.houseconsole.app.ui.MdiIcon("crosshairs-gps", tc.accent, Modifier.size(18.dp))
-                                            androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
-                                                androidx.compose.material3.Text(
-                                                    "Near ${matchedSummary.area.name}",
-                                                    style = com.houseconsole.app.ui.WcType.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-                                                    color = tc.ink,
-                                                    maxLines = 1,
-                                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                                )
-                                                androidx.compose.material3.Text(
-                                                    "${(det.confidence * 100).toInt()}% confidence · Follow-Me active",
-                                                    style = com.houseconsole.app.ui.WcType.bodySm,
-                                                    color = tc.inkMuted,
-                                                    maxLines = 1,
-                                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                            androidx.compose.material3.Text(
-                                                if (autoMorphRoom) "Pause Auto" else "Open Room",
-                                                style = com.houseconsole.app.ui.WcType.bodySm.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-                                                color = androidx.compose.ui.graphics.Color.White,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                modifier = Modifier
-                                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
-                                                    .background(tc.accent)
-                                                    .clickable {
-                                                        if (autoMorphRoom) {
-                                                            app.positioning.setAutoMorphRoom(false)
-                                                        } else {
-                                                            navigateTo(com.houseconsole.app.ui.Tab.Areas, newArea = matchedSummary.area.id)
-                                                        }
-                                                    }
-                                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            if (wallMoments.isNotEmpty()) item(key = "overview_wall_moments", span = com.houseconsole.app.ui.FullLine) { com.houseconsole.app.ui.WallMomentStrip(wallMoments) }
-                            if (sharedTimers.any { !it.dismissed && (it.isPaused || it.endEpochMs > 0L) }) {
-                                item(key = "overview_active_timers", span = com.houseconsole.app.ui.FullLine) {
-                                    com.houseconsole.app.ui.ActiveTimerStrip(
-                                        timers = sharedTimers,
-                                        onOpenTimers = { openTimers = true },
-                                        onDismissTimer = { tid ->
-                                            saveAndSyncEntityConfig(appConfig.entities.copy(sharedTimers = sharedTimers.filterNot { it.id == tid }))
-                                        },
-                                    )
-                                }
-                            }
-                            val activeMorning = morningBrief?.takeIf { morningDismissedDate != todayMorningKey }
-                            val activeRunway = runwayPlan?.takeIf { "${nextTimedEvent?.summary}_${nextTimedEvent?.start}" != runwayDismissedKey }
-                            val activeEmpathy = empathyPlan?.takeIf { !empathyDismissed }
-                            if (activeMorning != null || activeRunway != null || slipstreamCues.isNotEmpty() || activeEmpathy != null) {
-                                item(key = "overview_todays_highlights", span = com.houseconsole.app.ui.FullLine) {
-                                    com.houseconsole.app.ui.TodaysHighlightsCard(
-                                        todayKey = todayMorningKey,
-                                        isTablet = isTabletMode,
-                                        morningBrief = activeMorning,
-                                        runwayPlan = activeRunway,
-                                        slipstreamCues = slipstreamCues,
-                                        empathyPlan = activeEmpathy,
-                                        empathyApplied = empathyApplied,
-                                        onListenMorning = { intercomPlayer.speakText(it) },
-                                        onDismissMorning = { morningDismissedDate = todayMorningKey },
-                                        onPrepRunway = {
-                                            appConfig.entities.resolvedEvs().firstOrNull()?.climate?.takeIf { it.isNotBlank() }?.let { evClim ->
-                                                runHa("Pre-condition EV") { app.ha.callService("climate", "turn_on", evClim) }
-                                            }
-                                            runwayDismissedKey = "${nextTimedEvent?.summary}_${nextTimedEvent?.start}"
-                                        },
-                                        onDismissRunway = { runwayDismissedKey = "${nextTimedEvent?.summary}_${nextTimedEvent?.start}" },
-                                        onTriggerSlipstream = { cue ->
-                                            val aid = cue.targetAreaId ?: return@TodaysHighlightsCard
-                                            val roomLights = entities.values.filter { areaOf[it.id] == aid && it.domain == "light" && it.available }
-                                            if (roomLights.isNotEmpty()) {
-                                                val payload = com.houseconsole.app.core.LightDynamics.withTransition(
-                                                    buildJsonObject { put("brightness_pct", kotlinx.serialization.json.JsonPrimitive(cue.cueGlowPct)); put("color_temp_kelvin", kotlinx.serialization.json.JsonPrimitive(cue.cueKelvin)) },
-                                                    3,
-                                                )
-                                                runHa("Slipstream path") { app.ha.callService("light", "turn_on", roomLights.map { it.id }, payload) }
-                                            }
-                                        },
-                                        onDismissSlipstream = { cid -> dismissedSlipIds = dismissedSlipIds + cid },
-                                        onApplyEmpathy = {
-                                            val lit = entities.values.filter { it.domain == "light" && it.on && it.available && it.attrs["entity_id"] == null }
-                                            if (lit.isNotEmpty()) {
-                                                recordUndo("Rested mode lighting", lit)
-                                                val payload = com.houseconsole.app.core.LightDynamics.withTransition(
-                                                    buildJsonObject { put("brightness_pct", kotlinx.serialization.json.JsonPrimitive(activeEmpathy?.pathwayDimPct ?: 35)); put("color_temp_kelvin", kotlinx.serialization.json.JsonPrimitive(activeEmpathy?.pathwayKelvin ?: 2700)) },
-                                                    activeEmpathy?.fadeSec ?: 3,
-                                                )
-                                                runHa("Rested mode") { app.ha.callService("light", "turn_on", lit.map { it.id }, payload) }
-                                            }
-                                            empathyApplied = true
-                                        },
-                                        onUndoEmpathy = {
-                                            empathyApplied = false
-                                            pendingUndo?.let { u ->
-                                                val restore = com.houseconsole.app.core.SceneSnapshotter.buildRestoreCalls(u.states)
-                                                if (restore.isNotEmpty()) runHa("Undo rested mode") { app.ha.executeServiceCalls(restore) }
-                                                pendingUndo = null
-                                            }
-                                        },
-                                        onDismissEmpathy = { empathyDismissed = true },
-                                    )
-                                }
-                            }
-                            // #8 Renter Safety Plug Alert Banner (safety alert stays pinned above hero)
-                            if (safetyPlugAlerts.isNotEmpty()) {
-                                item(key = "overview_safety_plugs", span = com.houseconsole.app.ui.FullLine) {
-                                    com.houseconsole.app.ui.RenterSafetyAlertBanner(
-                                        alerts = safetyPlugAlerts,
-                                        onShutoff = { al ->
-                                            runHa("turn off ${al.displayName}") {
-                                                app.ha.executeServiceCalls(listOf(al.shutoffCall))
-                                            }
-                                        },
-                                    )
-                                }
-                            }
-                            item(key = "overview_hero_header", span = com.houseconsole.app.ui.FullLine) {
-                                com.houseconsole.app.ui.HomeHeroHeader(
-                                    entities = entities,
-                                    lightsOn = lightsOnCount,
-                                    lightsTotal = lightsTotalCount,
-                                    alert = com.houseconsole.app.ui.rainWarning(weatherFacts, entities),
-                                    onGo = { navigateTo(it) },
-                                    onRun = { calls -> runHa("home action") { calls.forEach { (d, sv, data) -> app.ha.service(d, sv, data) } } },
-                                    onOpenPreFlight = if (activeAccessPolicy == null && !forcedKidMode) ({ openPreFlightDialog = true }) else null,
-                                    onOpenHomeSwitcher = if (!forcedKidMode) ({ openHomeSwitcher = true }) else null,
-                                    onOpenGuestPack = if (!forcedKidMode) ({ openGuestWelcomePack = true }) else null,
-                                    onCustomizeOverview = if (!forcedKidMode) ({ overviewEditMode = !overviewEditMode }) else null,
-                                )
-                            }
-                            val nowZoned = java.time.ZonedDateTime.now(homeZone)
-                            val todayPlan = dayPlan
-                            val planApproval = appConfig.entities.dayPlanApproval
-                            val planToday = todayPlan?.takeIf { it.dateIso == nowZoned.toLocalDate().toString() }
-                            val planTodayApproval = planToday != null && planApproval.dateIso == planToday.dateIso
-                            val planSkipped = planTodayApproval && planApproval.skipped
-                            val planDisabled = if (planTodayApproval) planApproval.disabledStepIds.toSet() else emptySet()
-                            val nowMinuteOfDay = nowZoned.hour * 60 + nowZoned.minute
-                            val remainingPlanSteps = planToday?.steps?.count { s ->
-                                s.id !in planDisabled &&
-                                    "${planToday.dateIso}:${s.id}" !in executedSteps &&
-                                    nowMinuteOfDay <= s.timeMinute + 20
-                            } ?: 0
-                            val thermalAdvice = com.houseconsole.app.ui.solarThermalAdvice(weatherFacts, entities, unitPrefs)
-                            val showScenes = com.houseconsole.app.ui.discoverScenesAndScripts(entities).isNotEmpty() ||
-                                appConfig.entities.savedScenes.isNotEmpty() ||
-                                entities.values.any { it.domain == "light" && it.available }
-                            val showPresence = com.houseconsole.app.core.EntityResolver.people(entities).isNotEmpty()
-                            val baseKeys = overviewLayout.visibleKeys()
-                            val (contextKeys, contextBadgeLabel) = if (!overviewEditMode && overviewLayout.autoReorderWhenAway) {
-                                com.houseconsole.app.core.HouseIntelligence.smartContextOrder(
-                                    baseKeys = baseKeys,
-                                    entities = entities,
-                                    hourOfDay = nowZoned.hour,
-                                )
-                            } else {
-                                baseKeys to null
-                            }
-                            if (overviewEditMode && !forcedKidMode) {
-                                item(key = "overview_edit_bar", span = com.houseconsole.app.ui.FullLine) {
-                                    com.houseconsole.app.ui.OverviewEditBar(
-                                        contextLabel = contextBadgeLabel,
-                                        autoContextEnabled = overviewLayout.autoReorderWhenAway,
-                                        hiddenCount = overviewLayout.hidden.size,
-                                        onToggleAutoContext = {
-                                            val next = overviewLayout.copy(autoReorderWhenAway = !overviewLayout.autoReorderWhenAway)
-                                            overviewLayout = next
-                                            overviewLayoutStore.save(next)
-                                        },
-                                        onAddCard = { openAddOverviewCard = true },
-                                        onOpenListEditor = { openCustomizeOverview = true },
-                                        onApplyCalmPreset = {
-                                            val calm = com.houseconsole.app.ui.calmFamilyOverviewLayout()
-                                            overviewLayout = calm
-                                            overviewLayoutStore.save(calm)
-                                            overviewEditMode = false
-                                        },
-                                        onDone = { overviewEditMode = false },
-                                    )
-                                }
-                            }
-                            val defsByKey = com.houseconsole.app.ui.DEFAULT_OVERVIEW_CARDS.associateBy { it.key }
-                            fun overviewSlot(
-                                cardKey: String,
-                                itemKey: String = "overview_$cardKey",
-                                body: @Composable () -> Unit,
-                            ) {
-                                val span = if (overviewLayout.isWide(cardKey)) com.houseconsole.app.ui.FullLine else null
-                                item(key = itemKey, span = span) {
-                                    val orderedNow = overviewLayout.orderedKeys()
-                                    val visOrder = contextKeys.filter { it !in overviewLayout.hidden }
-                                    val visIdx = visOrder.indexOf(cardKey)
-                                    val ordIdx = orderedNow.indexOf(cardKey)
-                                    com.houseconsole.app.ui.EditableOverviewSlot(
-                                        title = defsByKey[cardKey]?.label ?: cardKey,
-                                        editMode = overviewEditMode,
-                                        wideScreen = wide,
-                                        isWideCard = overviewLayout.isWide(cardKey),
-                                        canMoveUp = visIdx > 0 && ordIdx > 0,
-                                        canMoveDown = visIdx >= 0 && visIdx < visOrder.lastIndex && ordIdx < orderedNow.lastIndex,
-                                        onMoveUp = {
-                                            if (visIdx > 0) {
-                                                val prevKey = visOrder[visIdx - 1]
-                                                val nextOrder = com.houseconsole.app.ui.reorderOverviewKeys(orderedNow, ordIdx, orderedNow.indexOf(prevKey))
-                                                val next = overviewLayout.copy(order = nextOrder)
-                                                overviewLayout = next
-                                                overviewLayoutStore.save(next)
-                                            }
-                                        },
-                                        onMoveDown = {
-                                            if (visIdx >= 0 && visIdx < visOrder.lastIndex) {
-                                                val nextKey = visOrder[visIdx + 1]
-                                                val nextOrder = com.houseconsole.app.ui.reorderOverviewKeys(orderedNow, ordIdx, orderedNow.indexOf(nextKey))
-                                                val next = overviewLayout.copy(order = nextOrder)
-                                                overviewLayout = next
-                                                overviewLayoutStore.save(next)
-                                            }
-                                        },
-                                        onToggleWide = {
-                                            val nextWide = if (overviewLayout.isWide(cardKey)) overviewLayout.wideCards - cardKey else overviewLayout.wideCards + cardKey
-                                            val next = overviewLayout.copy(wideCards = nextWide)
-                                            overviewLayout = next
-                                            overviewLayoutStore.save(next)
-                                        },
-                                        onHide = {
-                                            val next = overviewLayout.copy(hidden = overviewLayout.hidden + cardKey)
-                                            overviewLayout = next
-                                            overviewLayoutStore.save(next)
-                                        },
-                                        content = body,
-                                    )
-                                }
-                            }
-                            val predEntityOverlap = predictedActions.flatMap { it.affectedEntityIds }.toSet()
-                            contextKeys.forEach { cardKey ->
-                                when (cardKey) {
-                                    "predictive_actions" -> if (!vacationActiveNow && predictedActions.isNotEmpty() && !forcedKidMode) {
-                                        overviewSlot("predictive_actions") {
-                                            com.houseconsole.app.ui.PredictiveActionBar(
-                                                actions = predictedActions,
-                                                onRun = { act ->
-                                                    predictiveLearning = predictiveStore.recordTap(act.id)
-                                                    val affected = act.affectedEntityIds.mapNotNull { entities[it] }
-                                                    if (affected.isNotEmpty()) recordUndo(act.undoLabel, affected)
-                                                    runHa(act.title) { app.ha.executeServiceCalls(act.calls) }
-                                                },
-                                                onDismiss = { act ->
-                                                    predictiveLearning = predictiveStore.recordDismiss(act.id)
-                                                },
-                                            )
-                                        }
-                                    }
-                                    "life_modes" -> if (!forcedKidMode && activeAccessPolicy == null) {
-                                        overviewSlot("life_modes") {
-                                            com.houseconsole.app.ui.LifeEventModesCard(
-                                                activeModes = activeLifeModes,
-                                                stormStatus = stormSurvivalStatus,
-                                                nowMs = livingNowMs,
-                                                onQuickActivate = { kind ->
-                                                    if (kind == com.houseconsole.app.core.LifeEventModesEngine.KIND_STORM_OUTAGE) {
-                                                        showStormSurvivalDialog = true
-                                                    } else {
-                                                        activateLifeModeKind = kind
-                                                    }
-                                                },
-                                                onEndMode = { mode -> endLifeEventMode(mode) },
-                                                onOpenStormSheet = { showStormSurvivalDialog = true },
-                                            )
-                                        }
-                                    }
-                                    "fridge_board" -> if (!forcedKidMode) {
-                                        overviewSlot("fridge_board") {
-                                            val allTodoLists = remember(entities) {
-                                                entities.values.filter { it.domain == "todo" && it.available }.sortedBy { it.name.lowercase() }
-                                            }
-                                            com.houseconsole.app.ui.KitchenFridgeBoardCard(
-                                                board = appConfig.entities.fridgeBoard,
-                                                shoppingTodo = fridgeTodoEntity,
-                                                shoppingItems = fridgeTodoItems,
-                                                authorName = familySenderName,
-                                                todoCandidates = allTodoLists,
-                                                onSelectTodoList = { nextTodoId ->
-                                                    saveAndSyncEntityConfig(
-                                                        appConfig.entities.copy(
-                                                            fridgeBoard = appConfig.entities.fridgeBoard.copy(todoEntityId = nextTodoId),
-                                                        ),
-                                                    )
-                                                },
-                                                onAddSketch = { sketch ->
-                                                    val cur = appConfig.entities.fridgeBoard
-                                                    saveAndSyncEntityConfig(
-                                                        appConfig.entities.copy(
-                                                            fridgeBoard = cur.copy(sketches = (listOf(sketch) + cur.sketches).take(8)),
-                                                        ),
-                                                    )
-                                                },
-                                                onDeleteSketch = { sid ->
-                                                    val cur = appConfig.entities.fridgeBoard
-                                                    saveAndSyncEntityConfig(
-                                                        appConfig.entities.copy(
-                                                            fridgeBoard = cur.copy(sketches = cur.sketches.filterNot { it.id == sid }),
-                                                        ),
-                                                    )
-                                                },
-                                                onAddShoppingItem = { text ->
-                                                    val tid = fridgeTodoEntity?.id
-                                                    if (tid != null) {
-                                                        fridgeTodoItems = fridgeTodoItems + text
-                                                        runHa("add shopping item") {
-                                                            app.ha.callService("todo", "add_item", tid, buildJsonObject { put("item", text) })
-                                                            kotlinx.coroutines.delay(500L)
-                                                            refreshFridgeTodos()
-                                                        }
-                                                    }
-                                                },
-                                                onCompleteShoppingItem = { itemText ->
-                                                    val tid = fridgeTodoEntity?.id
-                                                    if (tid != null) {
-                                                        fridgeTodoItems = fridgeTodoItems.filterNot { it == itemText }
-                                                        runHa("complete shopping item") {
-                                                            app.ha.callService("todo", "update_item", tid, buildJsonObject {
-                                                                put("item", itemText)
-                                                                put("status", "completed")
-                                                            })
-                                                            kotlinx.coroutines.delay(500L)
-                                                            refreshFridgeTodos()
-                                                        }
-                                                    }
-                                                },
-                                                onSaveMeal = { entry ->
-                                                    val cur = appConfig.entities.fridgeBoard
-                                                    val nextMeals = cur.meals.filterNot { it.dayOfWeek == entry.dayOfWeek } +
-                                                        if (entry.title.isNotBlank()) listOf(entry) else emptyList()
-                                                    saveAndSyncEntityConfig(
-                                                        appConfig.entities.copy(
-                                                            fridgeBoard = cur.copy(meals = nextMeals.sortedBy { it.dayOfWeek }),
-                                                        ),
-                                                    )
-                                                },
-                                            )
-                                        }
-                                    }
-                                    "care_home" -> if (careHomeGlances.isNotEmpty() && !forcedKidMode) {
-                                        overviewSlot("care_home") {
-                                            com.houseconsole.app.ui.CareHomeGlanceStrip(
-                                                glances = careHomeGlances,
-                                                onRefresh = { scope.launch { refreshCareHomeGlances() } },
-                                                onSwitchHome = { pid ->
-                                                    appConfig.savedHomes.firstOrNull { it.id == pid }?.let { switchHomeProfile(it) }
-                                                },
-                                            )
-                                        }
-                                    }
-                                    "pet_guardian" -> if (petStatus != null && (petStatus.armed || petStatus.alertState != com.houseconsole.app.core.HouseholdLivingEngine.PetAlertState.SAFE)) {
-                                        overviewSlot("pet_guardian") {
-                                            com.houseconsole.app.ui.PetGuardianCard(
-                                                status = petStatus,
-                                                onRecover = {
-                                                    if (petStatus.recoveryCalls.isNotEmpty()) {
-                                                        runHa(petStatus.recoveryLabel ?: "Pet comfort") { app.ha.executeServiceCalls(petStatus.recoveryCalls) }
-                                                    }
-                                                },
-                                                onToggleManualArm = {
-                                                    val cur = appConfig.entities.petGuardian
-                                                    saveAndSyncEntityConfig(appConfig.entities.copy(petGuardian = cur.copy(manualArmed = !cur.manualArmed)))
-                                                },
-                                                onPeekCamera = if (petStatus.cameraEntityId != null) ({ cid ->
-                                                    openCamera = cid to (entities[cid]?.name ?: "Pet Camera")
-                                                }) else null,
-                                            )
-                                        }
-                                    }
-                                    "kid_routines" -> kidRoutines.forEach { kr ->
-                                        overviewSlot("kid_routines", itemKey = "overview_kid_${kr.routine.id}") {
-                                            com.houseconsole.app.ui.KidRoutineCard(
-                                                status = kr,
-                                                onToggleStep = { stepId ->
-                                                    val todayIso = java.time.LocalDate.now(homeZone).toString()
-                                                    val nextList = appConfig.entities.kidRoutines.map { r ->
-                                                        if (r.id == kr.routine.id) com.houseconsole.app.core.HouseholdLivingEngine.toggleKidStep(r, stepId, todayIso) else r
-                                                    }
-                                                    saveAndSyncEntityConfig(appConfig.entities.copy(kidRoutines = nextList))
-                                                },
-                                                onTriggerReward = kr.routine.rewardEntityId.takeIf { it.isNotBlank() }?.let { rid ->
-                                                    {
-                                                        val dom = rid.substringBefore('.')
-                                                        val svc = if (dom == "scene" || dom == "script") "turn_on" else "turn_on"
-                                                        runHa("kid reward") { app.ha.callService(dom, svc, rid) }
-                                                    }
-                                                },
-                                            )
-                                        }
-                                    }
-                                    "pass_baton" -> if (batonStatuses.isNotEmpty()) {
-                                        overviewSlot("pass_baton") {
-                                            com.houseconsole.app.ui.PassTheBatonCard(
-                                                statuses = batonStatuses,
-                                                nudgesSnoozedUntilMs = appConfig.entities.batons.nudgesSnoozedUntilMs,
-                                                nowMs = livingNowMs,
-                                                onToggleBaton = { bs -> toggleBatonStatus(bs) },
-                                                onSnoozeNudges = {
-                                                    val until = System.currentTimeMillis() + 3_600_000L
-                                                    saveAndSyncEntityConfig(appConfig.entities.copy(batons = appConfig.entities.batons.copy(nudgesSnoozedUntilMs = until)))
-                                                },
-                                                onManage = if (!forcedKidMode) ({ openBatonsDialog = true }) else null,
-                                            )
-                                        }
-                                    }
-                                    "shared_appliances" -> if (sharedAppliances.isNotEmpty()) {
-                                        overviewSlot("shared_appliances") {
-                                            com.houseconsole.app.ui.SharedApplianceQueueCard(
-                                                slots = sharedAppliances,
-                                                selfName = familySenderName,
-                                                onClaim = { eid, name, asNext ->
-                                                    val curClaims = appConfig.entities.sharedLiving.applianceClaims
-                                                    val existing = curClaims.firstOrNull { it.entityId == eid }
-                                                    val nextClaim = if (asNext) {
-                                                        (existing ?: com.houseconsole.app.core.ApplianceClaim(entityId = eid, applianceName = name)).copy(
-                                                            nextInQueue = familySenderName,
-                                                        )
-                                                    } else {
-                                                        com.houseconsole.app.core.ApplianceClaim(
-                                                            entityId = eid,
-                                                            applianceName = name,
-                                                            claimedBy = familySenderName,
-                                                            claimedAtMs = System.currentTimeMillis(),
-                                                            nextInQueue = existing?.nextInQueue?.takeIf { it != familySenderName }.orEmpty(),
-                                                        )
-                                                    }
-                                                    val updated = curClaims.filterNot { it.entityId == eid } + nextClaim
-                                                    saveAndSyncEntityConfig(appConfig.entities.copy(sharedLiving = appConfig.entities.sharedLiving.copy(applianceClaims = updated)))
-                                                    com.houseconsole.app.core.SafetyAndTruthHelpers.relayApplianceClaimToHaBrain(scope, app.ha, useHaBrain, asNext, eid, name, familySenderName)
-                                                },
-                                                onNudge = { slot ->
-                                                    val who = slot.claimedBy.ifBlank { "everyone" }
-                                                    val msg = "Friendly nudge for $who: ${slot.name} (${slot.stateLabel}) is ready to unload!"
-                                                    scope.launch {
-                                                        runCatching {
-                                                            app.ha.sendFamilyMessage(
-                                                                senderPersonId = familySenderId,
-                                                                senderName = familySenderName,
-                                                                senderDeviceId = deviceId,
-                                                                recipientPersonId = com.houseconsole.app.family.FamilyMessaging.FAMILY_GROUP_ID,
-                                                                recipientName = "Family Chat",
-                                                                text = msg,
-                                                            )
-                                                        }
-                                                    }
-                                                },
-                                            )
-                                        }
-                                    }
-                                    "day_plan" -> if (!vacationActiveNow && planToday != null && !planSkipped && remainingPlanSteps > 0) {
-                                        overviewSlot("day_plan") {
-                                            com.houseconsole.app.ui.TodaysPlanCard(
-                                                plan = planToday,
-                                                approval = planApproval,
-                                                executed = executedSteps,
-                                                autonomy = appConfig.entities.autonomy,
-                                                kidMode = kidMode || forcedKidMode,
-                                                nowMinute = nowZoned.hour * 60 + nowZoned.minute,
-                                                brainRunning = brainStatus.active || brainStatus.otherName != null,
-                                                currency = appConfig.entities.tariff.currencySymbol,
-                                                onApprove = { ok -> assistant.approvePlan(ok) },
-                                                onToggle = { sid -> assistant.toggleStep(sid) },
-                                            )
-                                        }
-                                    }
-                                    "one_button" -> if (!vacationActiveNow) oneButton?.takeUnless { ob ->
-                                        predEntityOverlap.isNotEmpty() && ob.calls.all { it.entityId in predEntityOverlap }
-                                    }?.let { ob ->
-                                        overviewSlot("one_button") {
-                                            com.houseconsole.app.ui.OneButtonCard(
-                                                s = ob,
-                                                onRun = {
-                                                    val before = ob.calls.mapNotNull { entities[it.entityId] }
-                                                    recordUndo(ob.label, before)
-                                                    runHa(ob.label) { app.ha.executeServiceCalls(ob.calls) }
-                                                },
-                                                onDismiss = { assistant.dismissOneButton(ob) },
-                                            )
-                                        }
-                                    }
-                                    "now_feed" -> if (!vacationActiveNow && nowFeed.isNotEmpty()) {
-                                        overviewSlot("now_feed") {
-                                            com.houseconsole.app.ui.NowFeedCard(
-                                                items = nowFeed,
-                                                kidMode = kidMode || forcedKidMode,
-                                                onAction = { item, action -> runFeedAction(item, action) },
-                                                onDismiss = { item -> assistant.dismiss(item) },
-                                                onNotUseful = { item -> assistant.notUseful(item) },
-                                                onGrant = { key -> assistant.setAutonomy(key, com.houseconsole.app.assistant.Autonomy.AUTO) },
-                                                onDecline = { key -> assistant.declineOffer(key) },
-                                            )
-                                        }
-                                    }
-                                    "promises" -> if (appConfig.entities.promises.isNotEmpty() || appConfig.entities.roomHolds.any { it.untilMs > System.currentTimeMillis() }) {
-                                        overviewSlot("promises") {
-                                            com.houseconsole.app.ui.ActivePromisesStrip(
-                                                promises = appConfig.entities.promises,
-                                                roomHolds = appConfig.entities.roomHolds,
-                                                nowMs = com.houseconsole.app.ui.clockMinute(),
-                                                onCancelPromise = { pid -> saveAndSyncEntityConfig(appConfig.entities.copy(promises = appConfig.entities.promises.filterNot { it.id == pid })) },
-                                                onResumeRoomHold = { hold ->
-                                                    saveAndSyncEntityConfig(appConfig.entities.copy(roomHolds = appConfig.entities.roomHolds.filterNot { it.areaId == hold.areaId }))
-                                                    runHa("resume ${hold.areaName}") { app.ha.callService("automation", "turn_on", hold.automationIds) }
-                                                },
-                                                onCreateNew = { promisePreselect = null; openPromiseDialog = true },
-                                            )
-                                        }
-                                    }
-                                    "notifications" -> if (haNotifications.isNotEmpty()) {
-                                        overviewSlot("notifications") {
-                                            com.houseconsole.app.ui.PersistentNotificationsCard(haNotifications) { nid ->
-                                                haNotifications = haNotifications.filterNot { it.id == nid }
-                                                runHa("dismiss notification") { app.ha.dismissNotification(nid) }
-                                            }
-                                        }
-                                    }
-                                    "favorites" -> overviewSlot("favorites") {
-                                        com.houseconsole.app.ui.PinnedFavoritesStrip(
-                                            pinnedIds = appConfig.entities.pinnedFavorites,
-                                            entities = entities,
-                                            onToggle = toggle,
-                                            onRunSceneOrScript = { e -> triggerSceneOrScriptWithUndo(e) },
-                                            onToggleLock = { l ->
-                                                val lockNow = l.state != "locked"
-                                                runHa(if (lockNow) "lock" else "unlock") { app.ha.callService("lock", if (lockNow) "lock" else "unlock", l.id) }
-                                            },
-                                            onOpenClimate = { openClimate = it },
-                                            onOpenCover = { openCover = it },
-                                            onOpenCamera = { name, id -> openCamera = id to name },
-                                            onSavePinned = { nextPinned -> saveAndSyncEntityConfig(appConfig.entities.copy(pinnedFavorites = nextPinned)) },
-                                        )
-                                    }
-                                    "house_3d" -> Unit
-                                    "now_playing" -> if (showNowPlaying) overviewSlot("now_playing") {
-                                        val playingId = entities.values.filter { it.domain == "media_player" && it.state == "playing" }.maxByOrNull { it.lastChanged }?.id
-                                        com.houseconsole.app.ui.NowPlaying(
-                                            entities,
-                                            { p -> app.ha.proxyImage(p) },
-                                            onTogglePlay = { if (playingId != null) media.call(playingId, "media_play_pause") },
-                                        ) { if (playingId != null) openMedia = playingId else navigateTo(com.houseconsole.app.ui.Tab.Media) }
-                                    }
-                                    "presence" -> if (showPresence) overviewSlot("presence") {
-                                        com.houseconsole.app.ui.FamilyPresenceCard(
-                                            entities = entities,
-                                            onOpenFamily = { navigateTo(com.houseconsole.app.ui.Tab.Family) },
-                                            onOpenHistory = { openHistory = it },
-                                        )
-                                    }
-                                    "scenes" -> if (showScenes) overviewSlot("scenes") {
-                                        com.houseconsole.app.ui.ScenesCard(
-                                            entities = entities,
-                                            savedScenes = appConfig.entities.savedScenes,
-                                            onRunSavedScene = { mood -> applySavedMood(mood) },
-                                            onManageSavedScene = { mood -> manageMood = mood },
-                                            onCaptureMood = {
-                                                val cands = entities.values.filter { it.domain in com.houseconsole.app.core.SceneSnapshotter.MOOD_DOMAINS && it.available }
-                                                captureMoodReq = CaptureMoodReq(homeName, null, cands)
-                                            },
-                                            onTrigger = { e -> triggerSceneOrScriptWithUndo(e) },
-                                        )
-                                    }
-                                    "thermal_advice" -> if (!vacationActiveNow && thermalAdvice != null && thermalAdvice.actionable && thermalAdvice.run.isNotEmpty()) {
-                                        overviewSlot("thermal_advice") {
-                                            com.houseconsole.app.ui.ThermalAdviceCard(thermalAdvice) { calls ->
-                                                runHa("thermal advice") { calls.forEach { (d, sv, data) -> app.ha.service(d, sv, data) } }
-                                            }
-                                        }
-                                    }
-                                    "suggested" -> if (!vacationActiveNow && consoleSettings.value.rightNow) overviewSlot("suggested") {
-                                        com.houseconsole.app.ui.SuggestedCard(entities, weatherFacts, consoleSettings.value.resetAt, consoleSettings.value.hidden, { p -> app.ha.local(p) },
-                                            { calls -> runHa("suggested action") { calls.forEach { (d, sv, data) -> app.ha.service(d, sv, data) } } }, areaOf = areaOf) { id -> saveSettings(consoleSettings.value.copy(hidden = consoleSettings.value.hidden + id)) }
-                                    }
-                                    "right_now" -> overviewSlot("right_now") {
-                                        com.houseconsole.app.ui.RightNow(
-                                            entities = entities,
-                                            lightsOn = lightsOnCount,
-                                            lightsTotal = lightsTotalCount,
-                                            onLights = { navigateTo(com.houseconsole.app.ui.Tab.Lights) },
-                                            onClimate = { navigateTo(com.houseconsole.app.ui.Tab.Climate) },
-                                            onMedia = { navigateTo(com.houseconsole.app.ui.Tab.Media) },
-                                            onSecurity = { if (app.ha.isTabAllowedNow(com.houseconsole.app.ui.Tab.Security)) navigateTo(com.houseconsole.app.ui.Tab.Security) },
-                                        )
-                                    }
-                                    "bedtime" -> if (!vacationActiveNow && showBedtime) overviewSlot("bedtime") {
-                                        val allLightIds = summaries.flatMap { it.lightIds }
-                                        com.houseconsole.app.ui.BedtimeCard(
-                                            entities = entities,
-                                            lightIds = allLightIds,
-                                            onSweep = {
-                                                val (affected, calls) = com.houseconsole.app.core.HouseIntelligence.buildHouseSweepCalls(entities, appConfig, allLightIds)
-                                                if (calls.isNotEmpty()) {
-                                                    recordUndo("Goodnight (${calls.size} actions)", affected)
-                                                    scope.launch { activeSweepReceipt = com.houseconsole.app.core.SafetyAndTruthHelpers.executeSweepWithReceipt(app.ha, "Goodnight", entities, calls, zoneId = homeZone) }
-                                                }
-                                            },
-                                            onTuckIn = if (activeAccessPolicy == null && !forcedKidMode) ({
-                                                val tuck = com.houseconsole.app.core.CircadianTuckInEngine.buildTuckInPlan(appConfig, entities, areas, areaOf)
-                                                if (tuck.calls.isNotEmpty()) {
-                                                    recordUndo("House Tuck-In (${tuck.calls.size} actions)", tuck.calls.mapNotNull { entities[it.entityId] })
-                                                    runHa("House Tuck-In") { app.ha.executeServiceCalls(tuck.calls) }
-                                                }
-                                            }) else null,
-                                        ) { navigateTo(it) }
-                                    }
-                                    "agenda" -> if (showCalendars) overviewSlot("agenda") {
-                                        com.houseconsole.app.ui.AgendaCard(rest, online, entities) { navigateTo(com.houseconsole.app.ui.Tab.Calendar) }
-                                    }
-                                    "power" -> if (showPower) overviewSlot("power") {
-                                        com.houseconsole.app.ui.PowerCard(entities, online) { ids, a, b, period -> app.ha.statistics(ids, a, b, period) }
-                                    }
-                                    "vehicle" -> activeVehicles.forEachIndexed { idx, ev ->
-                                        overviewSlot("vehicle", itemKey = "overview_vehicle_$idx") {
-                                            com.houseconsole.app.ui.VehicleCard(entities, ev) {
-                                                navigateTo(com.houseconsole.app.ui.Tab.Cars)
-                                            }
-                                        }
-                                    }
-                                    "parking" -> if (showParking) overviewSlot("parking") {
-                                        val pid = parkingId ?: return@overviewSlot
-                                        com.houseconsole.app.ui.ParkingCard(entities) { runHa("parking watch") { app.ha.callService("input_boolean", "toggle", pid) } }
-                                    }
-                                    "air" -> if (showAir) overviewSlot("air") {
-                                        Box(Modifier.clickable {
-                                            val aqiEnt = appConfig.entities.aqiEntity.takeIf { it.isNotBlank() }?.let { entities[it] }
-                                                ?: entities.values.firstOrNull { it.str("device_class") == "aqi" && it.state.toDoubleOrNull() != null }
-                                            if (aqiEnt != null) openHistory = aqiEnt
-                                        }) { com.houseconsole.app.ui.AirCard(entities) }
-                                    }
-                                    "security" -> if (showSecurity) overviewSlot("security") {
-                                        com.houseconsole.app.ui.SecurityCard(
-                                            entities,
-                                            onLockToggle = { lock -> primaryLock?.let { l -> runHa(if (lock) "lock" else "unlock") { app.ha.callService("lock", if (lock) "lock" else "unlock", l.id) } } },
-                                            onAlarmClick = { openAlarm = true },
-                                            onCameraWall = { openCameraWall = true },
-                                            liveCameraIds = consoleSettings.value.liveOverviewCameraIds,
-                                            ha = app.ha,
-                                            still = { e -> app.ha.cameraStill(e) },
-                                            onExplainEntity = { explainEntityId = it },
-                                        ) { id, name -> openCamera = id to name }
-                                    }
-                                    "snapshots" -> if (scrapbookEntries.isNotEmpty()) overviewSlot("snapshots") {
-                                        com.houseconsole.app.ui.SnapshotScrapbookCard(
-                                            entries = scrapbookEntries,
-                                            fileOf = { scrapbook.fileOf(it) },
-                                            onOpenCameras = { openCameraWall = true },
-                                        )
-                                    }
-                                    "notes" -> overviewSlot("notes") {
-                                        com.houseconsole.app.ui.FamilyNotesCard(
-                                            notes = appConfig.entities.familyNotes,
-                                            people = com.houseconsole.app.core.EntityResolver.people(entities),
-                                            authorName = senderName,
-                                            onAddNote = { n -> saveAndSyncEntityConfig(appConfig.entities.copy(familyNotes = listOf(n) + appConfig.entities.familyNotes)) },
-                                            onDeleteNote = { nid -> saveAndSyncEntityConfig(appConfig.entities.copy(familyNotes = appConfig.entities.familyNotes.filterNot { it.id == nid })) },
-                                        )
-                                    }
-                                    "broadcast" -> overviewSlot("broadcast") {
-                                        val occTargets = com.houseconsole.app.core.HouseholdMagic.resolveOccupiedTargets(
-                                            entities, appConfig, areas, areaOf, detectedRoom?.areaId,
-                                            platformOf = platformOf, deviceOf = deviceOf,
-                                        )
-                                        com.houseconsole.app.ui.IntercomCard(
-                                            entities = entities,
-                                            occupiedRoomNames = occTargets.areaNames,
-                                            platformOf = platformOf,
-                                            deviceOf = deviceOf,
-                                            areaOf = areaOf,
-                                            selfPersonId = familySenderId,
-                                            allowFamilyTargets = !guestState.active,
-                                            history = broadcastHistory,
-                                            onPlayHistoryClip = { entry ->
-                                                val mid = entry.mediaContentId
-                                                if (!mid.isNullOrBlank()) {
-                                                    scope.launch {
-                                                        val url = app.ha.resolveTrustedIntercomMediaUrl(mid)
-                                                        if (!url.isNullOrBlank()) intercomPlayer.playAudioUrl(url, key = entry.id, withChime = false)
-                                                    }
-                                                }
-                                            },
-                                            onRebroadcastHistory = { target, entry -> rebroadcastHistoryEntry(target, entry) },
-                                            onSendText = { target, msg -> sendIntercomText(target, msg) },
-                                            onSendVoice = { target, clip -> sendIntercomVoice(target, clip) },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    com.houseconsole.app.ui.Tab.Overview -> OverviewSpaceHost(
+                        env = env.copy(wide = wide),
+                        consoleSettings = consoleSettings.value,
+                        onSaveConsoleSettings = ::saveSettings,
+                        upcomingEvents = upcomingEvents,
+                        weatherFacts = weatherFacts,
+                        topWeatherTemp = topWeatherTemp,
+                        dayPlan = dayPlan,
+                        executedSteps = executedSteps,
+                        nowFeed = nowFeed,
+                        oneButton = oneButton,
+                        detectedRoom = detectedRoom,
+                        posEnabled = posEnabled,
+                        autoMorphRoom = autoMorphRoom,
+                        predictiveStore = predictiveStore,
+                        predictiveLearning = predictiveLearning,
+                        onPredictiveLearningChange = { predictiveLearning = it },
+                        careHomeGlances = careHomeGlances,
+                        onRefreshCareHomes = { scope.launch { refreshCareHomeGlances() } },
+                        onSwitchHomeProfile = { switchHomeProfile(it) },
+                        fridgeTodoEntity = fridgeTodoEntity,
+                        fridgeTodoItems = fridgeTodoItems,
+                        onFridgeTodoItemsChange = { fridgeTodoItems = it },
+                        onRefreshFridgeTodos = ::refreshFridgeTodos,
+                        haNotifications = haNotifications,
+                        onDismissHaNotification = { nid -> haNotifications = haNotifications.filterNot { it.id == nid } },
+                        scrapbook = scrapbook,
+                        scrapbookEntries = scrapbookEntries,
+                        broadcastHistory = broadcastHistory,
+                        intercomPlayer = intercomPlayer,
+                        onRebroadcastHistory = ::rebroadcastHistoryEntry,
+                        onSendIntercomText = ::sendIntercomText,
+                        onSendIntercomVoice = ::sendIntercomVoice,
+                        media = media,
+                        pendingUndo = pendingUndo,
+                        onClearPendingUndo = { pendingUndo = null },
+                        overviewLayout = overviewLayout,
+                        overviewLayoutStore = overviewLayoutStore,
+                        onOverviewLayoutChange = { overviewLayout = it },
+                        overviewEditMode = overviewEditMode,
+                        onOverviewEditModeChange = { overviewEditMode = it },
+                        onSweepReceipt = { activeSweepReceipt = it },
+                        onRunFeedAction = ::runFeedAction,
+                        onToggleBatonStatus = ::toggleBatonStatus,
+                        onQuickActivateLifeMode = { activateLifeModeKind = it },
+                        onEndLifeEventMode = ::endLifeEventMode,
+                        onOpenStormSheet = { showStormSurvivalDialog = true },
+                        onOpenPreFlight = { openPreFlightDialog = true },
+                        onOpenHomeSwitcher = { openHomeSwitcher = true },
+                        onOpenGuestPack = { openGuestWelcomePack = true },
+                        onOpenCustomizeOverview = { openCustomizeOverview = true },
+                        onOpenAddOverviewCard = { openAddOverviewCard = true },
+                        onOpenVacationSchedule = { openVacationSchedule = true },
+                        onOpenTimers = { openTimers = true },
+                        onOpenBatonsDialog = { openBatonsDialog = true },
+                        onOpenAlarm = { openAlarm = true },
+                        onOpenCameraWall = { openCameraWall = true },
+                        onOpenPromiseDialog = { promisePreselect = null; openPromiseDialog = true },
+                        onCaptureMoodReq = { captureMoodReq = it },
+                        onManageMood = { manageMood = it },
+                    )
                 }
                 } } } }
                 var showReconnectBanner by remember { mutableStateOf(false) }
@@ -3627,296 +2479,44 @@ class MainActivity : ComponentActivity() {
         } // closes multi-touch gesture Box
         } // closes LocalMultiTouchExclusionRegistry provider
         }
-        if (openCameraWall) {
-            val cams = com.houseconsole.app.core.EntityResolver.cameras(entities)
-            if (cams.isNotEmpty()) {
-                com.houseconsole.app.ui.CameraWallDialog(
-                    cameras = cams,
-                    ha = app.ha,
-                    still = { e -> app.ha.cameraStill(e) },
-                    onClose = { openCameraWall = false },
-                )
-            } else {
-                openCameraWall = false
-            }
-        }
-        openCamera?.let { (id, name) ->
-            val primaryLock = com.houseconsole.app.core.EntityResolver.primaryLock(appConfig, entities)
-            val isFrontDoor = doorbellCam?.id == id
-            val doorLocked = if (isFrontDoor && primaryLock != null) primaryLock.state == "locked" else null
-            val porchLight = if (isFrontDoor) com.houseconsole.app.core.EntityResolver.doorbellLight(appConfig, entities) else null
-            val doorbellSpeaker = if (isFrontDoor) com.houseconsole.app.core.EntityResolver.doorbellSpeaker(appConfig, entities) else null
-            val doorbellReplyScript = if (isFrontDoor) com.houseconsole.app.core.EntityResolver.doorbellReplyScript(appConfig, entities) else null
-            val broadcastScript = if (isFrontDoor) com.houseconsole.app.core.EntityResolver.broadcastScript(appConfig, entities) else null
-            val quickReplies = if (isFrontDoor) com.houseconsole.app.core.EntityResolver.doorbellQuickReplies(appConfig) else emptyList()
-            val replyTargetLabel = when {
-                !isFrontDoor -> null
-                doorbellReplyScript != null -> entities[doorbellReplyScript]?.name ?: "Doorbell Script"
-                doorbellSpeaker != null -> doorbellSpeaker.name
-                broadcastScript != null -> "House Speakers"
-                else -> "Wall Tablet"
-            }
-            val allowDoorbellControls = !guestState.active && activeAccessPolicy == null && !forcedKidMode
-            val nowZoned = java.time.ZonedDateTime.now(homeZone)
-            val quietHour = nowZoned.hour >= 22 || nowZoned.hour < 7
-            val napActive = com.houseconsole.app.core.LifeEventModesEngine.activeModes(appConfig, System.currentTimeMillis())
-                .any { it.kind == com.houseconsole.app.core.LifeEventModesEngine.KIND_NAP }
-            val ringSoundOk = appConfig.entities.doorbellRingSound && !(appConfig.entities.whisperNightMode && (quietHour || napActive))
-            com.houseconsole.app.ui.CameraSheet(
-                name = name,
-                entityId = id,
-                still = { e -> app.ha.cameraStill(e) },
-                streamUrl = { e -> app.ha.cameraStreamUrl(e) },
-                ha = app.ha,
-                isDoorbell = isFrontDoor,
-                doorbellAlert = doorbellPopup && isFrontDoor,
-                doorbellTwoWayEnabled = appConfig.entities.doorbellTwoWayTalk && allowDoorbellControls,
-                doorbellAutoUnmuteOnAnswer = appConfig.entities.doorbellAutoUnmuteOnAnswer,
-                doorbellRingSound = ringSoundOk,
-                doorbellAutoDismissSec = appConfig.entities.doorbellAutoDismissSec,
-                doorLocked = doorLocked,
-                onDoorLockToggle = if (isFrontDoor && primaryLock != null && allowDoorbellControls) { lock ->
-                    scope.launch { runCatching { app.ha.callService("lock", if (lock) "lock" else "unlock", primaryLock.id) } }
-                } else null,
-                porchLight = porchLight,
-                onPorchLightToggle = if (porchLight != null && allowDoorbellControls) ({
-                    runHa("porch light") { app.ha.callService("light", "toggle", porchLight.id) }
-                }) else null,
-                quickReplies = if (allowDoorbellControls) quickReplies else emptyList(),
-                replyTargetLabel = if (allowDoorbellControls) replyTargetLabel else null,
-                onSendQuickReply = if (isFrontDoor && allowDoorbellControls) ({ msg ->
-                    val ttsId = com.houseconsole.app.core.EntityResolver.primaryTtsEntity(entities)?.id
-                    when {
-                        doorbellReplyScript != null -> app.ha.service(
-                            "script",
-                            doorbellReplyScript.removePrefix("script."),
-                            kotlinx.serialization.json.JsonObject(mapOf("message" to kotlinx.serialization.json.JsonPrimitive(msg))),
-                        )
-                        doorbellSpeaker != null -> app.ha.speakTts(listOf(doorbellSpeaker.id), msg, ttsId)
-                        broadcastScript != null -> app.ha.service(
-                            "script",
-                            broadcastScript.removePrefix("script."),
-                            kotlinx.serialization.json.JsonObject(mapOf("message" to kotlinx.serialization.json.JsonPrimitive(msg))),
-                        )
-                        else -> fireIntercomEvent("devices", msg)
-                    }
-                }) else null,
-                onSendVoiceReply = if (isFrontDoor && allowDoorbellControls) ({ bytes ->
-                    val mediaId = app.ha.uploadLocalMedia("doorbell_reply_${System.currentTimeMillis()}.m4a", bytes, "audio/mp4")
-                    if (doorbellSpeaker != null) {
-                        app.ha.playMediaAnnounce(listOf(doorbellSpeaker.id), mediaId, "audio/mp4")
-                    } else {
-                        val allSpeakers = com.houseconsole.app.core.EntityResolver.intercomSpeakers(appConfig, entities).map { it.id }
-                        runCatching { fireIntercomEvent("all", "Doorbell voice reply", mediaId) }
-                        if (allSpeakers.isNotEmpty()) app.ha.playMediaAnnounce(allSpeakers, mediaId, "audio/mp4")
-                    }
-                }) else null,
-                onEditDoorbellSettings = if (isFrontDoor && allowDoorbellControls) ({ openDoorbellSettings = true }) else null,
-                onDescribeWithAi = if (gemmaVisionReady) ({
-                    runCatching {
-                        val bytes = app.ha.cameraStill(id)
-                        app.gemma.describeCameraSnapshot(name, bytes, isDoorbell = isFrontDoor).getOrThrow()
-                    }
-                }) else null,
-                onAskWithAi = if (gemmaVisionReady) ({ q ->
-                    runCatching {
-                        val bytes = app.ha.cameraStill(id)
-                        app.gemma.describeCameraSnapshot(name, bytes, isDoorbell = isFrontDoor, question = q).getOrThrow()
-                    }
-                }) else null,
-                autoDescribeOnOpen = gemmaVisionReady && gemmaCfg.autoDescribeDoorbell,
-            ) {
-                openCamera = null
-                doorbellPopup = false
-            }
-        }
-        openCover?.let { id ->
-            entities[id]?.let { e ->
-                com.houseconsole.app.ui.CoverSheet(
-                    e = e,
-                    act = covers,
-                    onCreatePromise = { ent -> promisePreselect = ent; openPromiseDialog = true },
-                ) { openCover = null }
-            }
-        }
-        openClimate?.let { id ->
-            entities[id]?.let { e ->
-                val activeOv = com.houseconsole.app.core.ClimateIntelligence.activeOverrideFor(
-                    e.id,
-                    appConfig.entities.climateOverrides,
-                    System.currentTimeMillis(),
-                )
-                com.houseconsole.app.ui.ClimateSheet(
-                    e = e,
-                    entities = entities,
-                    act = climate,
-                    error = climateError,
-                    history = { ids, a, b -> app.ha.history(ids, a, b) },
-                    activeOverride = activeOv,
-                    onStartOverride = { kind, mins -> startClimateOverride(e, kind, mins) },
-                    onExtendOverride = { addMin -> extendClimateOverride(e.id, addMin) },
-                    onCancelOverride = { cancelClimateOverride(e.id) },
-                ) { openClimate = null; climateError = null }
-            }
-        }
-        openVacuum?.let { id -> entities[id]?.let { e -> com.houseconsole.app.ui.VacuumSheet(e, appliances) { openVacuum = null } } }
-        openMedia?.let { id ->
-            entities[id]?.let { e ->
-                val targets = remember(e.id, entities) {
-                    com.houseconsole.app.core.ChoreographyEngine.discoverHandoffTargets(entities, excludeId = e.id)
+        ConsoleDeviceSheetsHost(
+            env = env, covers = covers, climate = climate, appliances = appliances, media = media,
+            climateError = climateError, onClearClimateError = { climateError = null },
+            doorbellCam = doorbellCam, doorbellPopup = doorbellPopup,
+            gemmaVisionReady = gemmaVisionReady, autoDescribeDoorbell = gemmaCfg.autoDescribeDoorbell,
+            fireIntercomEvent = ::fireIntercomEvent,
+            openCameraWall = openCameraWall, onDismissCameraWall = { openCameraWall = false },
+            openCamera = openCamera, openCameraClipTsMs = openCameraClipTsMs, onDismissCamera = { openCamera = null; openCameraClipTsMs = null; doorbellPopup = false },
+            openCover = openCover, onDismissCover = { openCover = null },
+            openClimate = openClimate, onDismissClimate = { openClimate = null },
+            openVacuum = openVacuum, onDismissVacuum = { openVacuum = null },
+            openMedia = openMedia, onDismissMedia = { openMedia = null },
+            onOpenDoorbellSettings = { openDoorbellSettings = true },
+            onCreatePromise = { ent -> promisePreselect = ent; openPromiseDialog = true },
+        )
+        ConsoleQuickDialogsHost(
+            env = env, gemmaSearchReady = gemmaSearchReady, careHomeGlances = careHomeGlances,
+            haNotifications = haNotifications, nowFeed = nowFeed, oneButton = oneButton,
+            scrapbookEntries = scrapbookEntries, overviewLayout = overviewLayout,
+            overviewLayoutStore = overviewLayoutStore, onOverviewLayoutChange = { overviewLayout = it },
+            navTabOrder = navTabOrder, navHiddenTabs = navHiddenTabs, navMenuOrderStore = navMenuOrderStore,
+            onNavMenuChange = { updatedOrder, updatedHidden ->
+                navTabOrder = updatedOrder
+                navHiddenTabs = updatedHidden
+                if (tab != com.houseconsole.app.ui.Tab.Overview && tab in updatedHidden) {
+                    tab = com.houseconsole.app.ui.Tab.Overview
                 }
-                com.houseconsole.app.ui.MediaSheet(
-                    e = e,
-                    act = media,
-                    image = { p -> app.ha.proxyImage(p) },
-                    handoffTargets = targets,
-                    onHandoff = { target -> handoffAudio(e.id, target.id) },
-                ) { openMedia = null }
-            }
-        }
-        if (openAlarm) {
-            com.houseconsole.app.core.EntityResolver.primaryAlarm(entities)?.let { alarm ->
-                com.houseconsole.app.ui.AlarmPanelDialog(
-                    alarm = alarm,
-                    onAction = { svc, code ->
-                        runHa("alarm $svc") {
-                            val data = if (!code.isNullOrBlank()) {
-                                kotlinx.serialization.json.JsonObject(mapOf("code" to kotlinx.serialization.json.JsonPrimitive(code)))
-                            } else kotlinx.serialization.json.JsonObject(emptyMap())
-                            app.ha.callService("alarm_control_panel", svc, alarm.id, data)
-                        }
-                    },
-                    onClose = { openAlarm = false },
-                )
-            } ?: run { openAlarm = false }
-        }
-        if (openSearch) {
-            com.houseconsole.app.ui.QuickSearchDialog(
-                areas = summaries,
-                entities = entities,
-                onOpenArea = { areaId -> navigateTo(com.houseconsole.app.ui.Tab.Areas, newArea = areaId) },
-                onToggleEntity = { e ->
-                    runHa("toggle ${e.name}") {
-                        if (e.domain == "lock") {
-                            app.ha.callService("lock", if (e.state == "locked") "unlock" else "lock", e.id)
-                        } else {
-                            app.ha.callService(e.domain, "toggle", e.id)
-                        }
-                    }
-                },
-                onTriggerSceneOrScript = { e -> triggerSceneOrScriptWithUndo(e) },
-                onOpenClimate = { openClimate = it },
-                onOpenCover = { openCover = it },
-                onOpenMedia = { openMedia = it },
-                onOpenVacuum = { openVacuum = it },
-                onOpenCamera = { id, name -> openCamera = id to name },
-                onOpenHistory = { openHistory = it },
-                onAskAssist = if (activeAccessPolicy == null && !forcedKidMode && !guestState.active) ({ prompt -> app.ha.runAssist(prompt) }) else null,
-                onAskGemma = if (gemmaSearchReady && activeAccessPolicy == null && !forcedKidMode && !guestState.active) ({ prompt ->
-                    app.gemma.askHouseWithAi(prompt, entities, areas, areaOf, appConfig)
-                }) else null,
-                onRunAiAction = { call ->
-                    runHa(call.entityId) { app.ha.executeServiceCalls(listOf(call)) }
-                },
-                areaOf = areaOf,
-                onRunCompoundPlan = if (activeAccessPolicy == null && !forcedKidMode && !guestState.active) ({ plan ->
-                    executeCompoundPlan(plan)
-                }) else null,
-                onSaveCompoundAsFlow = if (activeAccessPolicy == null && !forcedKidMode && !guestState.active) ({ plan ->
-                    val firstDirect = plan.steps.singleOrNull()
-                    val targetCall = when (firstDirect) {
-                        is com.houseconsole.app.core.CompoundConciergeEngine.ConciergeStep.DirectServiceStep -> firstDirect.calls.firstOrNull()
-                        is com.houseconsole.app.core.CompoundConciergeEngine.ConciergeStep.MoodPaintStep -> firstDirect.calls.firstOrNull()
-                        is com.houseconsole.app.core.CompoundConciergeEngine.ConciergeStep.ClimateOverrideStep -> com.houseconsole.app.core.ServiceCallSpec("climate", "turn_on", firstDirect.entityId)
-                        else -> null
-                    }
-                    if (plan.steps.size != 1 || targetCall == null) {
-                        actionError = "Multi-step or unsupported plans can't be saved as a single flow."
-                    } else {
-                        val actionKind = when (targetCall.service) { "turn_off" -> "turn_off"; "close_cover" -> "close_cover"; "open_cover" -> "open_cover"; "set_temperature", "set_hvac_mode" -> "set_climate"; else -> "turn_on" }
-                        assistant.saveFlow(com.houseconsole.app.core.HouseFlow("compound_${System.currentTimeMillis()}", plan.rawQuery.trim().replaceFirstChar { it.uppercase() }.take(48), true, "anyone_home", actionKind, targetCall.entityId), mirrorToHa = false)
-                    }
-                }) else null,
-                onClose = { openSearch = false },
-            )
-        }
-        openHistory?.let { ent ->
-            com.houseconsole.app.ui.EntityHistoryDialog(
-                entity = ent,
-                loadHistory = { ids, a, b -> app.ha.history(ids, a, b) },
-                onClose = { openHistory = null },
-            )
-        }
-        if (openCustomizeOverview) {
-            val activeKeysNow = remember(entities, appConfig, vacationActive, careHomeGlances, canUse3d, haNotifications, nowFeed, oneButton, scrapbookEntries) {
-                val onVac = com.houseconsole.app.core.EntityResolver.vacationStatus(appConfig, entities, simulatorActive = vacationActive).active
-                buildSet {
-                    if (!onVac) add("predictive_actions")
-                    add("favorites"); add("right_now"); add("notes"); add("broadcast"); add("life_modes"); add("fridge_board")
-                    if (careHomeGlances.isNotEmpty() && !forcedKidMode) add("care_home")
-                    if (canUse3d) add("house_3d")
-                    if (entities.values.any { it.domain == "media_player" && it.state == "playing" }) add("now_playing")
-                    if (com.houseconsole.app.core.EntityResolver.people(entities).isNotEmpty()) add("presence")
-                    if (com.houseconsole.app.ui.discoverScenesAndScripts(entities).isNotEmpty() || appConfig.entities.savedScenes.isNotEmpty()) add("scenes")
-                    if (com.houseconsole.app.core.EntityResolver.calendars(entities).isNotEmpty()) add("agenda")
-                    if (com.houseconsole.app.ui.hasEnergyData(entities)) add("power")
-                    if (com.houseconsole.app.core.EntityResolver.activeVehicles(appConfig, entities).isNotEmpty()) add("vehicle")
-                    if (com.houseconsole.app.ui.hasAirQualityData(entities)) add("air")
-                    if (com.houseconsole.app.core.EntityResolver.primaryLock(appConfig, entities) != null || com.houseconsole.app.core.EntityResolver.cameras(entities).isNotEmpty()) add("security")
-                    if (scrapbookEntries.isNotEmpty()) add("snapshots")
-                    if (haNotifications.isNotEmpty()) add("notifications")
-                    if (!onVac && nowFeed.isNotEmpty()) add("now_feed")
-                    if (!onVac && oneButton != null) add("one_button")
-                    if (appConfig.entities.batons.batons.isNotEmpty()) add("pass_baton")
-                    if (appConfig.entities.petGuardian.enabled) add("pet_guardian")
-                    if (appConfig.entities.kidRoutines.isNotEmpty()) add("kid_routines")
-                    if (appConfig.entities.sharedLiving.enabled) add("shared_appliances")
-                }
-            }
-            com.houseconsole.app.ui.OverviewCustomizeDialog(
-                initial = overviewLayout,
-                activeKeys = activeKeysNow,
-                showAwayToggle = true,
-                onSave = { updated ->
-                    overviewLayout = updated
-                    overviewLayoutStore.save(updated)
-                },
-                onClose = { openCustomizeOverview = false },
-            )
-        }
-        if (openAddOverviewCard) {
-            com.houseconsole.app.ui.AddOverviewCardSheet(
-                layout = overviewLayout,
-                onToggleVisible = { cardKey ->
-                    val nextHidden = if (cardKey in overviewLayout.hidden) overviewLayout.hidden - cardKey else overviewLayout.hidden + cardKey
-                    val next = overviewLayout.copy(hidden = nextHidden)
-                    overviewLayout = next
-                    overviewLayoutStore.save(next)
-                },
-                onReset = {
-                    val next = com.houseconsole.app.ui.OverviewLayout()
-                    overviewLayout = next
-                    overviewLayoutStore.save(next)
-                },
-                onClose = { openAddOverviewCard = false },
-            )
-        }
-        if (openCustomizeMenu) {
-            com.houseconsole.app.ui.MenuOrderDialog(
-                initial = navTabOrder,
-                initialHidden = navHiddenTabs,
-                onSave = { updatedOrder, updatedHidden ->
-                    navTabOrder = updatedOrder
-                    navHiddenTabs = updatedHidden
-                    navMenuOrderStore.save(updatedOrder)
-                    navMenuOrderStore.saveHidden(updatedHidden)
-                    if (tab != com.houseconsole.app.ui.Tab.Overview && tab in updatedHidden) {
-                        tab = com.houseconsole.app.ui.Tab.Overview
-                    }
-                },
-                onClose = { openCustomizeMenu = false },
-            )
-        }
+            },
+            openAlarm = openAlarm, onDismissAlarm = { openAlarm = false },
+            openSearch = openSearch, onDismissSearch = { openSearch = false },
+            openHistory = openHistory, onDismissHistory = { openHistory = null },
+            openCustomizeOverview = openCustomizeOverview, onDismissCustomizeOverview = { openCustomizeOverview = false },
+            openAddOverviewCard = openAddOverviewCard, onDismissAddOverviewCard = { openAddOverviewCard = false },
+            openCustomizeMenu = openCustomizeMenu, onDismissCustomizeMenu = { openCustomizeMenu = false },
+            openDoorbellSettings = openDoorbellSettings, onDismissDoorbellSettings = { openDoorbellSettings = false },
+            openPromiseDialog = openPromiseDialog, promisePreselect = promisePreselect,
+            onDismissPromiseDialog = { openPromiseDialog = false; promisePreselect = null },
+        )
         captureMoodReq?.let { req ->
             com.houseconsole.app.ui.CaptureMoodDialog(
                 scopeLabel = req.scopeLabel,
@@ -3954,14 +2554,6 @@ class MainActivity : ComponentActivity() {
                 onClose = { manageMood = null },
             )
         }
-        if (openDoorbellSettings) {
-            com.houseconsole.app.ui.DoorbellQuickReplyEditorDialog(
-                initialConfig = appConfig.entities,
-                entities = entities,
-                onSave = { updated -> saveAndSyncEntityConfig(updated) },
-                onClose = { openDoorbellSettings = false },
-            )
-        }
         if (chameleonState.isVeiled) {
             val wxSummary = com.houseconsole.app.core.EntityResolver.currentWeatherTemp(appConfig, entities)?.let { c ->
                 "${com.houseconsole.app.core.HouseUnits.formatCanonicalTempC(c, unitPrefs, decimals = 0)} outside"
@@ -3971,14 +2563,6 @@ class MainActivity : ComponentActivity() {
                 reason = chameleonState.reason,
                 weatherSummary = wxSummary,
                 onUnlock = { chameleonOwnerUnlockMs = System.currentTimeMillis() },
-            )
-        }
-        if (openPromiseDialog) {
-            com.houseconsole.app.ui.CreatePromiseDialog(
-                preselected = promisePreselect,
-                entities = entities,
-                onSave = { p -> saveAndSyncEntityConfig(appConfig.entities.copy(promises = appConfig.entities.promises + p)) },
-                onClose = { openPromiseDialog = false; promisePreselect = null },
             )
         }
         if (showGuestSetup) {
@@ -4021,193 +2605,26 @@ class MainActivity : ComponentActivity() {
                 onClose = { showGuestSetup = false },
             )
         }
-        val brainStatusText = when {
-            brainStatus.active -> "● This device is the active house brain"
-            brainStatus.otherName != null -> "● House brain running on ${brainStatus.otherName}"
-            brainStatus.thisDevice -> "Starting… (another brain may be active)"
-            else -> "○ No house brain running — suggestions only appear while the app is open"
-        }
-        if (openAssistant) {
-            val recentBrainCount = remember(brainLogs) {
-                val cutoff = System.currentTimeMillis() - 86_400_000L
-                brainLogs.count { it.ts >= cutoff && com.houseconsole.app.assistant.BrainLogSync.isBrainAction(it) }
-            }
-            com.houseconsole.app.ui.AssistantSettingsDialog(
-                people = if (wallLikeDisplay) emptyList() else com.houseconsole.app.core.EntityResolver.people(entities),
-                areas = areas,
-                ownerId = if (wallLikeDisplay) null else ownerSel,
-                kidMode = kidMode,
-                brainEnabled = brainOn,
-                brainStatus = brainStatusText,
-                notifyPhones = appConfig.entities.notifyPhones,
-                rhythmAlerts = appConfig.entities.rhythmAlerts,
-                wellbeingAreas = appConfig.entities.wellbeingAreas,
-                wellbeingByHour = appConfig.entities.wellbeingByHour,
-                preCoolHotTempC = appConfig.entities.preCoolHotTempC,
-                circadian = appConfig.entities.circadian,
-                vacation = appConfig.entities.vacation,
-                autonomy = appConfig.entities.autonomy,
-                onOwner = { assistant.setOwner(it); ownerSel = it },
-                onKidMode = { on -> assistant.setKidMode(on); kidMode = on },
-                onBrain = { on -> assistant.setBrainEnabled(on); brainOn = on },
-                onNotifyPhones = { assistant.setNotifyPhones(it) },
-                onRhythmAlerts = { assistant.setRhythmAlerts(it) },
-                onWellbeing = { ids, h -> assistant.setWellbeing(ids, h) },
-                onPreCoolHotTemp = { assistant.setPreCoolHotTemp(it) },
-                onCircadian = { assistant.setCircadian(it) },
-                onRunTuckIn = if (activeAccessPolicy == null && !forcedKidMode) ({
-                    val tuck = com.houseconsole.app.core.CircadianTuckInEngine.buildTuckInPlan(appConfig, entities, areas, areaOf)
-                    if (tuck.calls.isNotEmpty()) {
-                        recordUndo("House Tuck-In (${tuck.calls.size} actions)", tuck.calls.mapNotNull { entities[it.entityId] })
-                        runHa("House Tuck-In") { app.ha.executeServiceCalls(tuck.calls) }
-                    }
-                }) else null,
-                onVacation = { assistant.setVacation(it) },
-                onAutonomy = { key, lv -> assistant.setAutonomy(key, lv) },
-                onOpenRhythm = { openRhythm = true },
-                onOpenAdmin = { openAdmin = true },
-                onOpenDigest = { openDigest = true },
-                onOpenHealth = { openHealth = true },
-                onOpenVacationSchedule = { openVacationSchedule = true },
-                onOpenBrainLog = { openBrainLog = true },
-                recentBrainCount = recentBrainCount,
-                onClose = { openAssistant = false },
-            )
-        }
-        if (openBrainLog) {
-            com.houseconsole.app.ui.BrainActivityLogDialog(
-                entries = brainLogs,
-                brainStatus = brainStatusText,
-                areas = areas,
-                areaOf = areaOf,
-                has3d = canUse3d,
-                currencySymbol = appConfig.entities.tariff.currencySymbol,
-                onRefresh = { assistant.refreshBrainLog() },
-                onUndo = { calls, label ->
-                    runHa("undo $label") { app.ha.executeServiceCalls(calls, recordHabit = false) }
-                },
-                onShowIn3d = { areaId, banner ->
-                    if (canUse3d) {
-                        swoopRoomId = areaId
-                        swoopBanner = banner
-                        full3d = true
-                    }
-                },
-                onOpenRules = if (!openAssistant) ({ openBrainLog = false; openAssistant = true }) else null,
-                onClose = { openBrainLog = false },
-            )
-        }
-        if (openVacationSchedule) {
-            com.houseconsole.app.ui.VacationScheduleDialog(
-                config = appConfig,
-                vacationConfig = appConfig.entities.vacation,
-                vacationSimulating = vacationActive,
-                history = vacationHistory,
-                historyRefreshing = vacationHistoryRefreshing,
-                entities = entities,
-                areas = areas,
-                areaOf = areaOf,
-                homeZone = homeZone,
-                onUpdateVacation = { assistant.setVacation(it) },
-                onRefreshHistory = { assistant.refreshVacationHistory(force = true) },
-                onToggleHaEntity = { id, turnOn ->
-                    val domain = id.substringBefore('.')
-                    runHa(if (turnOn) "turn on vacation mode" else "turn off vacation mode") {
-                        app.ha.callService(domain, if (turnOn) "turn_on" else "turn_off", id)
-                    }
-                },
-                onOpenSecurity = if (tab != com.houseconsole.app.ui.Tab.Security) {
-                    { navigateTo(com.houseconsole.app.ui.Tab.Security) }
-                } else null,
-                onDismiss = { openVacationSchedule = false },
-            )
-        }
-        if (openHealth) {
-            val healthAnoms = remember(appConfig, entities, homeZone) {
-                com.houseconsole.app.core.ApplianceAnomalyEngine.detect(appConfig, entities, zoneId = homeZone)
-            }
-            com.houseconsole.app.ui.HomeHealthDialog(
-                report = healthReport,
-                anomalies = healthAnoms,
-                onInstallUpdate = { id -> runHa("install update $id") { app.ha.callService("update", "install", id) } },
-                onSetBatteryType = { id, type -> assistant.setBatteryType(id, type) },
-                onClose = { openHealth = false },
-            )
-        }
-        if (openTimers) {
-            com.houseconsole.app.ui.TimersAlarmsDialog(
-                timers = sharedTimers,
-                alarms = localAlarms,
-                onStartTimer = { lbl, durSec ->
-                    val tm = com.houseconsole.app.core.SharedTimer(
-                        id = "tm_${System.currentTimeMillis()}",
-                        label = lbl,
-                        durationSec = durSec,
-                        endEpochMs = System.currentTimeMillis() + durSec * 1000L,
-                        createdBy = android.os.Build.MODEL,
-                    )
-                    saveAndSyncEntityConfig(appConfig.entities.copy(sharedTimers = sharedTimers.filterNot { it.dismissed } + tm))
-                },
-                onPauseResumeTimer = { tid ->
-                    val now = System.currentTimeMillis()
-                    val next = sharedTimers.map { tm ->
-                        if (tm.id != tid) tm
-                        else if (tm.isPaused) tm.copy(endEpochMs = now + tm.pausedRemainingSec * 1000L, pausedRemainingSec = 0)
-                        else tm.copy(endEpochMs = 0L, pausedRemainingSec = tm.remainingSec(now).coerceAtLeast(1))
-                    }
-                    saveAndSyncEntityConfig(appConfig.entities.copy(sharedTimers = next))
-                },
-                onAddMinuteTimer = { tid ->
-                    val now = System.currentTimeMillis()
-                    val next = sharedTimers.map { tm ->
-                        if (tm.id != tid) tm
-                        else if (tm.isPaused) tm.copy(pausedRemainingSec = tm.pausedRemainingSec + 60, durationSec = tm.durationSec + 60)
-                        else tm.copy(endEpochMs = maxOf(tm.endEpochMs, now) + 60_000L, durationSec = tm.durationSec + 60, dismissed = false)
-                    }
-                    saveAndSyncEntityConfig(appConfig.entities.copy(sharedTimers = next))
-                },
-                onDeleteTimer = { tid ->
-                    saveAndSyncEntityConfig(appConfig.entities.copy(sharedTimers = sharedTimers.filterNot { it.id == tid }))
-                },
-                onSaveAlarms = { next -> app.kioskPrefs.setAlarms(next) },
-                onClose = { openTimers = false },
-            )
-        }
-        if (openMediaLibrary) {
-            com.houseconsole.app.ui.MediaLibraryDialog(
-                entities = entities,
-                initialPlayerId = browseLibraryPlayerId,
-                ha = app.ha,
-                proxyArt = { p -> app.ha.proxyImage(p) },
-                onClose = { openMediaLibrary = false },
-            )
-        }
-        if (openRhythm) {
-            val z = homeZone
-            com.houseconsole.app.ui.FamilyRhythmDialog(
-                rhythms = rhythms,
-                wake = assistant.memory.typicalWake(z)?.let { com.houseconsole.app.assistant.formatMinute(it.minuteOfDay) },
-                bed = assistant.memory.typicalBedtime(z)?.let { com.houseconsole.app.assistant.formatMinute(it.minuteOfDay) },
-                onClose = { openRhythm = false },
-            )
-        }
-        if (openAdmin) {
-            com.houseconsole.app.ui.HomeAdminDialog(
-                tasks = appConfig.entities.maintenanceTasks,
-                acHours = assistant.acHours(),
-                lowBatteries = com.houseconsole.app.assistant.HomeAdmin.lowBatteries(entities),
-                onDone = { assistant.markMaintenanceDone(it) },
-                onRemove = { assistant.removeMaintenanceTask(it) },
-                onAdd = { title, days -> assistant.addMaintenanceTask(title, days) },
-                onClose = { openAdmin = false },
-            )
-        }
-        if (openDigest) {
-            val d = weeklyDigest ?: com.houseconsole.app.assistant.WeeklyDigest.build(
-                assistant.logEntries(), emptyList(), java.time.ZonedDateTime.now(), appConfig.entities.tariff.currencySymbol,
-            )
-            com.houseconsole.app.ui.WeeklyDigestDialog(d) { openDigest = false }
-        }
+        ConsoleToolDialogsHost(
+            env = env, wallLikeDisplay = wallLikeDisplay, activeTab = tab,
+            ownerSel = ownerSel, onOwnerSelChange = { ownerSel = it }, onKidModeChange = { kidMode = it },
+            brainOn = brainOn, onBrainOnChange = { brainOn = it },
+            vacationHistory = vacationHistory, vacationHistoryRefreshing = vacationHistoryRefreshing,
+            localAlarms = localAlarms, browseLibraryPlayerId = browseLibraryPlayerId,
+            rhythms = rhythms, weeklyDigest = weeklyDigest, upcomingEvents = upcomingEvents,
+            familyMessages = familyMessages,
+            openSeniorSchedule = openSeniorSchedule, onDismissSeniorSchedule = { openSeniorSchedule = false },
+            openSeniorChat = openSeniorChat, onDismissSeniorChat = { openSeniorChat = false },
+            openAssistant = openAssistant, onOpenAssistant = { openAssistant = true }, onDismissAssistant = { openAssistant = false },
+            openBrainLog = openBrainLog, onOpenBrainLog = { openBrainLog = true }, onDismissBrainLog = { openBrainLog = false },
+            openVacationSchedule = openVacationSchedule, onOpenVacationSchedule = { openVacationSchedule = true }, onDismissVacationSchedule = { openVacationSchedule = false },
+            openHealth = openHealth, onOpenHealth = { openHealth = true }, onDismissHealth = { openHealth = false },
+            openTimers = openTimers, onDismissTimers = { openTimers = false },
+            openMediaLibrary = openMediaLibrary, onDismissMediaLibrary = { openMediaLibrary = false },
+            openRhythm = openRhythm, onOpenRhythm = { openRhythm = true }, onDismissRhythm = { openRhythm = false },
+            openAdmin = openAdmin, onOpenAdmin = { openAdmin = true }, onDismissAdmin = { openAdmin = false },
+            openDigest = openDigest, onOpenDigest = { openDigest = true }, onDismissDigest = { openDigest = false },
+        )
 
         // Full-screen Guest & Adaptive modes render beneath global alert banners so doorbell/intercom/messages remain visible
         val overlayNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -4252,8 +2669,15 @@ class MainActivity : ComponentActivity() {
             !full3d
         ) {
             val adaptiveNowMs = com.houseconsole.app.ui.clockMinute()
-            val adaptiveBatons = remember(appConfig, entities, homeZone, adaptiveNowMs / 60_000L) {
-                com.houseconsole.app.core.HouseholdLivingEngine.evaluateBatons(appConfig, entities, adaptiveNowMs, zone = homeZone)
+            val adaptiveBrainState = if (useHaBrain) haBrainState else null
+            val adaptiveBatons = remember(appConfig, entities, homeZone, adaptiveBrainState, adaptiveNowMs / 60_000L) {
+                com.houseconsole.app.core.HouseholdLivingEngine.evaluateBatons(
+                    config = appConfig,
+                    entities = entities,
+                    nowMs = adaptiveNowMs,
+                    zone = homeZone,
+                    haBrainState = adaptiveBrainState,
+                )
             }
             val adaptiveWeatherCond = com.houseconsole.app.core.EntityResolver.currentWeatherCondition(appConfig, entities)
             val adaptiveWeatherTemp = com.houseconsole.app.core.EntityResolver.currentWeatherTemp(appConfig, entities)
@@ -4297,6 +2721,8 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onOpenSettings = { navigateTo(tab, newSettings = true) },
+                onOpenFamilyChat = if (!guestState.active && ("family" in allowedSubViews || com.houseconsole.app.ui.Tab.Family in allowedTabSet)) ({ openSeniorChat = true }) else null,
+                onOpenSchedule = if ("calendar" in allowedSubViews || com.houseconsole.app.ui.Tab.Family in allowedTabSet) ({ openSeniorSchedule = true }) else null,
             )
             }
         }

@@ -151,7 +151,13 @@ fun ConnectingFallbackView(
     }
 }
 
-data class BedtimeCheckRow(val status: String, val icon: String, val text: String, val tab: Tab?)
+data class BedtimeCheckRow(
+    val status: String,
+    val icon: String,
+    val text: String,
+    val tab: Tab?,
+    val subView: String? = null,
+)
 
 fun buildBedtimeCheckRows(
     cfg: AppConfig,
@@ -162,33 +168,33 @@ fun buildBedtimeCheckRows(
     return buildList {
         EntityResolver.houseLocks(cfg, entities).forEach { l ->
             when {
-                !l.available || l.state in bad -> add(BedtimeCheckRow("warn", "lock-alert", "${l.name} unavailable (cannot verify)", Tab.Security))
-                l.state == "locked" -> add(BedtimeCheckRow("ok", "lock", "${l.name} locked", Tab.Security))
-                else -> add(BedtimeCheckRow("warn", "lock-open-variant", "${l.name} unlocked", Tab.Security))
+                !l.available || l.state in bad -> add(BedtimeCheckRow("warn", "lock-alert", "${l.name} unavailable (cannot verify)", Tab.Security, "security"))
+                l.state == "locked" -> add(BedtimeCheckRow("ok", "lock", "${l.name} locked", Tab.Security, "security"))
+                else -> add(BedtimeCheckRow("warn", "lock-open-variant", "${l.name} unlocked", Tab.Security, "security"))
             }
         }
         entities.values.filter { !EntityResolver.isEvEntity(cfg, it.id) && SafetyAndTruthHelpers.isGarageOrGateCover(it) }.forEach { g ->
             when {
-                !g.available || g.state in bad -> add(BedtimeCheckRow("warn", "garage-alert", "${g.name} unavailable (cannot verify)", Tab.Security))
-                g.state in setOf("open", "opening") -> add(BedtimeCheckRow("warn", "garage-open", "${g.name} open", Tab.Covers))
-                else -> add(BedtimeCheckRow("ok", "garage", "${g.name} closed", Tab.Covers))
+                !g.available || g.state in bad -> add(BedtimeCheckRow("warn", "garage-alert", "${g.name} unavailable (cannot verify)", Tab.Security, "security"))
+                g.state in setOf("open", "opening") -> add(BedtimeCheckRow("warn", "garage-open", "${g.name} open", Tab.Areas, "covers"))
+                else -> add(BedtimeCheckRow("ok", "garage", "${g.name} closed", Tab.Areas, "covers"))
             }
         }
         EntityResolver.primaryAlarm(entities)?.let { a ->
-            if (!a.available || a.state in bad) add(BedtimeCheckRow("warn", "shield-alert", "Alarm unavailable (cannot verify)", Tab.Security))
+            if (!a.available || a.state in bad) add(BedtimeCheckRow("warn", "shield-alert", "Alarm unavailable (cannot verify)", Tab.Security, "security"))
             else {
                 val armed = a.state.startsWith("armed"); val arming = a.state == "arming"
-                add(BedtimeCheckRow(if (armed) "ok" else if (arming) "info" else "warn", "shield-home", if (armed) "Alarm armed" else if (arming) "Alarm arming" else "Alarm not armed", Tab.Security))
+                add(BedtimeCheckRow(if (armed) "ok" else if (arming) "info" else "warn", "shield-home", if (armed) "Alarm armed" else if (arming) "Alarm arming" else "Alarm not armed", Tab.Security, "security"))
             }
         }
         val lit = lightIds.mapNotNull { entities[it] }.filter { it.on }
         if (lightIds.isNotEmpty()) {
-            if (lit.isEmpty()) add(BedtimeCheckRow("ok", "lightbulb-off-outline", "All lights off", Tab.Lights))
-            else add(BedtimeCheckRow("warn", "lightbulb-on", "${lit.size} light${if (lit.size == 1) "" else "s"} on: ${lit.take(3).joinToString(", ") { it.name }}${if (lit.size > 3) " +${lit.size - 3} more" else ""}", Tab.Lights))
+            if (lit.isEmpty()) add(BedtimeCheckRow("ok", "lightbulb-off-outline", "All lights off", Tab.Areas, "lights"))
+            else add(BedtimeCheckRow("warn", "lightbulb-on", "${lit.size} light${if (lit.size == 1) "" else "s"} on: ${lit.take(3).joinToString(", ") { it.name }}${if (lit.size > 3) " +${lit.size - 3} more" else ""}", Tab.Areas, "lights"))
         }
-        entities.values.filter { it.domain == "media_player" && it.state == "playing" && !EntityResolver.isEvEntity(cfg, it.id) }.map { it.name }.distinct().takeIf { it.isNotEmpty() }?.let { add(BedtimeCheckRow("warn", "television-play", "${it.joinToString(", ")} playing", Tab.Media)) }
-        entities.values.count { it.domain == "climate" && it.state !in bad && it.state != "off" }.takeIf { it > 0 }?.let { add(BedtimeCheckRow("info", "air-conditioner", "$it heating/cooling running", Tab.Climate)) }
-        entities.values.count { it.domain == "cover" && it.state in setOf("open", "opening") }.takeIf { it > 0 }?.let { add(BedtimeCheckRow("info", "blinds-open", "$it blind${if (it == 1) "" else "s"} open", Tab.Covers)) }
+        entities.values.filter { it.domain == "media_player" && it.state == "playing" && !EntityResolver.isEvEntity(cfg, it.id) }.map { it.name }.distinct().takeIf { it.isNotEmpty() }?.let { add(BedtimeCheckRow("warn", "television-play", "${it.joinToString(", ")} playing", Tab.Devices, "media")) }
+        entities.values.count { it.domain == "climate" && it.state !in bad && it.state != "off" }.takeIf { it > 0 }?.let { add(BedtimeCheckRow("info", "air-conditioner", "$it heating/cooling running", Tab.Climate, "climate")) }
+        entities.values.count { it.domain == "cover" && it.state in setOf("open", "opening") }.takeIf { it > 0 }?.let { add(BedtimeCheckRow("info", "blinds-open", "$it blind${if (it == 1) "" else "s"} open", Tab.Areas, "covers")) }
     }
 }
 

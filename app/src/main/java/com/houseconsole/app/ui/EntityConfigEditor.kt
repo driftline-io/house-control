@@ -238,6 +238,7 @@ private fun liveValueLabel(e: Entity): String {
 fun EntityConfigEditorDialog(
     initial: EntityConfig,
     entities: Map<String, Entity>,
+    areaOf: Map<String, String> = emptyMap(),
     onSave: (EntityConfig) -> Unit,
     onOpenRawJson: () -> Unit,
     onClose: () -> Unit,
@@ -281,13 +282,11 @@ fun EntityConfigEditorDialog(
                     Text("$totalMapped mapped · auto-syncs to household on save", style = WcType.bodySm.copy(fontSize = 12.sp), color = t.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.width(8.dp))
-                Box(
-                    Modifier.size(38.dp).clip(CircleShape).background(t.sunken).clickable {
-                        onClose()
-                        onOpenRawJson()
-                    },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Filled.Code, "Advanced JSON", tint = t.ink, modifier = Modifier.size(19.dp)) }
+                SetupDoctorIconAndModal(config = draft, entities = entities, areaOf = areaOf, onApplyConfig = { draft = it; banner = "Applied setup fix · tap Save to keep changes." })
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.size(44.dp).clip(CircleShape).background(t.sunken).clickable { onClose(); onOpenRawJson() }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Code, "Advanced JSON", tint = t.ink, modifier = Modifier.size(19.dp))
+                }
                 Spacer(Modifier.width(8.dp))
                 Row(
                     Modifier

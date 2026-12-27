@@ -82,8 +82,7 @@ fun CareHomeGlanceStrip(
 ) {
     if (glances.isEmpty()) return
     val t = LocalWc.current
-    val orbTransition = rememberInfiniteTransition(label = "care_orb")
-    val orbPulse = orbTransition.animateFloat(
+    val orbPulse = if (LocalReducedMotion.current) 1.0f else rememberInfiniteTransition(label = "care_orb").animateFloat(
         initialValue = 0.86f,
         targetValue = 1.15f,
         animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse),

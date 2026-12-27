@@ -6,6 +6,8 @@ import android.provider.Settings
 import android.view.KeyEvent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -93,7 +95,6 @@ import com.houseconsole.tv.core.TvEnergySummary
 import com.houseconsole.tv.core.TvEvSummary
 import com.houseconsole.tv.core.TvLiveState
 import com.houseconsole.tv.core.TvMediaSummary
-import com.houseconsole.tv.core.TvNightSkyEngine
 import com.houseconsole.tv.core.TvWeatherSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -204,12 +205,14 @@ fun TvAmbientScreensaver(
             }
             .focusable(),
     ) {
-        // OLED burn-in pixel shift drift (gentle ±10dp X / ±6dp Y every 2 minutes)
+        // OLED burn-in pixel shift drift (frozen under MotionLevel.STILL; gentle shift otherwise)
+        val motionLevel = rememberTvMotionLevel()
+        val isStill = motionLevel == TvMotionLevel.STILL
         val driftStep = ((now.toEpochSecond() / 120L) % 5L).toInt()
-        val driftX = when (driftStep) { 1 -> 10f; 2 -> -8f; 3 -> 6f; 4 -> -10f; else -> 0f }
-        val driftY = when (driftStep) { 1 -> -6f; 2 -> 6f; 3 -> 4f; 4 -> -4f; else -> 0f }
-        val animDriftX by animateFloatAsState(driftX, tween(1_200, easing = TV_NP_EASE), label = "tv_burn_x")
-        val animDriftY by animateFloatAsState(driftY, tween(1_200, easing = TV_NP_EASE), label = "tv_burn_y")
+        val driftX = if (isStill) 0f else when (driftStep) { 1 -> 10f; 2 -> -8f; 3 -> 6f; 4 -> -10f; else -> 0f }
+        val driftY = if (isStill) 0f else when (driftStep) { 1 -> -6f; 2 -> 6f; 3 -> 4f; 4 -> -4f; else -> 0f }
+        val animDriftX by animateFloatAsState(driftX, if (isStill) tween(0) else tween(1_200, easing = TV_NP_EASE), label = "tv_burn_x")
+        val animDriftY by animateFloatAsState(driftY, if (isStill) tween(0) else tween(1_200, easing = TV_NP_EASE), label = "tv_burn_y")
         AnimatedContent(
             targetState = activeMode,
             modifier = Modifier.fillMaxSize().graphicsLayer {
@@ -217,7 +220,8 @@ fun TvAmbientScreensaver(
                 translationY = animDriftY.dp.toPx()
             },
             transitionSpec = {
-                (fadeIn(tween(480, easing = TV_NP_EASE)) +
+                if (isStill) EnterTransition.None togetherWith ExitTransition.None
+                else (fadeIn(tween(480, easing = TV_NP_EASE)) +
                     slideInHorizontally(tween(520, easing = TV_NP_EASE)) { lastSlideDir * (it * 0.08f).roundToInt() }) togetherWith
                     (fadeOut(tween(340, easing = TV_NP_EASE)) +
                         slideOutHorizontally(tween(360, easing = TV_NP_EASE)) { -lastSlideDir * (it * 0.06f).roundToInt() })
@@ -495,11 +499,19 @@ fun TvEnergyFlowDiagram(
                     startCol == TvColors.Emerald || endCol == TvColors.Emerald -> batPhase
                     else -> homePhase
                 }
-                if (!reduced) for (i in 0 until dotCount) {
-                    val t = ((livePhase + i.toFloat() / dotCount) % 1f)
-                    val pt = cubicPoint(p0, c1, c2, p3, t)
-                    drawCircle(endCol.copy(alpha = 0.35f), radius = 8.dp.toPx(), center = pt)
-                    drawCircle(Color.White, radius = 3.5.dp.toPx(), center = pt)
+                if (!reduced) {
+                    for (i in 0 until dotCount) {
+                        val t = ((livePhase + i.toFloat() / dotCount) % 1f)
+                        val pt = cubicPoint(p0, c1, c2, p3, t)
+                        drawCircle(endCol.copy(alpha = 0.35f), radius = 8.dp.toPx(), center = pt)
+                        drawCircle(Color.White, radius = 3.5.dp.toPx(), center = pt)
+                    }
+                } else {
+                    // Static flow markers + direction indicator so Reduced/Still stays clear without continuous motion
+                    listOf(0.32f, 0.68f).forEach { t ->
+                        val pt = cubicPoint(p0, c1, c2, p3, t)
+                        drawCircle(Color.White.copy(alpha = 0.85f), radius = 3.2.dp.toPx(), center = pt)
+                    }
                 }
             }
 
@@ -585,7 +597,7 @@ fun TvEnergyFlowDiagram(
                 0.76f,
                 Icons.Filled.ElectricCar,
                 TvColors.Pink,
-                "%.1f kW".format(energy.evKw),
+                "%.2f kW".format(energy.evKw),
                 "${chargingEv?.socPct ?: "--"}% · EV",
             )
         }
@@ -612,90 +624,6 @@ private fun NodeLabelOverlay(
             Spacer(Modifier.height(1.dp))
             Text(primary, style = TvType.h3.copy(fontSize = 13.sp), color = TvColors.Ink, maxLines = 1)
             Text(secondary, style = TvType.eyebrow.copy(fontSize = 8.5.sp), color = tint.copy(alpha = 0.9f), maxLines = 1)
-        }
-    }
-}
-
-@Composable
-private fun TvAmbientNightSkyContent(
-    now: ZonedDateTime,
-    live: TvLiveState,
-    weather: TvWeatherSummary?,
-) {
-    val homeZone = live.visibleEntities["zone.home"]
-    val lat = homeZone?.dbl("latitude") ?: -37.81
-    val lon = homeZone?.dbl("longitude") ?: 144.98
-    val jd = TvNightSkyEngine.julianDate(now.toInstant().epochSecond.toDouble())
-    val lst = TvNightSkyEngine.localSiderealDegrees(jd, lon)
-    val moonPhase = remember(now.toLocalDate()) { TvNightSkyEngine.moonPhaseName(now) }
-    val visibleStars = remember(jd.toLong(), lat, lon) {
-        TvNightSkyEngine.BRIGHT_STARS.mapNotNull { s ->
-            val hz = TvNightSkyEngine.equatorialToHorizontal(s.raHours, s.decDeg, lst, lat)
-            if (hz.altDeg > 2.0) s to hz else null
-        }
-    }
-
-    val skyReduced = rememberTvReducedMotion()
-    val inf = if (!skyReduced) rememberInfiniteTransition(label = "tv_sky_twinkle") else null
-    val twinkle = if (inf != null) inf.animateFloat(0f, 1f, infiniteRepeatable(tween(6500, easing = LinearEasing), RepeatMode.Restart), label = "tw").value else 0.5f
-
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF02040B), Color(0xFF071126), Color(0xFF0B1834)))),
-    ) {
-        Column(
-            Modifier.fillMaxSize().padding(top = 38.dp, bottom = 74.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                "LIVE SKY  ·  ${visibleStars.size} BRIGHT STARS OVERHEAD  ·  ${moonPhase.uppercase()}",
-                style = TvType.eyebrow,
-                color = TvColors.InkMuted,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(TV_TIME_FMT.format(now), style = TvType.heroClock.copy(fontSize = 62.sp), color = TvColors.Ink)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(TV_DATE_FMT.format(now), style = TvType.h3.copy(fontWeight = FontWeight.Light), color = TvColors.InkMuted)
-                weather?.tempC?.let { t ->
-                    Text("·  ${t.roundToInt()}° ${weather.conditionLabel}", style = TvType.body, color = TvColors.InkMuted)
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.size(230.dp)) {
-                    val r = size.minDimension / 2f - 10.dp.toPx()
-                    val c = Offset(size.width / 2f, size.height / 2f)
-                    drawCircle(
-                        Brush.radialGradient(listOf(Color(0xFF152950).copy(alpha = 0.55f), Color(0xFF060E1F)), c, r),
-                        radius = r,
-                        center = c,
-                    )
-                    drawCircle(Color.White.copy(alpha = 0.16f), radius = r, center = c, style = Stroke(1.5.dp.toPx()))
-                    drawCircle(Color.White.copy(alpha = 0.08f), radius = r * 0.5f, center = c, style = Stroke(1.dp.toPx()))
-
-                    // Background faint starfield
-                    for (i in 0 until 65) {
-                        val angle = ((i * 137.5) % 360.0) * PI / 180.0
-                        val dist = (((i * 29 + 11) % 92) / 100f) * r
-                        val p = Offset(c.x + (cos(angle) * dist).toFloat(), c.y + (sin(angle) * dist).toFloat())
-                        val alpha = (0.25f + 0.5f * abs(sin((twinkle * 2f + i * 0.19f) * PI)).toFloat())
-                        drawCircle(Color.White.copy(alpha = alpha * 0.65f), radius = 1.2.dp.toPx(), center = p)
-                    }
-
-                    // Real projected bright stars
-                    visibleStars.forEachIndexed { i, (star, hz) ->
-                        val frac = ((90.0 - hz.altDeg) / 90.0).toFloat().coerceIn(0.05f, 0.96f)
-                        val azRad = Math.toRadians(hz.azDeg - 90.0)
-                        val pt = Offset(c.x + (cos(azRad) * frac * r).toFloat(), c.y + (sin(azRad) * frac * r).toFloat())
-                        val glowR = (if (star.mag < 0.5) 7.dp else 4.5.dp).toPx()
-                        val alpha = 0.65f + 0.35f * abs(sin((twinkle * 2f + i * 0.31f) * PI)).toFloat()
-                        drawCircle(TvColors.Sky.copy(alpha = alpha * 0.32f), radius = glowR, center = pt)
-                        drawCircle(Color.White.copy(alpha = alpha), radius = if (star.mag < 0.5) 3.dp.toPx() else 2.dp.toPx(), center = pt)
-                    }
-                }
-            }
         }
     }
 }
@@ -773,9 +701,12 @@ private fun TvAmbientPhotoFrameContent(
         if (live.isRestricted) emptyList()
         else TvDomainResolver.resolveCameras(live.visibleEntities, live.visibleAreas, live.areaOf)
     }
+    val isStill = rememberTvMotionLevel() == TvMotionLevel.STILL
     var camIdx by remember { mutableStateOf(0) }
     var currentFramePair by remember { mutableStateOf<Pair<String, ImageBitmap>?>(null) }
-    LaunchedEffect(cameras.size) { if (cameras.isNotEmpty()) while (true) { delay(12_000L); camIdx = (camIdx + 1) % cameras.size } }
+    LaunchedEffect(cameras.size, isStill) {
+        if (!isStill && cameras.isNotEmpty()) while (true) { delay(12_000L); camIdx = (camIdx + 1) % cameras.size }
+    }
     val activeCam = cameras.getOrNull(camIdx % cameras.size.coerceAtLeast(1))
     LaunchedEffect(activeCam?.entity?.id, live.isRestricted) {
         if (live.isRestricted) { currentFramePair = null; return@LaunchedEffect }
@@ -790,7 +721,7 @@ private fun TvAmbientPhotoFrameContent(
 
     val activeFrame = currentFramePair?.takeIf { it.first == activeCam?.entity?.id }?.second
     Box(Modifier.fillMaxSize().background(Color(0xFF060A13))) {
-        Crossfade(targetState = activeFrame, animationSpec = tween(900), label = "tv_photo_frame") { bmp ->
+        Crossfade(targetState = activeFrame, animationSpec = tween(if (isStill) 0 else 900), label = "tv_photo_frame") { bmp ->
             if (bmp != null) {
                 Image(bmp, activeCam?.entity?.name ?: "Home View", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
@@ -1032,7 +963,9 @@ private fun TvAmbientNowPlayingContent(
     val eq0: Float
     val eq1: Float
     val eq2: Float
-    val npReduced = rememberTvReducedMotion()
+    val motionLevel = rememberTvMotionLevel()
+    val npReduced = motionLevel != TvMotionLevel.FULL
+    val isStill = motionLevel == TvMotionLevel.STILL
     if (media.isPlaying && !npReduced) {
         val inf = rememberInfiniteTransition(label = "tv_np_motion")
         bgScale = inf.animateFloat(1.14f, 1.26f, infiniteRepeatable(tween(20_000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "tv_bg_scale").value
@@ -1053,10 +986,10 @@ private fun TvAmbientNowPlayingContent(
         eq1 = 0.22f
         eq2 = 0.22f
     }
-    val playScale by animateFloatAsState(if (media.isPlaying) 1.0f else 0.92f, tween(520, easing = TV_NP_EASE), label = "tv_play_scale")
+    val playScale by animateFloatAsState(if (media.isPlaying) 1.0f else 0.92f, if (isStill) tween(0) else tween(520, easing = TV_NP_EASE), label = "tv_play_scale")
 
     Box(Modifier.fillMaxSize().background(Color(0xFF07080B))) {
-        Crossfade(targetState = blurredArt, animationSpec = tween(1100, easing = TV_NP_EASE), label = "tv_bg_xfade") { bmp ->
+        Crossfade(targetState = blurredArt, animationSpec = tween(if (isStill) 0 else 1100, easing = TV_NP_EASE), label = "tv_bg_xfade") { bmp ->
             bmp?.let {
                 Image(
                     it, null, contentScale = ContentScale.Crop,

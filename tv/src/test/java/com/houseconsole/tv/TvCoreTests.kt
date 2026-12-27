@@ -1,11 +1,11 @@
 package com.houseconsole.tv
 
+import com.houseconsole.core.ha.NightSkyEngine
 import com.houseconsole.tv.core.TvAccessControl
 import com.houseconsole.tv.core.TvArea
 import com.houseconsole.tv.core.TvDomainResolver
 import com.houseconsole.tv.core.TvEntity
 import com.houseconsole.tv.core.TvEntityConfig
-import com.houseconsole.tv.core.TvNightSkyEngine
 import com.houseconsole.tv.core.TvPairingServer
 import com.houseconsole.tv.core.TvPairingSession
 import com.houseconsole.tv.core.TvPersonRole
@@ -175,13 +175,13 @@ class TvCoreTests {
     @Test
     fun nightSkyEngineComputesVisibleStarsAndMoonPhase() {
         val dt = ZonedDateTime.of(2026, 12, 16, 11, 0, 0, 0, ZoneOffset.UTC)
-        val jd = TvNightSkyEngine.julianDate(dt.toInstant().epochSecond.toDouble())
-        val lst = TvNightSkyEngine.localSiderealDegrees(jd, 144.98)
-        val visible = TvNightSkyEngine.BRIGHT_STARS.count { s ->
-            TvNightSkyEngine.equatorialToHorizontal(s.raHours, s.decDeg, lst, -37.81).altDeg > 0.0
+        val jd = NightSkyEngine.julianDate(dt.toInstant().epochSecond.toDouble())
+        val lst = NightSkyEngine.localSiderealDegrees(jd, 144.98)
+        val visible = NightSkyEngine.BRIGHT_STARS.count { s ->
+            NightSkyEngine.equatorialToHorizontal(s.raHours, s.decDeg, lst, -37.81).altDeg > 0.0
         }
         assertTrue("Expected bright stars above horizon, got $visible", visible >= 10)
-        assertTrue(TvNightSkyEngine.moonPhaseName(dt).isNotBlank())
+        assertTrue(NightSkyEngine.moonPhaseName(dt).isNotBlank())
     }
 
     @Test
@@ -319,5 +319,14 @@ class TvCoreTests {
         assertEquals("£", energy.currencySymbol)
         assertEquals("Peak", energy.tariffLabel)
         assertEquals(0.48, energy.tariffRate!!, 0.001)
+    }
+
+    @Test
+    fun tvMotionLevelResolutionRespectsPrefsAndOsReducedMotion() {
+        assertEquals(com.houseconsole.tv.ui.TvMotionLevel.FULL, com.houseconsole.tv.ui.TvMotionLevel.resolve("full", osReduced = false))
+        assertEquals(com.houseconsole.tv.ui.TvMotionLevel.REDUCED, com.houseconsole.tv.ui.TvMotionLevel.resolve("full", osReduced = true))
+        assertEquals(com.houseconsole.tv.ui.TvMotionLevel.REDUCED, com.houseconsole.tv.ui.TvMotionLevel.resolve("reduced", osReduced = false))
+        assertEquals(com.houseconsole.tv.ui.TvMotionLevel.STILL, com.houseconsole.tv.ui.TvMotionLevel.resolve("still", osReduced = false))
+        assertEquals(com.houseconsole.tv.ui.TvMotionLevel.STILL, com.houseconsole.tv.ui.TvMotionLevel.resolve("still", osReduced = true))
     }
 }

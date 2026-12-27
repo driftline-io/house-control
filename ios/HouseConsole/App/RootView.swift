@@ -218,33 +218,87 @@ struct RootView: View {
                             case .overview:
                                 OverviewTab()
                             case .areas:
-                                AreasTab()
-                            case .lights:
-                                LightsTab()
-                            case .climate:
-                                ClimateTab()
-                            case .covers:
-                                CoversTab()
-                            case .devices:
-                                DevicesTab()
-                            case .cars:
-                                CarsTab()
+                                SpaceSubContainer(
+                                    options: [
+                                        (SpaceMigration.subviewRooms, "Rooms"),
+                                        (SpaceMigration.subviewLights, "Lights"),
+                                        (SpaceMigration.subviewCovers, "Blinds"),
+                                    ].filter { app.allowedSubViews.contains($0.0) },
+                                    selection: Binding(get: { app.roomsSubView }, set: { app.roomsSubView = $0 })
+                                ) { active in
+                                    switch active {
+                                    case SpaceMigration.subviewLights: LightsTab()
+                                    case SpaceMigration.subviewCovers: CoversTab()
+                                    default: AreasTab()
+                                    }
+                                }
                             case .family:
-                                FamilyTab()
-                            case .network:
-                                NetworkTab()
-                            case .energy:
-                                EnergyTab()
-                            case .weather:
-                                WeatherTab()
+                                SpaceSubContainer(
+                                    options: [
+                                        (SpaceMigration.subviewFamily, "Family"),
+                                        (SpaceMigration.subviewCalendar, "Calendar"),
+                                    ].filter { app.allowedSubViews.contains($0.0) },
+                                    selection: Binding(get: { app.familySubView }, set: { app.familySubView = $0 })
+                                ) { active in
+                                    switch active {
+                                    case SpaceMigration.subviewCalendar: CalendarTab()
+                                    default: FamilyTab()
+                                    }
+                                }
                             case .security:
-                                SecurityTab()
-                            case .flows:
-                                FlowsTab()
-                            case .calendar:
-                                CalendarTab()
-                            case .media:
-                                MediaTab()
+                                SpaceSubContainer(
+                                    options: [
+                                        (SpaceMigration.subviewSecurity, "Locks & Cams"),
+                                        (SpaceMigration.subviewNetwork, "Network"),
+                                    ].filter { app.allowedSubViews.contains($0.0) },
+                                    selection: Binding(get: { app.securitySubView }, set: { app.securitySubView = $0 })
+                                ) { active in
+                                    switch active {
+                                    case SpaceMigration.subviewNetwork: NetworkTab()
+                                    default: SecurityTab()
+                                    }
+                                }
+                            case .climate:
+                                SpaceSubContainer(
+                                    options: [
+                                        (SpaceMigration.subviewClimate, "Climate"),
+                                        (SpaceMigration.subviewWeather, "Weather"),
+                                    ].filter { app.allowedSubViews.contains($0.0) },
+                                    selection: Binding(get: { app.climateSubView }, set: { app.climateSubView = $0 })
+                                ) { active in
+                                    switch active {
+                                    case SpaceMigration.subviewWeather: WeatherTab()
+                                    default: ClimateTab()
+                                    }
+                                }
+                            case .energy:
+                                SpaceSubContainer(
+                                    options: [
+                                        (SpaceMigration.subviewEnergy, "Energy"),
+                                        (SpaceMigration.subviewCars, "Vehicles"),
+                                    ].filter { app.allowedSubViews.contains($0.0) },
+                                    selection: Binding(get: { app.energySubView }, set: { app.energySubView = $0 })
+                                ) { active in
+                                    switch active {
+                                    case SpaceMigration.subviewCars: CarsTab()
+                                    default: EnergyTab()
+                                    }
+                                }
+                            case .devices:
+                                SpaceSubContainer(
+                                    options: [
+                                        (SpaceMigration.subviewDevices, "Appliances"),
+                                        (SpaceMigration.subviewMedia, "Media"),
+                                        (SpaceMigration.subviewFlows, "Automations"),
+                                    ].filter { app.allowedSubViews.contains($0.0) },
+                                    selection: Binding(get: { app.manageSubView }, set: { app.manageSubView = $0 })
+                                ) { active in
+                                    switch active {
+                                    case SpaceMigration.subviewMedia: MediaTab()
+                                    case SpaceMigration.subviewFlows: FlowsTab()
+                                    default: DevicesTab()
+                                    }
+                                }
                             }
                         }
                         .id("tab:\(app.activeTab.rawValue)")
@@ -256,6 +310,46 @@ struct RootView: View {
                     value: app.focusedAreaId ?? "tab:\(app.activeTab.rawValue)"
                 )
             }
+        }
+    }
+}
+
+private struct SpaceSubContainer<Content: View>: View {
+    @Environment(\.wcTokens) private var t
+    let options: [(String, String)]
+    @Binding var selection: String
+    @ViewBuilder let content: (String) -> Content
+
+    var body: some View {
+        let effective = options.first(where: { $0.0 == selection })?.0 ?? options.first?.0 ?? selection
+        VStack(spacing: 0) {
+            if options.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(options, id: \.0) { opt in
+                            let sel = opt.0 == effective
+                            Button {
+                                Haptics.selection()
+                                selection = opt.0
+                            } label: {
+                                Text(opt.1)
+                                    .font(WcFont.bodySmSemi)
+                                    .foregroundStyle(sel ? Color.white : t.ink)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .frame(minHeight: 40)
+                                    .background(Capsule().fill(sel ? t.accent : t.sunken))
+                                    .overlay(Capsule().strokeBorder(sel ? t.accent : t.border, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                }
+            }
+            content(effective)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }

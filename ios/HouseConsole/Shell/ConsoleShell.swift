@@ -448,7 +448,7 @@ struct ConsoleShell<Content: View>: View {
                                 VStack(spacing: 6) {
                                     Image(systemName: tab.symbolName)
                                         .font(.system(size: 20, weight: .semibold))
-                                    Text(tab.rawValue)
+                                    Text(tab.shortLabel)
                                         .font(WcFont.bodySmSemi)
                                         .lineLimit(1)
                                 }
@@ -685,7 +685,7 @@ private struct ConsoleTopBar: View {
                 }
             } else {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(app.activeTab == .overview ? app.homeName : app.activeTab.rawValue)
+                    Text(app.activeTab == .overview ? app.homeName : app.activeTab.shortLabel)
                         .font(WcFont.headlineSm)
                         .foregroundStyle(t.ink)
                         .lineLimit(1)
@@ -710,8 +710,7 @@ private struct ConsoleTopBar: View {
                 let wUnit = EntityResolver.currentWeatherTempUnit(config: app.config, entities: app.visibleEntities)
                 Button {
                     Haptics.selection()
-                    app.focusedAreaId = nil
-                    app.activeTab = .weather
+                    app.navigateToSpaceKey("weather")
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: DomainHelpers.weatherSymbol(app.currentWeatherCondition))

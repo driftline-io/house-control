@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+from .store import sanitize_delta_for_user
+
 TRACKED_SECTIONS = (
     "shared_config",
     "batons",
@@ -31,7 +33,7 @@ class HouseControlPushHub:
     """In-memory pub/sub hub dispatching delta events to active WS subscribers."""
 
     def __init__(self) -> None:
-        self._subscribers: dict[Any, Callable[[dict[str, Any]], None]] = {}
+        self._subscribers: dict[Any, tuple[Callable[[dict[str, Any]], None], bool]] = {}
 
     def subscriber_count(self) -> int:
         return len(self._subscribers)
@@ -40,8 +42,9 @@ class HouseControlPushHub:
         self,
         sub_id: Any,
         callback: Callable[[dict[str, Any]], None],
+        is_admin: bool = True,
     ) -> Callable[[], None]:
-        self._subscribers[sub_id] = callback
+        self._subscribers[sub_id] = (callback, bool(is_admin))
 
         def _unsubscribe() -> None:
             self._subscribers.pop(sub_id, None)
@@ -51,9 +54,12 @@ class HouseControlPushHub:
     def publish(self, state_data: dict[str, Any], changed: list[str]) -> dict[str, Any]:
         event = build_delta_event(state_data, changed)
         dead_ids: list[Any] = []
-        for sub_id, cb in list(self._subscribers.items()):
+        for sub_id, (cb, is_admin) in list(self._subscribers.items()):
+            scoped = sanitize_delta_for_user(event, is_admin)
+            if scoped is None:
+                continue
             try:
-                cb(event)
+                cb(scoped)
             except Exception:
                 dead_ids.append(sub_id)
         for sub_id in dead_ids:

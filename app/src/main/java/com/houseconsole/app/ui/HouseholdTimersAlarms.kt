@@ -271,13 +271,12 @@ fun RingingAlertOverlay(
         onDispose { runCatching { ringtone?.stop() } }
     }
 
-    val inf = rememberInfiniteTransition(label = "ring_pulse")
-    val pulse by inf.animateFloat(
+    val pulse = if (LocalReducedMotion.current) 1.0f else rememberInfiniteTransition(label = "ring_pulse").animateFloat(
         initialValue = 0.94f,
         targetValue = 1.08f,
         animationSpec = infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "ring_scale",
-    )
+    ).value
 
     val isAlarm = ringingAlarm != null
     val title = ringingAlarm?.label ?: ringingTimer?.label ?: "Timer"
