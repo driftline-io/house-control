@@ -19,6 +19,8 @@ public struct UserAccessPolicy: Codable, Equatable, Hashable, Identifiable, Send
     public var uiMode: String
     public var hideExactGps: Bool
     public var expiresAtMs: Int64
+    public var schemaVersion: Int
+    public var allowedSubViews: [String]
 
     public var id: String { userId.isEmpty ? displayName : userId }
 
@@ -31,7 +33,9 @@ public struct UserAccessPolicy: Codable, Equatable, Hashable, Identifiable, Send
         allowedEntitiesByArea: [String: [String]] = [:],
         uiMode: String = "",
         hideExactGps: Bool = false,
-        expiresAtMs: Int64 = 0
+        expiresAtMs: Int64 = 0,
+        schemaVersion: Int = 1,
+        allowedSubViews: [String] = []
     ) {
         self.userId = userId
         self.displayName = displayName
@@ -42,6 +46,8 @@ public struct UserAccessPolicy: Codable, Equatable, Hashable, Identifiable, Send
         self.uiMode = uiMode
         self.hideExactGps = hideExactGps
         self.expiresAtMs = expiresAtMs
+        self.schemaVersion = schemaVersion
+        self.allowedSubViews = allowedSubViews
     }
 
     public init(from decoder: Decoder) throws {
@@ -55,6 +61,8 @@ public struct UserAccessPolicy: Codable, Equatable, Hashable, Identifiable, Send
         uiMode = try c.decodeIfPresent(String.self, forKey: .uiMode) ?? ""
         hideExactGps = try c.decodeIfPresent(Bool.self, forKey: .hideExactGps) ?? false
         expiresAtMs = try c.decodeIfPresent(Int64.self, forKey: .expiresAtMs) ?? 0
+        schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        allowedSubViews = try c.decodeIfPresent([String].self, forKey: .allowedSubViews) ?? []
     }
 }
 
@@ -97,6 +105,7 @@ public enum UserAccessControl {
         guard var policy = matched else { return nil }
         if policy.expiresAtMs > 0 && nowMs >= policy.expiresAtMs {
             policy.allowedTabs = []
+            policy.allowedSubViews = []
             policy.allowedAreaIds = [expiredGuestAreaKey]
             policy.allowedEntitiesByArea = [expiredGuestAreaKey: []]
             return policy
@@ -114,11 +123,43 @@ public enum UserAccessControl {
 
     public static func hasAnyRestriction(_ policy: UserAccessPolicy) -> Bool {
         !policy.allowedTabs.isEmpty
+            || !policy.allowedSubViews.isEmpty
             || !policy.allowedAreaIds.isEmpty
             || policy.allowedEntitiesByArea.values.contains { !$0.isEmpty }
             || !policy.uiMode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || policy.hideExactGps
             || policy.expiresAtMs > 0
+    }
+
+    public static func allowedSubViews(policy: UserAccessPolicy?) -> Set<String> {
+        guard let policy else {
+            return Set(SpaceMigration.subViewsBySpace.values.flatMap { $0 })
+        }
+        return SpaceMigration.resolveAllowedSubViews(
+            allowedTabs: policy.allowedTabs,
+            allowedSubViews: policy.allowedSubViews,
+            schemaVersion: policy.schemaVersion
+        )
+    }
+
+    public static func isSubViewAllowed(_ subView: String, policy: UserAccessPolicy?) -> Bool {
+        allowedSubViews(policy: policy).contains(subView.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+    }
+
+    public static func allowedSpaces(policy: UserAccessPolicy?) -> Set<String> {
+        guard let policy, !policy.allowedTabs.isEmpty || !policy.allowedSubViews.isEmpty else {
+            return Set(SpaceMigration.canonicalSpaces)
+        }
+        let resolvedFromTabs = Set(policy.allowedTabs.compactMap { SpaceMigration.migrateTabKey($0) })
+        if !resolvedFromTabs.isEmpty { return resolvedFromTabs }
+        if policy.allowedTabs.isEmpty && !policy.allowedSubViews.isEmpty {
+            let subViews = allowedSubViews(policy: policy)
+            let fromSubs = Set(SpaceMigration.subViewsBySpace.compactMap { (space, list) -> String? in
+                list.contains(where: { subViews.contains($0) }) ? space : nil
+            })
+            return fromSubs.isEmpty ? [SpaceMigration.spaceHome] : fromSubs
+        }
+        return [SpaceMigration.spaceHome]
     }
 
     public static func effectiveUiMode(deviceMode: String, policy: UserAccessPolicy?) -> String {
@@ -172,7 +213,8 @@ public enum UserAccessControl {
         _ entity: Entity,
         areaOf: [String: String],
         policy: UserAccessPolicy?,
-        personTrackerIds: Set<String> = []
+        personTrackerIds: Set<String> = [],
+        config: AppConfig = AppConfig()
     ) -> Bool {
         guard let policy else { return true }
         let hasAreaRules = !policy.allowedAreaIds.isEmpty
@@ -181,7 +223,7 @@ public enum UserAccessControl {
         if !hasAreaRules && !hasEntityRules && !hasTabRules { return true }
 
         let subViews = allowedSubViews(policy: policy)
-        let isEv = EntityResolver.isEvEntity(config: Endpoints.currentConfig(), entityId: entity.id)
+        let isEv = EntityResolver.isEvEntity(config: config, entityId: entity.id)
         let securityTabAllowed = !hasTabRules
             || subViews.contains(SpaceMigration.subviewSecurity)
             || subViews.contains(SpaceMigration.subviewOverview)
@@ -267,7 +309,8 @@ public enum UserAccessControl {
     public static func filterEntities(
         _ entities: [String: Entity],
         areaOf: [String: String],
-        policy: UserAccessPolicy?
+        policy: UserAccessPolicy?,
+        config: AppConfig = AppConfig()
     ) -> [String: Entity] {
         guard let policy else { return entities }
         let hasAreaRules = !policy.allowedAreaIds.isEmpty
@@ -275,7 +318,7 @@ public enum UserAccessControl {
         let hasTabRules = !policy.allowedTabs.isEmpty || !policy.allowedSubViews.isEmpty
         if !hasAreaRules && !hasEntityRules && !hasTabRules { return entities }
         let trackers = personLinkedTrackers(in: entities)
-        return entities.filter { isEntityAllowed($0.value, areaOf: areaOf, policy: policy, personTrackerIds: trackers) }
+        return entities.filter { isEntityAllowed($0.value, areaOf: areaOf, policy: policy, personTrackerIds: trackers, config: config) }
     }
 
     public static func resolvePersonRole(

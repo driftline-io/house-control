@@ -147,7 +147,7 @@ public enum FrigateApiParser {
         if lower.hasPrefix("file:") || lower.hasPrefix("content:") || lower.hasPrefix("javascript:") || lower.hasPrefix("data:") {
             return nil
         }
-        let baseHa = Endpoints.normalizeUrl(haBaseUrl, defaultHttps: false)
+        let baseHa = AppConfig.normalizeUrl(haBaseUrl, defaultHttps: false)
         let resolved: String
         if trimmed.hasPrefix("/") {
             guard !baseHa.isEmpty else { return nil }
@@ -164,11 +164,11 @@ public enum FrigateApiParser {
               scheme == "http" || scheme == "https" else {
             return nil
         }
-        if !baseHa.isEmpty && Endpoints.isSameOrigin(resolved, baseHa) {
+        if !baseHa.isEmpty && Endpoints.isSameOrigin(resolved, base: baseHa) {
             return resolved
         }
-        let pinned = Endpoints.normalizeUrl(pinnedFrigateBaseUrl, defaultHttps: false)
-        if !pinned.isEmpty && Endpoints.isSameOrigin(resolved, pinned) {
+        let pinned = AppConfig.normalizeUrl(pinnedFrigateBaseUrl, defaultHttps: false)
+        if !pinned.isEmpty && Endpoints.isSameOrigin(resolved, base: pinned) {
             if scheme == "https" || Endpoints.isLocalAddress(resolved) {
                 return resolved
             }
@@ -188,8 +188,8 @@ public enum FrigateApiParser {
             return []
         }
         let camSlug = cameraEntityId.split(separator: ".", maxSplits: 1).last.map { String($0).lowercased() } ?? ""
-        let baseHa = Endpoints.normalizeUrl(haBaseUrl, defaultHttps: false)
-        let pinned = Endpoints.normalizeUrl(pinnedFrigateBaseUrl, defaultHttps: false)
+        let baseHa = AppConfig.normalizeUrl(haBaseUrl, defaultHttps: false)
+        let pinned = AppConfig.normalizeUrl(pinnedFrigateBaseUrl, defaultHttps: false)
         let cutoffMs = nowMs - NvrTimelineMath.windowMs
         var out: [NvrEventClip] = []
 
