@@ -308,4 +308,66 @@ final class HaSocketAndAuthTests: XCTestCase {
         XCTAssertNil(filtered["light.kitchen"])
         XCTAssertNotNil(filtered["person.maya"])
     }
+
+    func testHouseControlProtocolPayloadsAndDeltaMerge() throws {
+        let batonPayload = HouseControlProtocol.ackBatonPayload(
+            batonId: "meds",
+            title: "Daily Meds",
+            done: true,
+            actor: "Sam"
+        )
+        XCTAssertEqual(batonPayload["baton_id"]?.stringValue, "meds")
+        XCTAssertEqual(batonPayload["done"]?.boolValue, true)
+
+        let claimPayload = HouseControlProtocol.claimAppliancePayload(
+            entityId: "sensor.washer_power",
+            applianceName: "Washer",
+            actor: "Alex"
+        )
+        XCTAssertEqual(claimPayload["entity_id"]?.stringValue, "sensor.washer_power")
+        XCTAssertEqual(claimPayload["appliance_name"]?.stringValue, "Washer")
+
+        let snapshotJson: JSONObject = [
+            "version": .int(2),
+            "state": .object([
+                "version": .int(2),
+                "updated_at_ms": .int(1000),
+                "batons": .object([
+                    "meds": .object([
+                        "id": .string("meds"),
+                        "title": .string("Daily Meds"),
+                        "done_at_ms": .int(900),
+                        "done_by": .string("Sam"),
+                    ]),
+                ]),
+                "appliance_claims": .object([:]),
+                "promises": .array([.object(["id": .string("p1")])]),
+                "thermostats": .array([.object(["id": .string("vt1")])]),
+            ]),
+        ]
+        let snap = HouseControlProtocol.parseStateSnapshot(snapshotJson)
+        XCTAssertEqual(snap.version, 2)
+        XCTAssertEqual(snap.batons["meds"]?.doneBy, "Sam")
+        XCTAssertEqual(snap.promiseCount, 1)
+        XCTAssertEqual(snap.thermostatCount, 1)
+
+        let delta = HouseControlProtocol.parseDeltaEvent([
+            "version": .int(3),
+            "updated_at_ms": .int(2000),
+            "changed": .array([.string("appliance_claims"), .string("extra_ignored")]),
+            "appliance_claims": .object([
+                "sensor.washer_power": .object([
+                    "entity_id": .string("sensor.washer_power"),
+                    "appliance_name": .string("Washer"),
+                    "claimed_by": .string("Alex"),
+                    "claimed_at_ms": .int(2000),
+                ]),
+            ]),
+        ])
+        XCTAssertEqual(delta.changed, ["appliance_claims"])
+        let merged = HouseControlProtocol.applyDelta(current: snap, delta: delta)
+        XCTAssertEqual(merged.version, 3)
+        XCTAssertEqual(merged.applianceClaims["sensor.washer_power"]?.claimedBy, "Alex")
+        XCTAssertEqual(merged.batons["meds"]?.doneBy, "Sam")
+    }
 }

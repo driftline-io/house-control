@@ -181,6 +181,15 @@ fun HouseTvRoot(
                 },
                 initialMode = ambientInitialMode,
             )
+        } else if (visibleNavTabs.isEmpty()) {
+            Box(Modifier.fillMaxSize().background(TvColors.Bg), contentAlignment = Alignment.Center) {
+                val expired = TvAccessControl.isExpiredPolicy(live.activePolicy)
+                Text(
+                    if (expired) "Guest Pass expired · Ask a host to renew access" else "Checking access policy…",
+                    color = TvColors.Ink,
+                    style = TvType.h3,
+                )
+            }
         } else {
             if (activeTab != TvNavTab.Home) {
                 BackHandler { activeTab = TvNavTab.Home }
@@ -362,6 +371,7 @@ private fun TvDoorbellPipCard(
     onQuickReply: (String) -> Unit = {},
 ) {
     var frame by remember(event.camera.entity.id) { mutableStateOf<ImageBitmap?>(null) }
+    var fetchFailed by remember(event.camera.entity.id, event.triggeredAtMs) { mutableStateOf(false) }
     var sentReplyLabel by remember(event.triggeredAtMs) { mutableStateOf<String?>(null) }
     val replyScope = rememberCoroutineScope()
     val primaryFocus = remember { FocusRequester() }
@@ -369,14 +379,23 @@ private fun TvDoorbellPipCard(
         runCatching { primaryFocus.requestFocus() }
     }
 
-    LaunchedEffect(event.camera.entity.id, event.triggeredAtMs) {
+    LaunchedEffect(event.camera.entity.id, event.triggeredAtMs, event.camera.entity.available) {
+        if (!event.camera.entity.available) {
+            fetchFailed = true
+            return@LaunchedEffect
+        }
         while (true) {
             val bmp = withContext(Dispatchers.IO) {
                 ha.proxyImage(event.camera.proxyPath)?.let { b ->
                     decodeTvSampledBitmap(b, maxW = 640, maxH = 360)
                 }
             }
-            if (bmp != null) frame = bmp
+            if (bmp != null) {
+                frame = bmp
+                fetchFailed = false
+            } else {
+                fetchFailed = true
+            }
             delay(1_200L)
         }
     }
@@ -408,19 +427,18 @@ private fun TvDoorbellPipCard(
                     .align(Alignment.BottomCenter)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))),
             )
-            Row(
-                Modifier
-                    .align(Alignment.TopStart)
-                    .padding(8.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color(0xD9F25F58))
-                    .padding(horizontal = 9.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(Color.White))
-                Text("FRONT DOOR LIVE", style = TvType.eyebrow.copy(fontSize = 9.5.sp), color = Color.White)
-            }
+            val (pipBadgeLabel, pipBadgeBg) = resolveTvDoorbellPipBadge(
+                available = event.camera.entity.available,
+                hasFrame = frame != null,
+                fetchFailed = fetchFailed,
+            )
+            TvCameraStatusBadge(
+                label = pipBadgeLabel,
+                dotColor = Color.White,
+                bgColor = pipBadgeBg,
+                fontSize = 9.5.sp,
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+            )
             Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
                 Text(event.camera.entity.name, style = TvType.h3, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(event.triggerLabel, style = TvType.bodySm.copy(fontSize = 11.sp), color = Color.White.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -472,59 +490,13 @@ private fun TvDoorbellPipCard(
         }
         if (!isRestricted) {
             Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TvFocusCard(
-                    onClick = {
-                        onQuickReply("Just a moment, I will be right there.")
-                        sentReplyLabel = "Be right there"
-                    },
-                    accent = TvColors.Sky,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(
-                        if (sentReplyLabel == "Be right there") "Sent ✓" else "Be right there",
-                        style = TvType.bodySm.copy(fontSize = 11.sp),
-                        color = if (sentReplyLabel == "Be right there") TvColors.Emerald else TvColors.Ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                TvFocusCard(
-                    onClick = {
-                        onQuickReply("Thanks, please leave the parcel by the front door.")
-                        sentReplyLabel = "Leave at door"
-                    },
-                    accent = TvColors.Violet,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(
-                        if (sentReplyLabel == "Leave at door") "Sent ✓" else "Leave at door",
-                        style = TvType.bodySm.copy(fontSize = 11.sp),
-                        color = if (sentReplyLabel == "Leave at door") TvColors.Emerald else TvColors.Ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (porchLight != null) {
-                    TvFocusCard(
-                        onClick = {
-                            replyScope.launch { ha.callService("light", "toggle", porchLight.id) }
-                        },
-                        accent = TvColors.Amber,
-                        active = porchLight.isOn,
-                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp),
-                    ) {
-                        Icon(
-                            Icons.Filled.Lightbulb,
-                            "Porch Light",
-                            tint = if (porchLight.isOn) TvColors.Amber else TvColors.InkMuted,
-                            modifier = Modifier.size(15.dp),
-                        )
-                    }
-                }
-            }
+            TvDoorbellQuickRepliesRow(
+                sentReplyLabel = sentReplyLabel,
+                porchLightId = porchLight?.id,
+                porchLightOn = porchLight?.isOn == true,
+                onQuickReply = { label, msg -> onQuickReply(msg); sentReplyLabel = label },
+                onTogglePorchLight = { id -> replyScope.launch { ha.callService("light", "toggle", id) } },
+            )
         }
     }
 }

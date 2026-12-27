@@ -156,7 +156,7 @@ fun SettingsPage(
     updaterStatus: com.houseconsole.app.update.Updater.Status = com.houseconsole.app.update.Updater.Status.Idle,
     onCheckForUpdate: (suspend () -> com.houseconsole.app.update.Updater.CheckResult)? = null,
     onInstallUpdate: ((com.houseconsole.app.update.Updater.Offer) -> Unit)? = null,
-    onBuildPairingBundle: (() -> com.houseconsole.app.ha.LanPairingManager.PairingBundle?)? = null,
+    onBuildPairingBundle: ((String) -> com.houseconsole.app.ha.LanPairingManager.PairingBundle?)? = null,
     activeCategory: String? = null,
     onCategoryChange: ((String) -> Unit)? = null,
 ) {
@@ -280,7 +280,7 @@ fun SettingsPage(
                                 Spacer(Modifier.width(5.dp))
                                 Text("Settings", style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = t.accent, maxLines = 1, softWrap = false)
                             }
-                            SettingsCategoryCatalog.chipItems.forEach { (id, lbl, icon) ->
+                            SettingsCategoryCatalog.visibleChipItems(forcedKidMode, isRestrictedSession).forEach { (id, lbl, icon) ->
                                 val sel = currentCategory == id
                                 Row(
                                     Modifier
@@ -303,24 +303,7 @@ fun SettingsPage(
                         val readyCount = appConfig.entities.upkeepTasks.count {
                             com.houseconsole.app.core.MaintenanceLogPolicy.statusAt(it) == com.houseconsole.app.core.MaintenanceStatus.OVERDUE
                         }
-                        val catDefs = listOf(
-                            Triple("today", "Home Today & Readiness", if (readyCount > 0) "$readyCount overdue task${if (readyCount == 1) "" else "s"} · Security, bins & batteries" else "Security readiness, bin collection, batteries & visits"),
-                            Triple("appearance", "Appearance & Layout", "Theme, Living Modes, Overview & Menu customization"),
-                            Triple("intercom", "Doorbell, Intercom & Quiet Hours", "Doorbell calls, Sound Monitor, Quiet Hours & privacy"),
-                            Triple("rooms", "Rooms, Entities & Network", "Connection, Entities, Wi-Fi SSID & OTA, HA Sync"),
-                            Triple("ai", "Assistant & Intelligence", "House Brain, Choreography, Gemma AI, Learning & Activity Log"),
-                            Triple("household", "Household, Kids & Access", "User Permissions, Guest Mode, Watch Companion, Updates & Sign Out"),
-                            Triple("kiosk", "Wall Tablet & Kiosk", "Room Positioning, Ambient Photo Clock & Kiosk Admin PIN"),
-                        )
-                        val catIcons = mapOf(
-                            "today" to "check-circle-outline",
-                            "appearance" to "palette",
-                            "intercom" to "doorbell-video",
-                            "rooms" to "home-edit-outline",
-                            "ai" to "brain",
-                            "household" to "account-group",
-                            "kiosk" to "tablet-dashboard",
-                        )
+                        val catDefs = SettingsCategoryCatalog.visibleHubCategories(readyCount, forcedKidMode, isRestrictedSession)
                         catDefs.forEach { (catId, title, sub) ->
                             SettingsCategoryRow(
                                 icon = SettingsCategoryCatalog.iconsByCategory[catId] ?: "cog",
@@ -426,7 +409,7 @@ fun SettingsPage(
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
-                            Text("Attention Gravity", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+                            Text("Follow-Me Alert Routing", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
                             Text("Route doorbell rings to the closest active surface when room confidence is high", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
                         }
                         Spacer(Modifier.width(10.dp))
@@ -441,7 +424,7 @@ fun SettingsPage(
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
-                            Text("House Pulse Edge Aura", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+                            Text("Ambient Status Glow", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
                             Text("Subtle 4dp breathing top/bottom aura for solar surplus, open entries, and alerts", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
                         }
                         Spacer(Modifier.width(10.dp))
@@ -456,7 +439,7 @@ fun SettingsPage(
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
-                            Text("Chameleon Veil (Optional)", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+                            Text("Private Wall Cloaking (Optional)", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
                             Text("Off by default · Cloak private wall-tablet controls into calm guest glass when you step away", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
                         }
                         Spacer(Modifier.width(10.dp))
@@ -471,7 +454,7 @@ fun SettingsPage(
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
-                            Text("Horizon Sun Arc (Optional)", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+                            Text("Floorplan Sun Scrubber (Optional)", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
                             Text("Off by default · Show draggable sun arc above the 2D floorplan to scrub house warmth", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
                         }
                         Spacer(Modifier.width(10.dp))
@@ -492,20 +475,12 @@ fun SettingsPage(
                 }
             }
         }
-        if (showCatItem("rooms", "doorbell video intercom camera quick replies ring two way talk") && onUpdateEntityConfig != null && !isRestrictedSession && !forcedKidMode) {
+        if (showCatItem("intercom", "doorbell video intercom camera quick replies ring two way talk") && onUpdateEntityConfig != null && !isRestrictedSession && !forcedKidMode) {
             item(key = "lan_audio_and_peer_calls") {
                 val lanCtx = androidx.compose.ui.platform.LocalContext.current.house
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TabletAudioEndpointCard(
-                        enabled = appConfig.entities.audioEndpointEnabled,
-                        endpoint = lanCtx.audioEndpoint,
-                        onToggle = { on -> onUpdateEntityConfig(appConfig.entities.copy(audioEndpointEnabled = on)) },
-                    )
-                    LanPeerDiscoveryCard(
-                        enabled = appConfig.entities.lanPeerCallsEnabled,
-                        manager = lanCtx.lanPeers,
-                        onToggle = { on -> onUpdateEntityConfig(appConfig.entities.copy(lanPeerCallsEnabled = on)) },
-                    )
+                    TabletAudioEndpointCard(enabled = appConfig.entities.audioEndpointEnabled, endpoint = lanCtx.audioEndpoint) { on -> runWithAdminPinIfSet { onUpdateEntityConfig(appConfig.entities.copy(audioEndpointEnabled = on)) } }
+                    LanPeerDiscoveryCard(enabled = appConfig.entities.lanPeerCallsEnabled, manager = lanCtx.lanPeers) { on -> runWithAdminPinIfSet { onUpdateEntityConfig(appConfig.entities.copy(lanPeerCallsEnabled = on)) } }
                 }
             }
             item(key = "doorbell_intercom_settings") {
@@ -795,7 +770,7 @@ fun SettingsPage(
                 )
             }
         }
-        if (showCatItem("intercom", "intercom baby monitor cry smoke alarm quiet hours doorbell opener whisper stt transcript stun turn privacy") && onUpdateEntityConfig != null && !isRestrictedSession && !forcedKidMode) {
+        if (showCatItem("intercom", "intercom quiet hours doorbell opener stun turn privacy") && onUpdateEntityConfig != null && !isRestrictedSession && !forcedKidMode) {
             item(key = "intercom_monitor_settings") {
                 IntercomAndMonitorSettingsCard(
                     entityConfig = appConfig.entities,
@@ -811,7 +786,7 @@ fun SettingsPage(
                 )
             }
         }
-        if (showCatItem("rooms", "front door visits timeline delivery parcel visitor") && !isRestrictedSession && !forcedKidMode) {
+        if (showCatItem("today", "front door visits timeline delivery parcel visitor") && !isRestrictedSession && !forcedKidMode) {
             item(key = "front_door_visits_card") {
                 FrontDoorVisitsCard(
                     visits = appConfig.entities.frontDoorVisits,
@@ -843,10 +818,13 @@ fun SettingsPage(
                 )
             }
         }
+        if (showCatItem("ai", "home assistant brain dual mode sync promises thermostats") && configStore != null && !isRestrictedSession && !forcedKidMode) {
+            item(key = "ha_brain_mode") { HaBrainPreferenceCard(settingsCtx.house.ha.haBrainActive.collectAsState().value, appConfig, configStore) }
+        }
         if (showCatItem("ai", "gemma on device ai local llm model voice intelligence") && gemmaManager != null && !isRestrictedSession && !forcedKidMode) {
             item { OnDeviceAiSettingsCard(gemmaManager, configStore) }
         }
-        if (showCatItem("ai", "mcp local tool gateway ai server bearer token api advanced developer labs") && !isRestrictedSession && !forcedKidMode) {
+        if (showCatItem("advanced", "mcp local tool gateway ai server bearer token api advanced developer labs") && !isRestrictedSession && !forcedKidMode) {
             item(key = "local_mcp_gateway") {
                 val mcpCtx = androidx.compose.ui.platform.LocalContext.current
                 val mcpApp = mcpCtx.house
@@ -894,9 +872,11 @@ fun SettingsPage(
                         Switch(
                             checked = mcpCfg.enabled,
                             onCheckedChange = { on ->
-                                com.houseconsole.app.core.LocalMcpGateway.saveConfig(mcpCtx, on, mcpCfg.allowLan, mcpCfg.allowWrites, mcpCfg.port)
-                                mcpCfg = com.houseconsole.app.core.LocalMcpGateway.loadConfig(mcpCtx, mcpApp.secrets)
-                                com.houseconsole.app.core.LocalMcpGateway.syncRuntime(mcpApp, mcpApp.scope)
+                                runWithAdminPinIfSet {
+                                    com.houseconsole.app.core.LocalMcpGateway.saveConfig(mcpCtx, on, mcpCfg.allowLan, mcpCfg.allowWrites, mcpCfg.port)
+                                    mcpCfg = com.houseconsole.app.core.LocalMcpGateway.loadConfig(mcpCtx, mcpApp.secrets)
+                                    com.houseconsole.app.core.LocalMcpGateway.syncRuntime(mcpApp, mcpApp.scope)
+                                }
                             },
                             colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = t.accent),
                         )
@@ -911,9 +891,11 @@ fun SettingsPage(
                             Switch(
                                 checked = mcpCfg.allowLan,
                                 onCheckedChange = { lan ->
-                                    com.houseconsole.app.core.LocalMcpGateway.saveConfig(mcpCtx, mcpCfg.enabled, lan, mcpCfg.allowWrites, mcpCfg.port)
-                                    mcpCfg = com.houseconsole.app.core.LocalMcpGateway.loadConfig(mcpCtx, mcpApp.secrets)
-                                    com.houseconsole.app.core.LocalMcpGateway.syncRuntime(mcpApp, mcpApp.scope)
+                                    runWithAdminPinIfSet {
+                                        com.houseconsole.app.core.LocalMcpGateway.saveConfig(mcpCtx, mcpCfg.enabled, lan, mcpCfg.allowWrites, mcpCfg.port)
+                                        mcpCfg = com.houseconsole.app.core.LocalMcpGateway.loadConfig(mcpCtx, mcpApp.secrets)
+                                        com.houseconsole.app.core.LocalMcpGateway.syncRuntime(mcpApp, mcpApp.scope)
+                                    }
                                 },
                                 colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = t.accent),
                             )
@@ -927,8 +909,10 @@ fun SettingsPage(
                             Switch(
                                 checked = mcpCfg.allowWrites,
                                 onCheckedChange = { wr ->
-                                    com.houseconsole.app.core.LocalMcpGateway.saveConfig(mcpCtx, mcpCfg.enabled, mcpCfg.allowLan, wr, mcpCfg.port)
-                                    mcpCfg = com.houseconsole.app.core.LocalMcpGateway.loadConfig(mcpCtx, mcpApp.secrets)
+                                    runWithAdminPinIfSet {
+                                        com.houseconsole.app.core.LocalMcpGateway.saveConfig(mcpCtx, mcpCfg.enabled, mcpCfg.allowLan, wr, mcpCfg.port)
+                                        mcpCfg = com.houseconsole.app.core.LocalMcpGateway.loadConfig(mcpCtx, mcpApp.secrets)
+                                    }
                                 },
                                 colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = t.accent),
                             )
@@ -936,39 +920,23 @@ fun SettingsPage(
                         Spacer(Modifier.height(10.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Box(
-                                Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(t.accent.copy(alpha = 0.14f))
-                                    .clickable {
-                                        copyText(mcpCfg.token)
-                                        copiedToken = true
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(t.accent.copy(alpha = 0.14f)).clickable {
+                                    runWithAdminPinIfSet { copyText(mcpCfg.token); copiedToken = true }
+                                }.padding(horizontal = 12.dp, vertical = 9.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    if (copiedToken) "Bearer Token Copied ✓" else "Copy Bearer Token",
-                                    style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold),
-                                    color = t.accent,
-                                    maxLines = 1,
-                                )
+                                Text(if (copiedToken) "Bearer Token Copied ✓" else "Copy Bearer Token", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.accent, maxLines = 1)
                             }
                             Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(t.sunken)
-                                    .border(1.dp, t.border, RoundedCornerShape(12.dp))
-                                    .clickable {
+                                Modifier.clip(RoundedCornerShape(12.dp)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(12.dp)).clickable {
+                                    runWithAdminPinIfSet {
                                         com.houseconsole.app.core.LocalMcpGateway.rotateToken(mcpApp.secrets)
                                         mcpCfg = com.houseconsole.app.core.LocalMcpGateway.loadConfig(mcpCtx, mcpApp.secrets)
                                         copiedToken = false
                                         com.houseconsole.app.core.LocalMcpGateway.syncRuntime(mcpApp, mcpApp.scope)
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                            ) {
-                                Text("Rotate", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
-                            }
+                                }.padding(horizontal = 12.dp, vertical = 9.dp),
+                            ) { Text("Rotate", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink) }
                         }
                     }
                     }
@@ -1047,31 +1015,24 @@ fun SettingsPage(
                         when {
                             !on -> configStore.update { it.copy(device3dOverride = false) }
                             hasHouseUrl -> configStore.update { it.copy(device3dOverride = true) }
-                            else -> act.openSetup(1)
+                            else -> runWithAdminPinIfSet { act.openSetup(1) }
                         }
                     } else {
-                        act.openSetup(1)
+                        runWithAdminPinIfSet { act.openSetup(1) }
                     }
                 }
                 Text("HA: $haSummary", style = WcType.bodySm, color = t.inkMuted)
                 if (!isRestrictedSession && !forcedKidMode) {
                     Spacer(Modifier.height(12.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        VectorChip(Icons.Filled.Tune, "Connection Setup") { act.openSetup(0) }
+                        VectorChip(Icons.Filled.Tune, "Connection Setup") { runWithAdminPinIfSet { act.openSetup(0) } }
                         if (onBuildPairingBundle != null && isHaAdmin && !forcedKidMode) {
-                            Chip("cellphone-link", "Pair Device (LAN QR)") {
+                            Chip("cellphone-link", "Invite to Home (LAN QR)") {
                                 runWithAdminPinIfSet { showLanPairingDialog = true }
                             }
                         }
                         if (configStore != null && isHaAdmin) {
-                            VectorChip(Icons.Filled.AutoAwesome, "Configure Entities") { showEntityEditor = true }
-                            if (qTokens.any { "json" in it || "advanced" in it }) {
-                                VectorChip(Icons.Filled.Code, "Entity Config JSON") {
-                                    jsonDraft = configStore.exportJson()
-                                    jsonError = null
-                                    showJsonConfig = true
-                                }
-                            }
+                            VectorChip(Icons.Filled.AutoAwesome, "Configure Entities") { runWithAdminPinIfSet { showEntityEditor = true } }
                         }
                         Chip("cog", "HA Companion App") { runWithAdminPinIfSet { act.openHa() } }
                     }
@@ -1091,24 +1052,15 @@ fun SettingsPage(
                 }
             }
         }
-        if (showCatItem("rooms", "home wifi ssid ota update url local network") && configStore != null && isHaAdmin && !forcedKidMode) {
+        if (showCatItem("rooms", "home wifi ssid local network") && configStore != null && isHaAdmin && !forcedKidMode) {
             item(key = "wifi_ota_settings") {
                 var ssidDraft by remember(appConfig.homeWifiSsid) { mutableStateOf(appConfig.homeWifiSsid) }
-                var otaDraft by remember(appConfig.otaUrl) { mutableStateOf(appConfig.otaUrl) }
                 var netSavedBanner by remember { mutableStateOf<String?>(null) }
-                Section("Home Wi-Fi & App Update Feed") {
+                Section("Home Wi-Fi Network") {
                     OutlinedTextField(
                         value = ssidDraft,
                         onValueChange = { ssidDraft = it.take(64); netSavedBanner = null },
                         label = { Text("Pinned Home Wi-Fi SSID (safe LAN detection)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = otaDraft,
-                        onValueChange = { otaDraft = it.take(240); netSavedBanner = null },
-                        label = { Text("OTA Update Server URL (optional)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1117,20 +1069,36 @@ fun SettingsPage(
                         Box(
                             Modifier.clip(RoundedCornerShape(12.dp)).background(t.accent)
                                 .clickable {
-                                    configStore.update { cur ->
-                                        cur.copy(
-                                            homeWifiSsid = ssidDraft.trim(),
-                                            otaUrl = AppConfig.normalizeUrl(otaDraft),
-                                        )
-                                    }
-                                    netSavedBanner = "Saved network & OTA settings"
+                                    configStore.update { cur -> cur.copy(homeWifiSsid = ssidDraft.trim()) }
+                                    netSavedBanner = "Saved Wi-Fi SSID"
                                 }
                                 .padding(horizontal = 14.dp, vertical = 9.dp),
-                        ) { Text("Save Network", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = Color.White) }
-                        netSavedBanner?.let {
-                            Text(it, style = WcType.bodySm.copy(fontSize = 12.sp), color = Color(0xFF119B67))
+                        ) { Text("Save Wi-Fi", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.onAccent) }
+                        netSavedBanner?.let { Text(it, style = WcType.bodySm.copy(fontSize = 12.sp), color = Color(0xFF119B67)) }
+                    }
+                }
+            }
+        }
+        if (showCatItem("advanced", "entity config json ota update url developer") && configStore != null && isHaAdmin && !forcedKidMode) {
+            item(key = "developer_ota_json") {
+                var otaDraft by remember(appConfig.otaUrl) { mutableStateOf(appConfig.otaUrl) }
+                var otaSaved by remember { mutableStateOf<String?>(null) }
+                Section("OTA Update URL & Entity JSON") {
+                    OutlinedTextField(
+                        value = otaDraft, onValueChange = { otaDraft = it.take(240); otaSaved = null },
+                        label = { Text("OTA Update Server URL (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Chip("content-save-outline", "Save OTA URL") {
+                            configStore.update { cur -> cur.copy(otaUrl = AppConfig.normalizeUrl(otaDraft)) }
+                            otaSaved = "Saved OTA URL"
+                        }
+                        VectorChip(Icons.Filled.Code, "Entity Config JSON") {
+                            runWithAdminPinIfSet { jsonDraft = configStore.exportJson(); jsonError = null; showJsonConfig = true }
                         }
                     }
+                    otaSaved?.let { Spacer(Modifier.height(6.dp)); Text(it, style = WcType.bodySm.copy(fontSize = 12.sp), color = Color(0xFF119B67)) }
                 }
             }
         }
@@ -1145,10 +1113,11 @@ fun SettingsPage(
                     policies = appConfig.entities.userAccessPolicies,
                     onRefreshAccounts = { onRefreshHaAccounts?.invoke() },
                     onSavePolicies = { policies -> runWithAdminPinIfSet { onSaveUserAccessPolicies(policies) } },
+                    onTogglePersonRole = { pid, next -> runWithAdminPinIfSet { scope.launch { com.houseconsole.app.core.SafetyAndTruthHelpers.setPersonRoleLabel(settingsCtx.house.ha, pid, next) } } },
                 )
             }
         }
-        if ((showCatItem("household", "in car display android auto carplay store sideload") || showCatItem("rooms", "in car android auto carplay")) && !com.houseconsole.app.BuildConfig.KIOSK_EDITION) {
+        if (showCatItem("advanced", "in car display android auto carplay store sideload") && !com.houseconsole.app.BuildConfig.KIOSK_EDITION && !isRestrictedSession && !forcedKidMode) {
             item(key = "in_car_display_status") {
                 val carCtx = androidx.compose.ui.platform.LocalContext.current
                 val installer = remember(carCtx) {
@@ -1309,7 +1278,7 @@ fun SettingsPage(
                 }
             }
         }
-        if (showCatItem("household", "crash telemetry diagnostics logs sentry webhook support bundle bug") && configStore != null && !forcedKidMode) item {
+        if (showCatItem("advanced", "crash telemetry diagnostics logs sentry webhook support bundle bug") && configStore != null && !forcedKidMode && !isRestrictedSession) item {
             val unitPrefs = LocalUnitPrefs.current
             val appCtx = androidx.compose.ui.platform.LocalContext.current
             var reportsRev by remember { mutableStateOf(0) }
@@ -1324,11 +1293,8 @@ fun SettingsPage(
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(t.sunken)
-                        .clickable { configStore.update { it.copy(crashTelemetryEnabled = !appConfig.crashTelemetryEnabled) } }
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(t.sunken)
+                        .clickable { runWithAdminPinIfSet { configStore.update { it.copy(crashTelemetryEnabled = !appConfig.crashTelemetryEnabled) } } }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1336,37 +1302,34 @@ fun SettingsPage(
                         Text("Opt-in Crash Upload", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
                         Text(
                             if (appConfig.crashTelemetryEnabled) "Uploads redacted crash reports to your HTTPS DSN/webhook" else "Off by default — crash logs remain on this device only",
-                            style = WcType.bodySm.copy(fontSize = 11.5.sp),
-                            color = t.inkMuted,
+                            style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted,
                         )
                     }
                     Spacer(Modifier.width(10.dp))
                     Switch(
                         checked = appConfig.crashTelemetryEnabled,
-                        onCheckedChange = { on -> configStore.update { it.copy(crashTelemetryEnabled = on) } },
+                        onCheckedChange = { on -> runWithAdminPinIfSet { configStore.update { it.copy(crashTelemetryEnabled = on) } } },
                     )
                 }
                 if (appConfig.crashTelemetryEnabled) {
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
-                        value = endpointDraft,
-                        onValueChange = { endpointDraft = it },
-                        label = { Text("Sentry DSN or HTTPS Webhook URL") },
-                        placeholder = { Text("https://key@o0.ingest.sentry.io/123") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        value = endpointDraft, onValueChange = { endpointDraft = it },
+                        label = { Text("Sentry DSN or HTTPS Webhook URL") }, placeholder = { Text("https://key@o0.ingest.sentry.io/123") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Chip("content-save-outline", "Save Endpoint") {
-                            configStore.update { it.copy(crashTelemetryEndpoint = endpointDraft.trim()) }
-                            telemetryStatus = "Endpoint saved."
+                            runWithAdminPinIfSet { configStore.update { it.copy(crashTelemetryEndpoint = endpointDraft.trim()) }; telemetryStatus = "Endpoint saved." }
                         }
                         Chip("cloud-upload-outline", "Upload Pending") {
-                            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                val sent = com.houseconsole.app.core.CrashTelemetry.uploadPendingIfEnabled(appCtx.applicationContext.house.http, appConfig)
-                                telemetryStatus = if (sent > 0) "Uploaded $sent redacted report(s)." else "No pending reports or HTTPS endpoint not set."
-                                reportsRev++
+                            runWithAdminPinIfSet {
+                                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                    val sent = com.houseconsole.app.core.CrashTelemetry.uploadPendingIfEnabled(appCtx.applicationContext.house.http, appConfig)
+                                    telemetryStatus = if (sent > 0) "Uploaded $sent redacted report(s)." else "No pending reports or HTTPS endpoint not set."
+                                    reportsRev++
+                                }
                             }
                         }
                     }
@@ -1374,20 +1337,17 @@ fun SettingsPage(
                 Spacer(Modifier.height(10.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip("content-copy", "Copy Support Bundle") {
-                        val bundle = com.houseconsole.app.core.CrashTelemetry.buildRedactedSupportBundle(appConfig, unitPrefs)
-                        copyText(bundle)
-                        telemetryStatus = "Redacted support bundle copied (${bundle.length} chars)."
+                        runWithAdminPinIfSet {
+                            val bundle = com.houseconsole.app.core.CrashTelemetry.buildRedactedSupportBundle(appConfig, unitPrefs)
+                            copyText(bundle); telemetryStatus = "Redacted support bundle copied (${bundle.length} chars)."
+                        }
                     }
                     Chip("bug-check-outline", "Record Test Diagnostic") {
-                        com.houseconsole.app.core.CrashTelemetry.recordTestDiagnostic()
-                        reportsRev++
-                        telemetryStatus = "Recorded test diagnostic locally."
+                        com.houseconsole.app.core.CrashTelemetry.recordTestDiagnostic(); reportsRev++; telemetryStatus = "Recorded test diagnostic locally."
                     }
                     if (reports.isNotEmpty()) {
                         Chip("delete-outline", "Clear Logs (${reports.size})") {
-                            com.houseconsole.app.core.CrashTelemetry.clearReports()
-                            reportsRev++
-                            telemetryStatus = "Cleared local diagnostic logs."
+                            runWithAdminPinIfSet { com.houseconsole.app.core.CrashTelemetry.clearReports(); reportsRev++; telemetryStatus = "Cleared local diagnostic logs." }
                         }
                     }
                 }
@@ -1540,92 +1500,7 @@ fun SettingsPage(
         )
     }
     if (showLanPairingDialog && onBuildPairingBundle != null) {
-        var session by remember { mutableStateOf<com.houseconsole.app.ha.LanPairingManager.ActiveSession?>(null) }
-        var pairStatus by remember { mutableStateOf("Waiting for other device on same Wi-Fi…") }
-        var secondsLeft by remember { mutableStateOf(90) }
-        androidx.compose.runtime.DisposableEffect(showLanPairingDialog) {
-            val bundle = onBuildPairingBundle()
-            val created = bundle?.let { b ->
-                com.houseconsole.app.ha.LanPairingManager.startSenderSession(scope, b) {
-                    pairStatus = "Paired & transferred!"
-                }
-            }
-            session = created
-            onDispose {
-                created?.close()
-                session = null
-            }
-        }
-        LaunchedEffect(session) {
-            val s = session ?: return@LaunchedEffect
-            while (true) {
-                val rem = ((s.expiresAtMs - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(0)
-                secondsLeft = rem
-                if (rem <= 0) {
-                    pairStatus = "Code expired — reopen to generate a new PIN."
-                    break
-                }
-                delay(1000L)
-            }
-        }
-        val activeSession = session
-        AlertDialog(
-            onDismissRequest = { showLanPairingDialog = false },
-            title = { Text("Pair Phone / Tablet (LAN)") },
-            text = {
-                androidx.compose.foundation.layout.Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    if (activeSession == null) {
-                        Text("Connect to home Wi-Fi and sign in first to share a pairing session.", style = WcType.bodySm, color = t.alert)
-                    } else {
-                        Text("Note: Transfers your own HA login & permissions. For family members, sign in with their own HA account.", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
-                        val matrix = remember(activeSession.uri) { com.houseconsole.app.core.QrEncoder.encode(activeSession.uri) }
-                        androidx.compose.foundation.Canvas(
-                            Modifier
-                                .size(176.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White)
-                                .padding(10.dp),
-                        ) {
-                            val cell = size.width / matrix.size.toFloat()
-                            for (y in 0 until matrix.size) {
-                                for (x in 0 until matrix.size) {
-                                    if (matrix.get(x, y)) {
-                                        drawRect(
-                                            color = Color.Black,
-                                            topLeft = androidx.compose.ui.geometry.Offset(x * cell, y * cell),
-                                            size = androidx.compose.ui.geometry.Size(cell, cell),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        Text(
-                            "6-Digit Confirmation PIN: ${activeSession.pin}",
-                            style = WcType.headlineSm.copy(fontWeight = FontWeight.Bold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                            color = t.accent,
-                        )
-                        Text(
-                            activeSession.uri,
-                            style = WcType.bodySm.copy(fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                            color = t.inkMuted,
-                        )
-                        Text("$pairStatus (${secondsLeft}s)", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
-                    }
-                }
-            },
-            confirmButton = {
-                activeSession?.let { s ->
-                    TextButton(onClick = { copyText(s.uri) }) { Text("Copy Link") }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showLanPairingDialog = false }) { Text("Close") }
-            },
-        )
+        InviteToHomeLanDialog(onBuildBundle = onBuildPairingBundle, onCopyText = ::copyText) { showLanPairingDialog = false }
     }
     if (showChoreoLivingEditor && onUpdateEntityConfig != null) {
         ChoreographyAndLivingEditorDialog(

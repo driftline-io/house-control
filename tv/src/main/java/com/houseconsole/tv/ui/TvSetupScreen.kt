@@ -136,7 +136,7 @@ fun TvSetupScreen(
                     Icon(Icons.Filled.Home, null, tint = TvColors.Sky, modifier = Modifier.size(22.dp))
                 }
                 Column {
-                    Text("House Console for Google TV", style = TvType.h1, color = TvColors.Ink)
+                    Text("House Control for Google TV", style = TvType.h1, color = TvColors.Ink)
                     Text(
                         "Connect Home Assistant to turn your living-room TV into a smart-home console & ambient display.",
                         style = TvType.body,

@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -129,12 +130,8 @@ fun VacationModeBanner(
     val t = LocalWc.current
     val accent = if (t.dark) Color(0xFF1C9E90) else Color(0xFF0D9488)
     val accentSecondary = t.cool
-    val pulse by rememberInfiniteTransition(label = "vac").animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(tween(1500), RepeatMode.Reverse),
-        label = "vac_dot",
-    )
+    val reduced = LocalReducedMotion.current
+    val pulse = if (reduced) 0.72f else rememberInfiniteTransition(label = "vac").animateFloat(0.45f, 1.0f, infiniteRepeatable(tween(1500), RepeatMode.Reverse), label = "vac_dot").value
     val shape = RoundedCornerShape(20.dp)
     val bg = Brush.horizontalGradient(
         listOf(
@@ -317,11 +314,12 @@ fun HomeHeroHeader(
                 Spacer(Modifier.width(8.dp))
                 Row(
                     Modifier
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(50))
                         .background(t.surface)
                         .border(1.dp, t.border, RoundedCornerShape(50))
                         .clickable(onClick = onCustomizeOverview)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
@@ -635,12 +633,10 @@ fun LazyListScope.notYet(name: String) {
         val t = LocalWc.current
         WcCard(Modifier.padding(horizontal = 16.dp), padding = 20.dp) {
             Text(name, style = WcType.headlineSm, color = t.ink)
-            Text("Being carried over from the wall console.", style = WcType.bodySm, color = t.inkMuted)
+        Text("Being carried over from the wall control.", style = WcType.bodySm, color = t.inkMuted)
         }
     }
 }
-
-
 /** An area's own sheet (area-detail.js, first part): its lights. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -680,6 +676,7 @@ fun OverviewEditBar(
     onToggleAutoContext: () -> Unit,
     onAddCard: () -> Unit,
     onOpenListEditor: () -> Unit,
+    onApplyCalmPreset: (() -> Unit)? = null,
     onDone: () -> Unit,
 ) {
     val t = LocalWc.current
@@ -709,15 +706,16 @@ fun OverviewEditBar(
             }
             Row(
                 Modifier
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(50))
                     .background(t.accent)
                     .clickable(onClick = onDone)
-                    .padding(horizontal = 13.dp, vertical = 7.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(15.dp))
+                Icon(Icons.Filled.Check, null, tint = t.onAccent, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Done", style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = Color.White)
+                Text("Done", style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = t.onAccent)
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -755,18 +753,13 @@ fun OverviewEditBar(
                     maxLines = 1,
                 )
             }
+            if (onApplyCalmPreset != null) {
+                Text("Calm", style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold), color = t.accent,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(t.surface).border(1.dp, t.accent.copy(alpha = 0.4f), RoundedCornerShape(50)).clickable(onClick = onApplyCalmPreset).padding(horizontal = 10.dp, vertical = 6.dp))
+            }
             Spacer(Modifier.weight(1f))
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(t.surface)
-                    .border(1.dp, t.border, RoundedCornerShape(50))
-                    .clickable(onClick = onOpenListEditor)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Filled.FormatListBulleted, null, tint = t.inkMuted, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
+            Row(Modifier.clip(RoundedCornerShape(50)).background(t.surface).border(1.dp, t.border, RoundedCornerShape(50)).clickable(onClick = onOpenListEditor).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.FormatListBulleted, null, tint = t.inkMuted, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp))
                 Text("List", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
             }
         }

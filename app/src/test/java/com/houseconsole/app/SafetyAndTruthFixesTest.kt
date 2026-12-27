@@ -235,4 +235,79 @@ class SafetyAndTruthFixesTest {
         val ack = SafetyAndTruthHelpers.haBrainAckBatonPayload("meds", "Daily Meds", true, "Sam")
         assertEquals("meds", (ack["baton_id"] as JsonPrimitive).content)
     }
+
+    @Test
+    fun `wave1_ha_brain_sync_security_cgnat_guest_offline_lock_and_senior_decouple`() {
+        // Track 1: HA Brain payloads for promises, thermostats & appliance claim
+        val promisePayload = SafetyAndTruthHelpers.haBrainSyncPromisesPayload(
+            listOf(
+                com.houseconsole.app.core.HousePromise(
+                    id = "p1",
+                    label = "Off porch",
+                    entityId = "light.porch",
+                    domain = "light",
+                    service = "turn_off",
+                    triggerKind = "at_time",
+                    triggerAtMs = 1_750_000_999_000L,
+                ),
+            ),
+        )
+        assertTrue(promisePayload.toString().contains("\"entityId\":\"light.porch\""))
+        val vtPayload = SafetyAndTruthHelpers.haBrainSyncThermostatsPayload(
+            listOf(VirtualThermostatConfig(id = "vt1", name = "Heater", switchEntityId = "switch.heater", tempSensorEntityId = "sensor.temp")),
+        )
+        assertTrue(vtPayload.toString().contains("\"switchEntityId\":\"switch.heater\""))
+
+        // Track 2: GuestPassEngine blank userId matches user name lookup + offline lock flagged
+        val pass = com.houseconsole.app.core.GuestPassEngine.createScopedGuestPolicy(
+            userId = "",
+            displayName = "Weekend Guest",
+            allowedAreaIds = listOf("guest_room"),
+            entities = emptyMap(),
+            areaOf = emptyMap(),
+        )
+        assertEquals("", pass.userId)
+        val offlineLock = ent("lock.back_door", "unavailable", mapOf("friendly_name" to "Back Door"))
+        val pf = HouseholdLivingEngine.evaluatePreFlightCheck(AppConfig(), mapOf(offlineLock.id to offlineLock))
+        assertTrue(pf.items.any { it.id == "pf_locks_offline" && it.title.contains("unreachable") })
+
+        // Track 3: uiMode="senior" without access rules is NOT an access restriction & retry merges cleanly
+        val seniorOnly = com.houseconsole.app.core.UserAccessPolicy(
+            userId = "u_grandma",
+            displayName = "Grandma",
+            enabled = true,
+            uiMode = AppConfig.UI_MODE_SENIOR,
+        )
+        assertTrue(UserAccessControl.hasAnyRestriction(seniorOnly))
+        assertFalse(UserAccessControl.hasAccessRestrictions(seniorOnly))
+        assertEquals("000", SafetyAndTruthHelpers.emergencyDialNumber("AU"))
+        assertEquals("911", SafetyAndTruthHelpers.emergencyDialNumber("US"))
+        val merged = SafetyAndTruthHelpers.mergeSweepRetry(
+            SafetyAndTruthHelpers.SweepReceipt("Goodnight", "22:00", listOf("Porch turned off 22:00"), emptyList()),
+            SafetyAndTruthHelpers.SweepReceipt("Goodnight Retry", "22:01", listOf("Front Door locked 22:01"), emptyList()),
+        )
+        assertEquals("Goodnight", merged.title)
+        assertEquals(2, merged.succeeded.size)
+
+        // Track 5: CGNAT excluded from isLocalAddress, restricted REST/image guards, canPauseLocation
+        assertFalse(com.houseconsole.app.core.Endpoints.isLocalAddress("http://100.64.10.2:8123"))
+        assertTrue(com.houseconsole.app.core.Endpoints.isLocalAddress("http://192.168.1.10:8123"))
+        assertFalse(UserAccessControl.canPauseLocation(isAdmin = false, personRole = PersonRole.UNSPECIFIED, hasActiveRestriction = true))
+        assertFalse(UserAccessControl.canPauseLocation(isAdmin = false, personRole = PersonRole.UNSPECIFIED, isGuest = true))
+        SafetyAndTruthHelpers.validateRestrictedHaRestPath("calendars/calendar.family")
+        var blockedRest = false
+        try {
+            SafetyAndTruthHelpers.validateRestrictedHaRestPath("states")
+        } catch (_: SecurityException) {
+            blockedRest = true
+        }
+        assertTrue(blockedRest)
+        var blockedLocalImg = false
+        try {
+            SafetyAndTruthHelpers.checkRestrictedHaImagePath("/local/secret.png", sameOrigin = true) {}
+        } catch (_: SecurityException) {
+            blockedLocalImg = true
+        }
+        assertTrue(blockedLocalImg)
+    }
 }

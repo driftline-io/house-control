@@ -280,12 +280,14 @@ public enum UserAccessControl {
         return .unspecified
     }
 
-    public static func canPauseLocation(isAdmin: Bool, personRole: PersonRole) -> Bool {
-        switch personRole {
-        case .child: return false
-        case .adult: return true
-        case .unspecified: return isAdmin
-        }
+    public static func canPauseLocation(
+        isAdmin: Bool,
+        personRole: PersonRole,
+        hasActiveRestriction: Bool = false,
+        isGuest: Bool = false
+    ) -> Bool {
+        if isGuest || hasActiveRestriction || personRole == .child { return false }
+        return true
     }
 
     public static func isForcedKidMode(_ personRole: PersonRole) -> Bool {

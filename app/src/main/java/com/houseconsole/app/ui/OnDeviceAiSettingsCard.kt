@@ -45,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.houseconsole.app.ai.GemmaModelCatalog
 import com.houseconsole.app.ai.OnDeviceGemmaManager
-import com.houseconsole.app.assistant.CapabilityLeaseArbiter
 import com.houseconsole.app.assistant.VoiceAckCue
 import com.houseconsole.app.assistant.VoiceSatelliteConfig
 import com.houseconsole.app.core.AppConfigStore
@@ -117,7 +116,7 @@ fun OnDeviceAiSettingsCard(
                     Column(Modifier.weight(1f)) {
                         Text("Wake-word confirmation beep", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
                         Text(
-                            "Soft chime when listening starts · multi-tablet lease ${if (voiceCfg.multiTabletLeaseEnabled) "on (${CapabilityLeaseArbiter.DEFAULT_TTL_MS / 1000}s)" else "off"}",
+                            "Soft chime when toggled or when local Assist starts listening",
                             style = WcType.bodySm.copy(fontSize = 11.sp),
                             color = t.inkMuted,
                         )

@@ -487,10 +487,10 @@ val DEFAULT_WIDE_OVERVIEW_CARDS: Set<String> = DEFAULT_OVERVIEW_CARDS
  * Existing installs with a saved `hidden` set keep their exact customized layout unchanged.
  */
 val DEFAULT_HIDDEN_OVERVIEW_CARDS: Set<String> = setOf(
+    "presence",
     "care_home",
     "pet_guardian",
     "pass_baton",
-    "shared_appliances",
     "day_plan",
     "one_button",
     "now_feed",
@@ -913,7 +913,7 @@ fun PinnedFavoritesStrip(
                 else -> "power"
             }
             val sub = when (e.domain) {
-                "lock" -> if (active) "Locked" else "Unlocked"
+                "lock" -> if (active) "Hold · Locked" else "Unlocked"
                 "cover" -> e.state.replaceFirstChar { it.uppercase() }
                 "scene", "script" -> "Run"
                 "climate" -> e.double("current_temperature")?.let { "${it.toInt()}°" } ?: e.state
@@ -921,6 +921,7 @@ fun PinnedFavoritesStrip(
                 else -> if (active) "On" else "Off"
             }
 
+            val lockedDoor = e.domain == "lock" && active
             Row(
                 Modifier
                     .widthIn(max = 220.dp)
@@ -931,16 +932,19 @@ fun PinnedFavoritesStrip(
                         if (active && e.domain !in setOf("scene", "script", "camera")) accent.copy(alpha = 0.45f) else t.border,
                         RoundedCornerShape(50),
                     )
-                    .clickable {
-                        when (e.domain) {
-                            "scene", "script" -> onRunSceneOrScript(e)
-                            "lock" -> onToggleLock(e)
-                            "climate" -> onOpenClimate(e.id)
-                            "cover" -> onOpenCover(e.id)
-                            "camera" -> onOpenCamera(e.name, e.id)
-                            else -> onToggle(e)
-                        }
-                    }
+                    .combinedClickable(
+                        onClick = {
+                            when (e.domain) {
+                                "scene", "script" -> onRunSceneOrScript(e)
+                                "lock" -> if (!lockedDoor) onToggleLock(e)
+                                "climate" -> onOpenClimate(e.id)
+                                "cover" -> onOpenCover(e.id)
+                                "camera" -> onOpenCamera(e.name, e.id)
+                                else -> onToggle(e)
+                            }
+                        },
+                        onLongClick = if (lockedDoor) { { onToggleLock(e) } } else null,
+                    )
                     .padding(horizontal = 13.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

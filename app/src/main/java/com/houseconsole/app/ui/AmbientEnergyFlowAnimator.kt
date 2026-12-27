@@ -196,6 +196,29 @@ class EnergyConduitAnimator(
 
     fun hasVisibleState(id: EnergyConduitId): Boolean = channel(id).hasVisibleState
 
+    /** Immediately populates steady-state static conduits with no motion/particles (for Reduced/Still mode). */
+    fun snapToSteady(flows: AmbientEnergyFlows) {
+        val pairs = listOf(
+            EnergyConduitId.SOLAR_HOME to flows.solarToHome,
+            EnergyConduitId.SOLAR_BATTERY to flows.solarToBattery,
+            EnergyConduitId.SOLAR_GRID to flows.solarToGrid,
+            EnergyConduitId.BATTERY_HOME to flows.batteryToHome,
+            EnergyConduitId.BATTERY_GRID to flows.batteryToGrid,
+            EnergyConduitId.GRID_HOME to flows.gridToHome,
+            EnergyConduitId.GRID_BATTERY to flows.gridToBattery,
+            EnergyConduitId.HOME_EV to flows.homeToEv,
+        )
+        for ((id, kw) in pairs) {
+            val ch = channel(id)
+            ch.particles.clear()
+            ch.segments.clear()
+            if (kw > activeThresholdKw) {
+                val kin = flowKinematics(kw)
+                ch.segments.add(ConduitSegment(0f, 1f, active = true, intensity = kin.intensity, speed = kin.speed, emitSpacing = kin.emitSpacing))
+            }
+        }
+    }
+
     fun step(dtSec: Float, flows: AmbientEnergyFlows) {
         val dt = dtSec.coerceIn(0f, 0.05f)
         if (dt <= 0f) return

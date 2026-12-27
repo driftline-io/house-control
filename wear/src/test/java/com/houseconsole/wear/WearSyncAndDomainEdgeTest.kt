@@ -123,8 +123,8 @@ class WearSyncAndDomainEdgeTest {
             weatherEntity = "weather.custom",
             evs = listOf(WearSharedEvConfig(name = "Model 3", prefix = "m3", batteryLevel = "sensor.m3_soc", range = "sensor.m3_range", lock = "lock.m3_lock")),
             sharedTimers = listOf(
-                WearSharedTimer("t_done", "Done", endsAtMs = nowMs - 1_000L),
-                WearSharedTimer("t_long", "", endsAtMs = nowMs + 3_900_000L),
+                WearSharedTimer("t_done", "Done", endEpochMs = nowMs - 1_000L),
+                WearSharedTimer("t_long", "", endEpochMs = nowMs + 3_900_000L),
             ),
             familyLocator = WearSharedFamilyLocatorConfig(
                 hiddenPersonIds = listOf("person.hidden"),
@@ -202,7 +202,7 @@ class WearSyncAndDomainEdgeTest {
 
         val homeNameFallback = WearLiveState(entities = mapOf("zone.home" to WearEntity("zone.home", "zoning", buildJsonObject { put("friendly_name", "Maple Ridge") })))
         assertEquals("Maple Ridge", homeNameFallback.homeName)
-        assertEquals("House Console", WearLiveState().homeName)
+        assertEquals("House Control", WearLiveState().homeName)
         assertTrue(WearAccessControl.hasAnyRestriction(WearUserAccessPolicy(hideExactGps = true)))
         assertEquals(WearPersonRole.UNSPECIFIED, WearAccessControl.resolvePersonRole(null, emptyMap(), emptyMap()))
     }

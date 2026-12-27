@@ -31,7 +31,7 @@ class WearDomainAndSyncTest {
     fun urlPolicyDistinguishesLanAndRemoteAndNormalizesHttps() {
         assertTrue(WearUrlPolicy.isLocalAddress("http://192.168.1.50:8123"))
         assertTrue(WearUrlPolicy.isLocalAddress("http://homeassistant.local:8123"))
-        assertTrue(WearUrlPolicy.isLocalAddress("http://100.64.10.2:8123"))
+        assertFalse(WearUrlPolicy.isLocalAddress("http://100.64.10.2:8123"))
         assertTrue(WearUrlPolicy.isLocalAddress("http://[fd12:3456::1]:8123"))
         assertTrue(WearUrlPolicy.isLocalAddress("http://[fe80::1]:8123"))
         assertFalse(WearUrlPolicy.isLocalAddress("https://home.example.com"))
@@ -177,7 +177,7 @@ class WearDomainAndSyncTest {
                 ),
             ),
             sharedTimers = listOf(
-                WearSharedTimer("t1", "Pasta", endsAtMs = nowMs + 185_000L, durationSec = 300),
+                WearSharedTimer("t1", "Pasta", endEpochMs = nowMs + 185_000L, durationSec = 300),
             ),
             familyLocator = WearSharedFamilyLocatorConfig(
                 pausedMembers = mapOf("person.sam" to nowMs + 600_000L),
@@ -327,5 +327,10 @@ class WearDomainAndSyncTest {
         )
         assertTrue(childState.forcedKidMode)
         assertTrue(childState.isLockedDown)
+
+        val decodedCfg = json.decodeFromString<WearSharedEntityConfig>(
+            """{"sharedTimers":[{"id":"t9","label":"Tea","endEpochMs":1765000200000,"durationSec":240}]}""",
+        )
+        assertEquals(1765000200000L, decodedCfg.sharedTimers.single().endEpochMs)
     }
 }

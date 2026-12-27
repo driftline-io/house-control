@@ -6,6 +6,7 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "house-app"
+include(":core-ha")
 include(":app")
 include(":launcher")
 include(":wear")

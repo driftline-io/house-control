@@ -156,7 +156,7 @@ fun TvDashboardScreen(
                             }
                             Box(Modifier.size(10.dp).clip(CircleShape).background(dotColor))
                             Text(
-                                live.homeName.ifBlank { "House Console" }.uppercase(),
+                                live.homeName.ifBlank { "House Control" }.uppercase(),
                                 style = TvType.eyebrow,
                                 color = TvColors.Sky,
                                 maxLines = 1,
@@ -492,7 +492,7 @@ private fun DashboardNowPlayingRow(
     LaunchedEffect(media.artworkPath) {
         val p = media.artworkPath ?: return@LaunchedEffect
         art = withContext(Dispatchers.IO) {
-            ha.proxyImage(p)?.let { b -> BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }
+            ha.proxyImage(p)?.let { b -> decodeTvSampledBitmap(b, maxW = 320, maxH = 320) }
         }
     }
 

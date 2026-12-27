@@ -810,17 +810,11 @@ private fun VehicleHeroCard(
     val amber = Color(0xFFDF840C)
     val crimson = Color(0xFFD93832)
 
+    val reducedMotion = LocalReducedMotion.current
     val isDriving = v.motionState == VehicleMotionState.DRIVING
-    val needsPulse = v.isCharging || isDriving || (v.sentrySwitch?.on == true)
-    val pulse: Float = if (needsPulse) {
-        val inf = rememberInfiniteTransition(label = "car_hero")
-        inf.animateFloat(
-            initialValue = 0.35f,
-            targetValue = 0.95f,
-            animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Reverse),
-            label = "pulse",
-        ).value
-    } else 0.65f
+    val needsPulse = !reducedMotion && (v.isCharging || isDriving || (v.sentrySwitch?.on == true))
+    val inf = if (needsPulse) rememberInfiniteTransition(label = "car_hero") else null
+    val pulse: Float = inf?.animateFloat(0.35f, 0.95f, infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Reverse), label = "pulse")?.value ?: 0.65f
 
     // Continuous speed-coupled driving physics (zero phase jumps as speedKmh updates live)
     val latestSpeedKmh = rememberUpdatedState((v.speedKmh ?: 42.0).toFloat().coerceIn(6f, 150f))
@@ -828,8 +822,8 @@ private fun VehicleHeroCard(
     var roadPhase by remember { mutableFloatStateOf(0f) }
     var suspensionSec by remember { mutableFloatStateOf(0f) }
     var smoothedSpeedKmh by remember { mutableFloatStateOf(latestSpeedKmh.value) }
-    LaunchedEffect(isDriving) {
-        if (!isDriving) return@LaunchedEffect
+    LaunchedEffect(isDriving, reducedMotion) {
+        if (!isDriving || reducedMotion) return@LaunchedEffect
         var lastNanos = 0L
         smoothedSpeedKmh = latestSpeedKmh.value
         while (true) {
@@ -2065,7 +2059,7 @@ private fun VehicleChassisCard(
     val studioBg = Color(0xFF101215)
     val onDarkStage = topDownBmp != null
 
-    val pulse: Float = if (v.isCharging) {
+    val pulse: Float = if (v.isCharging && !LocalReducedMotion.current) {
         val inf = rememberInfiniteTransition(label = "chassis_pulse")
         inf.animateFloat(
             initialValue = 0.45f,

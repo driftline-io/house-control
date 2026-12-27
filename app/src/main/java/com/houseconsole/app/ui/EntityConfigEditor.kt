@@ -297,9 +297,9 @@ fun EntityConfigEditorDialog(
                         .padding(horizontal = 16.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                    Icon(Icons.Filled.Check, null, tint = t.onAccent, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Save", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1, softWrap = false)
+                    Text("Save", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.onAccent, maxLines = 1, softWrap = false)
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(t.border))
@@ -358,7 +358,7 @@ fun EntityConfigEditorDialog(
                             Text(
                                 if (count > 0) "${cat.label} ($count)" else cat.label,
                                 style = WcType.bodySm.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium),
-                                color = if (active) Color.White else t.ink,
+                                color = if (active) t.onAccent else t.ink,
                             )
                         }
                     }
@@ -396,7 +396,7 @@ fun EntityConfigEditorDialog(
                                     Text(
                                         ev.name.ifBlank { "Vehicle ${idx + 1}" },
                                         style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold),
-                                        color = if (active) Color.White else t.ink,
+                                        color = if (active) t.onAccent else t.ink,
                                     )
                                 }
                             }
@@ -680,7 +680,7 @@ private fun EntityPickerDialog(
                                 .clickable { showAll = false }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Text("Matching ($domLabel)", style = WcType.bodySm.copy(fontSize = 12.sp), color = if (!showAll) Color.White else t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Matching ($domLabel)", style = WcType.bodySm.copy(fontSize = 12.sp), color = if (!showAll) t.onAccent else t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Row(
                             Modifier
@@ -689,7 +689,7 @@ private fun EntityPickerDialog(
                                 .clickable { showAll = true }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Text("All entities", style = WcType.bodySm.copy(fontSize = 12.sp), color = if (showAll) Color.White else t.ink, maxLines = 1, softWrap = false)
+                            Text("All entities", style = WcType.bodySm.copy(fontSize = 12.sp), color = if (showAll) t.onAccent else t.ink, maxLines = 1, softWrap = false)
                         }
                     }
                 }

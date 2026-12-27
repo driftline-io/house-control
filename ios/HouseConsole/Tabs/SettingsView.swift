@@ -646,7 +646,7 @@ struct SettingsView: View {
                         return "No Apple Watch paired with this iPhone."
                     }
                     if !app.watchBridge.isWatchAppInstalled {
-                        return "Apple Watch paired — install House Console in the Watch app to enable wrist controls."
+                        return "Apple Watch paired — install House Control in the Watch app to enable wrist controls."
                     }
                     return app.watchBridge.isReachable
                         ? "Apple Watch connected · connects directly to HA over Wi-Fi/LTE once synced."
@@ -889,7 +889,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 12) {
                 WcSectionHeader("Account")
 
-                infoRow("App", value: "House Console iOS · Native SwiftUI")
+                infoRow("App", value: "House Control iOS · Native SwiftUI")
 
                 if !app.forcedKidMode {
                     Button {

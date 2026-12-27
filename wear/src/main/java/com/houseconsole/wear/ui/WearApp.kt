@@ -1464,7 +1464,7 @@ private fun WearSetupScreen(
     WearListScaffold {
         item {
             WearSectionHeader(
-                title = if (isSignedIn) "Sync & Status" else "House Console",
+                title = if (isSignedIn) "Sync & Status" else "House Control",
                 subtitle = if (isSignedIn) (live.activeUrl.ifBlank { "Standby" }) else "Pair with phone or sign in",
             )
         }
@@ -1472,7 +1472,7 @@ private fun WearSetupScreen(
         if (!isSignedIn) {
             item {
                 Text(
-                    text = "Open House Console on your phone to sync automatically, or tap Sync below.",
+                    text = "Open House Control on your phone to sync automatically, or tap Sync below.",
                     color = WearColors.InkMuted,
                     fontSize = 11.sp,
                     textAlign = TextAlign.Center,

@@ -51,5 +51,27 @@ class ContractFixturesTest {
         } finally {
             Endpoints.setTestConfig(null)
         }
+
+        val countdowns = root["alarmCountdown"]!!.jsonArray
+        countdowns.forEach { el ->
+            val obj = el.jsonObject
+            assertEquals(obj["expected"]!!.jsonPrimitive.content, AlarmAndTimerPolicy.formatCountdown(obj["totalSec"]!!.jsonPrimitive.int))
+        }
+
+        val vpc = root["virtualPowerCost"]!!.jsonArray
+        vpc.forEach { el ->
+            val obj = el.jsonObject
+            val w = obj["watts"]!!.jsonPrimitive.double
+            val rate = obj["ratePerKwh"]!!.jsonPrimitive.double
+            val hrs = obj["hours"]!!.jsonPrimitive.double
+            val want = obj["expected"]!!.jsonPrimitive.double
+            assertEquals(want, (w / 1000.0) * hrs * rate, 0.001)
+        }
+
+        val brain = root["haBrainContract"]!!.jsonObject
+        val allowed = brain["allowedPromiseDomains"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet()
+        val blocked = brain["blockedPromiseDomains"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet()
+        assertEquals(0, allowed.intersect(blocked).size)
+        assertEquals(4, brain["claimTtlHours"]!!.jsonPrimitive.int)
     }
 }

@@ -96,7 +96,7 @@ struct SetupWizardView: View {
                     .foregroundStyle(t.accent)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text("House Console")
+                Text("House Control")
                     .font(WcFont.headlineSm)
                     .foregroundStyle(t.ink)
                 Text(stepSubtitle)

@@ -152,6 +152,22 @@ object HouseholdDFeatures {
 
     data class HistoryPoint(val epochMs: Long, val state: String, val numeric: Double? = state.toDoubleOrNull())
 
+    fun parseHistoryResponse(raw: Map<String, List<kotlinx.serialization.json.JsonObject>>): Map<String, List<HistoryPoint>> =
+        raw.mapValues { (_, list) ->
+            list.mapNotNull { obj ->
+                val state = (obj["s"] ?: obj["state"])?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+                    ?.takeIf { it.isNotBlank() && it !in setOf("unavailable", "unknown") } ?: return@mapNotNull null
+                val luSec = (obj["lu"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()
+                val lcIso = (obj["last_changed"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                val epochMs = when {
+                    luSec != null && luSec > 1_000_000_000.0 -> (luSec * 1000.0).toLong()
+                    !lcIso.isNullOrBlank() -> runCatching { java.time.Instant.parse(lcIso).toEpochMilli() }.getOrNull()
+                    else -> null
+                } ?: return@mapNotNull null
+                HistoryPoint(epochMs, state, state.toDoubleOrNull())
+            }.sortedBy { it.epochMs }
+        }
+
     data class AreaRewindSnapshot(
         val areaId: String,
         val tempC: Double?,

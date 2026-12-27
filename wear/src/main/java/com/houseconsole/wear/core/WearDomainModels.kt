@@ -561,7 +561,7 @@ object WearDomainResolver {
     ): List<WearTimerItem> {
         val out = mutableListOf<WearTimerItem>()
         for (t in cfg.sharedTimers) {
-            val remSec = ((t.endsAtMs - nowMs) / 1000L).coerceAtLeast(0L)
+            val remSec = ((t.endEpochMs - nowMs) / 1000L).coerceAtLeast(0L)
             if (remSec > 0L) {
                 out += WearTimerItem(t.id, t.label.ifBlank { "Timer" }, formatDuration(remSec))
             }

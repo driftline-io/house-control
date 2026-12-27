@@ -79,6 +79,8 @@ fun SetupWizardScreen(
     onStartOAuth: (config: AppConfig) -> Unit,
     onFinish: (config: AppConfig) -> Unit,
     onPairBundle: ((com.houseconsole.app.ha.LanPairingManager.PairingBundle) -> Unit)? = null,
+    initialLocationEnabled: Boolean = false,
+    onSetLocationTracking: ((Boolean) -> Unit)? = null,
     onCancel: (() -> Unit)? = null,
     initialStep: Int = 0,
 ) {
@@ -93,11 +95,6 @@ fun SetupWizardScreen(
         if (step == 0) mdns.start() else mdns.stop()
         onDispose { mdns.stop() }
     }
-    var showPairDialog by remember { mutableStateOf(false) }
-    var pairLinkInput by remember { mutableStateOf("") }
-    var pairPinInput by remember { mutableStateOf("") }
-    var pairBusy by remember { mutableStateOf(false) }
-    var pairError by remember { mutableStateOf<String?>(null) }
 
     var homeName by remember(initialConfig) { mutableStateOf(initialConfig.homeName) }
     var haLocalUrl by remember(initialConfig) { mutableStateOf(initialConfig.haLocalUrl) }
@@ -111,8 +108,15 @@ fun SetupWizardScreen(
     var houseLocalUrl by remember(initialConfig) { mutableStateOf(initialConfig.houseLocalUrl) }
     var houseRemoteUrl by remember(initialConfig) { mutableStateOf(initialConfig.houseRemoteUrl) }
     var easyDoorbell by remember(initialConfig) { mutableStateOf(initialConfig.entities.doorbellRingSound) }
-    var easyLocation by remember { mutableStateOf(false) }
+    var easyLocation by remember(initialLocationEnabled) { mutableStateOf(initialLocationEnabled) }
     var easyBigText by remember(initialConfig) { mutableStateOf(initialConfig.uiMode == AppConfig.UI_MODE_SENIOR) }
+    val locPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+    ) { res ->
+        val granted = res[android.Manifest.permission.ACCESS_FINE_LOCATION] == true || res[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        easyLocation = granted
+        if (granted) onSetLocationTracking?.invoke(true)
+    }
 
     var busy by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -195,7 +199,7 @@ fun SetupWizardScreen(
                         MdiIcon("home-automation", t.accent, Modifier.size(24.dp))
                     }
                     Column {
-                        Text("House Console", style = WcType.headlineSm, color = t.ink)
+                        Text("House Control", style = WcType.headlineSm, color = t.ink)
                         Text(
                             when (step) {
                                 0 -> "Connect your Home Assistant"
@@ -295,72 +299,14 @@ fun SetupWizardScreen(
                             }
                         }
                         if (onPairBundle != null) {
-                            Spacer(Modifier.height(10.dp))
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(t.accent.copy(alpha = 0.10f))
-                                    .border(1.dp, t.accent.copy(alpha = 0.30f), RoundedCornerShape(12.dp))
-                                    .clickable { showPairDialog = !showPairDialog }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                MdiIcon("cellphone-link", t.accent, Modifier.size(18.dp))
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text("Already signed in on another phone?", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.accent)
-                                    Text("Transfer HA setup over encrypted Wi-Fi PIN pairing", style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted)
-                                }
-                                MdiIcon(if (showPairDialog) "chevron-up" else "chevron-down", t.accent, Modifier.size(18.dp))
-                            }
-                            AnimatedVisibility(visible = showPairDialog) {
-                                Column(
-                                    Modifier
-                                        .padding(top = 8.dp)
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(t.sunken)
-                                        .padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    OutlinedTextField(
-                                        value = pairLinkInput,
-                                        onValueChange = { pairLinkInput = it; pairError = null },
-                                        label = { Text("Pairing Link (housepair://ip:port/token)") },
-                                        singleLine = true,
-                                        colors = fieldColors,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                    OutlinedTextField(
-                                        value = pairPinInput,
-                                        onValueChange = { pairPinInput = it.filter(Char::isDigit).take(6); pairError = null },
-                                        label = { Text("6-Digit PIN from Paired Device") },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                                        colors = fieldColors,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                    pairError?.let { Text(it, style = WcType.bodySm, color = t.alert) }
-                                    Button(
-                                        enabled = !pairBusy && pairLinkInput.isNotBlank() && pairPinInput.length == 6,
-                                        colors = ButtonDefaults.buttonColors(containerColor = t.accent, contentColor = Color.White),
-                                        onClick = {
-                                            scope.launch {
-                                                pairBusy = true
-                                                pairError = null
-                                                val res = com.houseconsole.app.ha.LanPairingManager.receiveFromSession(pairLinkInput, pairPinInput, http)
-                                                pairBusy = false
-                                                res.onSuccess { bundle ->
-                                                    showPairDialog = false
-                                                    onPairBundle(bundle)
-                                                }.onFailure { err ->
-                                                    pairError = err.message ?: "Pairing failed — check code, PIN & Wi-Fi"
-                                                }
-                                            }
-                                        },
-                                    ) { Text(if (pairBusy) "Connecting…" else "Connect & Import") }
-                                }
+                            LanPairingJoinCard(http = http, fieldColors = fieldColors) { bundle ->
+                                homeName = bundle.homeName; haLocalUrl = bundle.haLocalUrl; haRemoteUrl = bundle.haRemoteUrl
+                                authMode = bundle.authMode; oauthClientId = bundle.oauthClientId
+                                enable3d = bundle.enable3d; houseLocalUrl = bundle.houseLocalUrl; houseRemoteUrl = bundle.houseRemoteUrl
+                                easyBigText = bundle.suggestedUiMode == AppConfig.UI_MODE_SENIOR
+                                onPairBundle(bundle)
+                                if (bundle.llatToken != null || bundle.refreshToken != null) { step = 2 }
+                                else { statusMsg = "Invited (${com.houseconsole.app.ha.LanPairingManager.roleLabel(bundle.inviteRole)}) — sign in below with your Home Assistant account." }
                             }
                         }
                         Spacer(Modifier.height(16.dp))
@@ -614,16 +560,25 @@ fun SetupWizardScreen(
                         }
 
                         Spacer(Modifier.height(14.dp))
-                        EasyJoinQuickChoices(easyDoorbell, { easyDoorbell = it }, easyLocation, { easyLocation = it }, easyBigText, { easyBigText = it })
+                        EasyJoinQuickChoices(
+                            doorbell = easyDoorbell,
+                            onDoorbell = { easyDoorbell = it },
+                            location = easyLocation,
+                            onLocation = { want ->
+                                easyLocation = want
+                                if (want) locPermLauncher.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+                                else onSetLocationTracking?.invoke(false)
+                            },
+                            bigText = easyBigText,
+                            onBigText = { easyBigText = it },
+                        )
                         Spacer(Modifier.height(20.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             OutlinedButton(onClick = { step = 2 }) { Text("Back") }
-                            Button(
-                                colors = ButtonDefaults.buttonColors(containerColor = t.accent, contentColor = Color.White),
-                                onClick = { onFinish(draftConfig(complete = true)) },
-                            ) {
-                                Text("Launch Console")
-                            }
+                            Button(colors = ButtonDefaults.buttonColors(containerColor = t.accent, contentColor = t.onAccent), onClick = {
+                                onSetLocationTracking?.invoke(easyLocation)
+                                onFinish(draftConfig(complete = true))
+                            }) { Text("Launch Console") }
                         }
                     }
                 }

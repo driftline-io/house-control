@@ -281,7 +281,7 @@ class MainLauncherActivity : Activity() {
         val housePkg = LauncherPrefs.resolveHousePackage(this)
         val tiles = listOf(
             TileSpec(
-                title = "House Console",
+                title = "House Control",
                 subtitle = "Home control & dashboard",
                 packageName = housePkg,
                 accentColor = Color.parseColor("#3B82F6"),
@@ -459,11 +459,11 @@ class MainLauncherActivity : Activity() {
         val elapsedSec = ((SystemClock.elapsedRealtime() - lastTouchElapsedMs) / 1_000L).toInt()
         val remaining = (idleSec - elapsedSec).coerceAtLeast(0)
         if (remaining <= 0 && resumed) {
-            countdownPill.text = "Opening House Console…"
+            countdownPill.text = "Opening House Control…"
             lastTouchElapsedMs = SystemClock.elapsedRealtime()
             LauncherPrefs.launchHouseConsole(this)
         } else {
-            countdownPill.text = "Opening House Console in ${remaining}s · Tap to pause"
+            countdownPill.text = "Opening House Control in ${remaining}s · Tap to pause"
         }
     }
 
@@ -587,7 +587,7 @@ class MainLauncherActivity : Activity() {
                         LauncherPrefs.setWaitWhileMusicPlays(this, !waitMusic)
                         Toast.makeText(
                             this,
-                            if (!waitMusic) "Will stay in YouTube Music while audio plays" else "Will return to House Console after idle even while playing",
+                            if (!waitMusic) "Will stay in YouTube Music while audio plays" else "Will return to House Control after idle even while playing",
                             Toast.LENGTH_SHORT,
                         ).show()
                     }
@@ -640,7 +640,7 @@ class MainLauncherActivity : Activity() {
         val cur = LauncherPrefs.idleSeconds(this)
         val checked = options.indexOfFirst { it.first == cur }.coerceAtLeast(0)
         AlertDialog.Builder(this)
-            .setTitle("Auto-open House Console after idle")
+            .setTitle("Auto-open House Control after idle")
             .setSingleChoiceItems(options.map { it.second }.toTypedArray(), checked) { dlg, which ->
                 LauncherPrefs.setIdleSeconds(this, options[which].first)
                 lastTouchElapsedMs = SystemClock.elapsedRealtime()

@@ -99,11 +99,16 @@ fun visibleTabsFor(order: List<Tab>, hidden: Set<Tab>, allowHideOverview: Boolea
     return filtered.ifEmpty { listOf(Tab.Overview) }
 }
 
+/** Default 4-slot phone dock prioritizes family essentials: Home · Rooms · Family · Security. */
+val DEFAULT_FAMILY_DOCK_ORDER: List<Tab> = normalizeTabOrder(
+    listOf(Tab.Overview, Tab.Areas, Tab.Family, Tab.Security, Tab.Lights, Tab.Climate, Tab.Energy),
+)
+
 /** Per-device local storage for the left navigation rail / drawer tab order and visibility. */
 class NavMenuOrderStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("app", Context.MODE_PRIVATE)
 
-    fun load(): List<Tab> = parseTabOrder(prefs.getString(KEY_ORDER, null))
+    fun load(): List<Tab> = prefs.getString(KEY_ORDER, null)?.let { parseTabOrder(it) } ?: DEFAULT_FAMILY_DOCK_ORDER
 
     fun loadHidden(): Set<Tab> = parseHiddenTabs(prefs.getString(KEY_HIDDEN, null))
 
@@ -362,7 +367,7 @@ fun MenuOrderDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(onClick = {
-                        order = Tab.entries.toList()
+                        order = DEFAULT_FAMILY_DOCK_ORDER
                         hidden = emptySet()
                     }) { Text("Reset") }
                     Row {

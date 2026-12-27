@@ -141,6 +141,19 @@ fun CoversTab(
                 ),
             ) { onOpen(e.id) }
         }
+        } else {
+            item(key = "covers_empty", span = FullLine) {
+                WcCard(padding = 24.dp) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        MdiIcon("blinds", t.inkMuted, Modifier.size(22.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("No blinds or covers found", style = WcType.headlineSm, color = t.ink)
+                            Text("Configure cover entities in Home Assistant to control shades and blinds here.", style = WcType.bodySm, color = t.inkMuted)
+                        }
+                    }
+                }
+            }
         }
     }
 }

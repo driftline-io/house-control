@@ -143,6 +143,20 @@ object LanPairingManager {
     private const val PBKDF2_ITERS = 120_000
     private const val SESSION_TTL_MS = 90_000L
 
+    const val ROLE_ADULT = "adult"
+    const val ROLE_KID = "kid"
+    const val ROLE_SENIOR = "senior"
+    const val ROLE_GUEST = "guest"
+    const val ROLE_ADMIN_DEVICE = "admin_device"
+
+    fun roleLabel(role: String): String = when (role) {
+        ROLE_KID -> "Kid"
+        ROLE_SENIOR -> "Senior"
+        ROLE_GUEST -> "Guest"
+        ROLE_ADMIN_DEVICE -> "My Device (Admin)"
+        else -> "Adult"
+    }
+
     @Serializable
     data class PairingBundle(
         val homeName: String = "",
@@ -156,7 +170,40 @@ object LanPairingManager {
         val houseLocalUrl: String = "",
         val houseRemoteUrl: String = "",
         val homeWifiSsid: String = "",
+        val inviteRole: String = ROLE_ADMIN_DEVICE,
+        val suggestedUiMode: String = AppConfig.UI_MODE_STANDARD,
+        val recommendedKidMode: Boolean = false,
     )
+
+    fun buildInviteBundle(
+        cfg: AppConfig,
+        role: String,
+        llatToken: String? = null,
+        refreshToken: String? = null,
+    ): PairingBundle {
+        val transferToken = role == ROLE_ADMIN_DEVICE
+        val uiMode = when (role) {
+            ROLE_SENIOR -> AppConfig.UI_MODE_SENIOR
+            ROLE_KID, ROLE_GUEST -> AppConfig.UI_MODE_SIMPLE
+            else -> AppConfig.UI_MODE_STANDARD
+        }
+        return PairingBundle(
+            homeName = cfg.homeName,
+            haLocalUrl = cfg.haLocalUrl,
+            haRemoteUrl = cfg.haRemoteUrl,
+            authMode = if (transferToken) cfg.authMode else AppConfig.AUTH_OAUTH,
+            oauthClientId = cfg.oauthClientId,
+            llatToken = if (transferToken) llatToken else null,
+            refreshToken = if (transferToken) refreshToken else null,
+            enable3d = cfg.enable3d,
+            houseLocalUrl = cfg.houseLocalUrl,
+            houseRemoteUrl = cfg.houseRemoteUrl,
+            homeWifiSsid = cfg.homeWifiSsid,
+            inviteRole = role,
+            suggestedUiMode = uiMode,
+            recommendedKidMode = role == ROLE_KID,
+        )
+    }
 
     @Serializable
     data class EncryptedEnvelope(

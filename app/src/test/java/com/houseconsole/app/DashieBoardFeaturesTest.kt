@@ -1,16 +1,9 @@
 package com.houseconsole.app
 
-import com.houseconsole.app.assistant.CapabilityLeaseArbiter
-import com.houseconsole.app.assistant.LeaseBid
-import com.houseconsole.app.assistant.SharedAudioBuffer
 import com.houseconsole.app.core.AccountSwitchGuard
 import com.houseconsole.app.core.AppConfig
 import com.houseconsole.app.core.ClockDriftFilter
-import com.houseconsole.app.core.EntityConfig
-import com.houseconsole.app.core.FrigateApiParser
 import com.houseconsole.app.core.LowBatteryWatchPolicy
-import com.houseconsole.app.core.NvrClipEvent
-import com.houseconsole.app.core.NvrTimelineMath
 import com.houseconsole.app.core.SignOutScopeManifest
 import com.houseconsole.app.core.ThemeSchedulePolicy
 import com.houseconsole.app.core.VoiceDuckController
@@ -19,12 +12,8 @@ import com.houseconsole.app.kiosk.WakeRedrawWatchdog
 import com.houseconsole.app.ui.MotionLevel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDate
-import java.time.ZoneOffset
 
 class DashieBoardFeaturesTest {
 
@@ -90,25 +79,7 @@ class DashieBoardFeaturesTest {
     }
 
     @Test
-    fun voiceLeaseSharedBufferClockDriftAndDuck() {
-        val winner = CapabilityLeaseArbiter.electWinner(
-            listOf(
-                LeaseBid("hallway", wakeConfidence = 0.72, onAcPower = true, timestampMs = 9_000L),
-                LeaseBid("kitchen", wakeConfidence = 0.85, onAcPower = true, timestampMs = 9_050L),
-                LeaseBid("stale", wakeConfidence = 0.99, onAcPower = true, timestampMs = 0L),
-            ),
-            nowMs = 10_000L,
-            ttlMs = 8_000L,
-        )
-        assertNotNull(winner)
-        assertEquals("kitchen", winner!!.holderDeviceId)
-
-        val buf = SharedAudioBuffer(capacitySamples = 256)
-        buf.write(ShortArray(250) { 1 })
-        buf.write(shortArrayOf(7, 8, 9, 10, 11, 12, 13, 14, 15, 16))
-        val tail = buf.latestSamples(4)
-        assertEquals(listOf(13, 14, 15, 16), tail.map { it.toInt() })
-
+    fun clockDriftAndDuck() {
         val drift = ClockDriftFilter(windowSize = 5, maxRttMs = 100L)
         drift.recordExchange(100, 160, 162, 120) // offset ~ +51ms, rtt=18
         drift.recordExchange(200, 260, 262, 220) // offset ~ +51ms, rtt=18
@@ -123,28 +94,5 @@ class DashieBoardFeaturesTest {
         assertEquals(v2, duck.releaseDuck(v2), 0.001f)
         assertEquals(0.8f, duck.releaseDuck(v2), 0.001f)
         assertFalse(duck.isDucked())
-    }
-
-    @Test
-    fun nvrTimelineMathAndFrigateParserSafety() {
-        val raw = """
-            [{"id":"ev1","camera":"front","label":"person","start_time":1700000000,"end_time":1700000045,"zones":["porch"],"top_score":0.91}]
-        """.trimIndent()
-        // Public plaintext HTTP rejected
-        assertTrue(FrigateApiParser.parseEventsJson(raw, "http://evil.example.com").isEmpty())
-        val parsed = FrigateApiParser.parseEventsJson(raw, "http://192.168.1.20:5000")
-        assertEquals(1, parsed.size)
-        assertEquals("person", parsed.first().label)
-        assertEquals("45s", NvrTimelineMath.formatDuration(parsed.first().durationSec))
-
-        val day = LocalDate.of(2026, 12, 27)
-        val noonSec = day.atTime(12, 0).toEpochSecond(ZoneOffset.UTC).toDouble()
-        val ev = NvrClipEvent("a", "front", "car", noonSec, noonSec + 60.0)
-        val buckets = NvrTimelineMath.groupByDay(listOf(ev), ZoneOffset.UTC, today = day)
-        assertEquals("Today", buckets.first().displayLabel)
-        val segs = NvrTimelineMath.daySegments(day, listOf(ev), ZoneOffset.UTC)
-        assertEquals(0.5f, segs.first().startFrac, 0.01f)
-        assertEquals("a", NvrTimelineMath.eventAtFraction(day, listOf(ev), 0.501f, ZoneOffset.UTC)?.id)
-        assertNull(NvrTimelineMath.eventAtFraction(day, emptyList(), 0.5f, ZoneOffset.UTC))
     }
 }

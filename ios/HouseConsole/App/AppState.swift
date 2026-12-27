@@ -1588,13 +1588,25 @@ final class AppState {
         return ClimateIntelligence.activeOverrideFor(entityId, in: config.entities.climateOverrides, nowMs: nowMs)
     }
 
+    var useHaBrain: Bool { haState.haBrainActive && config.preferHaBrain }
+
     private func updateEntityConfigAndSync(_ mutate: @escaping (inout EntityConfig) -> Void) {
+        let prevPromises = configStore.current.entities.promises
+        let prevThermostats = configStore.current.entities.renter.virtualThermostats
         configStore.update { cfg in
             mutate(&cfg.entities)
         }
+        config = configStore.current
         if haState.isAdmin {
+            let nextPromises = configStore.current.entities.promises
+            let nextThermostats = configStore.current.entities.renter.virtualThermostats
+            let shouldSyncBrain = useHaBrain && (nextPromises != prevPromises || nextThermostats != prevThermostats)
             Task { [weak self] in
-                _ = await self?.pushSharedConfig()
+                guard let self else { return }
+                _ = await self.pushSharedConfig()
+                if shouldSyncBrain {
+                    await self.ha.syncHaBrainRules(promises: nextPromises, thermostats: nextThermostats)
+                }
             }
         }
     }
@@ -1648,6 +1660,37 @@ final class AppState {
                 let restoreCalls = expired.flatMap { ClimateIntelligence.buildRestoreCalls($0) }
                 if !restoreCalls.isEmpty {
                     await self.ha.executeServiceCalls(restoreCalls)
+                }
+                if self.haState.isAdmin && !self.useHaBrain {
+                    let vts = HousingModesEngine.evaluateVirtualThermostats(self.config.entities.renter.virtualThermostats, entities: self.haState.entities)
+                    let vtCalls = vts.compactMap(\.pendingCall)
+                    if !vtCalls.isEmpty {
+                        await self.ha.executeServiceCalls(vtCalls)
+                    }
+                    let curPromises = self.config.entities.promises
+                    let due = curPromises.filter { p in
+                        switch p.triggerKind {
+                        case "at_time": return p.triggerAtMs > 0 && p.triggerAtMs <= nowMs
+                        case "sunset": return self.haState.entities["sun.sun"]?.state.lowercased() == "below_horizon"
+                        case "everyone_away":
+                            let people = EntityResolver.people(in: self.haState.entities)
+                            return !people.isEmpty && people.allSatisfy { $0.state.lowercased() != "home" }
+                        case "entity_state":
+                            guard !p.triggerConditionEntity.isEmpty else { return false }
+                            return self.haState.entities[p.triggerConditionEntity]?.state.caseInsensitiveCompare(p.triggerConditionState) == .orderedSame
+                        default: return false
+                        }
+                    }
+                    if !due.isEmpty {
+                        let dueIds = Set(due.map(\.id))
+                        self.updateEntityConfigAndSync { ec in
+                            ec.promises.removeAll { dueIds.contains($0.id) }
+                        }
+                        for p in due where !p.notifyOnly && !p.domain.isEmpty && !p.service.isEmpty {
+                            let dataObj: JSONObject = (try? JSONDecoder().decode(JSONValue.self, from: Data(p.serviceDataJson.utf8)).objectValue) ?? [:]
+                            try? await self.ha.callService(domain: p.domain, service: p.service, entityId: p.entityId, data: dataObj)
+                        }
+                    }
                 }
             }
         }
@@ -1977,6 +2020,17 @@ final class AppState {
         updateEntityConfigAndSync { ec in
             ec.batons.batons = ec.batons.batons.map { $0.id == updated.id ? updated : $0 }
         }
+        if useHaBrain {
+            let payload = HouseControlProtocol.ackBatonPayload(
+                batonId: updated.id,
+                title: updated.title,
+                done: !status.isDone,
+                actor: familySenderName
+            )
+            Task { [weak self] in
+                _ = await self?.ha.callHaBrain(HouseControlProtocol.cmdAckBaton, payload: payload)
+            }
+        }
     }
 
     func saveBatons(_ next: [HouseholdBaton]) {
@@ -2262,6 +2316,16 @@ final class AppState {
             }
             ec.sharedLiving.applianceClaims.removeAll { $0.entityId == entityId }
             ec.sharedLiving.applianceClaims.append(nextClaim)
+        }
+        if useHaBrain && !asNext {
+            let payload = HouseControlProtocol.claimAppliancePayload(
+                entityId: entityId,
+                applianceName: name,
+                actor: me
+            )
+            Task { [weak self] in
+                _ = await self?.ha.callHaBrain(HouseControlProtocol.cmdClaimAppliance, payload: payload)
+            }
         }
     }
 
@@ -2801,7 +2865,7 @@ final class AppState {
             let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
             guard granted else { return }
             let content = UNMutableNotificationContent()
-            content.title = alarmCopy.label.isEmpty ? "House Console Alarm" : alarmCopy.label
+            content.title = alarmCopy.label.isEmpty ? "House Control Alarm" : alarmCopy.label
             content.body = String(format: "%02d:%02d", alarmCopy.hour, alarmCopy.minute)
             content.sound = .default
             var comps = DateComponents()

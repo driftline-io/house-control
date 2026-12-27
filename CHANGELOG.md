@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.20.0] - 2026-12-27
+
+### Security & Safety
+- **Fire & Leak Emergency Priority + Alarm Tone**: Prioritizes life-safety sensors (`smoke` > `carbon_monoxide`/`gas` > `safety` > `alarm` > `moisture`), plays a repeating `STREAM_ALARM` alert sound with high-priority phone push confirmation, removes the non-functional sound monitor toggle, and turns heater/cooler switches OFF when a paired virtual-thermostat temperature sensor drops out or runs over 3 hours.
+- **Privacy, Wi-Fi Pinning & Hold-to-Unlock**: Fails closed on unverified/unknown Wi-Fi SSIDs when pinned to an `http://` Home Assistant URL, defaults `externalMapLookupsEnabled` to `false`, allows any adult to pause their own location while clearing trails, requires hold-to-unlock on locked doors, excludes garage/gate covers from `Open All`, and protects Sign Out / Access Policy edits behind Admin PIN.
+
+### Added
+- **Family Front Page, Goodnight/Leaving Receipt & Interactive Care**: Prioritized Calendar Agenda, Kids' Routines, Kitchen Fridge Board, and Bedtime Checklist; added per-device Goodnight/Leaving Sweep Receipt with **Retry Failed**, non-admin shared routine sync, `"I'm coming"` reply banner, `"Why did this happen?"` entity inspector, Care Log double-dose guard, washing claim suppression, real HA history rewind interpolation, `"Who Can See Me"` privacy summary, Lost Phone ring, and calm arrival/night highlights.
+- **Optional Dual-Mode Home Assistant Brain (`home-assistant/`) & Push Sync**: Added the zero-YAML `house_control` Home Assistant integration with `install-ha.sh` (versioned storage, Virtual Thermostat failsafe, Promises evaluator, shared `ack_baton`/`claim_appliance`, and real-time `house_control/subscribe` delta push hub), automatic HA-first delegation with seamless on-device fallback, and role-safe QR invites (`Adult`/`Teen`/`Child`).
+- **Shared `:core-ha` Module & TV Truthfulness**: Extracted `:core-ha` (`HaUrlPolicy`, `HouseControlProtocol`, `HaEntityAndBrainSync`) shared across phone/tablet, Google TV, and Wear OS with live `lovelace_updated` sync and iOS `HouseCore` parity; updated Google TV with truthful camera state badges (`LIVE`/`BUFFERING`/`SNAPSHOT`/`STALE`/`CONNECTING`/`OFFLINE`), restriction guards, sampled bitmap decoding, idle-gated animations, and OLED burn-in drift.
+
+### Changed
+- **Truthy Actions, Cleanup & Tablet Reliability**: Unified full house lock/cover verification and stale-data banners, surfaced real failures after service calls, serialized speaker duck/play/restore coordination (`SpeakerAnnouncementCoordinator`), decomposed `MainActivity.kt` into focused coordinators with bounded caches and demand-gated background loops, streamlined Settings into 8 plain categories, removed synthetic floorplan/demo cards, deleted unused modules, and tightened CI reachability and file-size gates.
+
 ## [0.19.0] - 2026-12-27
 
 ### Added

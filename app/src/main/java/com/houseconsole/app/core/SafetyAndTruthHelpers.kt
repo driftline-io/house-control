@@ -2,6 +2,9 @@ package com.houseconsole.app.core
 
 import com.houseconsole.app.ha.Entity
 import com.houseconsole.app.ha.HaSocket
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -101,9 +104,9 @@ object SafetyAndTruthHelpers {
         return syncedToTodo || notifiedFamily
     }
 
-    fun formatClockHm(epochMs: Long): String =
+    fun formatClockHm(epochMs: Long, zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault()): String =
         java.time.Instant.ofEpochMilli(epochMs)
-            .atZone(java.time.ZoneId.systemDefault())
+            .atZone(zoneId)
             .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
 
     data class SweepReceipt(
@@ -119,8 +122,9 @@ object SafetyAndTruthHelpers {
         entities: Map<String, Entity>,
         calls: List<ServiceCallSpec>,
         nowMs: Long = System.currentTimeMillis(),
+        zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     ): SweepReceipt {
-        val clock = formatClockHm(nowMs)
+        val clock = formatClockHm(nowMs, zoneId)
         val ok = mutableListOf<String>()
         val fail = mutableListOf<Pair<String, ServiceCallSpec>>()
         for (c in calls) {
@@ -139,13 +143,186 @@ object SafetyAndTruthHelpers {
         return SweepReceipt(title = title, clock = clock, succeeded = ok, failed = fail)
     }
 
+    fun mergeSweepRetry(prev: SweepReceipt?, retry: SweepReceipt): SweepReceipt {
+        val baseTitle = (prev?.title ?: retry.title).removeSuffix(" Retry").ifBlank { retry.title }
+        return SweepReceipt(
+            title = baseTitle,
+            clock = retry.clock,
+            succeeded = prev?.succeeded.orEmpty() + retry.succeeded,
+            failed = retry.failed,
+        )
+    }
+
+    suspend fun retrySweepWithReceipt(
+        ha: HaSocket,
+        prev: SweepReceipt?,
+        entities: Map<String, Entity>,
+        failedCalls: List<ServiceCallSpec>,
+        zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    ): SweepReceipt {
+        val next = executeSweepWithReceipt(ha, prev?.title ?: "Sweep", entities, failedCalls, zoneId = zoneId)
+        return mergeSweepRetry(prev, next)
+    }
+
+    private val CAM_PROXY_REGEX = Regex("""/api/camera_proxy(?:_stream)?/(camera\.[a-zA-Z0-9_]+)""")
+
+    fun checkRestrictedHaImagePath(cleanPath: String, sameOrigin: Boolean, enforceCam: (String) -> Unit) {
+        val camMatch = CAM_PROXY_REGEX.find(cleanPath)
+        if (camMatch != null) {
+            enforceCam(camMatch.groupValues[1])
+            return
+        }
+        if (sameOrigin && !cleanPath.startsWith("/api/media_player_proxy/") && !cleanPath.startsWith("/api/image_proxy/")) {
+            throw SecurityException("Restricted session cannot access internal path: $cleanPath")
+        }
+    }
+
+    fun validateRestrictedHaRestPath(path: String) {
+        val clean = path.trim().trimStart('/')
+        if (clean == "calendars" || clean.startsWith("calendars/") || clean.startsWith("history/period")) return
+        throw SecurityException("REST endpoint '$clean' is blocked under restricted access")
+    }
+
+    suspend fun setPersonRoleLabel(ha: HaSocket, personId: String, nextRole: PersonRole): Boolean = runCatching {
+        val roleLabels = setOf("adult", "adults", "parent", "parents", "child", "children", "kid", "kids")
+        val existingLabels = ha.call("config/label_registry/list")
+        val arr = (existingLabels as? kotlinx.serialization.json.JsonArray).orEmpty()
+        fun findLabelId(name: String): String? = arr.firstOrNull { el ->
+            val obj = el as? kotlinx.serialization.json.JsonObject ?: return@firstOrNull false
+            val lid = (obj["label_id"] as? JsonPrimitive)?.content.orEmpty()
+            val lname = (obj["name"] as? JsonPrimitive)?.content.orEmpty()
+            lid.equals(name, ignoreCase = true) || lname.equals(name, ignoreCase = true)
+        }?.let { (it as? kotlinx.serialization.json.JsonObject)?.get("label_id")?.let { p -> (p as? JsonPrimitive)?.content } }
+
+        val targetId = when (nextRole) {
+            PersonRole.ADULT -> findLabelId("adult") ?: run {
+                val created = ha.call("config/label_registry/create", buildJsonObject { put("name", "Adult") }) as? kotlinx.serialization.json.JsonObject
+                (created?.get("label_id") as? JsonPrimitive)?.content ?: "adult"
+            }
+            PersonRole.CHILD -> findLabelId("child") ?: run {
+                val created = ha.call("config/label_registry/create", buildJsonObject { put("name", "Child") }) as? kotlinx.serialization.json.JsonObject
+                (created?.get("label_id") as? JsonPrimitive)?.content ?: "child"
+            }
+            PersonRole.UNSPECIFIED -> null
+        }
+        val entReg = ha.call("config/entity_registry/get", buildJsonObject { put("entity_id", personId) }) as? kotlinx.serialization.json.JsonObject
+        val kept = ((entReg?.get("labels") as? kotlinx.serialization.json.JsonArray).orEmpty())
+            .mapNotNull { (it as? JsonPrimitive)?.content }
+            .filter { it.trim().lowercase() !in roleLabels }
+        val updated = if (targetId != null) (kept + targetId).distinct() else kept
+        ha.call("config/entity_registry/update", buildJsonObject {
+            put("entity_id", personId)
+            put("labels", JsonArray(updated.map { JsonPrimitive(it) }))
+        })
+        ha.refreshLabels()
+        ha.recomputeAccessPolicy()
+        true
+    }.getOrDefault(false)
+
+    fun emergencyDialNumber(countryCode: String = java.util.Locale.getDefault().country): String =
+        when (countryCode.trim().uppercase(java.util.Locale.US)) {
+            "AU" -> "000"
+            "GB", "UK", "HK", "SG", "MY" -> "999"
+            "NZ" -> "111"
+            "US", "CA", "MX", "PH", "DO" -> "911"
+            "JP", "KR", "TW" -> "119"
+            else -> "112"
+        }
+
     fun shouldUseHaBrain(haBrainPresent: Boolean, preferHaBrain: Boolean): Boolean =
         haBrainPresent && preferHaBrain
 
-    fun haBrainAckBatonPayload(batonId: String, title: String, done: Boolean, actor: String): JsonObject = buildJsonObject {
-        put("baton_id", batonId)
-        put("title", title)
-        put("done", done)
-        put("actor", actor)
+    fun haBrainAckBatonPayload(batonId: String, title: String, done: Boolean, actor: String): JsonObject =
+        com.houseconsole.core.ha.HouseControlProtocol.ackBatonPayload(batonId, title, done, actor)
+
+    fun haBrainClaimAppliancePayload(entityId: String, applianceName: String, actor: String): JsonObject =
+        com.houseconsole.core.ha.HouseControlProtocol.claimAppliancePayload(entityId, applianceName, actor)
+
+    fun haBrainSyncPromisesPayload(promises: List<HousePromise>): JsonObject = buildJsonObject {
+        put(
+            "promises",
+            JsonArray(
+                promises.map { p ->
+                    buildJsonObject {
+                        put("id", p.id)
+                        put("label", p.label)
+                        put("entityId", p.entityId)
+                        put("domain", p.domain)
+                        put("service", p.service)
+                        put("serviceDataJson", p.serviceDataJson)
+                        put("triggerKind", p.triggerKind)
+                        put("triggerAtMs", p.triggerAtMs)
+                        put("triggerConditionEntity", p.triggerConditionEntity)
+                        put("triggerConditionState", p.triggerConditionState)
+                        put("notifyOnly", p.notifyOnly)
+                        put("createdAt", p.createdAt)
+                    }
+                },
+            ),
+        )
+    }
+
+    fun haBrainSyncThermostatsPayload(thermostats: List<VirtualThermostatConfig>): JsonObject = buildJsonObject {
+        put(
+            "thermostats",
+            JsonArray(
+                thermostats.map { vt ->
+                    buildJsonObject {
+                        put("id", vt.id)
+                        put("name", vt.name)
+                        put("switchEntityId", vt.switchEntityId)
+                        put("tempSensorEntityId", vt.tempSensorEntityId)
+                        put("mode", vt.mode)
+                        put("targetTempC", vt.targetTempC)
+                        put("hysteresisC", vt.hysteresisC)
+                        put("enabled", vt.enabled)
+                    }
+                },
+            ),
+        )
+    }
+
+    suspend fun syncHaBrainRules(
+        ha: HaSocket,
+        promises: List<HousePromise>,
+        thermostats: List<VirtualThermostatConfig>,
+    ) {
+        runCatching { ha.callHaBrain("house_control/sync_promises", haBrainSyncPromisesPayload(promises)) }
+        runCatching { ha.callHaBrain("house_control/sync_thermostats", haBrainSyncThermostatsPayload(thermostats)) }
+    }
+
+    fun relayApplianceClaimToHaBrain(
+        scope: CoroutineScope,
+        ha: HaSocket,
+        useHaBrain: Boolean,
+        asNext: Boolean,
+        entityId: String,
+        applianceName: String,
+        actor: String,
+    ) {
+        if (!useHaBrain || asNext) return
+        scope.launch {
+            ha.callHaBrain("house_control/claim_appliance", haBrainClaimAppliancePayload(entityId, applianceName, actor))
+        }
+    }
+
+    fun appendOfflineLockWarnings(
+        config: AppConfig,
+        entities: Map<String, Entity>,
+        items: MutableList<HouseholdLivingEngine.PreFlightItem>,
+        affectedIds: MutableSet<String>,
+    ) {
+        val offlineLocks = entities.values.filter { e ->
+            e.domain == "lock" && !e.available && !EntityResolver.isEvEntity(config, e.id)
+        }
+        if (offlineLocks.isEmpty()) return
+        offlineLocks.forEach { affectedIds += it.id }
+        items += HouseholdLivingEngine.PreFlightItem(
+            id = "pf_locks_offline",
+            severity = "warn",
+            icon = "lock-alert",
+            title = "${offlineLocks.size} ${if (offlineLocks.size == 1) "lock" else "locks"} unreachable",
+            detail = offlineLocks.joinToString(", ") { it.name },
+        )
     }
 }

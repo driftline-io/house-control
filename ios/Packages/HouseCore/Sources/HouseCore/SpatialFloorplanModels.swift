@@ -114,10 +114,6 @@ public enum FloorplanLayoutEngine {
             return lLvl != rLvl ? lLvl < rLvl : lhs.key.lowercased() < rhs.key.lowercased()
         }
 
-        let shiftRad = (Double(min(max(hoursAgo, 0), 24)) / 24.0) * 2.0 * .pi
-        let tempOffset = hoursAgo == 0 ? 0.0 : -1.8 * cos(shiftRad)
-        let actScale = hoursAgo == 0 ? 1.0 : min(max(0.5 + 0.5 * sin(shiftRad + 0.8), 0.15), 1.0)
-
         return sortedFloors.map { floorName, list in
             let lvl = list.map(\.area.floorLevel).min() ?? 99
             let sortedRooms = list.sorted { lhs, rhs in
@@ -148,10 +144,9 @@ public enum FloorplanLayoutEngine {
                     let w = cIdx == row.count - 1 ? max(0.1, 1.0 - curX) : min(max(ratio, 0.14), 0.86)
                     let ps = powerSnaps[aid]
                     let prs = presenceSnaps[aid]
-                    let simTemp = s.temp.map { $0 + tempOffset }
-                    let baseW = ps?.watts ?? 0.0
-                    let simWatts = hoursAgo == 0 ? baseW : baseW * actScale
-                    let simOcc = hoursAgo == 0 ? (((prs?.tone ?? 0) != 0) || s.lightsOn > 0) : (s.lights > 0 && actScale > 0.62)
+                    let simTemp = s.temp
+                    let simWatts = ps?.watts ?? 0.0
+                    let simOcc = ((prs?.tone ?? 0) != 0) || s.lightsOn > 0
 
                     let badge: String
                     let heat: Double

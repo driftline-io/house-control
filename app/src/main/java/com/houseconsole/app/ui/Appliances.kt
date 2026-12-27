@@ -372,13 +372,13 @@ private fun Head(icon: String, name: String, status: String, on: Boolean, toggle
         if (toggle != null) {
             Spacer(Modifier.width(8.dp))
             Box(
-                Modifier.size(38.dp).clip(CircleShape)
+                Modifier.size(48.dp).clip(CircleShape)
                     .background(if (on) WcTokens.Amber else t.sunken)
                     .border(1.dp, if (on) Color.Transparent else t.border, CircleShape)
                     .clickable(onClick = toggle),
                 contentAlignment = Alignment.Center,
             ) {
-                MdiIcon("power", if (on) Color.White else t.ink, Modifier.size(18.dp))
+                MdiIcon("power", if (on) t.onLights else t.ink, Modifier.size(20.dp))
             }
         }
     }
@@ -728,9 +728,9 @@ fun VacuumSheet(v: Entity, act: ApplianceActions, onClose: () -> Unit) {
                         .padding(vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    MdiIcon(if (active) "pause" else "play", if (offline) t.inkDim else Color.White, Modifier.size(24.dp))
+                    MdiIcon(if (active) "pause" else "play", if (offline) t.inkDim else t.onAccent, Modifier.size(24.dp))
                     Spacer(Modifier.height(4.dp))
-                    Text(if (active) "Pause" else "Start", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = if (offline) t.inkDim else Color.White)
+                    Text(if (active) "Pause" else "Start", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = if (offline) t.inkDim else t.onAccent)
                 }
                 Btn("stop", "Stop", Modifier.weight(1f), enabled = !offline) { act.vacuum(v.id, "stop") }
                 Btn("home-import-outline", if (isPool) "Lift" else "Dock", Modifier.weight(1f), enabled = !offline) { act.vacuum(v.id, "return_to_base") }
@@ -754,7 +754,7 @@ fun VacuumSheet(v: Entity, act: ApplianceActions, onClose: () -> Unit) {
                                 .clickable(enabled = !offline) { act.vacuum("${v.id}|$sp", "set_fan_speed") }
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                         ) {
-                            Text(cap(sp), style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = if (sel) Color.White else t.ink)
+                            Text(cap(sp), style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = if (sel) t.onAccent else t.ink)
                         }
                     }
                 }

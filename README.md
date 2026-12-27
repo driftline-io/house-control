@@ -71,7 +71,7 @@
 
 | Category | What you get |
 | --- | --- |
-| **Home & Design** | Customizable Overview grid, thumb-zone phone dock, wall-tablet rail, searchable Settings with category back stack, auto-hiding empty modules, Light/Dark/Dim/High-Contrast themes, 9-language core strings, and metric/imperial units (`°F`/`°C`, `mi`/`km`, 12h/24h, US/AU/UK English). |
+| **Home & Design** | Customizable Overview grid, thumb-zone phone dock, wall-tablet rail, searchable Settings with category back stack, auto-hiding empty modules, Light/Dark/Dim/High-Contrast themes, US/AU/UK English variants, and metric/imperial units (`°F`/`°C`, `mi`/`km`, 12h/24h). |
 | **Rooms & Lighting** | Auto-generated multi-floor 2D floorplans (*Rooms*, *Thermal*, *Power*, *Presence*, *Wi-Fi* heatmaps), whole-home dimmer, expandable rooms, **Gesture Pads** with soft fades, circadian warmth curve, and photo-to-room mood painter. |
 | **Energy & EVs** | Live Solar / Battery / Grid / Home / EV flow, virtual power modeling (dynamic state estimation, standby load, room/category rollups, unaccounted load delta, cost badges), 24h **Energy Autopilot**, appliance watchdog, regional tariff presets, and dedicated EV dashboards. |
 | **Climate & Air** | Works on any `climate.*` zone — live AC auto-off countdown timers, timed **Boost / Eco / Dry / Auto-Off** overrides, **Mould & Condensation Watch** with 1-tap fixes, and solar/tariff-aware pre-cool & pre-heat advice. |

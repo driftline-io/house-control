@@ -605,7 +605,7 @@ fun GuestModeSetupDialog(
     areaOf: Map<String, String> = emptyMap(),
     homeName: String = "",
     haUrl: String = "",
-    onCreateGuestPass: ((com.houseconsole.app.core.UserAccessPolicy, String) -> Unit)? = null,
+    onCreateGuestPass: ((com.houseconsole.app.core.UserAccessPolicy) -> Unit)? = null,
     onClose: () -> Unit,
 ) {
     val t = LocalWc.current
@@ -751,7 +751,7 @@ fun GuestModeSetupDialog(
                         var allowPassLights by remember { mutableStateOf(true) }
                         var allowPassClimate by remember { mutableStateOf(true) }
                         var allowPassCovers by remember { mutableStateOf(false) }
-                        var mintedPassQr by remember { mutableStateOf<String?>(null) }
+                        var savedPassStatus by remember { mutableStateOf<String?>(null) }
 
                         Row(
                             Modifier
@@ -834,23 +834,14 @@ fun GuestModeSetupDialog(
                                                 allowCovers = allowPassCovers,
                                                 durationHours = passHours,
                                             )
-                                            val generatedPin = pin.trim().takeIf { GuestPinSecurity.isValidNewPin(it) }
-                                                ?: "%06d".format(java.security.SecureRandom().nextInt(1_000_000))
-                                            val qr = com.houseconsole.app.core.GuestPassEngine.buildPassQrPayload(
-                                                homeName = homeName.ifBlank { "Home" },
-                                                haUrl = haUrl,
-                                                policy = policy,
-                                                pin = generatedPin,
-                                            )
-                                            mintedPassQr = qr
-                                            onCreateGuestPass(policy, qr)
+                                            onCreateGuestPass(policy)
+                                            savedPassStatus = "Saved '${policy.displayName}' policy for ${passHours}h (blocks locks, alarms & cameras). Assign this guest label to their Home Assistant account, or invite them via Family -> Invite to Home."
                                         }
                                         .padding(vertical = 10.dp),
                                     contentAlignment = Alignment.Center,
-                                ) { Text("Generate Scoped Guest Pass", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = Color.White) }
-                                mintedPassQr?.let { qrRaw ->
-                                    Text("Pass saved & active (${passHours}h). Limits this app only (uses your HA connection — share only with trusted guests):", style = WcType.label, color = Color(0xFF119B67))
-                                    Text(qrRaw, style = WcType.label.copy(fontSize = 10.sp), color = t.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                ) { Text("Generate Scoped Guest Pass", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.onAccent) }
+                                savedPassStatus?.let { statusMsg ->
+                                    Text(statusMsg, style = WcType.label, color = Color(0xFF119B67))
                                 }
                             }
                         }

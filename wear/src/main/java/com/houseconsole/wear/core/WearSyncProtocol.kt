@@ -122,11 +122,13 @@ data class WearSavedScene(
     val areaId: String? = null,
 )
 
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 @Serializable
 data class WearSharedTimer(
     val id: String = "",
     val label: String = "",
-    val endsAtMs: Long = 0L,
+    @kotlinx.serialization.json.JsonNames("endsAtMs")
+    val endEpochMs: Long = 0L,
     val durationSec: Long = 0L,
 )
 
@@ -197,49 +199,9 @@ data class WearSharedHomeConfig(
 )
 
 object WearUrlPolicy {
-    fun normalizeUrl(raw: String, defaultHttps: Boolean = false): String {
-        val trimmed = raw.trim().trimEnd('/')
-        if (trimmed.isBlank()) return ""
-        if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
-            return trimmed
-        }
-        val local = isLocalHost(trimmed.substringBefore('/').substringBefore(':'))
-        val scheme = if (defaultHttps && !local) "https" else "http"
-        return "$scheme://$trimmed"
-    }
+    fun normalizeUrl(raw: String, defaultHttps: Boolean = false): String =
+        com.houseconsole.core.ha.HaUrlPolicy.normalizeUrl(raw, defaultHttps)
 
-    fun isLocalAddress(url: String): Boolean {
-        val host = url.toHttpUrlOrNull()?.host?.lowercase()?.trim('[', ']') ?: return false
-        return isLocalHost(host)
-    }
-
-    private fun isLocalHost(rawHost: String): Boolean {
-        val host = rawHost.lowercase().trim('[', ']')
-        if (host.isBlank()) return false
-        if (host == "localhost" || host == "127.0.0.1" || host == "::1" ||
-            host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".home") || host.endsWith(".internal") ||
-            (!host.contains('.') && !host.contains(':'))
-        ) return true
-        if (isLocalIpv6Host(host)) return true
-        val parts = host.split('.')
-        if (parts.size == 4) {
-            val a = parts[0].toIntOrNull() ?: return false
-            val b = parts[1].toIntOrNull() ?: return false
-            if (a == 10 || a == 127) return true
-            if (a == 192 && b == 168) return true
-            if (a == 172 && b in 16..31) return true
-            if (a == 100 && b in 64..127) return true
-        }
-        return false
-    }
-
-    private fun isLocalIpv6Host(raw: String): Boolean {
-        val clean = raw.substringBefore('%').lowercase()
-        if (':' !in clean) return false
-        if (!clean.all { it in "0123456789abcdef:" }) return false
-        val firstHextet = clean.substringBefore(':')
-        if (firstHextet.isEmpty() || firstHextet.length > 4) return false
-        val value = firstHextet.toIntOrNull(16) ?: return false
-        return (value in 0xFC00..0xFDFF) || ((value and 0xFFC0) == 0xFE80)
-    }
+    fun isLocalAddress(url: String): Boolean =
+        com.houseconsole.core.ha.HaUrlPolicy.isLocalAddress(url)
 }

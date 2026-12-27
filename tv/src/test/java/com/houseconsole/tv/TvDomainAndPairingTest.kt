@@ -51,7 +51,7 @@ class TvDomainAndPairingTest {
         assertEquals("http://mybox:8123", TvUrlPolicy.normalizeUrl("mybox:8123", defaultHttps = true))
         assertEquals("http://172.16.0.10:8123", TvUrlPolicy.normalizeUrl("172.16.0.10:8123", defaultHttps = true))
         assertEquals("http://169.254.1.2:8123", TvUrlPolicy.normalizeUrl("169.254.1.2:8123", defaultHttps = true))
-        assertEquals("http://100.64.10.20:8123", TvUrlPolicy.normalizeUrl("100.64.10.20:8123", defaultHttps = true))
+        assertEquals("https://100.64.10.20:8123", TvUrlPolicy.normalizeUrl("100.64.10.20:8123", defaultHttps = true))
         assertEquals("http://ha.internal:8123", TvUrlPolicy.normalizeUrl("ha.internal:8123", defaultHttps = true))
         assertFalse(TvUrlPolicy.isLocalAddress(""))
         assertFalse(TvUrlPolicy.isLocalHost("999.1.1.1"))
@@ -267,7 +267,7 @@ class TvDomainAndPairingTest {
     @Test
     fun tvLiveStateHomeNameFallbackAndMoonPhasesWork() {
         val def = TvLiveState()
-        assertEquals("House Console", def.homeName)
+        assertEquals("House Control", def.homeName)
         assertTrue(def.isRestricted)
         val zoneState = TvLiveState(entities = mapOf("zone.home" to TvEntity("zone.home", "zoning", buildJsonObject { put("friendly_name", "Cedar Villa") })))
         assertEquals("Cedar Villa", zoneState.homeName)
@@ -305,7 +305,7 @@ class TvDomainAndPairingTest {
             // 1. GET / returns pairing form HTML
             val getOk = sendHttp(sess.lanIp, sess.port, "GET", "/?pair=${sess.nonce}", hostHeader = "${sess.lanIp}:${sess.port}")
             assertTrue(getOk.startsWith("HTTP/1.1 200 OK"))
-            assertTrue(getOk.contains("House Console TV"))
+            assertTrue(getOk.contains("House Control TV"))
 
             // 2. Wrong Origin returns 403 Forbidden
             val badOrigin = sendHttp(sess.lanIp, sess.port, "GET", "/", hostHeader = "${sess.lanIp}:${sess.port}", originHeader = "http://evil.example.com")
@@ -368,6 +368,17 @@ class TvDomainAndPairingTest {
             assertTrue(TvPairingServer.isAllowedPeer(InetAddress.getByName("127.0.0.1")))
             assertTrue(TvPairingServer.isAllowedPeer(InetAddress.getByName("fd12:3456::1")))
             assertFalse(TvPairingServer.isAllowedPeer(null))
+
+            val expiredPass = com.houseconsole.tv.core.TvAccessControl.resolveActivePolicy(
+                userId = "u_guest",
+                userName = "Guest",
+                isAdmin = false,
+                policies = listOf(com.houseconsole.tv.core.TvUserAccessPolicy(userId = "u_guest", displayName = "Guest", expiresAtMs = 1_000L)),
+                nowMs = 5_000L,
+            )
+            assertTrue(com.houseconsole.tv.core.TvAccessControl.isExpiredPolicy(expiredPass, nowMs = 5_000L))
+            assertTrue(com.houseconsole.tv.core.TvAccessControl.allowedTabKeys(expiredPass, isAdmin = false).isEmpty())
+            assertFalse(TvUrlPolicy.isLocalAddress("http://100.64.10.20:8123"))
         } finally {
             server.stop()
             scope.cancel()

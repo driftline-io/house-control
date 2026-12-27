@@ -81,11 +81,19 @@ class FamilyLocatorManager(private val app: HouseApp) {
             runCatching { FamilyTrackerService.start(app) }
         }
 
-        // Background smart alert loop
+        // Demand-gated background smart alert loop: skip work when offline and neither rules nor tracker are active
         app.scope.launch {
             while (isActive) {
-                delay(15_000L)
-                evaluateAlertsOnce()
+                val online = app.ha.link.value == com.houseconsole.app.ha.HaSocket.Link.Online
+                val hasRules = app.config.current.entities.familyLocator.alerts.isNotEmpty()
+                val hasTracking = _trackerStatus.value.enabled
+                val shouldEval = com.houseconsole.app.kiosk.BackgroundLoopPolicy.shouldEvaluateFamilyAlerts(
+                    isOnline = online,
+                    hasAlertRules = hasRules,
+                    hasLocatorTracking = hasTracking,
+                )
+                delay(if (shouldEval) 15_000L else 60_000L)
+                if (shouldEval) evaluateAlertsOnce()
             }
         }
     }

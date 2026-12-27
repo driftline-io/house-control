@@ -43,9 +43,9 @@ install_into_dir() {
   local cfg_dir="$1"
   local ts
   ts="$(date +%Y%m%d_%H%M%S)"
-  mkdir -p "$cfg_dir/custom_components" "$cfg_dir/packages"
-  rm -rf "$cfg_dir/custom_components/house_control"
-  cp -R "$COMP_SRC" "$cfg_dir/custom_components/house_control"
+  mkdir -p "$cfg_dir/custom_components/house_control" "$cfg_dir/packages"
+  find "$cfg_dir/custom_components/house_control" -maxdepth 1 -type f -delete 2>/dev/null || true
+  cp -R "$COMP_SRC/." "$cfg_dir/custom_components/house_control/"
   if [ -f "$PKG_SRC" ]; then
     cp "$PKG_SRC" "$cfg_dir/packages/house_console_helpers.yaml"
   fi
@@ -83,8 +83,8 @@ if [[ "$TARGET" == *:* ]]; then
     echo "[dry-run] Would copy custom_components/house_control and packages/ to $SSH_HOST:$REMOTE_DIR"
     exit 0
   fi
-  ssh "$SSH_HOST" "mkdir -p '$REMOTE_DIR/custom_components' '$REMOTE_DIR/packages'"
-  scp -rq "$COMP_SRC" "$SSH_HOST:$REMOTE_DIR/custom_components/"
+  ssh "$SSH_HOST" "mkdir -p '$REMOTE_DIR/custom_components/house_control' '$REMOTE_DIR/packages' && find '$REMOTE_DIR/custom_components/house_control' -maxdepth 1 -type f -delete 2>/dev/null || true"
+  scp -rq "$COMP_SRC/." "$SSH_HOST:$REMOTE_DIR/custom_components/house_control/"
   if [ -f "$PKG_SRC" ]; then
     scp -q "$PKG_SRC" "$SSH_HOST:$REMOTE_DIR/packages/house_console_helpers.yaml"
   fi
@@ -95,7 +95,16 @@ if [ -f "$cfg_yaml" ]; then
   cp "$cfg_yaml" "$cfg_yaml.bak.$(date +%Y%m%d_%H%M%S)"
   if ! grep -qE 'packages:\s*!include_dir_named\s+packages' "$cfg_yaml"; then
     if grep -qE '^homeassistant:' "$cfg_yaml"; then
-      sed -i '/^homeassistant:/a\  packages: !include_dir_named packages' "$cfg_yaml"
+      tmp_yaml="$(mktemp)"
+      awk '
+        !done && /^homeassistant:/ {
+          print
+          print "  packages: !include_dir_named packages"
+          done = 1
+          next
+        }
+        { print }
+      ' "$cfg_yaml" > "$tmp_yaml" && mv "$tmp_yaml" "$cfg_yaml"
     else
       printf '\nhomeassistant:\n  packages: !include_dir_named packages\n' >> "$cfg_yaml"
     fi

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,6 +58,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
@@ -130,7 +133,7 @@ fun ConsoleShell(
         if (housePulse != null) {
             HousePulseEdgeAura(pulse = housePulse, modifier = Modifier.zIndex(10f))
         }
-        val wide = maxWidth >= 840.dp && maxHeight >= 600.dp
+        val wide = maxWidth >= 600.dp && maxHeight >= 520.dp
         if (wide && !adaptiveBarOnly) {
             val primaryTabs = remember(orderedTabs) { orderedTabs.filterNot { it.isToolTab } }
             val toolTabs = remember(orderedTabs) { orderedTabs.filter { it.isToolTab } }
@@ -156,23 +159,13 @@ fun ConsoleShell(
                         primaryTabs.forEach { RailTab(it, it == tab, badges[it] ?: 0) { onTab(it) } }
                         if (toolTabs.isNotEmpty()) {
                             Box(Modifier.padding(vertical = 2.dp).width(44.dp).height(1.dp).background(Color(0x24FFFFFF)))
-                            Text(
-                                "TOOLS",
-                                style = WcType.label.copy(fontSize = 8.5.sp, letterSpacing = 1.1.sp),
-                                color = t.dockInkMuted.copy(alpha = 0.72f),
-                                maxLines = 1,
-                            )
+                            Text("TOOLS", style = WcType.label.copy(fontSize = 8.5.sp, letterSpacing = 1.1.sp), color = t.dockInkMuted.copy(alpha = 0.72f), maxLines = 1)
                             toolTabs.forEach { RailTab(it, it == tab, badges[it] ?: 0) { onTab(it) } }
                         }
                         if (onTimers != null) {
                             Box(Modifier.padding(vertical = 2.dp).width(44.dp).height(1.dp).background(Color(0x24FFFFFF)))
                             Column(
-                                Modifier
-                                    .width(76.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (activeTimerCount > 0) Color(0x28F2AE30) else Color.Transparent)
-                                    .clickable(onClick = onTimers)
-                                    .padding(vertical = 7.dp),
+                                Modifier.width(76.dp).clip(RoundedCornerShape(14.dp)).background(if (activeTimerCount > 0) Color(0x28F2AE30) else Color.Transparent).clickable(onClick = onTimers).padding(vertical = 7.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Box {
@@ -265,17 +258,11 @@ fun ConsoleShell(
                 if (onBack != null) {
                     Box(
                         Modifier
-                            .statusBarsPadding()
-                            .padding(14.dp)
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(t.surface)
-                            .border(1.dp, t.border, CircleShape)
-                            .clickable(onClick = onBack),
+                            .statusBarsPadding().padding(12.dp)
+                            .graphicsLayer { translationX = pixelShiftX.toPx(); translationY = pixelShiftY.toPx() }
+                            .size(48.dp).clip(CircleShape).background(t.surface).border(1.dp, t.border, CircleShape).clickable(onClick = onBack),
                         contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(MdiIcons.of("arrow-left"), "Back", tint = t.ink, modifier = Modifier.size(20.dp))
-                    }
+                    ) { Icon(MdiIcons.of("arrow-left"), "Back", tint = t.ink, modifier = Modifier.size(20.dp)) }
                 }
 
                 // Floating thumb-zone bottom pill dock on phones, grounded with a seamless canvas fade
@@ -609,13 +596,12 @@ fun TopBar(
             onBack != null -> 66.dp
             else -> 20.dp
         }
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = startPad, end = if (wide) 16.dp else 12.dp, top = 8.dp, bottom = 8.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = startPad, end = if (wide) 16.dp else 12.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             if (wide && onBack != null) {
-                Box(
-                    Modifier.size(36.dp).clip(CircleShape).background(t.surface).border(1.dp, t.border, CircleShape).clickable(onClick = onBack),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(MdiIcons.of("arrow-left"), "Back", tint = t.ink, modifier = Modifier.size(19.dp)) }
-                Spacer(Modifier.width(12.dp))
+                Box(Modifier.size(48.dp).clip(CircleShape).background(t.surface).border(1.dp, t.border, CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
+                    Icon(MdiIcons.of("arrow-left"), "Back", tint = t.ink, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(10.dp))
             }
             if (wide && title.length <= 28) {
                 androidx.compose.runtime.key(title) {
@@ -641,56 +627,32 @@ fun TopBar(
                     },
                 )
             }
-            // Show Timers shortcut in the top bar only when a timer is actively running (otherwise lives in the drawer/rail)
             if (onTimers != null && activeTimerCount > 0) {
-                Box(
-                    Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(t.solar.copy(alpha = 0.18f))
-                        .border(1.dp, t.solar.copy(alpha = 0.5f), CircleShape)
-                        .clickable(onClick = onTimers),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(MdiIcons.of("clock-outline"), "Timers & Alarms", tint = t.solar, modifier = Modifier.size(18.dp)) }
+                Box(Modifier.size(48.dp).clip(CircleShape).background(t.solar.copy(alpha = 0.18f)).border(1.dp, t.solar.copy(alpha = 0.5f), CircleShape).clickable(onClick = onTimers), contentAlignment = Alignment.Center) {
+                    Icon(MdiIcons.of("clock-outline"), "Timers & Alarms", tint = t.solar, modifier = Modifier.size(19.dp))
+                }
                 Spacer(Modifier.width(gap))
             }
             if (onSearch != null) {
-                Box(
-                    Modifier.size(34.dp).clip(CircleShape).background(t.surface).border(1.dp, t.border, CircleShape).clickable(onClick = onSearch),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Filled.Search, "Search", tint = t.ink, modifier = Modifier.size(18.dp)) }
+                Box(Modifier.size(48.dp).clip(CircleShape).background(t.surface).border(1.dp, t.border, CircleShape).clickable(onClick = onSearch), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Search, "Search", tint = t.ink, modifier = Modifier.size(19.dp))
+                }
                 Spacer(Modifier.width(gap))
             }
-            // Mini Apple-style calendar icon on tablets only (on phones, Calendar lives in the drawer & tapping the Overview date)
             if (wide) {
-                Column(
-                    Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(t.surface)
-                        .border(1.dp, t.border, RoundedCornerShape(9.dp))
-                        .then(if (onCalendar != null) Modifier.clickable(onClick = onCalendar) else Modifier),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).then(if (onCalendar != null) Modifier.clickable(onClick = onCalendar) else Modifier)
+                        .semantics(mergeDescendants = true) { contentDescription = "Calendar $nowMonth $nowDay" },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        Modifier.fillMaxWidth().height(12.dp).background(t.sunken),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            nowMonth,
-                            style = WcType.label.copy(fontSize = 7.5.sp, lineHeight = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp),
-                            color = t.inkMuted,
-                            maxLines = 1,
-                        )
-                    }
-                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(t.border))
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Text(
-                            nowDay,
-                            style = WcType.bodySm.copy(fontSize = 13.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold),
-                            color = t.ink,
-                            maxLines = 1,
-                        )
+                    Column(Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).background(t.surface).border(1.dp, t.border, RoundedCornerShape(9.dp)), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.fillMaxWidth().height(13.dp).background(t.sunken), contentAlignment = Alignment.Center) {
+                            Text(nowMonth, style = WcType.label.copy(fontSize = 7.5.sp, lineHeight = 8.sp, fontWeight = FontWeight.Bold), color = t.inkMuted, maxLines = 1)
+                        }
+                        Box(Modifier.fillMaxWidth().height(0.5.dp).background(t.border))
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text(nowDay, style = WcType.bodySm.copy(fontSize = 13.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold), color = t.ink, maxLines = 1)
+                        }
                     }
                 }
                 Spacer(Modifier.width(gap))
@@ -698,7 +660,8 @@ fun TopBar(
             Row(
                 Modifier.clip(RoundedCornerShape(50)).background(t.surface).border(1.dp, t.border, RoundedCornerShape(50))
                     .then(if (onWeather != null) Modifier.clickable(onClick = onWeather) else Modifier)
-                    .padding(horizontal = if (wide) 10.dp else 8.dp, vertical = 5.dp),
+                    .padding(horizontal = if (wide) 12.dp else 10.dp, vertical = 10.dp)
+                    .semantics(mergeDescendants = true) { contentDescription = "Weather $temp" },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 WxIcon(weather, Wx.color(weather), 18.dp)

@@ -225,7 +225,7 @@ class TvPairingServer(
                         val html = renderPairingHtml(
                             prefillNonce = "",
                             error = null,
-                            success = "Connected to $connectedHome! You can close this page — your TV is launching House Console.",
+                            success = "Connected to $connectedHome! You can close this page — your TV is launching House Control.",
                         )
                         writeHttp(out, "200 OK", "text/html; charset=utf-8", html.toByteArray(Charsets.UTF_8))
                         stop()
@@ -297,7 +297,7 @@ class TvPairingServer(
     private fun renderPairingHtml(prefillNonce: String, error: String?, success: String?): String = buildString {
         append(
             """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pair House Console TV</title>
+<title>Pair House Control TV</title>
 <style>
 *{box-sizing:border-box}body{margin:0;padding:24px;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;background:#070a10;color:#f1f5f9;display:flex;justify-content:center;align-items:center;min-height:100vh}
 .card{width:100%;max-width:440px;background:#111827;border:1px solid #1f2937;border-radius:20px;padding:26px;box-shadow:0 24px 60px rgba(0,0,0,.5)}
@@ -308,7 +308,7 @@ input:focus{outline:none;border-color:#4DB6F2}
 button{width:100%;margin-top:20px;padding:14px;border:none;border-radius:12px;background:#4DB6F2;color:#04101c;font-size:16px;font-weight:700;cursor:pointer}
 .err{background:#3f1219;border:1px solid #F25F58;color:#fecaca;padding:12px 14px;border-radius:12px;font-size:14px;margin-bottom:16px}
 .ok{background:#0b2e22;border:1px solid #2FD494;color:#bbf7d0;padding:16px;border-radius:12px;font-size:15px;line-height:1.5}
-</style></head><body><div class="card"><h1>House Console TV</h1><p class="sub">Sign in your Google TV / Android TV over your local network. Credentials go straight to your TV.</p>""",
+</style></head><body><div class="card"><h1>House Control TV</h1><p class="sub">Sign in your Google TV / Android TV over your local network. Credentials go straight to your TV.</p>""",
         )
         if (!success.isNullOrBlank()) {
             append("""<div class="ok">${escapeHtml(success)}</div>""")

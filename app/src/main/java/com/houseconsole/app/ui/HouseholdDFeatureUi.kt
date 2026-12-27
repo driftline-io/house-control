@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -36,6 +37,7 @@ fun SomeoneIsComingBanner(
     Row(
         Modifier
             .fillMaxWidth()
+            .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(emerald)
@@ -175,6 +177,7 @@ fun PartDOverlayDialogs(
     comingResponder: String?,
     onDismissComing: () -> Unit,
     sweepReceipt: com.houseconsole.app.core.SafetyAndTruthHelpers.SweepReceipt?,
+    retryingSweep: Boolean = false,
     onRetrySweep: (List<com.houseconsole.app.core.ServiceCallSpec>) -> Unit,
     onDismissSweep: () -> Unit,
     explainEntityId: String?,
@@ -188,7 +191,7 @@ fun PartDOverlayDialogs(
     onDismissDoubleDose: () -> Unit,
 ) {
     if (comingResponder != null) SomeoneIsComingBanner(comingResponder, onDismissComing)
-    sweepReceipt?.let { rec -> SweepReceiptDialog(rec, onRetrySweep, onDismissSweep) }
+    sweepReceipt?.let { rec -> SweepReceiptDialog(rec, retryingSweep, onRetrySweep, onDismissSweep) }
     explainEntityId?.let { eid ->
         val exp = HouseholdDFeatures.explainEntityState(eid, entities, brainLogs, flows)
         WhyDidThisHappenDialog(exp, onStopFlow, onDismissExplain)

@@ -643,7 +643,7 @@ object GuestPassEngine {
         }
         val hrs = durationHours.coerceIn(1, 336)
         return UserAccessPolicy(
-            userId = userId.ifBlank { "guest_${UUID.randomUUID().toString().take(8)}" },
+            userId = userId.trim(),
             displayName = displayName.ifBlank { "Guest Pass" },
             enabled = true,
             allowedTabs = tabs,
@@ -654,11 +654,4 @@ object GuestPassEngine {
             expiresAtMs = nowMs + hrs * 3_600_000L,
         )
     }
-
-    fun buildPassQrPayload(homeName: String, haUrl: String, policy: UserAccessPolicy, pin: String): String {
-        val expSec = policy.expiresAtMs / 1000L
-        return "HOUSEPASS://guest?home=${urlEnc(homeName)}&url=${urlEnc(haUrl)}&name=${urlEnc(policy.displayName)}&areas=${urlEnc(policy.allowedAreaIds.joinToString(","))}&pin=$pin&exp=$expSec"
-    }
-
-    private fun urlEnc(v: String): String = java.net.URLEncoder.encode(v, "UTF-8")
 }

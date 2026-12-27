@@ -41,6 +41,7 @@ object SettingsCategoryCatalog {
         "household" -> "Household"
         "kiosk" -> "Wall & Kiosk"
         "today" -> "Home Today"
+        "advanced" -> "Advanced & Developer"
         "all" -> "All Settings"
         else -> "Settings"
     }
@@ -53,8 +54,34 @@ object SettingsCategoryCatalog {
         Triple("ai", "AI & Brain", "brain"),
         Triple("household", "Household", "account-group"),
         Triple("kiosk", "Wall & Kiosk", "tablet-dashboard"),
+        Triple("advanced", "Advanced", "code-braces"),
         Triple("all", "Show All", "format-list-bulleted"),
     )
+
+    fun visibleChipItems(forcedKidMode: Boolean, isRestrictedSession: Boolean): List<Triple<String, String, String>> =
+        when {
+            forcedKidMode -> chipItems.filter { it.first in setOf("appearance", "rooms") }
+            isRestrictedSession -> chipItems.filter { it.first in setOf("appearance", "rooms", "household") }
+            else -> chipItems
+        }
+
+    fun visibleHubCategories(readyCount: Int, forcedKidMode: Boolean, isRestrictedSession: Boolean): List<Triple<String, String, String>> {
+        val all = listOf(
+            Triple("today", "Home Today & Readiness", if (readyCount > 0) "$readyCount overdue task${if (readyCount == 1) "" else "s"} · Security, bins & batteries" else "Security readiness, bin collection, batteries & visits"),
+            Triple("appearance", "Appearance & Layout", "Theme, Living Modes, Overview & Menu customization"),
+            Triple("intercom", "Doorbell, Intercom & Quiet Hours", "Doorbell calls, Quiet Hours & privacy"),
+            Triple("rooms", "Rooms, Entities & Network", "Connection, Entities, Wi-Fi SSID & HA Sync"),
+            Triple("ai", "Assistant & Intelligence", "House Brain, Choreography, Gemma AI, Learning & Activity Log"),
+            Triple("household", "Household, Kids & Access", "User Permissions, Guest Mode, Watch Companion & Updates"),
+            Triple("kiosk", "Wall Tablet & Kiosk", "Room Positioning, Ambient Photo Clock & Kiosk Admin PIN"),
+            Triple("advanced", "Advanced & Developer", "Local MCP Gateway, Entity JSON, OTA URL, Diagnostics & In-Car"),
+        )
+        return when {
+            forcedKidMode -> all.filter { it.first in setOf("appearance", "rooms") }
+            isRestrictedSession -> all.filter { it.first in setOf("appearance", "rooms", "household") }
+            else -> all
+        }
+    }
 
     val iconsByCategory: Map<String, String> = mapOf(
         "today" to "check-circle-outline",
@@ -64,6 +91,7 @@ object SettingsCategoryCatalog {
         "ai" to "brain",
         "household" to "account-group",
         "kiosk" to "tablet-dashboard",
+        "advanced" to "code-braces",
     )
 }
 
@@ -132,7 +160,7 @@ fun MotionAndScheduleSection(appConfig: AppConfig, configStore: AppConfigStore) 
                 Text(
                     label,
                     style = WcType.bodySm.copy(fontWeight = FontWeight.Medium),
-                    color = if (selected) androidx.compose.ui.graphics.Color.White else t.ink,
+                    color = if (selected) t.onAccent else t.ink,
                 )
             }
         }
@@ -158,5 +186,40 @@ fun MotionAndScheduleSection(appConfig: AppConfig, configStore: AppConfigStore) 
             checked = appConfig.themeScheduleEnabled,
             onCheckedChange = { on -> configStore.update { it.copy(themeScheduleEnabled = on) } },
         )
+    }
+}
+
+@Composable
+fun HaBrainPreferenceCard(
+    haBrainPresent: Boolean,
+    appConfig: AppConfig,
+    configStore: AppConfigStore,
+) {
+    val t = LocalWc.current
+    val active = com.houseconsole.app.core.SafetyAndTruthHelpers.shouldUseHaBrain(haBrainPresent, appConfig.preferHaBrain)
+    WcCard(padding = 20.dp) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                MdiIcon("brain", if (active) t.accent else t.inkMuted, Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Home Assistant Brain Sync", style = WcType.body.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+                    Text(
+                        when {
+                            active -> "Active · Promises, Thermostat Guard & Batons run on HA"
+                            haBrainPresent -> "Detected in HA · Using wall tablet instead"
+                            else -> "Optional HA integration not detected · Using on-device brain"
+                        },
+                        style = WcType.bodySm.copy(fontSize = 11.5.sp),
+                        color = t.inkMuted,
+                    )
+                }
+                Switch(
+                    checked = appConfig.preferHaBrain,
+                    enabled = haBrainPresent,
+                    onCheckedChange = { on -> configStore.update { it.copy(preferHaBrain = on) } },
+                )
+            }
+        }
     }
 }

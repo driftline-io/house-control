@@ -135,6 +135,7 @@ fun FamilyTab(
     onSendMessage: (suspend (recipientId: String, recipientName: String, text: String) -> Result<FamilyMessage>)? = null,
     onSendVoiceMessage: (suspend (recipientId: String, recipientName: String, clip: RecordedVoiceClip) -> Result<FamilyMessage>)? = null,
     onResolveVoiceUrl: (suspend (String) -> String?)? = null,
+    onRingPhone: (suspend (String) -> Result<Unit>)? = null,
 ) {
     val t = LocalWc.current
     val ctx = LocalContext.current
@@ -301,7 +302,9 @@ fun FamilyTab(
         if (hideExactGps) { tracksByPerson.clear(); tripsByPerson.clear(); return@LaunchedEffect }
         val nowMs = System.currentTimeMillis()
         val activeMembers = visibleMembers.filter { m -> maxOf(flCfg.pausedMembers[m.personId] ?: 0L, m.trackerId?.let { flCfg.pausedMembers[it] } ?: 0L) <= nowMs }
-        visibleMembers.filterNot { it in activeMembers }.forEach { m -> (m.trackerId ?: m.personId).let { tracksByPerson.remove(it); tripsByPerson.remove(it) } }
+        visibleMembers.filterNot { it in activeMembers }.forEach { m ->
+            tracksByPerson.remove(m.personId); tripsByPerson.remove(m.personId); m.trackerId?.let { tracksByPerson.remove(it); tripsByPerson.remove(it) }
+        }
         val ids = activeMembers.mapNotNull { it.trackerId ?: it.personId }.distinct()
         if (ids.isEmpty()) return@LaunchedEffect
         loadingHistory = true
@@ -791,34 +794,20 @@ fun FamilyTab(
                         )
                     } else {
                         PeopleListPanel(
-                            members = visibleMembers,
-                            hiddenMembers = hiddenMembers,
-                            tripsByPerson = tripsByPerson,
-                            roadEtas = roadEtas,
-                            streetNames = streetNames,
-                            nowSec = nowSec,
-                            imperial = imperial,
-                            isAdmin = isAdmin,
-                            canPauseLocation = canPauseLocation,
-                            activePauseUntilMs = activePauseUntilMs,
-                            selfPersonId = effectiveSenderId,
-                            messages = messages,
-                            lastReadByThread = lastReadByThread,
-                            thisDeviceId = thisDeviceId,
-                            isTabletMode = isTabletMode,
-                            onPauseClick = { showPauseDialog = true },
-                            onResumePause = { applySelfPause(0L) },
+                            members = visibleMembers, hiddenMembers = hiddenMembers, tripsByPerson = tripsByPerson,
+                            roadEtas = roadEtas, streetNames = streetNames, entities = entities,
+                            nowSec = nowSec, imperial = imperial, isAdmin = isAdmin, canPauseLocation = canPauseLocation,
+                            activePauseUntilMs = activePauseUntilMs, selfPersonId = effectiveSenderId, messages = messages,
+                            lastReadByThread = lastReadByThread, thisDeviceId = thisDeviceId, isTabletMode = isTabletMode,
+                            onPauseClick = { showPauseDialog = true }, onResumePause = { applySelfPause(0L) },
                             onSelectPerson = { m ->
-                                selectedPersonId = m.personId
-                                followSelected = true
-                                selectedTrip = null
+                                selectedPersonId = m.personId; followSelected = true; selectedTrip = null
                                 if (m.lat != null && m.lon != null) mapController.focus(m.lat, m.lon, 15.5)
                             },
                             onMessagePerson = if (onSendMessage != null) ({ m -> openChatWith(m.personId) }) else null,
                             onOpenFamilyChat = if (onSendMessage != null) ({ openChatWith(FamilyMessaging.FAMILY_GROUP_ID) }) else null,
-                            onUnhidePerson = { id ->
-                                onUpdateFamilyConfig(flCfg.copy(hiddenPersonIds = flCfg.hiddenPersonIds.filterNot { it == id }))
-                            },
+                            onUnhidePerson = { id -> onUpdateFamilyConfig(flCfg.copy(hiddenPersonIds = flCfg.hiddenPersonIds.filterNot { it == id })) },
+                            onRingPhone = onRingPhone,
                         )
                     }
                 }
@@ -890,18 +879,13 @@ fun FamilyTab(
                 }
                 FamilyPanelTab.Phones -> {
                     PhonesPanel(
-                        trackerStatus = trackerStatus,
-                        members = visibleMembers,
-                        nowSec = nowSec,
-                        canPauseLocation = canPauseLocation,
-                        activePauseUntilMs = activePauseUntilMs,
-                        onOpenPause = { showPauseDialog = true },
-                        onResumePause = { applySelfPause(0L) },
-                        externalMapLookupsEnabled = flCfg.externalMapLookupsEnabled,
-                        isAdmin = isAdmin,
-                        onToggleExternalMapLookups = { enabled ->
-                            onUpdateFamilyConfig(flCfg.copy(externalMapLookupsEnabled = enabled))
-                        },
+                        config = config, entities = entities, selfPersonId = selfMemberId,
+                        trackerStatus = trackerStatus, members = visibleMembers, nowSec = nowSec,
+                        canPauseLocation = canPauseLocation, activePauseUntilMs = activePauseUntilMs,
+                        onOpenPause = { showPauseDialog = true }, onResumePause = { applySelfPause(0L) },
+                        onStopSharing = { applySelfPause(System.currentTimeMillis() + 86_400_000L); manager.setLocalTrackingEnabled(false) },
+                        onRingPhone = onRingPhone, externalMapLookupsEnabled = flCfg.externalMapLookupsEnabled,
+                        isAdmin = isAdmin, onToggleExternalMapLookups = { enabled -> onUpdateFamilyConfig(flCfg.copy(externalMapLookupsEnabled = enabled)) },
                         manager = manager,
                     )
                 }
@@ -936,6 +920,7 @@ fun FamilyTab(
         AddFamilyPlaceDialog(
             homeLat = homePlace?.lat,
             homeLon = homePlace?.lon,
+            externalMapLookupsEnabled = flCfg.externalMapLookupsEnabled,
             network = manager.network,
             onDismiss = { showAddPlace = false },
             onSave = { name, lat, lon, radius, icon ->
@@ -1007,27 +992,14 @@ fun FamilyTab(
 
 @Composable
 private fun PeopleListPanel(
-    members: List<FamilyMemberStatus>,
-    hiddenMembers: List<FamilyMemberStatus>,
-    tripsByPerson: Map<String, List<DetectedTrip>>,
-    roadEtas: Map<String, RoadEta>,
-    streetNames: Map<String, String>,
-    nowSec: Double,
-    imperial: Boolean,
-    isAdmin: Boolean,
-    canPauseLocation: Boolean,
-    activePauseUntilMs: Long,
-    selfPersonId: String,
-    messages: List<FamilyMessage>,
-    lastReadByThread: Map<String, Long>,
-    thisDeviceId: String,
-    isTabletMode: Boolean,
-    onPauseClick: () -> Unit,
-    onResumePause: () -> Unit,
-    onSelectPerson: (FamilyMemberStatus) -> Unit,
-    onMessagePerson: ((FamilyMemberStatus) -> Unit)? = null,
-    onOpenFamilyChat: (() -> Unit)? = null,
-    onUnhidePerson: (String) -> Unit,
+    members: List<FamilyMemberStatus>, hiddenMembers: List<FamilyMemberStatus>,
+    tripsByPerson: Map<String, List<DetectedTrip>>, roadEtas: Map<String, RoadEta>, streetNames: Map<String, String>,
+    entities: Map<String, Entity>, nowSec: Double, imperial: Boolean, isAdmin: Boolean,
+    canPauseLocation: Boolean, activePauseUntilMs: Long, selfPersonId: String,
+    messages: List<FamilyMessage>, lastReadByThread: Map<String, Long>, thisDeviceId: String, isTabletMode: Boolean,
+    onPauseClick: () -> Unit, onResumePause: () -> Unit, onSelectPerson: (FamilyMemberStatus) -> Unit,
+    onMessagePerson: ((FamilyMemberStatus) -> Unit)? = null, onOpenFamilyChat: (() -> Unit)? = null,
+    onUnhidePerson: (String) -> Unit, onRingPhone: (suspend (String) -> Result<Unit>)? = null,
 ) {
     val t = LocalWc.current
     val homeCount = members.count { it.inHomeZone }
@@ -1153,8 +1125,9 @@ private fun PeopleListPanel(
             val memberColor = runCatching { Color(android.graphics.Color.parseColor(m.accentHex)) }.getOrDefault(blue)
 
             val showMessageBtn = onMessagePerson != null && !m.personId.equals(selfPersonId, ignoreCase = true)
+            val notifySvc = if (onRingPhone != null) com.houseconsole.app.core.HouseholdDFeatures.findNotifyServiceForPerson(m.personId, entities) else null
             val ago = FamilyLocatorCore.formatRelativeAgo(m.lastUpdatedSec, nowSec)
-            val hasFooterActions = showMessageBtn || trips.isNotEmpty()
+            val hasFooterActions = showMessageBtn || trips.isNotEmpty() || notifySvc != null
 
             WcCard(padding = 14.dp, onClick = { if (!m.isPaused) onSelectPerson(m) }) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1293,6 +1266,7 @@ private fun PeopleListPanel(
                                 )
                             }
                         }
+                        if (notifySvc != null) RingLostPhoneChip(m.name, notifySvc, onRingPhone)
                         if (trips.isNotEmpty()) {
                             Box(
                                 Modifier
@@ -1908,17 +1882,12 @@ private fun TagsAndCarsPanel(
 
 @Composable
 private fun PhonesPanel(
-    trackerStatus: LocalTrackerStatus,
-    members: List<FamilyMemberStatus>,
-    nowSec: Double,
-    canPauseLocation: Boolean,
-    activePauseUntilMs: Long,
-    onOpenPause: () -> Unit,
-    onResumePause: () -> Unit,
-    externalMapLookupsEnabled: Boolean,
-    isAdmin: Boolean,
-    onToggleExternalMapLookups: (Boolean) -> Unit,
-    manager: FamilyLocatorManager,
+    config: AppConfig, entities: Map<String, Entity>, selfPersonId: String?,
+    trackerStatus: LocalTrackerStatus, members: List<FamilyMemberStatus>, nowSec: Double,
+    canPauseLocation: Boolean, activePauseUntilMs: Long, onOpenPause: () -> Unit, onResumePause: () -> Unit,
+    onStopSharing: () -> Unit, onRingPhone: (suspend (String) -> Result<Unit>)?,
+    externalMapLookupsEnabled: Boolean, isAdmin: Boolean,
+    onToggleExternalMapLookups: (Boolean) -> Unit, manager: FamilyLocatorManager,
 ) {
     val t = LocalWc.current
     val ctx = LocalContext.current
@@ -2186,6 +2155,9 @@ private fun PhonesPanel(
             }
         }
 
+        item(key = "who_can_see_me") {
+            FamilyPrivacyAuditCard(config = config, entities = entities, selfPersonId = selfPersonId, onStopSharing = if (canPauseLocation) onStopSharing else null)
+        }
         item(key = "phone_diag_hdr") {
             Text(
                 "FAMILY PHONE HEALTH",
@@ -2232,6 +2204,8 @@ private fun PhonesPanel(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    val notifySvc = if (onRingPhone != null) com.houseconsole.app.core.HouseholdDFeatures.findNotifyServiceForPerson(m.personId, entities) else null
+                    if (notifySvc != null) { Spacer(Modifier.width(8.dp)); RingLostPhoneChip(m.name, notifySvc, onRingPhone) }
                     m.batteryPct?.let { pct ->
                         Spacer(Modifier.width(8.dp))
                         Text("$pct%", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = col, maxLines = 1, softWrap = false)
@@ -2340,6 +2314,7 @@ private fun PauseLocationDialog(
 private fun AddFamilyPlaceDialog(
     homeLat: Double?,
     homeLon: Double?,
+    externalMapLookupsEnabled: Boolean,
     network: com.houseconsole.app.family.FamilyMapNetwork,
     onDismiss: () -> Unit,
     onSave: (String, Double, Double, Double, String) -> Unit,
@@ -2348,6 +2323,8 @@ private fun AddFamilyPlaceDialog(
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
+    var latInput by remember(homeLat) { mutableStateOf(homeLat?.let { "%.5f".format(it) }.orEmpty()) }
+    var lonInput by remember(homeLon) { mutableStateOf(homeLon?.let { "%.5f".format(it) }.orEmpty()) }
     var results by remember { mutableStateOf<List<PlaceSearchResult>>(emptyList()) }
     var picked by remember { mutableStateOf<PlaceSearchResult?>(null) }
     var radius by remember { mutableStateOf(150f) }
@@ -2358,67 +2335,47 @@ private fun AddFamilyPlaceDialog(
         WcCard(padding = 20.dp) {
             Text("Add Saved Place", style = WcType.headlineSm, color = t.ink)
             Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("Place name (e.g. School, Office)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Place name (e.g. School, Office)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("Search address") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                ActionPillBtn("magnify", if (searching) "…" else "Find", filled = true, accent = t.accent) {
-                    scope.launch {
-                        searching = true
-                        results = network.searchPlaces(query, homeLat, homeLon)
-                        searching = false
+            if (externalMapLookupsEnabled) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Search address") }, singleLine = true, modifier = Modifier.weight(1f))
+                    ActionPillBtn("magnify", if (searching) "…" else "Find", filled = true, accent = t.accent) {
+                        scope.launch { searching = true; results = network.searchPlaces(query, homeLat, homeLon); searching = false }
                     }
                 }
-            }
-            if (results.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Column(Modifier.heightIn(max = 150.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    results.take(4).forEach { r ->
-                        val isSel = picked == r
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSel) t.accent.copy(alpha = 0.16f) else t.sunken)
-                                .clickable {
-                                    picked = r
-                                    if (name.isBlank()) name = r.name
-                                }
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                        ) {
-                            Text(r.displayName, style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (results.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Column(Modifier.heightIn(max = 150.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        results.take(4).forEach { r ->
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (picked == r) t.accent.copy(alpha = 0.16f) else t.sunken).clickable { picked = r; if (name.isBlank()) name = r.name }.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                                Text(r.displayName, style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
+                }
+            } else {
+                Text("Public address search is off in Privacy settings. Enter coordinates:", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = latInput, onValueChange = { latInput = it }, label = { Text("Lat") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = lonInput, onValueChange = { lonInput = it }, label = { Text("Lon") }, singleLine = true, modifier = Modifier.weight(1f))
                 }
             }
             Spacer(Modifier.height(10.dp))
             Text("Geofence radius: ${radius.roundToInt()} m", style = WcType.bodySm, color = t.inkMuted)
             Slider(value = radius, onValueChange = { radius = it }, valueRange = 75f..1000f)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("map-marker" to "Pin", "school" to "School", "briefcase" to "Work", "home" to "Home").forEach { (ic, lbl) ->
-                    MapOverlayPill(lbl, icon == ic, t.accent) { icon = ic }
-                }
+                listOf("map-marker" to "Pin", "school" to "School", "briefcase" to "Work", "home" to "Home").forEach { (ic, lbl) -> MapOverlayPill(lbl, icon == ic, t.accent) { icon = ic } }
             }
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 ActionPillBtn("close", "Cancel", filled = false, accent = t.inkMuted, onClick = onDismiss)
                 Spacer(Modifier.width(8.dp))
-                val p = picked
-                ActionPillBtn("check", "Save Place", filled = p != null && name.isNotBlank(), accent = Color(0xFF119B67)) {
-                    if (p != null && name.isNotBlank()) onSave(name.trim(), p.lat, p.lon, radius.toDouble(), icon)
-                }
+                val latVal = picked?.lat ?: if (!externalMapLookupsEnabled) latInput.trim().toDoubleOrNull() else null
+                val lonVal = picked?.lon ?: if (!externalMapLookupsEnabled) lonInput.trim().toDoubleOrNull() else null
+                val canSave = latVal != null && lonVal != null && name.isNotBlank()
+                ActionPillBtn("check", "Save Place", filled = canSave, accent = Color(0xFF119B67)) { if (canSave) onSave(name.trim(), latVal!!, lonVal!!, radius.toDouble(), icon) }
             }
         }
     }

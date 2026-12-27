@@ -98,31 +98,30 @@ class AssistantEngine(private val app: HouseApp) {
         restoreSimulatedOn(prefs.getStringSet("vac_sim_on", emptySet()).orEmpty())
     }
     private val overrideExpiryMutex = kotlinx.coroutines.sync.Mutex()
-    private val firedOverrideKeys = HashSet<String>()
+    private val firedOverrideKeys = com.houseconsole.app.kiosk.BoundedKeySet(maxSize = 512)
     private val log: MutableList<AssistantLogEntry> =
         (readFile(logFile) { json.decodeFromString(ListSerializer(AssistantLogEntry.serializer()), it) } ?: emptyList()).toMutableList()
 
     val logs = MutableStateFlow<List<AssistantLogEntry>>(synchronized(log) { log.toList() })
-    val feed = MutableStateFlow<List<FeedItem>>(emptyList())
-    val oneButton = MutableStateFlow<OneButtonSuggestion?>(null)
-    val plan = MutableStateFlow<DayPlan?>(null)
-    val weatherFacts = MutableStateFlow<WeatherFacts?>(null)
-    val events = MutableStateFlow<List<Event>>(emptyList())
-    val rhythm = MutableStateFlow<List<PersonRhythm>>(emptyList())
-    val digest = MutableStateFlow<WeeklyDigest.Digest?>(null)
-    val brain = MutableStateFlow(BrainStatus())
-    val healthReport = MutableStateFlow(HomeHealthScanner.HealthReport())
-    val vacationActive = MutableStateFlow(false)
-    val vacationHistory = MutableStateFlow(
-        readFile(vacationHistoryFile) { json.decodeFromString(VacationLightHistoryState.serializer(), it) } ?: VacationLightHistoryState(),
-    )
-    val vacationHistoryRefreshing = MutableStateFlow(false)
-    val energyJobEvals = MutableStateFlow<List<EnergyScheduler.JobEvaluation>>(emptyList())
-    val feedback = MutableStateFlow(
-        prefs.getString("feedback", null)?.let { runCatching { json.decodeFromString(FeedbackState.serializer(), it) }.getOrNull() } ?: FeedbackState(),
-    )
+    val feed = MutableStateFlow<List<FeedItem>>(emptyList()); val oneButton = MutableStateFlow<OneButtonSuggestion?>(null)
+    val plan = MutableStateFlow<DayPlan?>(null); val weatherFacts = MutableStateFlow<WeatherFacts?>(null)
+    val events = MutableStateFlow<List<Event>>(emptyList()); val rhythm = MutableStateFlow<List<PersonRhythm>>(emptyList())
+    val digest = MutableStateFlow<WeeklyDigest.Digest?>(null); val brain = MutableStateFlow(BrainStatus())
+    val healthReport = MutableStateFlow(HomeHealthScanner.HealthReport()); val vacationActive = MutableStateFlow(false)
+    val vacationHistory = MutableStateFlow(readFile(vacationHistoryFile) { json.decodeFromString(VacationLightHistoryState.serializer(), it) } ?: VacationLightHistoryState())
+    val vacationHistoryRefreshing = MutableStateFlow(false); val energyJobEvals = MutableStateFlow<List<EnergyScheduler.JobEvaluation>>(emptyList())
+    val feedback = MutableStateFlow(prefs.getString("feedback", null)?.let { runCatching { json.decodeFromString(FeedbackState.serializer(), it) }.getOrNull() } ?: FeedbackState())
     val executedSteps = MutableStateFlow<Set<String>>(prefs.getStringSet("plan_exec", emptySet())?.toSet() ?: emptySet())
     val plugCycles = MutableStateFlow<List<HouseholdMagic.PlugApplianceCycle>>(emptyList())
+
+    fun clearLocalData() {
+        synchronized(log) { log.clear() }; logs.value = emptyList(); feed.value = emptyList(); oneButton.value = null
+        plan.value = null; weatherFacts.value = null; events.value = emptyList(); rhythm.value = emptyList()
+        digest.value = null; executedSteps.value = emptySet(); plugCycles.value = emptyList(); recentAuto.value = emptyList()
+        autoDone.clear(); notified.clear(); loggedIds.clear(); brainCalls.clear(); firedOverrideKeys.clear(); homeAddresses = emptyList(); homeAddrCoordKey = null
+        prefs.edit().clear().apply()
+        listOf(memoryFile, habitsFile, logFile, vacationHistoryFile).forEach { runCatching { it.delete() } }
+    }
     val recentAuto = MutableStateFlow<List<AutoDoneRecord>>(emptyList())
     val acHoursFlow = MutableStateFlow(0.0)
 
@@ -218,8 +217,7 @@ class AssistantEngine(private val app: HouseApp) {
     /* ------------------------------------------------------------------ */
 
     fun start() {
-        if (started) return
-        started = true
+        if (started) return; started = true
         app.scope.launch(serial) { observeEntities() }
         app.scope.launch(serial) { observeCalls() }
         app.scope.launch(serial) { observeRemoteBrainLog() }
@@ -228,8 +226,9 @@ class AssistantEngine(private val app: HouseApp) {
         app.scope.launch(serial) {
             delay(4_000)
             while (true) {
-                runCatching { tick() }.onFailure { Log.w(TAG, "tick failed: ${it.message}", it) }
-                delay(30_000)
+                val active = shouldRunBackgroundWork()
+                if (active) runCatching { tick() }.onFailure { Log.w(TAG, "tick failed: ${it.message}", it) }
+                delay(if (active) 30_000 else 60_000)
             }
         }
     }
@@ -240,8 +239,7 @@ class AssistantEngine(private val app: HouseApp) {
             val snapshot = synchronized(log) {
                 val merged = BrainLogSync.mergeLogs(local = log, remote = remote, maxKeep = 3000)
                 if (merged == log) return@collect
-                log.clear()
-                log.addAll(merged)
+                log.clear(); log.addAll(merged)
                 merged.forEach { e -> if (e.id.isNotBlank()) loggedIds.add(e.id) }
                 merged
             }
@@ -250,9 +248,9 @@ class AssistantEngine(private val app: HouseApp) {
         }
     }
 
-    fun refresh() {
-        app.scope.launch(serial) { runCatching { tick() } }
-    }
+    fun refresh() { app.scope.launch(serial) { runCatching { tick() } } }
+    fun onForegroundChanged(foreground: Boolean) { if (foreground) refresh() }
+    private fun shouldRunBackgroundWork(): Boolean = com.houseconsole.app.kiosk.BackgroundLoopPolicy.shouldRunAssistantTick(app.isWallModeActive(), brainEnabled(), app.isUiForeground)
 
     private fun visibleEntities(): Map<String, Entity> {
         val raw = app.ha.accessibleEntities()
@@ -286,7 +284,7 @@ class AssistantEngine(private val app: HouseApp) {
     private suspend fun weatherLoop() {
         var lastDaily = 0L
         while (true) {
-            val online = app.ha.link.value == HaSocket.Link.Online
+            val online = app.ha.link.value == HaSocket.Link.Online && shouldRunBackgroundWork()
             val wid = EntityResolver.weatherId(app.config.current, app.ha.entities.value)
             if (online && wid != null) {
                 runCatching {
@@ -311,7 +309,7 @@ class AssistantEngine(private val app: HouseApp) {
     private suspend fun eventsLoop() {
         var lastAhead = 0L
         while (true) {
-            val online = app.ha.link.value == HaSocket.Link.Online
+            val online = app.ha.link.value == HaSocket.Link.Online && shouldRunBackgroundWork()
             val cals = com.houseconsole.app.ui.discoveredCalendars(app.ha.entities.value)
             if (online && cals.isNotEmpty()) {
                 val start = ZonedDateTime.now(zone).truncatedTo(ChronoUnit.DAYS)
@@ -1658,7 +1656,7 @@ class AssistantEngine(private val app: HouseApp) {
         }
         for (ov in expired) {
             val dedupeKey = "${ov.entityId}:${ov.untilMs}"
-            val shouldRun = synchronized(firedOverrideKeys) { firedOverrideKeys.add(dedupeKey) }
+            val shouldRun = firedOverrideKeys.add(dedupeKey)
             if (!shouldRun) continue
             val restoreCalls = com.houseconsole.app.core.ClimateIntelligence.buildRestoreCalls(ov)
             if (restoreCalls.isNotEmpty()) {

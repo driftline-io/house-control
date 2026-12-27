@@ -654,7 +654,7 @@ public struct FamilyLocatorConfig: Codable, Equatable, Hashable, Sendable {
         speedingThresholdKmh: Int = 110,
         useImperialUnits: Bool = false,
         pausedMembers: [String: Int64] = [:],
-        externalMapLookupsEnabled: Bool = true
+        externalMapLookupsEnabled: Bool = false
     ) {
         self.places = places
         self.alerts = alerts
@@ -675,7 +675,7 @@ public struct FamilyLocatorConfig: Codable, Equatable, Hashable, Sendable {
         speedingThresholdKmh = try c.decodeIfPresent(Int.self, forKey: .speedingThresholdKmh) ?? 110
         useImperialUnits = try c.decodeIfPresent(Bool.self, forKey: .useImperialUnits) ?? false
         pausedMembers = try c.decodeIfPresent([String: Int64].self, forKey: .pausedMembers) ?? [:]
-        externalMapLookupsEnabled = try c.decodeIfPresent(Bool.self, forKey: .externalMapLookupsEnabled) ?? true
+        externalMapLookupsEnabled = try c.decodeIfPresent(Bool.self, forKey: .externalMapLookupsEnabled) ?? false
     }
 }
 
@@ -1754,6 +1754,7 @@ public struct AppConfig: Codable, Equatable, Hashable, Sendable {
     public var highContrastMode: String
     public var crashTelemetryEnabled: Bool
     public var crashTelemetryEndpoint: String
+    public var preferHaBrain: Bool
 
     public init(
         homeName: String = "",
@@ -1778,7 +1779,8 @@ public struct AppConfig: Codable, Equatable, Hashable, Sendable {
         englishVariant: String = ResolvedUnitPrefs.langAuto,
         highContrastMode: String = AppConfig.contrastAuto,
         crashTelemetryEnabled: Bool = false,
-        crashTelemetryEndpoint: String = ""
+        crashTelemetryEndpoint: String = "",
+        preferHaBrain: Bool = true
     ) {
         self.homeName = homeName
         self.haLocalUrl = haLocalUrl
@@ -1803,6 +1805,7 @@ public struct AppConfig: Codable, Equatable, Hashable, Sendable {
         self.highContrastMode = highContrastMode
         self.crashTelemetryEnabled = crashTelemetryEnabled
         self.crashTelemetryEndpoint = crashTelemetryEndpoint
+        self.preferHaBrain = preferHaBrain
     }
 
     public init(from decoder: Decoder) throws {
@@ -1830,6 +1833,7 @@ public struct AppConfig: Codable, Equatable, Hashable, Sendable {
         highContrastMode = try c.decodeIfPresent(String.self, forKey: .highContrastMode) ?? Self.contrastAuto
         crashTelemetryEnabled = try c.decodeIfPresent(Bool.self, forKey: .crashTelemetryEnabled) ?? false
         crashTelemetryEndpoint = try c.decodeIfPresent(String.self, forKey: .crashTelemetryEndpoint) ?? ""
+        preferHaBrain = try c.decodeIfPresent(Bool.self, forKey: .preferHaBrain) ?? true
     }
 
     public var hasHaUrl: Bool { !haLocalUrl.isBlank || !haRemoteUrl.isBlank }

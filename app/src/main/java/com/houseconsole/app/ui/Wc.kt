@@ -99,7 +99,7 @@ data class WcTokens(
             solar = Color(0xFFDF840C), lights = Color(0xFFE48C12), battery = Color(0xFF13A46D),
             cool = Color(0xFF1684C4), house = Color(0xFF2C6CE0), export = Color(0xFF6C5CE0), ev = Color(0xFFCE4D69),
             onAccent = Color.White, onAlert = Color.White,
-            onLights = Color.White, onSolar = Color.White, onBattery = Color.White,
+            onLights = Color(0xFF111315), onSolar = Color(0xFF111315), onBattery = Color.White,
         )
         val Dark = WcTokens(
             canvas = Color(0xFF090A0C), surface = Color(0xFF131519), sunken = Color(0xFF1C1F26),
@@ -134,7 +134,7 @@ data class WcTokens(
             fillSolar = Color(0xFFC26E04), fillLights = Color(0xFFC26E04), fillBattery = Color(0xFF109463),
             fillCool = Color(0xFF1684C4), fillHouse = Color(0xFF2C6CE0), fillExport = Color(0xFF6C5CE0),
             onAccent = Color.White, onAlert = Color.White,
-            onLights = Color.White, onSolar = Color.White, onBattery = Color.White,
+            onLights = Color(0xFF111315), onSolar = Color(0xFF111315), onBattery = Color.White,
         )
         val DarkHighContrast = Dark.copy(
             inkDim = Color(0xFF8E8C86), border = Color(0x24FFFFFF), dockInkMuted = Color(0xFF9D9B95),
@@ -344,7 +344,7 @@ fun SliderValueBubble(
     trackWidthPx: Int,
     thumbInsetPx: Float,
     bubbleColor: Color = LocalWc.current.accent,
-    textColor: Color = Color.White,
+    textColor: Color = LocalWc.current.onAccent,
     yOffsetDp: Dp = (-38).dp,
 ) {
     var lastText by remember { mutableStateOf(text) }
@@ -428,7 +428,7 @@ fun BubbleSlider(
     onValueChangeFinished: (() -> Unit)? = null,
     colors: SliderColors = SliderDefaults.colors(),
     bubbleColor: Color = LocalWc.current.accent,
-    bubbleTextColor: Color = Color.White,
+    bubbleTextColor: Color = LocalWc.current.onAccent,
     active: Boolean = false,
     formatValue: (Float) -> String = { "${Math.round(it)}" },
 ) {

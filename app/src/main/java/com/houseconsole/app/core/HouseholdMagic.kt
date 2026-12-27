@@ -478,11 +478,10 @@ object HouseholdMagic {
     /* 2.2 "THAT'S UNUSUAL" SENTINEL                                      */
     /* ------------------------------------------------------------------ */
 
-    private val sustainedHighSinceMs = mutableMapOf<String, Long>()
+    private val sustainedHighSinceMs = com.houseconsole.app.kiosk.BoundedTimestampMap(maxSize = 256, maxAgeMs = 48L * 3_600_000L)
     private fun sustainedDurationMs(entity: Entity, active: Boolean, nowMs: Long): Long {
-        if (!active) { sustainedHighSinceMs.remove(entity.id); return 0L }
         val fallback = if (entity.lastChanged > 1_000_000_000.0) (entity.lastChanged * 1000.0).toLong() else nowMs
-        return (nowMs - sustainedHighSinceMs.getOrPut(entity.id) { minOf(nowMs, fallback) }).coerceAtLeast(0L)
+        return sustainedHighSinceMs.recordOrElapsedMs(entity.id, active, fallback, nowMs)
     }
     fun detectAnomalies(entities: Map<String, Entity>, config: AppConfig, areaOf: Map<String, String> = emptyMap(), now: ZonedDateTime = ZonedDateTime.now(), nowMs: Long = now.toInstant().toEpochMilli()): List<HouseIntelligence.OversightAlert> {
         val alerts = mutableListOf<HouseIntelligence.OversightAlert>()

@@ -45,15 +45,8 @@ object Endpoints {
     fun currentConfig(): AppConfig = testConfigOverride ?: store?.current ?: AppConfig()
 
     /** Strict origin equality check (`scheme`, `host`, `port`) rejecting embedded `user:pass@` authority spoofing. */
-    fun isSameOrigin(url: String, baseUrl: String): Boolean {
-        val u = url.toHttpUrlOrNull() ?: return false
-        val b = baseUrl.toHttpUrlOrNull() ?: return false
-        if (u.username.isNotEmpty() || u.password.isNotEmpty()) return false
-        if (b.username.isNotEmpty() || b.password.isNotEmpty()) return false
-        return u.scheme.equals(b.scheme, ignoreCase = true) &&
-            u.host.equals(b.host, ignoreCase = true) &&
-            u.port == b.port
-    }
+    fun isSameOrigin(url: String, baseUrl: String): Boolean =
+        com.houseconsole.core.ha.HaUrlPolicy.isSameOrigin(url, baseUrl)
 
     /** True only when [url] is HTTPS and strictly matches a configured trusted remote origin. */
     fun isTrustedCompanionOrigin(url: String): Boolean {
@@ -64,37 +57,9 @@ object Endpoints {
             (cfg.houseRemoteUrl.isNotBlank() && isSameOrigin(url, cfg.houseRemoteUrl))
     }
 
-    /** True when [url] targets a private RFC1918 / CGNAT / ULA / loopback / `.local` LAN address. */
-    fun isLocalAddress(url: String): Boolean {
-        val host = url.toHttpUrlOrNull()?.host?.lowercase()?.trim('[', ']') ?: return false
-        if (host == "localhost" || host == "127.0.0.1" || host == "::1" ||
-            host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".home") || host.endsWith(".internal") ||
-            (!host.contains('.') && !host.contains(':'))
-        ) {
-            return true
-        }
-        if (isLocalIpv6Host(host)) return true
-        val parts = host.split('.')
-        if (parts.size == 4) {
-            val a = parts[0].toIntOrNull() ?: return false
-            val b = parts[1].toIntOrNull() ?: return false
-            if (a == 10 || a == 127) return true
-            if (a == 192 && b == 168) return true
-            if (a == 172 && b in 16..31) return true
-            if (a == 100 && b in 64..127) return true // Tailscale / CGNAT
-        }
-        return false
-    }
-
-    private fun isLocalIpv6Host(raw: String): Boolean {
-        val clean = raw.substringBefore('%').lowercase()
-        if (':' !in clean) return false
-        if (!clean.all { it in "0123456789abcdef:" }) return false
-        val firstHextet = clean.substringBefore(':')
-        if (firstHextet.isEmpty() || firstHextet.length > 4) return false
-        val value = firstHextet.toIntOrNull(16) ?: return false
-        return (value in 0xFC00..0xFDFF) || ((value and 0xFFC0) == 0xFE80)
-    }
+    /** True when [url] targets a private RFC1918 / ULA / loopback / `.local` LAN address (excludes CGNAT 100.64/10). */
+    fun isLocalAddress(url: String): Boolean =
+        com.houseconsole.core.ha.HaUrlPolicy.isLocalAddress(url)
 
     /** Returns the active Wi-Fi SSID if readable by the OS (null when unavailable or unknown). */
     @Suppress("DEPRECATION")

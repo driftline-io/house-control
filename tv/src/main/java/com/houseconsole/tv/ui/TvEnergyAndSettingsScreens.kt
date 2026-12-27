@@ -446,7 +446,7 @@ fun TvSettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text("HOME ASSISTANT", style = TvType.eyebrow, color = TvColors.Emerald)
-                    Text(live.homeName.ifBlank { "House Console" }, style = TvType.h2, color = TvColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(live.homeName.ifBlank { "House Control" }, style = TvType.h2, color = TvColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val connDetail = if (live.isRestricted) {
                         "Status: ${live.link.name} · Managed access"
                     } else {
@@ -484,7 +484,7 @@ fun TvSettingsScreen(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("AMBIENT SCREENSAVER", style = TvType.eyebrow, color = TvColors.Violet)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    val modes = listOf("energy" to "Energy Flow", "clock" to "Classic Clock", "night_sky" to "Night Sky", "weather" to "Weather Mood", "photo_frame" to "Home Photos")
+                    val modes = listOf("energy" to "Energy Flow", "clock" to "Classic Clock", "night_sky" to "Night Sky", "weather" to "Weather Mood", "photo_frame" to "Home Cameras")
                     val curModeLabel = modes.firstOrNull { it.first == prefs.defaultMode }?.second ?: "Energy Flow"
                     TvFocusCard(
                         onClick = {

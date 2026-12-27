@@ -3,6 +3,7 @@ name: Android Build & Test
 on:
   push:
     paths:
+      - "core-ha/**"
       - "app/**"
       - "launcher/**"
       - "tv/**"
@@ -14,6 +15,7 @@ on:
       - ".github/workflows/android.yml"
   pull_request:
     paths:
+      - "core-ha/**"
       - "app/**"
       - "launcher/**"
       - "tv/**"
@@ -71,6 +73,7 @@ jobs:
           args: >-
             --no-daemon --no-parallel --max-workers=1 --console=plain
             -Dkotlin.daemon.jvmargs="-Xmx4096m -XX:+UseG1GC"
+            :core-ha:test
             :app:testPhoneDebugUnitTest
             :app:testPhoneStoreDebugUnitTest
             :app:testKioskDebugUnitTest

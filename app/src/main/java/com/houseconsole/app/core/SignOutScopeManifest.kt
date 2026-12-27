@@ -51,7 +51,14 @@ object SignOutScopeManifest {
         PrefsEntry("solar_soiling", Scope.SESSION_OR_HOUSEHOLD),
     )
 
-    val FILES_DIRS_TO_DELETE: List<String> = listOf("snapshots", "model", "visitor_snapshots")
+    val FILES_DIRS_TO_DELETE: List<String> = listOf(
+        "snapshots",
+        "model",
+        "visitor_snapshots",
+        "doorbell_snapshots",
+        "floorplans",
+        "telemetry",
+    )
 
     val FILES_TO_DELETE: List<String> = listOf(
         "plan.json",
@@ -59,6 +66,11 @@ object SignOutScopeManifest {
         "assistant_habits.json",
         "assistant_log.json",
         "vacation_light_history.json",
+        "rooms_fingerprint.json",
+        "overview-3d.jpg",
+        "home_tz.txt",
+        "home_units.json",
+        "family-gps-buffer.json",
         "ha-cache.json",
         "ha-cache.json.tmp",
     )
@@ -68,6 +80,8 @@ object SignOutScopeManifest {
 
     fun prefsWithRetainedKeys(): List<PrefsEntry> =
         PREFS_TABLE.filter { it.scope == Scope.DEVICE_UI && it.retainKeys.isNotEmpty() }
+
+    fun allDeclaredPrefsNames(): Set<String> = PREFS_TABLE.map { it.name }.toSet()
 }
 
 /**

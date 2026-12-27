@@ -688,9 +688,9 @@ internal fun FamilyMessagesPanel(
                         Spacer(Modifier.height(4.dp))
                         Text(
                             if (activeThread.pushReady && activeThread.peerId != FamilyMessaging.HOME_ID) {
-                                "Messages sync in House Console and send an instant push notification to their phone."
+                                "Messages sync in House Control and send an instant push notification to their phone."
                             } else {
-                                "Messages appear immediately in House Console across your household."
+                                "Messages appear immediately in House Control across your household."
                             },
                             style = WcType.bodySm.copy(fontSize = 11.5.sp),
                             color = t.inkMuted,
@@ -1155,6 +1155,7 @@ fun IncomingFamilyMessageBanner(
     onQuickReply: (FamilyMessage, String) -> Unit,
     onPlayVoice: ((FamilyMessage) -> Unit)? = null,
     isPlayingVoice: Boolean = false,
+    selfName: String = "Family",
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1232,22 +1233,16 @@ fun IncomingFamilyMessageBanner(
                     )
                 }
                 Spacer(Modifier.width(6.dp))
-                Box(
-                    Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(t.sunken)
-                        .clickable(onClick = onDismiss),
-                    contentAlignment = Alignment.Center,
-                ) {
+                Box(Modifier.size(28.dp).clip(CircleShape).background(t.sunken).clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.Close, "Dismiss", tint = t.inkMuted, modifier = Modifier.size(15.dp))
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (com.houseconsole.app.core.HouseholdDFeatures.isCallFamilyAlert(m)) {
+                    Box(Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF119B67)).clickable { onQuickReply(m, com.houseconsole.app.core.HouseholdDFeatures.buildComingReply(selfName)) }.padding(horizontal = 11.dp, vertical = 6.dp)) {
+                        Text("I'm on my way!", style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold), color = Color.White)
+                    }
+                }
                 if (m.isVoiceNote && onPlayVoice != null) {
                     Row(
                         Modifier

@@ -73,7 +73,7 @@ data class WearLiveState(
     val homeName: String
         get() = sharedConfig.homeName.ifBlank {
             entities["zone.home"]?.name?.takeIf { it.isNotBlank() && !it.equals("Home", ignoreCase = true) }
-                ?: "House Console"
+                ?: "House Control"
         }
 }
 
@@ -108,6 +108,12 @@ class WearHaClient(
 
     private val _state = MutableStateFlow(WearLiveState())
     val state: StateFlow<WearLiveState> = _state.asStateFlow()
+
+    private val _haBrainActive = MutableStateFlow(false)
+    val haBrainActive: StateFlow<Boolean> = _haBrainActive.asStateFlow()
+
+    private val _haBrainState = MutableStateFlow<com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot?>(null)
+    val haBrainState: StateFlow<com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot?> = _haBrainState.asStateFlow()
 
     private val tokenMutex = Mutex()
     @Volatile private var accessToken: String? = store.cachedAccessToken()
@@ -485,6 +491,8 @@ class WearHaClient(
             pending.values.forEach { it.completeExceptionally(IOException("Connection lost")) }
             pending.clear()
             eventSubs.clear()
+            _haBrainActive.value = false
+            _haBrainState.value = null
         }
     }
 
@@ -558,20 +566,7 @@ class WearHaClient(
         pending.remove(subId)
 
         // Load shared household config from HA Lovelace storage
-        val shared = runCatching {
-            val doc = callWs(
-                "lovelace/config",
-                buildJsonObject { put("url_path", WearSyncContract.HA_CONFIG_STORAGE_URL_PATH) },
-            ).asObj()
-            val raw = doc?.get("house_console_config")
-            when (raw) {
-                is JsonObject -> json.decodeFromString<WearSharedHomeConfig>(raw.toString())
-                is JsonPrimitive -> if (raw.isString && raw.content.isNotBlank()) {
-                    json.decodeFromString<WearSharedHomeConfig>(raw.content)
-                } else null
-                else -> null
-            }
-        }.getOrNull() ?: WearSharedHomeConfig(homeName = store.currentConfig.homeName)
+        val shared = fetchSharedConfigOnly() ?: WearSharedHomeConfig(homeName = store.currentConfig.homeName)
 
         // Load areas, devices, display entities, and labels (for adult/child roles)
         rawAreas = runCatching {
@@ -611,7 +606,7 @@ class WearHaClient(
         val fullEntList = runCatching {
             callWs("config/entity_registry/list").asArr().orEmpty().mapNotNull { it.asObj() }
         }.getOrDefault(emptyList())
-        rawLabelsOf = resolveEntityLabels(labelList, devList, fullEntList.ifEmpty { shown })
+        rawLabelsOf = com.houseconsole.core.ha.HaRegistryLabels.expandEntityLabels(labelList, devList, fullEntList.ifEmpty { shown })
         val cfgObj = runCatching { callWs("get_config").asObj() }.getOrNull()
         val parsedHomeZone = cfgObj?.str("time_zone")?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
         val usObj = cfgObj?.get("unit_system") as? kotlinx.serialization.json.JsonObject
@@ -630,6 +625,47 @@ class WearHaClient(
             policyReady = user != null,
         )
         publishSnapshot(forceGlance = true)
+        subscribeLiveConfigAndBrain()
+    }
+
+    private suspend fun fetchSharedConfigOnly(): WearSharedHomeConfig? = runCatching {
+        val doc = callWs(
+            "lovelace/config",
+            buildJsonObject { put("url_path", WearSyncContract.HA_CONFIG_STORAGE_URL_PATH) },
+        ).asObj()
+        val raw = doc?.get("house_console_config")
+        when (raw) {
+            is JsonObject -> json.decodeFromString<WearSharedHomeConfig>(raw.toString())
+            is JsonPrimitive -> if (raw.isString && raw.content.isNotBlank()) {
+                json.decodeFromString<WearSharedHomeConfig>(raw.content)
+            } else null
+            else -> null
+        }
+    }.getOrNull()
+
+    private suspend fun subscribeLiveConfigAndBrain() {
+        val nextId = { ids.getAndIncrement() }
+        val sendTxt: (String) -> Unit = { txt -> socket?.send(txt) }
+        val reloadShared: suspend () -> Unit = {
+            fetchSharedConfigOnly()?.let { updated ->
+                _state.value = _state.value.copy(sharedConfig = updated)
+                publishSnapshot(forceGlance = true)
+            }
+        }
+        com.houseconsole.core.ha.HaBrainSubscription.registerLovelaceRefresh(
+            nextId, pending, eventSubs, sendTxt, WearSyncContract.HA_CONFIG_STORAGE_URL_PATH, scope, reloadShared,
+        )
+        com.houseconsole.core.ha.HaBrainSubscription.probeAndSubscribe(
+            pingRpc = { callWs(com.houseconsole.core.ha.HouseControlProtocol.CMD_PING); true },
+            nextId = nextId, pending = pending, eventSubs = eventSubs, sendText = sendTxt, scope = scope,
+            onActiveChanged = { _haBrainActive.value = it },
+            onSnapshot = { _haBrainState.value = it },
+            onDelta = { delta ->
+                val cur = _haBrainState.value ?: com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot()
+                _haBrainState.value = com.houseconsole.core.ha.HouseControlProtocol.applyDelta(cur, delta)
+            },
+            onSharedConfigReloadNeeded = reloadShared,
+        )
     }
 
     private fun publishSnapshot(forceGlance: Boolean = false) {
@@ -760,48 +796,9 @@ class WearHaClient(
         return out
     }
 
-    private fun resolveEntityLabels(
-        labels: List<JsonObject>,
-        devices: List<JsonObject>,
-        entities: List<JsonObject>,
-    ): Map<String, Set<String>> {
-        val labelTokens = mutableMapOf<String, Set<String>>()
-        for (l in labels) {
-            val id = l.str("label_id")?.trim() ?: continue
-            val name = l.str("name")?.trim().orEmpty()
-            labelTokens[id] = buildSet {
-                add(id.lowercase())
-                if (name.isNotEmpty()) add(name.lowercase())
-            }
-        }
-        fun expand(raw: List<String>): Set<String> = buildSet {
-            for (r in raw) {
-                val c = r.trim()
-                if (c.isEmpty()) continue
-                add(c.lowercase())
-                labelTokens[c]?.let { addAll(it) }
-            }
-        }
-        val devLabels = devices.mapNotNull { d ->
-            val did = d.str("id") ?: return@mapNotNull null
-            val exp = expand(d.strArr("labels"))
-            if (exp.isEmpty()) null else did to exp
-        }.toMap()
-        val out = HashMap<String, Set<String>>()
-        for (e in entities) {
-            val eid = e.str("entity_id") ?: e.str("ei") ?: continue
-            val own = expand(e.strArr("labels").ifEmpty { e.strArr("lb") })
-            val fromDev = (e.str("device_id") ?: e.str("di"))?.let { devLabels[it] }.orEmpty()
-            if (own.isNotEmpty() || fromDev.isNotEmpty()) out[eid] = own + fromDev
-        }
-        return out
-    }
-
     private fun JsonElement.asObj(): JsonObject? = this as? JsonObject
     private fun JsonElement.asArr(): JsonArray? = this as? JsonArray
     private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.content?.takeIf { it != "null" }
-    private fun JsonObject.strArr(key: String): List<String> =
-        (this[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty()
 
     private companion object {
         const val TAG = "WearHaClient"

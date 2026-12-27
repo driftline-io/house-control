@@ -1,12 +1,12 @@
 # Home Assistant Setup & Optional Packages
 
-House Console works with any Home Assistant instance out of the box using Home Assistant's WebSocket and REST APIs.
+House Control works with any Home Assistant instance out of the box using Home Assistant's WebSocket and REST APIs.
 
 ## 1. Required: Create a Long-Lived Access Token
 
 1. Open Home Assistant in a browser or the Companion app.
 2. Tap your **Profile** (bottom-left) → **Security** tab.
-3. Scroll to **Long-lived access tokens** → **Create token** (name it `House Console`).
+3. Scroll to **Long-lived access tokens** → **Create token** (name it `House Control`).
 4. Copy the token and paste it into the app's **Setup Wizard** along with your Home Assistant URL (e.g. `http://homeassistant.local:8123` or `http://192.168.x.x:8123`).
 
 > **Tip:** If you also access Home Assistant remotely (e.g. via Nabu Casa, Cloudflare Tunnel, or reverse proxy), add your **Remote Home Assistant URL** in Setup. The app automatically uses your LAN URL at home and switches to the remote URL when away.

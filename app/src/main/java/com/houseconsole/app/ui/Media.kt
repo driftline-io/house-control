@@ -173,25 +173,18 @@ private fun fmtMediaSecs(secs: Int): String {
 /** Animated 4-bar equalizer waveform shown while a media player is actively playing. */
 @Composable
 fun MediaEqualizer(color: Color, modifier: Modifier = Modifier) {
-    val inf = rememberInfiniteTransition(label = "eq")
-    val b0 by inf.animateFloat(0.25f, 1f, infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse), label = "eq0")
-    val b1 by inf.animateFloat(0.95f, 0.2f, infiniteRepeatable(tween(560, easing = LinearEasing), RepeatMode.Reverse), label = "eq1")
-    val b2 by inf.animateFloat(0.35f, 0.9f, infiniteRepeatable(tween(370, easing = LinearEasing), RepeatMode.Reverse), label = "eq2")
-    val b3 by inf.animateFloat(0.8f, 0.25f, infiniteRepeatable(tween(490, easing = LinearEasing), RepeatMode.Reverse), label = "eq3")
-    Row(
-        modifier.height(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        listOf(b0, b1, b2, b3).forEach { h ->
-            Box(
-                Modifier
-                    .width(2.5.dp)
-                    .height((12f * h).dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(color),
-            )
-        }
+    val reduced = LocalReducedMotion.current
+    val bars = if (reduced) listOf(0.5f, 0.85f, 0.45f, 0.72f) else {
+        val inf = rememberInfiniteTransition(label = "eq")
+        listOf(
+            inf.animateFloat(0.25f, 1f, infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse), label = "eq0").value,
+            inf.animateFloat(0.95f, 0.2f, infiniteRepeatable(tween(560, easing = LinearEasing), RepeatMode.Reverse), label = "eq1").value,
+            inf.animateFloat(0.35f, 0.9f, infiniteRepeatable(tween(370, easing = LinearEasing), RepeatMode.Reverse), label = "eq2").value,
+            inf.animateFloat(0.8f, 0.25f, infiniteRepeatable(tween(490, easing = LinearEasing), RepeatMode.Reverse), label = "eq3").value,
+        )
+    }
+    Row(modifier.height(12.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
+        bars.forEach { h -> Box(Modifier.width(2.5.dp).height((12f * h).dp).clip(RoundedCornerShape(50)).background(color)) }
     }
 }
 
@@ -216,7 +209,7 @@ fun MediaProgressBar(e: Entity, accent: Color, modifier: Modifier = Modifier) {
         }
     }
 
-    val shimmer = if (playing) {
+    val shimmer = if (playing && !LocalReducedMotion.current) {
         val inf = rememberInfiniteTransition(label = "media_wave")
         val s by inf.animateFloat(
             initialValue = -0.35f,

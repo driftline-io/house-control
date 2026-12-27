@@ -99,6 +99,7 @@ fun FlowsTab(
     onParseFlowWithAi: (suspend (String) -> Result<HouseFlow>)? = null,
     onUndoCalls: ((List<ServiceCallSpec>, String) -> Unit)? = null,
     onOpenBrainLog: (() -> Unit)? = null,
+    onExplainEntity: ((String) -> Unit)? = null,
     habitState: com.houseconsole.app.assistant.HabitState = com.houseconsole.app.assistant.HabitState(),
 ) {
     val t = LocalWc.current
@@ -391,20 +392,15 @@ fun FlowsTab(
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
-                                            if (canUndoBrain || undoable || autoId != null || (has3d && areaId != null)) {
+                                            val explainId = row.entityId?.takeIf { it.isNotBlank() }
+                                            if (canUndoBrain || undoable || autoId != null || (has3d && areaId != null) || (onExplainEntity != null && explainId != null)) {
                                                 Spacer(Modifier.height(3.dp))
                                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                    if (canUndoBrain && onUndoCalls != null) {
-                                                        MiniChip("Undo", t.surface, t.ink, t.border) { onUndoCalls(row.undoCalls, row.title) }
-                                                    } else if (undoable && ent != null) {
-                                                        MiniChip("Undo", t.surface, t.ink, t.border) { onUndoEntity(ent) }
-                                                    }
-                                                    if (autoId != null) {
-                                                        MiniChip("Pause 2h", FLOW_AMBER.copy(alpha = 0.16f), FLOW_AMBER, null) { onPauseHaAutomation(autoId) }
-                                                    }
-                                                    if (has3d && areaId != null) {
-                                                        MiniChip("3D", t.accent.copy(alpha = 0.14f), t.accent, null) { onShowIn3d(areaId, "${row.title}: ${row.reason ?: row.detail}") }
-                                                    }
+                                                    if (canUndoBrain && onUndoCalls != null) MiniChip("Undo", t.surface, t.ink, t.border) { onUndoCalls(row.undoCalls, row.title) }
+                                                    else if (undoable && ent != null) MiniChip("Undo", t.surface, t.ink, t.border) { onUndoEntity(ent) }
+                                                    if (autoId != null) MiniChip("Pause 2h", FLOW_AMBER.copy(alpha = 0.16f), FLOW_AMBER, null) { onPauseHaAutomation(autoId) }
+                                                    if (onExplainEntity != null && explainId != null) MiniChip("Why?", t.surface, t.inkMuted, t.border) { onExplainEntity(explainId) }
+                                                    if (has3d && areaId != null) MiniChip("3D", t.accent.copy(alpha = 0.14f), t.accent, null) { onShowIn3d(areaId, "${row.title}: ${row.reason ?: row.detail}") }
                                                 }
                                             }
                                         }

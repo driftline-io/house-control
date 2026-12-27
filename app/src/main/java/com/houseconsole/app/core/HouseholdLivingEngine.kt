@@ -241,10 +241,8 @@ object HouseholdLivingEngine {
         val allFixCalls = mutableListOf<ServiceCallSpec>()
         val affectedIds = LinkedHashSet<String>()
 
-        // 1. Unlocked doors
-        val unlockedLocks = entities.values.filter { e ->
-            e.domain == "lock" && e.available && !EntityResolver.isEvEntity(config, e.id) && e.state != "locked"
-        }
+        // 1. Unlocked & unreachable doors
+        val unlockedLocks = entities.values.filter { e -> e.domain == "lock" && e.available && !EntityResolver.isEvEntity(config, e.id) && e.state != "locked" }
         if (unlockedLocks.isNotEmpty()) {
             val calls = unlockedLocks.map { ServiceCallSpec("lock", "lock", it.id) }
             unlockedLocks.forEach { affectedIds += it.id }
@@ -259,6 +257,7 @@ object HouseholdLivingEngine {
                 fixCalls = calls,
             )
         }
+        SafetyAndTruthHelpers.appendOfflineLockWarnings(config, entities, items, affectedIds)
 
         // 2. Open exterior doors / windows / garages
         if (da.checkOpenDoors) {

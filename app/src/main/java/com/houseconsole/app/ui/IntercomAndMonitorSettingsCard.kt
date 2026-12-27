@@ -36,11 +36,9 @@ import com.houseconsole.app.core.QuietHoursPolicy
 
 /**
  * Clean Settings panel exposing controls for:
- *  - #1 On-Device Baby / Pet / Smoke Sound Monitor
- *  - #2 Scheduled Quiet Hours (Intercom & Doorbell)
- *  - #4 Doorbell 1-Tap Door / Gate Opener
- *  - #6 Local HA Whisper STT Voice Note Transcription
- *  - #8 Local-Only STUN/TURN Call Privacy
+ *  - Scheduled Quiet Hours (Intercom & Doorbell)
+ *  - Doorbell 1-Tap Door / Gate Opener
+ *  - Local-Only STUN/TURN Call Privacy
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -161,7 +159,7 @@ fun IntercomAndMonitorSettingsCard(
             MdiIcon(if (showAdvanced) "chevron-up" else "tune-variant", t.inkMuted, Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text(
-                if (showAdvanced) "Hide advanced setup" else "Advanced setup (door opener, transcription, relay)",
+                if (showAdvanced) "Hide advanced setup" else "Advanced setup (door opener & relay)",
                 style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
                 color = t.inkMuted,
             )

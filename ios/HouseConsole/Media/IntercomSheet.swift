@@ -321,7 +321,7 @@ struct IntercomSheet: View {
                 }
 
                 if app.intercomAudio.permissionDenied {
-                    Text("Microphone access is disabled. Enable it in iOS Settings → House Console.")
+                    Text("Microphone access is disabled. Enable it in iOS Settings → House Control.")
                         .font(WcFont.bodySm)
                         .foregroundStyle(t.alert)
                         .multilineTextAlignment(.center)

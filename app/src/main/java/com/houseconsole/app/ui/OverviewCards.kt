@@ -1348,6 +1348,7 @@ fun SecurityCard(
     liveCameraIds: Set<String> = emptySet(),
     ha: com.houseconsole.app.ha.HaSocket? = null,
     still: (suspend (String) -> ByteArray)? = null,
+    onExplainEntity: ((String) -> Unit)? = null,
     onCamera: (String, String) -> Unit,
 ) {
     val t = LocalWc.current
@@ -1379,10 +1380,19 @@ fun SecurityCard(
                     Text(if (locked) "Locked" else "Unlocked", style = WcType.bodySm.copy(fontSize = 12.sp), color = t.inkMuted, maxLines = 1, softWrap = false)
                 }
                 Spacer(Modifier.width(8.dp))
+                if (onExplainEntity != null) {
+                    Text(
+                        "Why?",
+                        style = WcType.label.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                        color = t.inkMuted,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(t.surface).border(1.dp, t.border, RoundedCornerShape(50)).clickable { onExplainEntity(lock.id) }.padding(horizontal = 10.dp, vertical = 7.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
                 Text(
                     when { !locked -> "Lock"; confirmUnlock -> "Tap to unlock"; else -> "Unlock" },
                     style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
-                    color = if (!locked || confirmUnlock) Color.White else t.ink,
+                    color = if (!locked) t.onAccent else if (confirmUnlock) t.onAlert else t.ink,
                     maxLines = 1,
                     softWrap = false,
                     modifier = Modifier.clip(RoundedCornerShape(50))
@@ -1392,7 +1402,7 @@ fun SecurityCard(
                             if (!locked) onLockToggle(true)
                             else if (!confirmUnlock) confirmUnlock = true
                             else { confirmUnlock = false; onLockToggle(false) }
-                        }.padding(horizontal = 14.dp, vertical = 8.dp),
+                        }.padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
             Spacer(Modifier.height(12.dp))
@@ -1491,7 +1501,6 @@ fun CameraSheet(
     onDescribeWithAi: (suspend () -> Result<String>)? = null,
     onAskWithAi: (suspend (String) -> Result<String>)? = null,
     autoDescribeOnOpen: Boolean = false,
-    nvrClips: List<com.houseconsole.app.core.NvrClipEvent> = emptyList(),
     onClose: () -> Unit,
 ) {
     val t = LocalWc.current
@@ -2121,7 +2130,6 @@ fun CameraSheet(
                         }
                     }
                     Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                        if (nvrClips.isNotEmpty()) CameraClipReviewStrip(events = nvrClips, isLiveMode = true, selectedEventId = null, onSelectLive = { live = true }, onSelectClip = { interacted = true }, modifier = Modifier.padding(top = 12.dp))
                         if (onDescribeWithAi != null) {
                             val gemmaCol = Color(0xFF7C3AED)
                             Spacer(Modifier.height(12.dp))

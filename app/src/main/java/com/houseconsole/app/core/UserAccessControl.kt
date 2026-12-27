@@ -108,13 +108,15 @@ object UserAccessControl {
     fun isExpiredPolicy(policy: UserAccessPolicy?, nowMs: Long = System.currentTimeMillis()): Boolean =
         policy != null && ((policy.expiresAtMs > 0L && nowMs >= policy.expiresAtMs) || EXPIRED_LOCKDOWN_AREA in policy.allowedAreaIds)
 
-    fun hasAnyRestriction(policy: UserAccessPolicy): Boolean =
+    fun hasAccessRestrictions(policy: UserAccessPolicy): Boolean =
         policy.allowedTabs.isNotEmpty() ||
             policy.allowedAreaIds.isNotEmpty() ||
             policy.allowedEntitiesByArea.values.any { it.isNotEmpty() } ||
-            policy.uiMode.isNotBlank() ||
             policy.hideExactGps ||
             policy.expiresAtMs > 0L
+
+    fun hasAnyRestriction(policy: UserAccessPolicy): Boolean =
+        hasAccessRestrictions(policy) || policy.uiMode.isNotBlank()
 
     /** Resolves effective ergonomic UI mode (`"standard"` | `"simple"` | `"senior"`). */
     fun effectiveUiMode(deviceMode: String, policy: UserAccessPolicy?): String {
@@ -345,16 +347,20 @@ object UserAccessControl {
     }
 
     /**
-     * Tamper-proof check for whether the signed-in user may pause their own Family location updates
-     * or turn off the built-in GPS tracker:
-     * - Tagged `child` / `kid` in Home Assistant -> NEVER allowed.
-     * - Tagged `adult` / `parent` in Home Assistant -> ALWAYS allowed (even for non-admin adults).
-     * - Untagged -> only Home Assistant Admins are allowed (default-deny for untagged non-admins).
+     * Checks whether the signed-in user may pause their own Family location updates or turn off
+     * the built-in GPS tracker:
+     * - Guest mode, active access restriction policies, or HA `child`/`kid` labels -> NEVER allowed.
+     * - Unrestricted adults and untagged unrestricted household accounts -> allowed.
      */
-    fun canPauseLocation(isAdmin: Boolean, personRole: PersonRole): Boolean = when (personRole) {
-        PersonRole.CHILD -> false
-        PersonRole.ADULT -> true
-        PersonRole.UNSPECIFIED -> true
+    fun canPauseLocation(
+        isAdmin: Boolean,
+        personRole: PersonRole,
+        hasActiveRestriction: Boolean = false,
+        isGuest: Boolean = false,
+    ): Boolean = when {
+        isGuest || hasActiveRestriction -> false
+        personRole == PersonRole.CHILD -> false
+        else -> true
     }
 
     /** When tagged `child` / `kid` in Home Assistant, Kid Mode is enforced automatically and cannot be disabled locally. */

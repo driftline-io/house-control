@@ -188,7 +188,7 @@ class HouseQuickTileService : TileService() {
         val primaryLayout = PrimaryLayout.Builder(deviceParams)
             .setResponsiveContentInsetEnabled(true)
             .setPrimaryLabelTextContent(
-                Text.Builder(this, snap.homeName.ifBlank { "House Console" })
+                Text.Builder(this, snap.homeName.ifBlank { "House Control" })
                     .setTypography(Typography.TYPOGRAPHY_CAPTION1)
                     .setColor(ColorBuilders.argb(0xFF4CC9F0.toInt()))
                     .setMaxLines(1)

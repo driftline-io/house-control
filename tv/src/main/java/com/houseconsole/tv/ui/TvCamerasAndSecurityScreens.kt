@@ -89,12 +89,14 @@ fun TvCamerasScreen(
     ha: TvHaClient,
     prefs: TvAmbientPrefs,
 ) {
-    val cameras = remember(live.visibleEntities, live.visibleAreas, live.areaOf) {
-        TvDomainResolver.resolveCameras(live.visibleEntities, live.visibleAreas, live.areaOf)
+    val cameras = remember(live.visibleEntities, live.visibleAreas, live.areaOf, live.isRestricted) {
+        if (live.isRestricted) emptyList()
+        else TvDomainResolver.resolveCameras(live.visibleEntities, live.visibleAreas, live.areaOf)
     }
     var fullScreenIdx by remember { mutableStateOf<Int?>(null) }
+    if (live.isRestricted && fullScreenIdx != null) fullScreenIdx = null
 
-    val activeIdx = fullScreenIdx?.takeIf { it in cameras.indices }
+    val activeIdx = fullScreenIdx?.takeIf { !live.isRestricted && it in cameras.indices }
     if (activeIdx != null) {
         BackHandler { fullScreenIdx = null }
         TvCameraTheater(
@@ -116,9 +118,9 @@ fun TvCamerasScreen(
             Column {
                 Text("SECURITY CAMERAS", style = TvType.eyebrow, color = TvColors.Sky)
                 Spacer(Modifier.height(2.dp))
-                Text("${cameras.size} Live Feeds", style = TvType.h1, color = TvColors.Ink)
+                Text("${cameras.size} Camera${if (cameras.size == 1) "" else "s"}", style = TvType.h1, color = TvColors.Ink)
             }
-            Text("Press OK on any camera for full-screen live theater", style = TvType.bodySm, color = TvColors.InkMuted)
+            Text("Press OK on any camera for full-screen view", style = TvType.bodySm, color = TvColors.InkMuted)
         }
         Spacer(Modifier.height(14.dp))
 
@@ -170,16 +172,28 @@ private fun TvCameraTile(
     onClick: () -> Unit,
 ) {
     var frame by remember(cam.entity.id) { mutableStateOf<ImageBitmap?>(null) }
+    var fetchFailed by remember(cam.entity.id) { mutableStateOf(false) }
 
-    LaunchedEffect(cam.entity.id, cam.proxyPath, refreshSec) {
+    LaunchedEffect(cam.entity.id, cam.proxyPath, refreshSec, cam.entity.available) {
+        if (!cam.entity.available) {
+            fetchFailed = true
+            return@LaunchedEffect
+        }
         while (true) {
             val bmp = withContext(Dispatchers.IO) {
                 ha.proxyImage(cam.proxyPath)?.let { b -> decodeTvSampledBitmap(b, maxW = 640, maxH = 360) }
             }
-            if (bmp != null) frame = bmp
+            if (bmp != null) {
+                frame = bmp
+                fetchFailed = false
+            } else {
+                fetchFailed = true
+            }
             delay(refreshSec * 1000L)
         }
     }
+
+    val (badgeLabel, badgeColor) = resolveTvCameraBadge(cam.entity.available, frame != null, fetchFailed)
 
     TvFocusCard(
         onClick = onClick,
@@ -193,25 +207,8 @@ private fun TvCameraTile(
             } else {
                 Icon(Icons.Filled.Videocam, null, tint = TvColors.InkDim, modifier = Modifier.size(44.dp).align(Alignment.Center))
             }
-            // Bottom scrim + live badge
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(74.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))),
-            )
-            Row(
-                Modifier.align(Alignment.TopStart).padding(12.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.58f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(TvColors.Emerald))
-                Text("LIVE", style = TvType.eyebrow.copy(fontSize = 10.sp), color = Color.White)
-            }
+            Box(Modifier.fillMaxWidth().height(74.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))))
+            TvCameraStatusBadge(badgeLabel, badgeColor, Modifier.align(Alignment.TopStart).padding(12.dp))
             Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
                 Text(cam.entity.name, style = TvType.h3, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 cam.areaName?.let { area ->
@@ -239,18 +236,21 @@ private fun TvCameraTheater(
     val cam = cameras[idx.coerceIn(cameras.indices)]
     var hlsUrl by remember(cam.entity.id) { mutableStateOf<String?>(null) }
     var hlsFailed by remember(cam.entity.id) { mutableStateOf(false) }
+    var hlsPlaying by remember(cam.entity.id) { mutableStateOf(false) }
     var snapshot by remember(cam.entity.id) { mutableStateOf<ImageBitmap?>(null) }
 
     LaunchedEffect(cam.entity.id, enableHls) {
         hlsUrl = null
         hlsFailed = false
-        if (enableHls) {
+        hlsPlaying = false
+        if (enableHls && cam.entity.available) {
             hlsUrl = ha.fetchCameraHlsUrl(cam.entity.id)
         }
     }
 
     // Crisp 1.2s snapshot feed (serves both as instant first frame while HLS buffers and seamless fallback)
-    LaunchedEffect(cam.entity.id, hlsUrl, hlsFailed) {
+    LaunchedEffect(cam.entity.id, hlsUrl, hlsFailed, cam.entity.available) {
+        if (!cam.entity.available) return@LaunchedEffect
         while (hlsUrl == null || hlsFailed) {
             val bmp = withContext(Dispatchers.IO) {
                 ha.proxyImage(cam.proxyPath)?.let { b -> decodeTvSampledBitmap(b, maxW = 1280, maxH = 720) }
@@ -306,7 +306,12 @@ private fun TvCameraTheater(
                         playWhenReady = true
                         volume = 0f
                         addListener(object : Player.Listener {
+                            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                                hlsPlaying = isPlaying
+                            }
+
                             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                                hlsPlaying = false
                                 hlsFailed = true
                             }
                         })
@@ -330,6 +335,13 @@ private fun TvCameraTheater(
         }
 
         // Top HUD bar
+        val (hudLabel, hudColor) = resolveTvCameraBadge(
+            available = cam.entity.available,
+            hasFrame = snapshot != null,
+            fetchFailed = false,
+            isLiveHls = liveHls != null && !hlsFailed,
+            hlsPlaying = hlsPlaying,
+        )
         Row(
             Modifier
                 .fillMaxWidth()
@@ -340,7 +352,8 @@ private fun TvCameraTheater(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(TvColors.Emerald))
+                Box(Modifier.size(10.dp).clip(CircleShape).background(hudColor))
+                Text(hudLabel, style = TvType.eyebrow.copy(fontSize = 11.sp), color = hudColor)
                 Text(
                     buildString {
                         append(cam.entity.name)

@@ -190,6 +190,7 @@ fun SecurityTab(
     onOpenVacationSchedule: (() -> Unit)? = null,
     onOpenHealth: () -> Unit,
     onShowIn3d: (String, String?) -> Unit,
+    onExplainEntity: ((String) -> Unit)? = null,
 ) {
     val t = LocalWc.current
     val areaNameById = remember(areas) { areas.associate { it.id to it.name } }
@@ -337,23 +338,19 @@ fun SecurityTab(
                                 keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
                                 autoCorrectEnabled = false,
                             ),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                            modifier = Modifier.fillMaxWidth())
                         Spacer(Modifier.height(8.dp))
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val st = alarm.state.lowercase()
-                        SecChip("Disarm", if (st == "disarmed") SEC_EMERALD else t.sunken, if (st == "disarmed") Color.White else t.ink, t.border) {
-                            onAlarmAction(alarm.id, "alarm_disarm", alarmPin.takeIf { it.isNotBlank() })
-                            alarmPin = ""
+                        SecChip("Disarm", if (st == "disarmed") SEC_EMERALD else t.sunken, if (st == "disarmed") t.onAccent else t.ink, t.border) {
+                            onAlarmAction(alarm.id, "alarm_disarm", alarmPin.takeIf { it.isNotBlank() }); alarmPin = ""
                         }
-                        SecChip("Arm Home", if (st == "armed_home") SEC_INDIGO else t.sunken, if (st == "armed_home") Color.White else t.ink, t.border) {
-                            onAlarmAction(alarm.id, "alarm_arm_home", alarmPin.takeIf { it.isNotBlank() })
-                            alarmPin = ""
+                        SecChip("Arm Home", if (st == "armed_home") SEC_INDIGO else t.sunken, if (st == "armed_home") t.onAccent else t.ink, t.border) {
+                            onAlarmAction(alarm.id, "alarm_arm_home", alarmPin.takeIf { it.isNotBlank() }); alarmPin = ""
                         }
-                        SecChip("Arm Away", if (st == "armed_away") SEC_AMBER else t.sunken, if (st == "armed_away") Color.White else t.ink, t.border) {
-                            onAlarmAction(alarm.id, "alarm_arm_away", alarmPin.takeIf { it.isNotBlank() })
-                            alarmPin = ""
+                        SecChip("Arm Away", if (st == "armed_away") SEC_AMBER else t.sunken, if (st == "armed_away") t.onAccent else t.ink, t.border) {
+                            onAlarmAction(alarm.id, "alarm_arm_away", alarmPin.takeIf { it.isNotBlank() }); alarmPin = ""
                         }
                     }
                 }
@@ -377,6 +374,11 @@ fun SecurityTab(
                                 Icon(if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen, null, tint = chipTint, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("${l.name}: $stateText", style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium), color = t.ink)
+                                if (onExplainEntity != null) {
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("?", style = WcType.label.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = chipTint,
+                                        modifier = Modifier.clip(CircleShape).background(chipTint.copy(alpha = 0.16f)).clickable { onExplainEntity(l.id) }.padding(horizontal = 6.dp, vertical = 2.dp))
+                                }
                             }
                         }
                         openPerimeter.forEach { d ->
@@ -456,8 +458,7 @@ fun SecurityTab(
                             Text("Camera wall (${cameras.size})", style = WcType.headlineSm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
                             Text("Tap any camera for full-screen live view & controls", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
                         }
-                        SecChip(
-                            if (liveGrid) "Live streams" else "Snapshots",
+                        SecChip(if (liveGrid) "Live streams" else "Snapshots",
                             if (liveGrid) SEC_EMERALD.copy(alpha = 0.16f) else t.sunken,
                             if (liveGrid) SEC_EMERALD else t.ink,
                             t.border,

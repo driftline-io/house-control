@@ -99,6 +99,8 @@ class HaSocket(
     private val _remoteBrainLog = MutableStateFlow<List<com.houseconsole.app.assistant.AssistantLogEntry>>(emptyList())
     private val _familyMessages = MutableStateFlow<List<com.houseconsole.app.family.FamilyMessage>>(emptyList())
     private val _haBrainActive = MutableStateFlow(false); val haBrainActive: StateFlow<Boolean> = _haBrainActive
+    private val _haBrainState = MutableStateFlow<com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot?>(null)
+    val haBrainState: StateFlow<com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot?> = _haBrainState
     private val _notifyServices = MutableStateFlow<Set<String>>(emptySet())
     private val homeTzFile: File? get() = cacheFile?.parentFile?.let { File(it, "home_tz.txt") }
     private val _homeZone = MutableStateFlow<java.time.ZoneId>(
@@ -116,6 +118,7 @@ class HaSocket(
         }.getOrNull() ?: com.houseconsole.app.core.HaUnitSystem.METRIC,
     )
     private val _policyReady = MutableStateFlow(false)
+    private val speakerCoordinator = com.houseconsole.app.audio.SpeakerAnnouncementCoordinator()
 
     @Volatile private var lastVerifiedAdmin: Boolean = false
     @Volatile private var persistedRestricted: Boolean = false
@@ -271,15 +274,9 @@ class HaSocket(
             .firstOrNull { it.domain == "person" && it.str("user_id") == user.id }
             ?.id
         val role = com.houseconsole.app.core.UserAccessControl.resolvePersonRole(selfPersonId, _labelsOf.value, _entities.value)
-        val nextRestricted = policy != null || role == com.houseconsole.app.core.PersonRole.CHILD
-        val changed = activeAccessPolicy != policy ||
-            activePersonRole != role ||
-            lastVerifiedAdmin != user.isAdmin ||
-            persistedRestricted != nextRestricted
-        activeAccessPolicy = policy
-        activePersonRole = role
-        lastVerifiedAdmin = user.isAdmin
-        persistedRestricted = nextRestricted
+        val nextRestricted = (policy?.let { com.houseconsole.app.core.UserAccessControl.hasAccessRestrictions(it) } == true) || role == com.houseconsole.app.core.PersonRole.CHILD
+        val changed = activeAccessPolicy != policy || activePersonRole != role || lastVerifiedAdmin != user.isAdmin || persistedRestricted != nextRestricted
+        activeAccessPolicy = policy; activePersonRole = role; lastVerifiedAdmin = user.isAdmin; persistedRestricted = nextRestricted
         if (changed && _policyReady.value) saveAccessSnapshot()
     }
 
@@ -293,7 +290,8 @@ class HaSocket(
     ) {
         if (_policyReady.value || _currentUser.value != null) {
             val nextAdmin = _isAdmin.value
-            val nextRestricted = policy != null || personRole == com.houseconsole.app.core.PersonRole.CHILD
+            val hasAccessRestr = policy?.let { com.houseconsole.app.core.UserAccessControl.hasAccessRestrictions(it) } == true
+            val nextRestricted = hasAccessRestr || personRole == com.houseconsole.app.core.PersonRole.CHILD
             val snapshotChanged = activeAccessPolicy != policy ||
                 activePersonRole != personRole ||
                 lastVerifiedAdmin != nextAdmin ||
@@ -313,7 +311,7 @@ class HaSocket(
     fun isRestrictedOrChildSession(): Boolean {
         if (guestModeActive) return true
         if (activePersonRole == com.houseconsole.app.core.PersonRole.CHILD) return true
-        if (activeAccessPolicy != null) return true
+        if (activeAccessPolicy?.let { com.houseconsole.app.core.UserAccessControl.hasAccessRestrictions(it) } == true) return true
         if (!_policyReady.value && (persistedRestricted || !lastVerifiedAdmin)) return true
         return false
     }
@@ -515,7 +513,7 @@ class HaSocket(
         _remoteBrainLog.value = emptyList()
         _familyMessages.value = emptyList()
         _notifyServices.value = emptySet()
-        _policyReady.value = false
+        _policyReady.value = false; _haBrainActive.value = false
         lastVerifiedAdmin = false
         persistedRestricted = false
         activeAccessPolicy = null
@@ -526,6 +524,8 @@ class HaSocket(
         lastRemoteLovelaceDoc = null
         capabilitiesCache.clear()
         webrtcClientConfigCache.clear()
+        speakerCoordinator.clear()
+        _haBrainState.value = null
         secrets?.delete(ACCESS_SNAPSHOT_KEY)
         cacheFile?.let { f ->
             runCatching { f.delete() }
@@ -605,7 +605,9 @@ class HaSocket(
         socket?.close(1000, null); socket = null; _link.value = Link.Offline
         _currentUser.value = null; _isAdmin.value = false
         _remoteSharedConfig.value = null; _remoteConfigChecked.value = false
-        _policyReady.value = false
+        _policyReady.value = false; _haBrainActive.value = false
+        _haBrainState.value = null
+        speakerCoordinator.clear()
     }
 
     /** Connect again now (network changed, app came back): the old socket is dropped. */
@@ -910,6 +912,7 @@ class HaSocket(
             "$haBase$resolved"
         }
         val sameOrigin = haBase.isNotBlank() && Endpoints.isSameOrigin(full, haBase)
+        if (isRestrictedOrChildSession()) com.houseconsole.app.core.SafetyAndTruthHelpers.checkRestrictedHaImagePath(resolved, sameOrigin, ::enforceCameraAllowed)
         val b = Request.Builder().url(full)
         if (sameOrigin) {
             b.header("Authorization", "Bearer ${auth.token()}")
@@ -942,6 +945,7 @@ class HaSocket(
 
     /** A GET on HA's REST API (e.g. calendars), with the access token (no redirects). */
     suspend fun rest(path: String): JsonElement {
+        if (isRestrictedOrChildSession()) com.houseconsole.app.core.SafetyAndTruthHelpers.validateRestrictedHaRestPath(path)
         val raw = executeAuthenticatedRest("GET", "${Endpoints.ha(http)}/api/$path")
         return Json.parseToJsonElement(raw)
     }
@@ -1019,7 +1023,26 @@ class HaSocket(
         if (entityId.isNotBlank()) callService(domain, service, entityId, data)
         else service(domain, service, data)
     }
-    suspend fun probeHaBrain(): Boolean = runCatching { call("house_control/ping"); true }.getOrDefault(false).also { _haBrainActive.value = it }
+    suspend fun probeHaBrain(): Boolean {
+        var active = false
+        com.houseconsole.core.ha.HaBrainSubscription.probeAndSubscribe(
+            pingRpc = { runCatching { call(com.houseconsole.core.ha.HouseControlProtocol.CMD_PING); true }.getOrDefault(false) },
+            nextId = { ids.getAndIncrement() },
+            pending = pending,
+            eventSubs = eventSubs,
+            sendText = { txt -> socket?.send(txt) },
+            scope = scope,
+            onActiveChanged = { on -> active = on; _haBrainActive.value = on; if (!on) _haBrainState.value = null },
+            onSnapshot = { snap -> _haBrainState.value = snap },
+            onDelta = { delta ->
+                val cur = _haBrainState.value ?: com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot()
+                _haBrainState.value = com.houseconsole.core.ha.HouseControlProtocol.applyDelta(cur, delta)
+            },
+            onSharedConfigReloadNeeded = { loadSharedConfig(); recomputeAccessPolicy() },
+        )
+        return active
+    }
+
     suspend fun callHaBrain(type: String, payload: JsonObject = JsonObject(emptyMap())): Boolean = runCatching { call(type, payload); true }.getOrDefault(false)
     /** A node returned by Home Assistant's `media_player/browse_media` WebSocket API. */
     data class MediaBrowseItem(
@@ -1279,12 +1302,22 @@ class HaSocket(
         )
     }
 
-    /**
-     * Broadcasts a voice clip across one or more HA speakers with:
-     *  - Optional broadcast volume override (snapshots each speaker's pre-broadcast volume & restores after playback)
-     *  - Smart duck/resume (remembers speakers that were `playing` and resumes them if they remain paused after `announce`)
-     *  - Concurrent per-speaker dispatch returning exact succeeded vs failed speaker IDs
-     */
+    private fun speakerSnapshot(id: String): com.houseconsole.app.audio.SpeakerAnnouncementCoordinator.SpeakerSnapshot {
+        val e = _entities.value[id]
+        return com.houseconsole.app.audio.SpeakerAnnouncementCoordinator.SpeakerSnapshot(
+            wasPlaying = e?.state.equals("playing", ignoreCase = true),
+            prevVol = e?.double("volume_level")?.toFloat(),
+        )
+    }
+
+    private suspend fun setSpeakerVolume(id: String, level: Float) {
+        callService("media_player", "volume_set", id, buildJsonObject { put("volume_level", level.toDouble()) }, recordHabit = false, timeoutMs = 8_000L)
+    }
+
+    private suspend fun resumeSpeakerPlay(id: String) {
+        callService("media_player", "media_play", id, recordHabit = false, timeoutMs = 8_000L)
+    }
+
     suspend fun broadcastMediaToSpeakers(
         speakerIds: List<String>,
         mediaContentId: String,
@@ -1295,108 +1328,38 @@ class HaSocket(
     ): BroadcastDeliveryReport {
         val targets = speakerIds.distinct().filter { it.startsWith("media_player.") }
         if (targets.isEmpty()) error("No speakers available for announcement")
-
-        val ents = _entities.value
-        val prevSnapshots = targets.associateWith { id ->
-            val e = ents[id]
-            val wasPlaying = e?.state.equals("playing", ignoreCase = true)
-            val prevVol = e?.double("volume_level")?.toFloat()
-            wasPlaying to prevVol
-        }
-
         val clampedVol = broadcastVolume?.coerceIn(0.15f, 1.0f)
-        if (clampedVol != null) {
+        val restoreDelayMs = (durationMs + 2_400L).coerceIn(3_800L, 65_000L)
+        val results = speakerCoordinator.executeAnnouncement(
+            scope = scope, targets = targets, clampedVol = clampedVol, duckAndResume = duckAndResume, restoreDelayMs = restoreDelayMs,
+            snapshotProvider = ::speakerSnapshot, setVolume = ::setSpeakerVolume,
+            currentStateOf = { _entities.value[it]?.state.orEmpty() }, resumePlay = ::resumeSpeakerPlay,
+            succeededFilter = { res -> res.filter { it.second == null }.map { it.first } },
+        ) {
             coroutineScope {
                 targets.map { id ->
                     async {
-                        runCatching {
+                        val r = runCatching {
                             callService(
-                                domain = "media_player",
-                                service = "volume_set",
-                                entityId = id,
-                                data = buildJsonObject { put("volume_level", clampedVol.toDouble()) },
-                                recordHabit = false,
-                                timeoutMs = 8_000L,
+                                "media_player", "play_media", id,
+                                buildJsonObject {
+                                    put("media_content_id", mediaContentId); put("media_content_type", mimeType); put("announce", true)
+                                    if (clampedVol != null) put("extra", buildJsonObject { put("volume", clampedVol.toDouble()) })
+                                },
+                                recordHabit = false, timeoutMs = 25_000L,
                             )
                         }
+                        id to r.exceptionOrNull()?.message
                     }
                 }.awaitAll()
             }
-            delay(180L)
         }
-
-        val results = coroutineScope {
-            targets.map { id ->
-                async {
-                    val res = runCatching {
-                        callService(
-                            domain = "media_player",
-                            service = "play_media",
-                            entityId = id,
-                            data = buildJsonObject {
-                                put("media_content_id", mediaContentId)
-                                put("media_content_type", mimeType)
-                                put("announce", true)
-                                if (clampedVol != null) {
-                                    put("extra", buildJsonObject { put("volume", clampedVol.toDouble()) })
-                                }
-                            },
-                            recordHabit = false,
-                            timeoutMs = 25_000L,
-                        )
-                    }
-                    id to res.exceptionOrNull()?.message
-                }
-            }.awaitAll()
-        }
-
         val succeeded = results.filter { it.second == null }.map { it.first }
         val failed = results.mapNotNull { (id, err) -> err?.let { id to it } }.toMap()
-
-        if (succeeded.isNotEmpty() && (clampedVol != null || duckAndResume)) {
-            val restoreDelayMs = (durationMs + 2_400L).coerceIn(3_800L, 65_000L)
-            scope.launch {
-                delay(restoreDelayMs)
-                for (id in succeeded) {
-                    val (wasPlaying, prevVol) = prevSnapshots[id] ?: continue
-                    if (clampedVol != null && prevVol != null) {
-                        runCatching {
-                            callService(
-                                domain = "media_player",
-                                service = "volume_set",
-                                entityId = id,
-                                data = buildJsonObject { put("volume_level", prevVol.toDouble().coerceIn(0.0, 1.0)) },
-                                recordHabit = false,
-                                timeoutMs = 8_000L,
-                            )
-                        }
-                    }
-                    if (duckAndResume && wasPlaying) {
-                        val curState = _entities.value[id]?.state.orEmpty()
-                        if (curState.equals("paused", ignoreCase = true) || curState.equals("idle", ignoreCase = true)) {
-                            runCatching {
-                                callService(
-                                    domain = "media_player",
-                                    service = "media_play",
-                                    entityId = id,
-                                    recordHabit = false,
-                                    timeoutMs = 8_000L,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (succeeded.isEmpty()) {
-            val firstErr = failed.values.firstOrNull().orEmpty()
-            error(firstErr.ifBlank { "Speakers could not play announcement" })
-        }
+        if (succeeded.isEmpty()) error(failed.values.firstOrNull().orEmpty().ifBlank { "Speakers could not play announcement" })
         return BroadcastDeliveryReport(succeededIds = succeeded, failedIds = failed)
     }
 
-    /** Speaks a TTS message on one or more HA media players using `tts.speak` (preferred) or legacy fallbacks. */
     suspend fun speakTts(
         speakerIds: List<String>,
         message: String,
@@ -1407,92 +1370,26 @@ class HaSocket(
         val targets = speakerIds.distinct().filter { it.startsWith("media_player.") }
         if (targets.isEmpty()) error("No speakers available for announcement")
         if (message.isBlank()) return
-
-        val ents = _entities.value
-        val prevSnapshots = targets.associateWith { id ->
-            val e = ents[id]
-            (e?.state.equals("playing", ignoreCase = true) == true) to e?.double("volume_level")?.toFloat()
-        }
         val clampedVol = broadcastVolume?.coerceIn(0.15f, 1.0f)
-        if (clampedVol != null) {
-            coroutineScope {
-                targets.map { id ->
-                    async {
-                        runCatching {
-                            callService(
-                                domain = "media_player",
-                                service = "volume_set",
-                                entityId = id,
-                                data = buildJsonObject { put("volume_level", clampedVol.toDouble()) },
-                                recordHabit = false,
-                                timeoutMs = 8_000L,
-                            )
-                        }
-                    }
-                }.awaitAll()
-            }
-            delay(180L)
-        }
-
-        if (!ttsEntityId.isNullOrBlank()) {
-            val playersJson: JsonElement = if (targets.size == 1) JsonPrimitive(targets.first())
-            else JsonArray(targets.map { JsonPrimitive(it) })
-            callService(
-                domain = "tts",
-                service = "speak",
-                entityId = ttsEntityId,
-                data = buildJsonObject {
-                    put("media_player_entity_id", playersJson)
+        val estSpeechMs = (2_600L + message.length * 75L).coerceIn(3_500L, 18_000L)
+        speakerCoordinator.executeAnnouncement(
+            scope = scope, targets = targets, clampedVol = clampedVol, duckAndResume = duckAndResume, restoreDelayMs = estSpeechMs,
+            snapshotProvider = ::speakerSnapshot, setVolume = ::setSpeakerVolume,
+            currentStateOf = { _entities.value[it]?.state.orEmpty() }, resumePlay = ::resumeSpeakerPlay,
+            succeededFilter = { targets },
+        ) {
+            if (!ttsEntityId.isNullOrBlank()) {
+                val playersJson: JsonElement = if (targets.size == 1) JsonPrimitive(targets.first()) else JsonArray(targets.map { JsonPrimitive(it) })
+                callService("tts", "speak", ttsEntityId, buildJsonObject { put("media_player_entity_id", playersJson); put("message", message); put("cache", false) }, recordHabit = false, timeoutMs = 25_000L)
+            } else {
+                val legacyData = buildJsonObject {
+                    put("entity_id", if (targets.size == 1) JsonPrimitive(targets.first()) else JsonArray(targets.map { JsonPrimitive(it) }))
                     put("message", message)
-                    put("cache", false)
-                },
-                recordHabit = false,
-                timeoutMs = 25_000L,
-            )
-        } else {
-            val legacyData = buildJsonObject {
-                put("entity_id", if (targets.size == 1) JsonPrimitive(targets.first()) else JsonArray(targets.map { JsonPrimitive(it) }))
-                put("message", message)
-            }
-            val cloudOk = runCatching { service("tts", "cloud_say", legacyData, recordHabit = false, timeoutMs = 25_000L) }.isSuccess
-            if (!cloudOk) {
-                runCatching { service("tts", "google_translate_say", legacyData, recordHabit = false, timeoutMs = 25_000L) }
-                    .getOrElse { error("No Text-to-Speech integration configured in Home Assistant") }
-            }
-        }
-
-        if (clampedVol != null || duckAndResume) {
-            val estSpeechMs = (2_600L + message.length * 75L).coerceIn(3_500L, 18_000L)
-            scope.launch {
-                delay(estSpeechMs)
-                for (id in targets) {
-                    val (wasPlaying, prevVol) = prevSnapshots[id] ?: continue
-                    if (clampedVol != null && prevVol != null) {
-                        runCatching {
-                            callService(
-                                domain = "media_player",
-                                service = "volume_set",
-                                entityId = id,
-                                data = buildJsonObject { put("volume_level", prevVol.toDouble().coerceIn(0.0, 1.0)) },
-                                recordHabit = false,
-                                timeoutMs = 8_000L,
-                            )
-                        }
-                    }
-                    if (duckAndResume && wasPlaying) {
-                        val curState = _entities.value[id]?.state.orEmpty()
-                        if (curState.equals("paused", ignoreCase = true) || curState.equals("idle", ignoreCase = true)) {
-                            runCatching {
-                                callService(
-                                    domain = "media_player",
-                                    service = "media_play",
-                                    entityId = id,
-                                    recordHabit = false,
-                                    timeoutMs = 8_000L,
-                                )
-                            }
-                        }
-                    }
+                }
+                val cloudOk = runCatching { service("tts", "cloud_say", legacyData, recordHabit = false, timeoutMs = 25_000L) }.isSuccess
+                if (!cloudOk) {
+                    runCatching { service("tts", "google_translate_say", legacyData, recordHabit = false, timeoutMs = 25_000L) }
+                        .getOrElse { error("No Text-to-Speech integration configured in Home Assistant") }
                 }
             }
         }

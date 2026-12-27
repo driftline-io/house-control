@@ -72,7 +72,7 @@ data class TvLiveState(
         get() = sharedConfig.homeName.ifBlank {
             configuredHomeName.ifBlank {
                 entities["zone.home"]?.name?.takeIf { it.isNotBlank() && !it.equals("Home", ignoreCase = true) }
-                    ?: "House Console"
+                    ?: "House Control"
             }
         }
 }
@@ -109,8 +109,15 @@ class TvHaClient(
     private val _state = MutableStateFlow(TvLiveState())
     val state: StateFlow<TvLiveState> = _state.asStateFlow()
 
+    private val _haBrainActive = MutableStateFlow(false)
+    val haBrainActive: StateFlow<Boolean> = _haBrainActive.asStateFlow()
+
+    private val _haBrainState = MutableStateFlow<com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot?>(null)
+    val haBrainState: StateFlow<com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot?> = _haBrainState.asStateFlow()
+
     private val ids = AtomicInteger(1)
     private val pending = ConcurrentHashMap<Int, CompletableDeferred<JsonElement>>()
+    private val eventSubs = ConcurrentHashMap<Int, (JsonObject) -> Unit>()
     @Volatile private var socket: WebSocket? = null
     @Volatile private var entitySubId = -1
     @Volatile private var replaceOnNextEntityEvent = false
@@ -241,6 +248,7 @@ class TvHaClient(
                         val id = (root["id"] as? JsonPrimitive)?.intOrNull ?: return
                         val ev = root["event"] as? JsonObject ?: return
                         if (id == entitySubId) applyCompressedEntityEvent(ev)
+                        else eventSubs[id]?.invoke(ev)
                     }
                 }
             }
@@ -266,7 +274,11 @@ class TvHaClient(
             val devicesRes = runCatching { rpc(ws, "config/device_registry/list") }.getOrNull()
             val displayRegRes = runCatching { rpc(ws, "config/entity_registry/list_for_display") }.getOrNull()
             val entitiesRegRes = runCatching { rpc(ws, "config/entity_registry/list") }.getOrNull()
-            val labelsRegRes = runCatching { rpc(ws, "config/label_registry/list") }.getOrNull()
+            val labelsRegResult = runCatching { rpc(ws, "config/label_registry/list") }
+            val labelsLoadedOk = labelsRegResult.isSuccess || labelsRegResult.exceptionOrNull()?.message?.let {
+                it.contains("unknown_command", ignoreCase = true) || it.contains("not_found", ignoreCase = true)
+            } == true
+            val labelsRegRes = labelsRegResult.getOrNull()
             val userRes = runCatching { rpc(ws, "auth/current_user") }.getOrNull()
             val configRes = runCatching { rpc(ws, "get_config") }.getOrNull() as? JsonObject
             val parsedHomeZone = (configRes?.get("time_zone") as? JsonPrimitive)?.content
@@ -278,10 +290,11 @@ class TvHaClient(
             val haLenU = (usObj?.get("length") as? JsonPrimitive)?.content.orEmpty()
             val isFah = haTempU.contains("F", ignoreCase = true) || (haTempU.isBlank() && haCountry == "US")
             val isImpDist = haLenU.equals("mi", ignoreCase = true) || (haLenU.isBlank() && haCountry in setOf("US", "GB", "UK"))
-            val sharedCfg = fetchSharedConfig(ws)
+            val (sharedCfg, sharedLoadedOk) = fetchSharedConfigWithStatus(ws)
 
             parseRegistries(areasRes, devicesRes, displayRegRes, entitiesRegRes, labelsRegRes, sharedCfg.entities.excludedEntities)
             val user = parseUser(userRes)
+            val ready = user != null && sharedLoadedOk && labelsLoadedOk
 
             val subId = ids.getAndIncrement()
             entitySubId = subId
@@ -314,7 +327,7 @@ class TvHaClient(
                 configuredHomeName = cfg.homeName,
                 currentUser = user,
                 sharedConfig = sharedCfg,
-                policyReady = user != null,
+                policyReady = ready,
                 homeZone = parsedHomeZone,
                 isFahrenheit = isFah,
                 isImperialDistance = isImpDist,
@@ -322,19 +335,71 @@ class TvHaClient(
             )
             publishVisibleState()
 
-            // Refresh forecasts + calendars in background
+            // Refresh forecasts + calendars in background (and retry policy load if transient failure occurred)
             scope.launch(Dispatchers.IO) {
+                if (user != null && !ready) {
+                    delay(2_500L)
+                    if (socket === ws && !_state.value.policyReady) {
+                        val (retryCfg, retrySharedOk) = fetchSharedConfigWithStatus(ws)
+                        val retryLblRes = runCatching { rpc(ws, "config/label_registry/list") }
+                        val retryLblOk = retryLblRes.isSuccess || retryLblRes.exceptionOrNull()?.message?.let {
+                            it.contains("unknown_command", ignoreCase = true) || it.contains("not_found", ignoreCase = true)
+                        } == true
+                        if (retrySharedOk && retryLblOk) {
+                            parseRegistries(
+                                runCatching { rpc(ws, "config/area_registry/list") }.getOrNull() ?: areasRes,
+                                runCatching { rpc(ws, "config/device_registry/list") }.getOrNull() ?: devicesRes,
+                                runCatching { rpc(ws, "config/entity_registry/list_for_display") }.getOrNull() ?: displayRegRes,
+                                runCatching { rpc(ws, "config/entity_registry/list") }.getOrNull() ?: entitiesRegRes,
+                                retryLblRes.getOrNull(),
+                                retryCfg.entities.excludedEntities,
+                            )
+                            _state.value = _state.value.copy(sharedConfig = retryCfg, policyReady = true)
+                            publishVisibleState()
+                        }
+                    }
+                }
                 refreshForecasts(ws)
                 refreshCalendars(baseUrl, token)
+                subscribeLiveConfigAndBrain(ws)
             }
 
             closed.await()
         } finally {
             pending.values.forEach { it.cancel() }
             pending.clear()
+            eventSubs.clear()
+            _haBrainActive.value = false
+            _haBrainState.value = null
             runCatching { ws.close(1000, "done") }
             if (socket === ws) socket = null
         }
+    }
+
+    private suspend fun subscribeLiveConfigAndBrain(ws: WebSocket) {
+        val nextId = { ids.getAndIncrement() }
+        val sendTxt: (String) -> Unit = { txt -> ws.send(txt) }
+        val reloadShared: suspend () -> Unit = {
+            val (nextCfg, ok) = fetchSharedConfigWithStatus(ws)
+            if (ok) {
+                _state.value = _state.value.copy(sharedConfig = nextCfg)
+                publishVisibleState()
+            }
+        }
+        com.houseconsole.core.ha.HaBrainSubscription.registerLovelaceRefresh(
+            nextId, pending, eventSubs, sendTxt, com.houseconsole.core.ha.HouseControlProtocol.HA_CONFIG_STORAGE_URL_PATH, scope, reloadShared,
+        )
+        com.houseconsole.core.ha.HaBrainSubscription.probeAndSubscribe(
+            pingRpc = { rpc(ws, com.houseconsole.core.ha.HouseControlProtocol.CMD_PING); true },
+            nextId = nextId, pending = pending, eventSubs = eventSubs, sendText = sendTxt, scope = scope,
+            onActiveChanged = { _haBrainActive.value = it },
+            onSnapshot = { _haBrainState.value = it },
+            onDelta = { delta ->
+                val cur = _haBrainState.value ?: com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot()
+                _haBrainState.value = com.houseconsole.core.ha.HouseControlProtocol.applyDelta(cur, delta)
+            },
+            onSharedConfigReloadNeeded = reloadShared,
+        )
     }
 
     private suspend fun selectReachableBaseUrl(cfg: TvConnectionConfig, token: String): String? {
@@ -376,13 +441,22 @@ class TvHaClient(
         return withTimeout(10_000L) { deferred.await() }
     }
 
-    private suspend fun fetchSharedConfig(ws: WebSocket): TvSharedHomeConfig {
-        val res = runCatching {
+    private suspend fun fetchSharedConfigWithStatus(ws: WebSocket): Pair<TvSharedHomeConfig, Boolean> {
+        val result = runCatching {
             rpc(ws, "lovelace/config", mapOf("url_path" to JsonPrimitive("house-console-config")))
-        }.getOrNull() as? JsonObject ?: return TvSharedHomeConfig()
+        }
+        val errMsg = result.exceptionOrNull()?.message.orEmpty()
+        val missingDashboard = errMsg.contains("Unable to find", ignoreCase = true) ||
+            errMsg.contains("config_not_found", ignoreCase = true) ||
+            errMsg.contains("not found", ignoreCase = true)
+        if (result.isFailure) {
+            return TvSharedHomeConfig() to missingDashboard
+        }
+        val res = result.getOrNull() as? JsonObject ?: return TvSharedHomeConfig() to true
         val cfgEl = res["house_console_config"]
         if (cfgEl is JsonObject) {
-            return runCatching { json.decodeFromJsonElement<TvSharedHomeConfig>(cfgEl) }.getOrDefault(TvSharedHomeConfig())
+            val decoded = runCatching { json.decodeFromJsonElement<TvSharedHomeConfig>(cfgEl) }.getOrDefault(TvSharedHomeConfig())
+            return decoded to true
         }
         val raw = (cfgEl as? JsonPrimitive)?.content
             ?: (res["views"] as? JsonArray)?.firstOrNull()?.let { v ->
@@ -390,8 +464,9 @@ class TvHaClient(
                     ((c as? JsonObject)?.get("content") as? JsonPrimitive)?.content
                 }
             }
-            ?: return TvSharedHomeConfig()
-        return runCatching { json.decodeFromString<TvSharedHomeConfig>(raw) }.getOrDefault(TvSharedHomeConfig())
+            ?: return TvSharedHomeConfig() to true
+        val decoded = runCatching { json.decodeFromString<TvSharedHomeConfig>(raw) }.getOrDefault(TvSharedHomeConfig())
+        return decoded to true
     }
 
     private fun parseRegistries(
@@ -402,91 +477,49 @@ class TvHaClient(
         labelsEl: JsonElement?,
         excludedEntities: List<String> = emptyList(),
     ) {
-        val labelTokens = HashMap<String, Set<String>>()
-        (labelsEl as? JsonArray).orEmpty().forEach { el ->
-            val obj = el as? JsonObject ?: return@forEach
-            val lid = (obj["label_id"] as? JsonPrimitive)?.content?.trim() ?: return@forEach
-            val lname = (obj["name"] as? JsonPrimitive)?.content?.trim().orEmpty()
-            labelTokens[lid] = buildSet {
-                add(lid.lowercase())
-                if (lname.isNotEmpty()) add(lname.lowercase())
-            }
-        }
-        fun expandLabels(arr: JsonArray?): Set<String> = buildSet {
-            arr.orEmpty().forEach { el ->
-                val rawId = (el as? JsonPrimitive)?.content?.trim().orEmpty()
-                if (rawId.isNotEmpty()) {
-                    add(rawId.lowercase())
-                    labelTokens[rawId]?.let { addAll(it) }
-                }
-            }
-        }
-
         val areas = (areasEl as? JsonArray).orEmpty().mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
             val id = (obj["area_id"] as? JsonPrimitive)?.content ?: return@mapNotNull null
             val name = (obj["name"] as? JsonPrimitive)?.content ?: id
-            val icon = (obj["icon"] as? JsonPrimitive)?.content
-            TvArea(id, name, icon)
+            TvArea(id, name, (obj["icon"] as? JsonPrimitive)?.content)
         }
-        val deviceArea = HashMap<String, String>()
-        val deviceLabels = HashMap<String, Set<String>>()
-        (devicesEl as? JsonArray).orEmpty().forEach { el ->
-            val obj = el as? JsonObject ?: return@forEach
-            val id = (obj["id"] as? JsonPrimitive)?.content ?: return@forEach
-            val areaId = (obj["area_id"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() && it != "null" }
-            if (areaId != null) deviceArea[id] = areaId
-            val dLabels = expandLabels(obj["labels"] as? JsonArray)
-            if (dLabels.isNotEmpty()) deviceLabels[id] = dLabels
-        }
+        val devObjs = (devicesEl as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val deviceArea = devObjs.mapNotNull { obj ->
+            val id = (obj["id"] as? JsonPrimitive)?.content ?: return@mapNotNull null
+            val aid = (obj["area_id"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() && it != "null" } ?: return@mapNotNull null
+            id to aid
+        }.toMap()
         val areaOf = HashMap<String, String>()
         val excluded = excludedEntities.toSet()
         val hidden = HashSet<String>(excluded)
-        val labelsOf = HashMap<String, Set<String>>()
         val isHiddenFlag: (JsonObject) -> Boolean = { obj ->
             val hb = (obj["hb"] as? JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
             !hb.isNullOrBlank() && hb != "false" && hb != "null"
         }
 
-        // 1. Parse list_for_display (works for all HA users, compact keys ei/ai/di/lb/hb)
-        val displayArr = ((displayRegEl as? JsonObject)?.get("entities") as? JsonArray).orEmpty()
-        displayArr.forEach { el ->
-            val obj = el as? JsonObject ?: return@forEach
+        val displayObjs = ((displayRegEl as? JsonObject)?.get("entities") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        displayObjs.forEach { obj ->
             val eid = (obj["ei"] as? JsonPrimitive)?.content ?: (obj["entity_id"] as? JsonPrimitive)?.content ?: return@forEach
             if (isHiddenFlag(obj)) hidden += eid
             val directArea = ((obj["ai"] as? JsonPrimitive)?.content ?: (obj["area_id"] as? JsonPrimitive)?.content)?.takeIf { it.isNotBlank() && it != "null" }
             val devId = ((obj["di"] as? JsonPrimitive)?.content ?: (obj["device_id"] as? JsonPrimitive)?.content)?.takeIf { it.isNotBlank() && it != "null" }
-            if (eid !in hidden) {
-                val resolved = directArea ?: devId?.let { deviceArea[it] }
-                if (resolved != null) areaOf[eid] = resolved
-            }
-            val ownLb = expandLabels((obj["lb"] as? JsonArray) ?: (obj["labels"] as? JsonArray))
-            val devLb = devId?.let { deviceLabels[it] }.orEmpty()
-            val combined = ownLb + devLb
-            if (combined.isNotEmpty()) labelsOf[eid] = combined
+            if (eid !in hidden) (directArea ?: devId?.let { deviceArea[it] })?.let { areaOf[eid] = it }
         }
 
-        // 2. Enrich with full entity_registry/list when available (admin users)
-        (entitiesEl as? JsonArray).orEmpty().forEach { el ->
-            val obj = el as? JsonObject ?: return@forEach
+        val fullObjs = (entitiesEl as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        fullObjs.forEach { obj ->
             val eid = (obj["entity_id"] as? JsonPrimitive)?.content ?: return@forEach
             val directArea = (obj["area_id"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() && it != "null" }
             val devId = (obj["device_id"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() && it != "null" }
             val hiddenBy = (obj["hidden_by"] as? JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
             if (!hiddenBy.isNullOrBlank() && hiddenBy != "null") hidden += eid
-            if (eid !in hidden) {
-                val resolvedArea = directArea ?: devId?.let { deviceArea[it] }
-                if (resolvedArea != null) areaOf[eid] = resolvedArea
-            }
-            val ownLabels = expandLabels(obj["labels"] as? JsonArray)
-            val devLb = devId?.let { deviceLabels[it] }.orEmpty()
-            val combined = ownLabels + devLb
-            if (combined.isNotEmpty()) labelsOf[eid] = combined
+            if (eid !in hidden) (directArea ?: devId?.let { deviceArea[it] })?.let { areaOf[eid] = it }
         }
+        val labelObjs = (labelsEl as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         rawAreas = areas
         rawAreaOf = areaOf
         rawHidden = hidden
-        rawLabelsOf = labelsOf
+        rawLabelsOf = com.houseconsole.core.ha.HaRegistryLabels.expandEntityLabels(labelObjs, devObjs, displayObjs + fullObjs)
     }
 
     private fun parseUser(el: JsonElement?): TvHaUser? {

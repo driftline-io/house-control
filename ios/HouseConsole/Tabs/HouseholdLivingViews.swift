@@ -1135,7 +1135,7 @@ private struct ScopedGuestPassCreatorCard: View {
     @State private var allowClimate = true
     @State private var allowCovers = false
     @State private var selectedAreas: Set<String> = []
-    @State private var mintedQr: String? = nil
+    @State private var savedPassNotice: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -1177,12 +1177,7 @@ private struct ScopedGuestPassCreatorCard: View {
                 ec.userAccessPolicies.removeAll { $0.displayName.caseInsensitiveCompare(policy.displayName) == .orderedSame }
                 ec.userAccessPolicies.append(policy)
                 app.saveEntityConfig(ec)
-                mintedQr = GuestPassEngine.buildPassQrPayload(
-                    homeName: app.homeName,
-                    haUrl: app.config.haLocalUrl.isEmpty ? app.config.haRemoteUrl : app.config.haLocalUrl,
-                    policy: policy,
-                    pin: "0000"
-                )
+                savedPassNotice = "Pass saved for \"\(policy.displayName)\" (\(passHours)h). Locks, alarms & cameras are blocked when signed into a matching HA account."
             } label: {
                 Text("Generate Scoped Guest Pass")
                     .font(WcFont.bodySmSemi)
@@ -1193,17 +1188,8 @@ private struct ScopedGuestPassCreatorCard: View {
             }
             .buttonStyle(.plain)
 
-            if let qrRaw = mintedQr {
-                if let img = generateOfflineQrImage(qrRaw) {
-                    Image(uiImage: img)
-                        .interpolation(.none)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 140, height: 140)
-                        .padding(8)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white))
-                }
-                Text("Pass active for \(passHours)h (locks, alarms & cameras blocked).")
+            if let notice = savedPassNotice {
+                Text(notice)
                     .font(WcFont.micro)
                     .foregroundStyle(t.accent2)
             }

@@ -420,8 +420,8 @@ struct AssistantSheet: View {
                             let label = newPromiseNote.trimmingCharacters(in: .whitespacesAndNewlines)
                             guard !label.isEmpty else { return }
                             newPromiseNote = ""
-                            app.configStore.update { cfg in
-                                cfg.entities.promises.append(
+                            app.updateEntityConfig { cfg in
+                                cfg.promises.append(
                                     HousePromise(
                                         id: "promise_\(Int64(Date().timeIntervalSince1970 * 1000))",
                                         label: label,
@@ -459,8 +459,8 @@ struct AssistantSheet: View {
                                     .foregroundStyle(t.ink)
                                 Spacer()
                                 Button {
-                                    app.configStore.update { cfg in
-                                        cfg.entities.promises.removeAll { $0.id == promise.id }
+                                    app.updateEntityConfig { cfg in
+                                        cfg.promises.removeAll { $0.id == promise.id }
                                     }
                                 } label: {
                                     Image(systemName: "checkmark")

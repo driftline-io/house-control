@@ -374,7 +374,7 @@ class FamilyTrackerService : Service() {
         val b = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID) else @Suppress("DEPRECATION") Notification.Builder(this)
         return b
             .setSmallIcon(R.drawable.ic_brand_mark)
-            .setContentTitle("House Console · Family Locator")
+            .setContentTitle("House Control · Family Locator")
             .setContentText(text)
             .setOngoing(true)
             .setContentIntent(pi)

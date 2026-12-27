@@ -238,7 +238,7 @@ fun AgendaCard(
     onOpen: () -> Unit,
 ) {
     val t = LocalWc.current
-    val viewerZone = ZoneId.systemDefault()
+    val viewerZone = LocalHomeZone.current
     val cals = remember(entities.keys) { discoveredCalendars(entities) }
     if (cals.isEmpty()) return
     val now = ZonedDateTime.now(viewerZone)
@@ -430,7 +430,7 @@ fun CalendarTab(
     onCreateEvent: (suspend (calId: String, summary: String, start: String, end: String, allDay: Boolean, location: String, description: String) -> Unit)? = null,
 ) {
     val t = LocalWc.current
-    val viewerZone = ZoneId.systemDefault()
+    val viewerZone = LocalHomeZone.current
     val scope = rememberCoroutineScope()
     val calendars = remember(entities.keys) { discoveredCalendars(entities) }
     val nowMs = clockMinute()
@@ -635,11 +635,8 @@ fun CalendarTab(
             calendars = calendars,
             initialDate = anchor,
             onSave = { calId, summary, start, end, allDay, location, desc ->
-                scope.launch {
-                    if (runCatching { onCreateEvent(calId, summary, start, end, allDay, location, desc) }.isSuccess) {
-                        createOpen = false; CalendarCache.invalidate(); reloadNonce++
-                    }
-                }
+                onCreateEvent(calId, summary, start, end, allDay, location, desc)
+                createOpen = false; CalendarCache.invalidate(); reloadNonce++
             },
             onClose = { createOpen = false },
         )
@@ -1798,14 +1795,12 @@ private fun ScheduleListView(
 private fun NewCalendarEventDialog(
     calendars: List<Cal>,
     initialDate: LocalDate,
-    onSave: (calId: String, summary: String, start: String, end: String, allDay: Boolean, location: String, description: String) -> Unit,
+    onSave: suspend (calId: String, summary: String, start: String, end: String, allDay: Boolean, location: String, description: String) -> Unit,
     onClose: () -> Unit,
 ) {
-    if (calendars.isEmpty()) {
-        onClose()
-        return
-    }
+    if (calendars.isEmpty()) { onClose(); return }
     val t = LocalWc.current
+    val scope = rememberCoroutineScope()
     var calId by remember { mutableStateOf(calendars.first().id) }
     var summary by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(initialDate) }
@@ -1815,17 +1810,13 @@ private fun NewCalendarEventDialog(
     var durationMin by remember { mutableIntStateOf(60) }
     var location by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf<String?>(null) }
 
     val shape = RoundedCornerShape(22.dp)
     Dialog(onDismissRequest = onClose) {
         Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(t.surface)
-                .border(1.dp, t.border, shape)
-                .verticalScroll(rememberScrollState())
-                .padding(20.dp),
+            Modifier.fillMaxWidth().clip(shape).background(t.surface).border(1.dp, t.border, shape).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1889,23 +1880,29 @@ private fun NewCalendarEventDialog(
                     }
                 }
             }
-            OutlinedTextField(value = location, onValueChange = { location = it }, label = { Text("Location (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Notes (optional)") }, maxLines = 2, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = location, onValueChange = { location = it; saveError = null }, label = { Text("Location (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = description, onValueChange = { description = it; saveError = null }, label = { Text("Notes (optional)") }, maxLines = 2, modifier = Modifier.fillMaxWidth())
+            saveError?.let { Text(it, style = WcType.bodySm, color = t.alert) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onClose) { Text("Cancel") }
+                TextButton(enabled = !saving, onClick = onClose) { Text("Cancel") }
                 TextButton(
-                    enabled = summary.isNotBlank(),
+                    enabled = summary.isNotBlank() && !saving,
                     onClick = {
-                        if (allDay) {
-                            onSave(calId, summary.trim(), date.toString(), date.plusDays(1).toString(), true, location.trim(), description.trim())
-                        } else {
-                            val st = date.atTime(startHour, startMin)
-                            val en = st.plusMinutes(durationMin.toLong())
-                            val fmt = CAL_ISO_LOCAL_FMT
-                            onSave(calId, summary.trim(), fmt.format(st), fmt.format(en), false, location.trim(), description.trim())
+                        saving = true; saveError = null
+                        scope.launch {
+                            val res = runCatching {
+                                if (allDay) onSave(calId, summary.trim(), date.toString(), date.plusDays(1).toString(), true, location.trim(), description.trim())
+                                else {
+                                    val st = date.atTime(startHour, startMin)
+                                    val en = st.plusMinutes(durationMin.toLong())
+                                    onSave(calId, summary.trim(), CAL_ISO_LOCAL_FMT.format(st), CAL_ISO_LOCAL_FMT.format(en), false, location.trim(), description.trim())
+                                }
+                            }
+                            saving = false
+                            res.onFailure { err -> saveError = err.message ?: "Could not create calendar event" }
                         }
                     },
-                ) { Text("Create Event") }
+                ) { Text(if (saving) "Creating…" else "Create Event") }
             }
         }
     }

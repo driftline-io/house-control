@@ -47,14 +47,17 @@ class HouseApp : Application() {
     val plans by lazy { com.houseconsole.app.house.PlanRepo(this, http, auth) }
     val positioning by lazy { com.houseconsole.app.positioning.RoomPositioningManager(this, scope) }
     val kioskPrefs by lazy { com.houseconsole.app.kiosk.KioskPreferences(this, secrets) }
-    val tabletSensors by lazy { com.houseconsole.app.kiosk.TabletSensorPublisher(this, ha, kioskPrefs) }
-    val nxtpaperBridge by lazy { com.houseconsole.app.kiosk.TclNxtpaperBridge(this, scope, ha) }
+    val tabletSensors by lazy { com.houseconsole.app.kiosk.TabletSensorPublisher(this, ha, kioskPrefs) { isWallModeActive() } }
+    val nxtpaperBridge by lazy { com.houseconsole.app.kiosk.TclNxtpaperBridge(this, scope, ha, isWallMode = { isWallModeActive() }, isUiForeground = { isUiForeground }) }
     val gemma by lazy { com.houseconsole.app.ai.OnDeviceGemmaManager(this, scope) }
     val assistant by lazy { com.houseconsole.app.assistant.AssistantEngine(this) }
     val familyLocator by lazy { com.houseconsole.app.family.FamilyLocatorManager(this) }
     val wearSync by lazy { com.houseconsole.wear.WearSyncBridge(this) }
     @Volatile var isUiForeground: Boolean = false
         private set
+
+    fun isWallModeActive(): Boolean =
+        getSharedPreferences("app", Context.MODE_PRIVATE).getBoolean("wall", false)
     val audioEndpoint by lazy { com.houseconsole.app.audio.TabletAudioEndpoint(this, secrets, scope) }
     val lanPeers by lazy {
         val devId = runCatching {
@@ -64,7 +67,7 @@ class HouseApp : Application() {
             context = this,
             scope = scope,
             selfDeviceId = devId,
-            selfDisplayName = { android.os.Build.MODEL.ifBlank { "House Console" } },
+            selfDisplayName = { android.os.Build.MODEL.ifBlank { "House Control" } },
             selfRoomName = { positioning.detectedRoom.value?.roomName.orEmpty() },
             videoCapable = BuildConfig.KIOSK_EDITION,
         )
@@ -87,6 +90,8 @@ class HouseApp : Application() {
             override fun onActivityStarted(a: android.app.Activity) {
                 if (startedActivities == 0) {
                     isUiForeground = true
+                    nxtpaperBridge.syncDemand()
+                    assistant.onForegroundChanged(true)
                     com.houseconsole.app.core.CrashTelemetry.addBreadcrumb("lifecycle", "Foregrounded ${a::class.java.simpleName}")
                 }
                 startedActivities++
@@ -97,6 +102,7 @@ class HouseApp : Application() {
                 startedActivities = (startedActivities - 1).coerceAtLeast(0)
                 if (startedActivities == 0) {
                     isUiForeground = false
+                    nxtpaperBridge.syncDemand()
                     com.houseconsole.app.core.CrashTelemetry.addBreadcrumb("lifecycle", "Backgrounded cleanly")
                     com.houseconsole.app.core.CrashTelemetry.markCleanBackground()
                 }

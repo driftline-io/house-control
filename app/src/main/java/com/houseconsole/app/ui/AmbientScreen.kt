@@ -2202,8 +2202,13 @@ private fun AmbientEnergyView(
         flows.gridToHome > 0.05 ||
         flows.gridToBattery > 0.05 ||
         flows.homeToEv > 0.05
-    LaunchedEffect(hasData, hasActiveFlows, enReduced) {
-        if (!hasData || !hasActiveFlows || enReduced) return@LaunchedEffect
+    LaunchedEffect(hasData, hasActiveFlows, enReduced, latestFlows.value) {
+        if (!hasData) return@LaunchedEffect
+        if (enReduced || !hasActiveFlows) {
+            conduitAnimator.snapToSteady(latestFlows.value)
+            conduitFrameTick++
+            return@LaunchedEffect
+        }
         var lastNanos = 0L
         while (true) {
             withFrameNanos { frameNanos ->
@@ -2595,8 +2600,8 @@ private fun AmbientEnergyView(
                                 drawCircle(endCol.copy(alpha = dstPin), radius = pinR, center = to)
                             }
 
-                            // 3. In-flight luminous comet-tail photons gliding smoothly from source -> destination
-                            for (p in ch.particles) {
+                            // 3. In-flight luminous comet-tail photons (skipped when Reduced/Still motion is active)
+                            if (!enReduced) for (p in ch.particles) {
                                 val headR = (2.6f + 1.8f * p.intensity).dp.toPx()
                                 val trailStep = (0.014f + 0.012f * p.intensity).coerceAtMost(0.024f)
                                 var minTrailT = 0f

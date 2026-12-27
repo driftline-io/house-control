@@ -11,7 +11,12 @@ import pathlib
 import sys
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-SCAN_DIRS = [REPO_ROOT / "app" / "src" / "main" / "java"]
+SCAN_DIRS = [
+    REPO_ROOT / "core-ha" / "src" / "main" / "java",
+    REPO_ROOT / "app" / "src" / "main" / "java",
+    REPO_ROOT / "tv" / "src" / "main" / "java",
+    REPO_ROOT / "wear" / "src" / "main" / "java",
+]
 BASELINE_FILE = REPO_ROOT / "tools" / "file-size-baseline.txt"
 DEFAULT_MAX_LINES = 600
 

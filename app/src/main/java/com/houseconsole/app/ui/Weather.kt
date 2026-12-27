@@ -180,7 +180,7 @@ object Wx {
     }
 
     /** rainBrief: headline and one line for the next 12 hours. */
-    fun rainBrief(hourly: List<Hour>, now: Long, raining: Boolean?): Triple<String, String, List<Int>> {
+    fun rainBrief(hourly: List<Hour>, now: Long, raining: Boolean?, zone: ZoneId = ZoneId.systemDefault(), use12Hour: Boolean = true): Triple<String, String, List<Int>> {
         val hours = hourly.take(12)
         if (hours.isEmpty()) {
             return Triple(
@@ -203,10 +203,10 @@ object Wx {
         val kind = if (run.min() == run.max()) words[run.min()] else "${words[run.min()]} to ${words[run.max()]}"
         val start = hours[first].time
         val nowish = start <= now && raining != false
-        val tail = if (last == hours.size - 1) "continuing past ${hourLabel(hours[last].time)}" else "until ${hourLabel(hours[last].time + 3_600_000)}"
+        val tail = if (last == hours.size - 1) "continuing past ${hourLabel(hours[last].time, zone, use12Hour)}" else "until ${hourLabel(hours[last].time + 3_600_000, zone, use12Hour)}"
         return Triple(
-            if (nowish) "Rain now" else "Rain expected ${partOfDay(start, now)}",
-            "${kind.replaceFirstChar(Char::uppercase)} rain ${if (nowish) "now" else "from ${hourLabel(start)}"} $tail",
+            if (nowish) "Rain now" else "Rain expected ${partOfDay(start, now, zone)}",
+            "${kind.replaceFirstChar(Char::uppercase)} rain ${if (nowish) "now" else "from ${hourLabel(start, zone, use12Hour)}"} $tail",
             levels,
         )
     }
@@ -593,7 +593,7 @@ fun WeatherTab(
         // 9. Today's Summary & 12h Rain Outlook
         item(span = FullLine) {
             WcCard(padding = 20.dp) {
-                val (title, detail, levels) = Wx.rainBrief(upcoming, now, raining)
+                val (title, detail, levels) = Wx.rainBrief(upcoming, now, raining, homeTimeZone, unitPrefs.use12HourClock)
                 SectionTitle(Icons.Filled.Subject, "Today's outlook")
                 str("sensor.bom_weather_forecast_today")?.let {
                     Spacer(Modifier.height(10.dp))
@@ -688,7 +688,7 @@ fun WeatherTab(
                     Spacer(Modifier.height(6.dp))
                     Row(Modifier.fillMaxWidth().padding(start = 34.dp)) {
                         listOf(0, 3, 6, 9).forEach { i ->
-                            val label = next12.getOrNull(i)?.let { if (i == 0) "Now" else Wx.hourLabel(it.time, homeTimeZone) }.orEmpty()
+                            val label = next12.getOrNull(i)?.let { if (i == 0) "Now" else Wx.hourLabel(it.time, homeTimeZone, unitPrefs.use12HourClock) }.orEmpty()
                             Text(
                                 label,
                                 style = WcType.bodySm.copy(fontSize = 11.sp),
@@ -826,27 +826,23 @@ private fun WindCircleTile(
             }
         }
         val unitPrefs = LocalUnitPrefs.current
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Air, null, tint = Color(0xFF1684C4), modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(5.dp))
-                Text("Wind", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
-            }
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.Bottom) {
-                TweenText(speed?.let { "${com.houseconsole.app.core.HouseUnits.kmhToDisplay(it, unitPrefs.isImperialDistance).roundToInt()}" } ?: "—", WcType.headlineXl.copy(fontSize = 36.sp, lineHeight = 40.sp, fontWeight = FontWeight.Medium), t.ink)
-                if (speed != null) {
-                    Text(" ${unitPrefs.windUnit}", style = WcType.bodySm.copy(fontSize = 13.sp), color = t.inkMuted, maxLines = 1, softWrap = false, modifier = Modifier.padding(bottom = 5.dp))
+        BoxWithConstraints(Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.Center) {
+            val tight = maxWidth < 160.dp
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Air, null, tint = Color(0xFF1684C4), modifier = Modifier.size(15.dp)); Spacer(Modifier.width(4.dp))
+                    Text("Wind", style = WcType.bodySm.copy(fontSize = if (tight) 11.5.sp else 13.sp, fontWeight = FontWeight.Medium), color = t.ink, maxLines = 1)
                 }
+                Spacer(Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    TweenText(speed?.let { "${com.houseconsole.app.core.HouseUnits.kmhToDisplay(it, unitPrefs.isImperialDistance).roundToInt()}" } ?: "—", WcType.headlineXl.copy(fontSize = if (tight) 28.sp else 36.sp, lineHeight = if (tight) 32.sp else 40.sp, fontWeight = FontWeight.Medium), t.ink)
+                    if (speed != null) Text(" ${unitPrefs.windUnit}", style = WcType.bodySm.copy(fontSize = if (tight) 11.sp else 13.sp), color = t.inkMuted, maxLines = 1, softWrap = false, modifier = Modifier.padding(bottom = 4.dp))
+                }
+                Text(
+                    listOfNotNull(dirLabel?.let { "From $it" }, gust?.let { "Gust ${com.houseconsole.app.core.HouseUnits.kmhToDisplay(it, unitPrefs.isImperialDistance).roundToInt()}" }).joinToString(" · ").ifEmpty { "—" },
+                    style = WcType.bodySm.copy(fontSize = if (tight) 10.5.sp else 12.sp), color = t.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
             }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                listOfNotNull(dirLabel?.let { "From $it" }, gust?.let { "Gust ${com.houseconsole.app.core.HouseUnits.kmhToDisplay(it, unitPrefs.isImperialDistance).roundToInt()}" }).joinToString(" · ").ifEmpty { "—" },
-                style = WcType.bodySm.copy(fontSize = 12.sp),
-                color = t.inkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
@@ -997,20 +993,18 @@ private fun VisibilityCircleTile(visKm: Double?, modifier: Modifier) {
     val t = LocalWc.current
     val unitPrefs = LocalUnitPrefs.current
     val innerShape = remember { ScallopShape(lobes = 16, depth = 0.035f) }
-    Box(modifier.clip(CircleShape).background(t.surface).border(1.dp, t.border, CircleShape).padding(12.dp), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.clip(CircleShape).background(t.surface).border(1.dp, t.border, CircleShape).padding(10.dp), contentAlignment = Alignment.Center) {
+        val tight = maxWidth < 165.dp
         Box(Modifier.fillMaxSize().clip(innerShape).background(t.sunken), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Visibility, null, tint = t.inkMuted, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Visibility", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
+                    Icon(Icons.Filled.Visibility, null, tint = t.inkMuted, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp))
+                    Text("Visibility", style = WcType.bodySm.copy(fontSize = if (tight) 11.5.sp else 13.sp, fontWeight = FontWeight.Medium), color = t.ink, maxLines = 1)
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.Bottom) {
-                    TweenText(visKm?.let { "${com.houseconsole.app.core.HouseUnits.kmToDisplay(it, unitPrefs.isImperialDistance).roundToInt()}" } ?: "—", WcType.headlineXl.copy(fontSize = 36.sp, lineHeight = 40.sp, fontWeight = FontWeight.Medium), t.ink)
-                    if (visKm != null) {
-                        Text(" ${unitPrefs.distanceUnit}", style = WcType.body.copy(fontSize = 15.sp), color = t.inkMuted, maxLines = 1, softWrap = false, modifier = Modifier.padding(bottom = 5.dp))
-                    }
+                    TweenText(visKm?.let { "${com.houseconsole.app.core.HouseUnits.kmToDisplay(it, unitPrefs.isImperialDistance).roundToInt()}" } ?: "—", WcType.headlineXl.copy(fontSize = if (tight) 28.sp else 36.sp, lineHeight = if (tight) 32.sp else 40.sp, fontWeight = FontWeight.Medium), t.ink)
+                    if (visKm != null) Text(" ${unitPrefs.distanceUnit}", style = WcType.body.copy(fontSize = if (tight) 12.sp else 15.sp), color = t.inkMuted, maxLines = 1, softWrap = false, modifier = Modifier.padding(bottom = 4.dp))
                 }
             }
         }
@@ -1076,39 +1070,21 @@ private fun PressureGaugeTile(hpa: Double?, modifier: Modifier) {
         else NumberFormat.getIntegerInstance(Locale.US).format(it.roundToInt())
     } ?: "—"
 
-    Box(modifier.clip(CircleShape).background(t.surface).border(1.dp, t.border, CircleShape), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.clip(CircleShape).background(t.surface).border(1.dp, t.border, CircleShape), contentAlignment = Alignment.Center) {
+        val tight = maxWidth < 165.dp
         Canvas(Modifier.fillMaxSize().padding(10.dp)) {
-            val stroke = 6.dp.toPx()
-            val inset = stroke / 2f
-            val arcSize = Size(size.width - stroke, size.height - stroke)
-            drawArc(
-                color = t.sunken,
-                startAngle = 135f,
-                sweepAngle = 270f,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(stroke, cap = StrokeCap.Round),
-            )
-            drawArc(
-                color = t.ink.copy(alpha = 0.72f),
-                startAngle = 135f,
-                sweepAngle = 270f * frac,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(stroke, cap = StrokeCap.Round),
-            )
+            val stroke = 6.dp.toPx(); val inset = stroke / 2f; val arcSize = Size(size.width - stroke, size.height - stroke)
+            drawArc(t.sunken, 135f, 270f, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+            drawArc(t.ink.copy(alpha = 0.72f), 135f, 270f * frac, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Compress, null, tint = t.inkMuted, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Pressure", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
+                Icon(Icons.Filled.Compress, null, tint = t.inkMuted, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp))
+                Text("Pressure", style = WcType.bodySm.copy(fontSize = if (tight) 11.5.sp else 13.sp, fontWeight = FontWeight.Medium), color = t.ink, maxLines = 1)
             }
-            Spacer(Modifier.height(4.dp))
-            TweenText(formatted, WcType.headlineLg.copy(fontSize = 30.sp, fontWeight = FontWeight.Medium), t.ink)
-            Text(unitPrefs.pressureUnit, style = WcType.bodySm, color = t.inkMuted)
+            Spacer(Modifier.height(2.dp))
+            TweenText(formatted, WcType.headlineLg.copy(fontSize = if (tight) 24.sp else 30.sp, fontWeight = FontWeight.Medium), t.ink)
+            Text(unitPrefs.pressureUnit, style = WcType.bodySm.copy(fontSize = if (tight) 11.sp else 13.sp), color = t.inkMuted, maxLines = 1)
         }
     }
 }

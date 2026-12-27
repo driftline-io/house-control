@@ -333,7 +333,7 @@ struct FamilyMessagesSheet: View {
                                 .font(WcFont.bodySmSemi)
                                 .foregroundStyle(t.ink)
                                 .multilineTextAlignment(.center)
-                            Text("Messages sync across every House Console device and push straight to their phone.")
+                            Text("Messages sync across every House Control device and push straight to their phone.")
                                 .font(WcFont.bodySm)
                                 .foregroundStyle(t.inkMuted)
                                 .multilineTextAlignment(.center)

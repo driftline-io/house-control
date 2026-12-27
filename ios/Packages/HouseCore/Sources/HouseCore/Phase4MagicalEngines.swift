@@ -515,7 +515,7 @@ public enum GuestPassEngine {
         if allowClimate { tabs.append("Climate") }
         let hrs = min(max(durationHours, 1), 336)
         return UserAccessPolicy(
-            userId: userId.isBlank ? "guest_\(UUID().uuidString.prefix(8).lowercased())" : userId,
+            userId: userId.trimmingCharacters(in: .whitespacesAndNewlines),
             displayName: displayName.isBlank ? "Guest Pass" : displayName,
             enabled: true,
             allowedTabs: tabs,
@@ -525,14 +525,5 @@ public enum GuestPassEngine {
             hideExactGps: true,
             expiresAtMs: nowMs + Int64(hrs) * 3_600_000
         )
-    }
-
-    public static func buildPassQrPayload(homeName: String, haUrl: String, policy: UserAccessPolicy, pin: String) -> String {
-        let h = homeName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "Home"
-        let u = haUrl.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        let n = policy.displayName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "Guest"
-        let a = policy.allowedAreaIds.joined(separator: ",").addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        let exp = policy.expiresAtMs / 1000
-        return "HOUSEPASS://guest?home=\(h)&url=\(u)&name=\(n)&areas=\(a)&pin=\(pin)&exp=\(exp)"
     }
 }

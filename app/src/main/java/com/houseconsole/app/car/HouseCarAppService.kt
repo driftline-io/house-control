@@ -88,18 +88,18 @@ private fun isSelfAwayFromHome(app: HouseApp): Boolean {
 private fun guardTemplate(carContext: CarContext): Pair<HouseApp?, Template?> {
     val app = carContext.applicationContext as? HouseApp
     if (app == null || !app.auth.signedIn.value || !app.config.current.setupComplete) {
-        return null to MessageTemplate.Builder("Sign in to House on your phone first.")
-            .setHeader(headerOf("House Console", Action.APP_ICON))
+        return null to MessageTemplate.Builder("Sign in to House Control on your phone first.")
+            .setHeader(headerOf("House Control", Action.APP_ICON))
             .build()
     }
     if (GuestModePrefs.load(carContext).active || app.ha.isRestrictedOrChildSession()) {
         return null to MessageTemplate.Builder("Car controls are disabled during Guest or Restricted sessions.")
-            .setHeader(headerOf("House Console", Action.APP_ICON))
+            .setHeader(headerOf("House Control", Action.APP_ICON))
             .build()
     }
     if (!(app.ha.isAdmin.value || app.ha.policyReady.value)) {
         return null to MessageTemplate.Builder("Connecting to your home…")
-            .setHeader(headerOf("House Console", Action.APP_ICON))
+            .setHeader(headerOf("House Control", Action.APP_ICON))
             .setLoading(true)
             .build()
     }

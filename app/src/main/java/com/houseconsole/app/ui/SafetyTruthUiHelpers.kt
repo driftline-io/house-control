@@ -12,14 +12,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -55,10 +61,17 @@ fun EmergencyAlarmToneEffect(emergencyId: String, active: Boolean) {
 fun OverlayStatusBanner(
     actionError: String?,
     offline: Boolean,
+    actionInfo: String? = null,
     onDismiss: () -> Unit,
 ) {
     val t = LocalWc.current
-    val bannerText = actionError ?: if (offline) "Offline — changes may not reach Home Assistant" else return
+    val (bannerText, bg, fg) = when {
+        actionError != null -> Triple(actionError, t.alert, t.onAlert)
+        actionInfo != null -> Triple(actionInfo, t.accent2, t.onBattery)
+        offline -> Triple("Offline — changes may not reach Home Assistant", t.alert, t.onAlert)
+        else -> return
+    }
+    val hasMsg = actionError != null || actionInfo != null
     Box(Modifier.fillMaxSize()) {
         Row(
             Modifier
@@ -66,7 +79,7 @@ fun OverlayStatusBanner(
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(t.alert)
+                .background(bg)
                 .clickable(onClick = onDismiss)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -74,12 +87,65 @@ fun OverlayStatusBanner(
             Text(
                 bannerText,
                 style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold),
-                color = Color.White,
+                color = fg,
                 modifier = Modifier.weight(1f),
             )
-            if (actionError != null) {
+            if (hasMsg) {
                 Spacer(Modifier.width(8.dp))
-                Text("Dismiss", style = WcType.label, color = Color.White)
+                Text("Dismiss", style = WcType.label, color = fg)
+            }
+        }
+    }
+}
+
+@Composable
+fun TopActionStatusRow(
+    actionError: String?,
+    actionInfo: String?,
+    onDismissError: () -> Unit,
+    onDismissInfo: () -> Unit,
+) {
+    val t = LocalWc.current
+    val msg = actionError ?: actionInfo ?: return
+    val isInfo = actionError == null
+    val fg = if (isInfo) Color(0xFF13A46D) else t.alert
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(fg.copy(alpha = 0.16f))
+            .clickable { if (isInfo) onDismissInfo() else onDismissError() }
+            .padding(horizontal = 16.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(msg, style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = fg, modifier = Modifier.weight(1f))
+        Text("Dismiss", style = WcType.label, color = fg)
+    }
+}
+
+@Composable
+fun ConnectingFallbackView(
+    link: com.houseconsole.app.ha.HaSocket.Link,
+    onRetry: () -> Unit,
+    onSetup: () -> Unit,
+    onSignOut: () -> Unit,
+) {
+    val t = LocalWc.current
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.layout.Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(24.dp),
+        ) {
+            CircularProgressIndicator(modifier = Modifier.size(28.dp), color = t.accent, strokeWidth = 2.6.dp)
+            Text(
+                if (link == com.houseconsole.app.ha.HaSocket.Link.Offline) "Home Assistant offline — retrying…" else "Connecting to Home Assistant…",
+                style = WcType.body,
+                color = t.inkMuted,
+            )
+            Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onRetry) { Text("Retry now") }
+                OutlinedButton(onClick = onSetup) { Text("Setup") }
+                TextButton(onClick = onSignOut) { Text("Sign out", color = t.alert) }
             }
         }
     }
@@ -129,6 +195,7 @@ fun buildBedtimeCheckRows(
 @Composable
 fun SweepReceiptDialog(
     receipt: SafetyAndTruthHelpers.SweepReceipt,
+    retrying: Boolean = false,
     onRetryFailed: (List<ServiceCallSpec>) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -137,7 +204,7 @@ fun SweepReceiptDialog(
         onDismissRequest = onClose,
         title = { Text("${receipt.title} (${receipt.clock})") },
         text = {
-            Column {
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                 receipt.succeeded.forEach { line ->
                     Text("✓ $line", style = WcType.bodySm, color = Color(0xFF13A46D))
                 }
@@ -154,7 +221,9 @@ fun SweepReceiptDialog(
         },
         confirmButton = {
             if (receipt.failed.isNotEmpty()) {
-                TextButton(onClick = { onRetryFailed(receipt.failed.map { it.second }) }) { Text("Retry Failed") }
+                TextButton(enabled = !retrying, onClick = { onRetryFailed(receipt.failed.map { it.second }) }) {
+                    Text(if (retrying) "Retrying…" else "Retry Failed")
+                }
             }
             TextButton(onClick = onClose) { Text("Done") }
         },
@@ -183,4 +252,19 @@ fun EasyJoinQuickChoices(
     Item("Doorbell alerts on this device", doorbell, onDoorbell)
     Item("Share my location with family", location, onLocation)
     Item("Big, high-contrast text", bigText, onBigText)
+}
+
+@Composable
+fun HaBrainRulesSyncEffect(
+    online: Boolean,
+    isAdmin: Boolean,
+    useHaBrain: Boolean,
+    ha: com.houseconsole.app.ha.HaSocket,
+    promises: List<com.houseconsole.app.core.HousePromise>,
+    thermostats: List<com.houseconsole.app.core.VirtualThermostatConfig>,
+) {
+    LaunchedEffect(online, isAdmin, useHaBrain, promises, thermostats) {
+        if (!online || !isAdmin || !useHaBrain) return@LaunchedEffect
+        SafetyAndTruthHelpers.syncHaBrainRules(ha, promises, thermostats)
+    }
 }

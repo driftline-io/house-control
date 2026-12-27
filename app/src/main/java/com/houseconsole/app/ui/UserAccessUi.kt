@@ -68,6 +68,7 @@ fun UserAccessSettingsCard(
     policies: List<UserAccessPolicy>,
     onRefreshAccounts: suspend () -> Unit,
     onSavePolicies: (List<UserAccessPolicy>) -> Unit,
+    onTogglePersonRole: ((String, PersonRole) -> Unit)? = null,
 ) {
     val t = LocalWc.current
     val scope = rememberCoroutineScope()
@@ -170,25 +171,19 @@ fun UserAccessSettingsCard(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
-                                when (acc.personRole) {
-                                    PersonRole.ADULT -> Box(
-                                        Modifier
-                                            .clip(RoundedCornerShape(50))
-                                            .background(Color(0xFF119B67).copy(alpha = 0.14f))
-                                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                                    ) {
-                                        Text("Adult", style = WcType.label.copy(fontSize = 9.5.sp), color = Color(0xFF119B67), maxLines = 1, softWrap = false)
-                                    }
-                                    PersonRole.CHILD -> Box(
-                                        Modifier
-                                            .clip(RoundedCornerShape(50))
-                                            .background(Color(0xFFDF840C).copy(alpha = 0.16f))
-                                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                                    ) {
-                                        Text("Child", style = WcType.label.copy(fontSize = 9.5.sp), color = Color(0xFFDF840C), maxLines = 1, softWrap = false)
-                                    }
-                                    PersonRole.UNSPECIFIED -> Unit
-                                }
+                        val nextRole = when (acc.personRole) {
+                            PersonRole.UNSPECIFIED -> PersonRole.ADULT
+                            PersonRole.ADULT -> PersonRole.CHILD
+                            PersonRole.CHILD -> PersonRole.UNSPECIFIED
+                        }
+                        val roleClick = if (!acc.isAdmin && acc.personId != null && onTogglePersonRole != null) Modifier.clickable { onTogglePersonRole(acc.personId, nextRole) } else Modifier
+                        when (acc.personRole) {
+                            PersonRole.ADULT -> Box(Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF119B67).copy(alpha = 0.14f)).then(roleClick).padding(horizontal = 7.dp, vertical = 2.dp)) { Text("Adult", style = WcType.label.copy(fontSize = 9.5.sp), color = Color(0xFF119B67), maxLines = 1, softWrap = false) }
+                            PersonRole.CHILD -> Box(Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFDF840C).copy(alpha = 0.16f)).then(roleClick).padding(horizontal = 7.dp, vertical = 2.dp)) { Text("Child", style = WcType.label.copy(fontSize = 9.5.sp), color = Color(0xFFDF840C), maxLines = 1, softWrap = false) }
+                            PersonRole.UNSPECIFIED -> if (!acc.isAdmin && acc.personId != null && onTogglePersonRole != null) {
+                                Box(Modifier.clip(RoundedCornerShape(50)).background(t.surface).border(1.dp, t.border, RoundedCornerShape(50)).then(roleClick).padding(horizontal = 7.dp, vertical = 2.dp)) { Text("+ Role", style = WcType.label.copy(fontSize = 9.5.sp), color = t.inkDim, maxLines = 1, softWrap = false) }
+                            }
+                        }
                             }
                             Text(
                                 summary,
@@ -219,7 +214,7 @@ fun UserAccessSettingsCard(
                                 Text(
                                     if (restricted) "Edit" else "Restrict",
                                     style = WcType.label.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
-                                    color = if (restricted) Color.White else t.ink,
+                                    color = if (restricted) t.onAccent else t.ink,
                                     maxLines = 1,
                                     softWrap = false,
                                 )
@@ -380,7 +375,7 @@ private fun UserAccessPolicyDialog(
                                     .clickable { uiMode = modeId }
                                     .padding(horizontal = 12.dp, vertical = 7.dp),
                             ) {
-                                Text(label, style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium), color = if (sel) Color.White else t.ink)
+                                Text(label, style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium), color = if (sel) t.onAccent else t.ink)
                             }
                         }
                     }
@@ -430,12 +425,12 @@ private fun UserAccessPolicyDialog(
                                     .padding(horizontal = 12.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                MdiIcon(tab.mdi, if (active) Color.White else t.inkMuted, Modifier.size(15.dp))
+                                MdiIcon(tab.mdi, if (active) t.onAccent else t.inkMuted, Modifier.size(15.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(
                                     tab.label,
                                     style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                                    color = if (active) Color.White else t.ink,
+                                    color = if (active) t.onAccent else t.ink,
                                 )
                             }
                         }
@@ -675,7 +670,7 @@ private fun UserAccessPolicyDialog(
                         }
                         .padding(horizontal = 18.dp, vertical = 10.dp),
                 ) {
-                    Text("Save & Sync", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1, softWrap = false)
+                    Text("Save & Sync", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.onAccent, maxLines = 1, softWrap = false)
                 }
             }
         }

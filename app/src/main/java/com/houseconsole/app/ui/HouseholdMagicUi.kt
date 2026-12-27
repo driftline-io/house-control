@@ -203,14 +203,13 @@ fun EmergencyOverlayDialog(
                             )
                         }
                     }
+                    val emergencyDial = com.houseconsole.app.core.SafetyAndTruthHelpers.emergencyDialNumber()
                     if (useStacked) {
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 if (showCall000) {
-                                    EmergencySecondaryBtn(Icons.Filled.Call, "Call 000", Modifier.weight(1f)) {
-                                        runCatching {
-                                            ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:000")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                        }
+                                    EmergencySecondaryBtn(Icons.Filled.Call, "Call $emergencyDial", Modifier.weight(1f)) {
+                                        runCatching { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$emergencyDial")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                                     }
                                 }
                                 if (show3d) {
@@ -229,10 +228,8 @@ fun EmergencyOverlayDialog(
                     } else {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (showCall000) {
-                                EmergencySecondaryBtn(Icons.Filled.Call, "Call 000", Modifier.weight(1f)) {
-                                    runCatching {
-                                        ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:000")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                    }
+                                EmergencySecondaryBtn(Icons.Filled.Call, "Call $emergencyDial", Modifier.weight(1f)) {
+                                    runCatching { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$emergencyDial")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                                 }
                             }
                             if (showOpenRoom) {

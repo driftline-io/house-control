@@ -159,15 +159,16 @@ object FloorplanLayoutEngine {
                 val simWatts = ps?.watts ?: 0.0
                 val rssi = rssiByArea[aid]
                 val simOcc = hist?.occupied ?: (prs?.motionActive == true || summary.lightsOn > 0)
+                val simLightsOn = hist?.lightsOn ?: summary.lightsOn
 
                 val devCount = areaOf.values.count { it == aid }
                 val (badge, heat) = when (overlay) {
                     FloorplanOverlay.STANDARD -> {
                         val parts = buildList {
-                            if (summary.lightsOn > 0) add("${summary.lightsOn} on")
+                            if (simLightsOn > 0) add("$simLightsOn on")
                             simTemp?.let { add("${it.roundToInt()}°") }
                         }.joinToString(" · ").ifBlank { "$devCount dev" }
-                        val frac = if (summary.lights > 0) (summary.lightsOn.toFloat() / summary.lights.toFloat()).coerceIn(0f, 1f) else 0f
+                        val frac = if (summary.lights > 0) (simLightsOn.toFloat() / summary.lights.toFloat()).coerceIn(0f, 1f) else 0f
                         parts to frac
                     }
                     FloorplanOverlay.THERMAL -> {

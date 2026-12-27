@@ -870,12 +870,7 @@ private fun EnergyFlowCard(x: EnergyNow) {
         label = "flowSoc",
     )
 
-    val dashPhase by rememberInfiniteTransition(label = "sankey").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart),
-        label = "sankeyDash",
-    )
+    val dashPhase = if (LocalReducedMotion.current) 0f else rememberInfiniteTransition(label = "sankey").animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart), label = "sankeyDash").value
 
     WcCard(padding = 20.dp) {
         // Header + pill badge
@@ -1279,7 +1274,7 @@ private fun HomeBatteryCard(x: EnergyNow, soc24h: List<Pair<Long, Double>>) {
     val wavePhase: Float
     val flowPhase: Float
     val pulseAlpha: Float
-    if (active) {
+    if (active && !LocalReducedMotion.current) {
         val inf = rememberInfiniteTransition(label = "batLiquidAnim")
         wavePhase = inf.animateFloat(
             initialValue = 0f,
@@ -1585,14 +1580,10 @@ private fun HomeBatteryCard(x: EnergyNow, soc24h: List<Pair<Long, Double>>) {
             val firstTs = soc24h.first().first
             val lastTs = soc24h.last().first
             val spanMs = (lastTs - firstTs).coerceAtLeast(3600_000L)
+            val use12hSoc = LocalUnitPrefs.current.use12HourClock
             fun hourLbl(ts: Long): String {
                 val h = Instant.ofEpochMilli(ts).atZone(homeZone).hour
-                return when {
-                    h == 0 -> "12am"
-                    h < 12 -> "${h}am"
-                    h == 12 -> "12pm"
-                    else -> "${h - 12}pm"
-                }
+                return if (use12hSoc) when { h == 0 -> "12am"; h < 12 -> "${h}am"; h == 12 -> "12pm"; else -> "${h - 12}pm" } else "%02d:00".format(h)
             }
             val timeLabels = listOf(
                 hourLbl(firstTs),
@@ -2002,9 +1993,13 @@ private fun SolarCurveChart(hours: List<EnergyHour>, currentKw: Double, forecast
             }
         }
         Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            listOf("06", "09", "12", "15", "18").forEach { lbl ->
-                Text(lbl, style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkDim)
+        val use12h = LocalUnitPrefs.current.use12HourClock
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val w = maxWidth
+            listOf(6, 9, 12, 15, 18).forEach { h ->
+                val frac = (h - startH).toFloat() / (endH - startH).toFloat()
+                val lbl = if (use12h) (if (h < 12) "${h}a" else if (h == 12) "12p" else "${h - 12}p") else "%02d".format(h)
+                Text(lbl, style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkDim, modifier = Modifier.padding(start = (w * frac - 10.dp).coerceAtLeast(0.dp)))
             }
         }
     }
@@ -2162,11 +2157,13 @@ private fun EnergyUsageTodayCard(x: EnergyNow, hours: List<EnergyHour>) {
             }
         }
 
-        // Hour axis labels
+        // Hour axis labels (each 3h label aligned to the start of its 3-bar bucket across 24 slots)
         Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            listOf("00", "03", "06", "09", "12", "15", "18", "21").forEach { lbl ->
-                Text(lbl, style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkDim)
+        val use12hUsage = LocalUnitPrefs.current.use12HourClock
+        Row(Modifier.fillMaxWidth()) {
+            listOf(0, 3, 6, 9, 12, 15, 18, 21).forEach { h ->
+                val lbl = if (use12hUsage) when { h == 0 -> "12a"; h < 12 -> "${h}a"; h == 12 -> "12p"; else -> "${h - 12}p" } else "%02d".format(h)
+                Text(lbl, style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkDim, modifier = Modifier.weight(1f), maxLines = 1)
             }
         }
 

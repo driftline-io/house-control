@@ -1,6 +1,7 @@
 """Unit tests for the House Control HA custom integration brain & store."""
 
 import importlib.util
+import json
 import pathlib
 import subprocess
 import sys
@@ -31,6 +32,7 @@ def _load_pkg_module(name: str):
 const = _load_pkg_module("const")
 store_mod = _load_pkg_module("store")
 brain_mod = _load_pkg_module("brain")
+push_hub_mod = _load_pkg_module("push_hub")
 
 
 class HouseControlBrainTests(unittest.TestCase):
@@ -59,6 +61,39 @@ class HouseControlBrainTests(unittest.TestCase):
             "turn_off",
         )
         self.assertEqual(brain_mod.evaluate_thermostat(cfg, "off", 1000.0, 19.5, now_sec=1100.0), "turn_on")
+        # Also supports Android camelCase schema
+        camel = {"enabled": True, "switchEntityId": "switch.heater", "targetTempC": 21.0, "hysteresisC": 0.5, "mode": "cool"}
+        norm = brain_mod.normalize_thermostat(camel)
+        self.assertEqual(norm["switch_entity_id"], "switch.heater")
+        self.assertEqual(brain_mod.evaluate_thermostat(camel, "off", 1000.0, 22.0, now_sec=1100.0), "turn_on")
+
+    def test_security_allowlists_and_sync_mutators(self):
+        # Promise validation rejects dangerous HA domains & accepts Android HousePromise camelCase format
+        with self.assertRaises(ValueError):
+            brain_mod.validate_promise({"domain": "homeassistant", "service": "restart"})
+        with self.assertRaises(ValueError):
+            brain_mod.validate_promise({"domain": "shell_command", "service": "run_it"})
+        valid = brain_mod.validate_promise({
+            "id": "",
+            "domain": "light",
+            "service": "turn_off",
+            "entityId": "light.porch",
+            "triggerKind": "at_time",
+            "triggerAtMs": 500,
+        })
+        self.assertEqual(valid["calls"][0]["entity_id"], "light.porch")
+
+        # Thermostat validation rejects non-switch domains like lock.*
+        with self.assertRaises(ValueError):
+            brain_mod.normalize_thermostat({"switchEntityId": "lock.front_door"})
+
+        # sync_promises assigns missing IDs & sync_thermostats updates list atomically
+        st = store_mod.HouseControlState()
+        synced_p = st.sync_promises([{"triggerKind": "sunset", "notifyOnly": True}], now_ms=100)
+        self.assertEqual(len(synced_p), 1)
+        self.assertTrue(bool(synced_p[0]["id"]))
+        synced_t = st.sync_thermostats([{"switch_entity_id": "switch.heater", "target_temp_c": 20.5}], now_ms=200)
+        self.assertEqual(len(synced_t), 1)
 
     def test_promise_due_modes(self):
         states = {
@@ -76,6 +111,13 @@ class HouseControlBrainTests(unittest.TestCase):
             )
         )
         self.assertTrue(brain_mod.is_promise_due({"trigger_kind": "at_time", "trigger_at_ms": 500}, states, now_ms=1000))
+        self.assertTrue(
+            brain_mod.is_promise_due(
+                {"triggerKind": "entity_state", "triggerConditionEntity": "lock.front_door", "triggerConditionState": "UNLOCKED"},
+                states,
+                now_ms=1000,
+            )
+        )
 
     def test_installer_local_config_idempotent(self):
         installer = pathlib.Path(__file__).resolve().parent.parent / "install-ha.sh"
@@ -89,6 +131,62 @@ class HouseControlBrainTests(unittest.TestCase):
             # Re-run to verify idempotency
             subprocess.run([str(installer), "--target", str(cfg_dir)], check=True)
             self.assertEqual(cfg_yaml.read_text(encoding="utf-8").count("packages: !include_dir_named packages"), 1)
+
+    def test_shared_core_contracts_fixture_parity(self):
+        fixture_path = pathlib.Path(__file__).resolve().parent.parent.parent / "shared-contracts" / "fixtures" / "core_contracts.json"
+        data = json.loads(fixture_path.read_text(encoding="utf-8"))
+        brain_c = data["haBrainContract"]
+        for d in brain_c["allowedPromiseDomains"]:
+            validated = brain_mod.validate_promise({"domain": d, "service": "turn_on", "entityId": f"{d}.test"})
+            self.assertEqual(validated["calls"][0]["domain"], d)
+        for d in brain_c["blockedPromiseDomains"]:
+            with self.assertRaises(ValueError):
+                brain_mod.validate_promise({"domain": d, "service": "turn_on", "entityId": f"{d}.test"})
+        for case in brain_c["thermostatCases"]:
+            cfg = {"enabled": True, "target_temp_c": case["targetC"], "hysteresis_c": case["hysteresisC"], "mode": case["mode"]}
+            res = brain_mod.evaluate_thermostat(
+                cfg,
+                case["switchState"],
+                10_000.0 - case["onDurationSec"],
+                case["tempC"],
+                now_sec=10_000.0,
+            )
+            self.assertEqual(res, case["expected"])
+        self.assertEqual(tuple(brain_c["trackedSections"]), push_hub_mod.TRACKED_SECTIONS)
+
+    def test_push_hub_delta_subscription_and_auto_prune(self):
+        st = store_mod.HouseControlState()
+        hub = push_hub_mod.HouseControlPushHub()
+        received = []
+        failing_called = []
+
+        unsub_ok = hub.subscribe(1, received.append)
+        hub.subscribe(2, lambda _ev: (_ for _ in ()).throw(RuntimeError("socket closed")) if not failing_called else None)
+        self.assertEqual(hub.subscriber_count(), 2)
+
+        st.ack_baton("meds", "Daily Meds", True, "Alex", now_ms=1_000)
+        delta = hub.publish(st.data, ["batons", "batons", "unknown_field"])
+        self.assertEqual(delta["version"], 1)
+        self.assertEqual(delta["updated_at_ms"], 1_000)
+        self.assertEqual(delta["changed"], ["batons"])
+        self.assertIn("batons", delta)
+        self.assertNotIn("promises", delta)
+        self.assertEqual(len(received), 1)
+        self.assertEqual(received[0]["batons"]["meds"]["done_by"], "Alex")
+        # Dead subscriber #2 was pruned automatically
+        self.assertEqual(hub.subscriber_count(), 1)
+
+        st.add_promise({"id": "p_push", "trigger_kind": "sunset"}, now_ms=2_000)
+        hub.publish(st.data, ["promises"])
+        self.assertEqual(len(received), 2)
+        self.assertEqual(received[1]["changed"], ["promises"])
+        self.assertEqual(received[1]["promises"][0]["id"], "p_push")
+
+        unsub_ok()
+        self.assertEqual(hub.subscriber_count(), 0)
+        st.claim_appliance("sensor.dryer", "Dryer", "Sam", now_ms=3_000)
+        hub.publish(st.data, ["appliance_claims"])
+        self.assertEqual(len(received), 2)
 
 
 if __name__ == "__main__":

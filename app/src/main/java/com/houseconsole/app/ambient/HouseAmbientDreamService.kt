@@ -87,6 +87,13 @@ class HouseAmbientDreamService :
                 val link by app.ha.link.collectAsState()
                 val policyReady by app.ha.policyReady.collectAsState()
                 val appConfig by app.config.config.collectAsState()
+                val homeZone by app.ha.homeZone.collectAsState()
+                val haUnitSystem by app.ha.unitSystem.collectAsState()
+                val unitPrefs = remember(appConfig.unitSystemPref, appConfig.clockFormatPref, appConfig.englishVariant, haUnitSystem) {
+                    com.houseconsole.app.core.ResolvedUnitPrefs.resolve(appConfig, haUnitSystem)
+                }
+                val motionLevel = com.houseconsole.app.ui.MotionLevel.resolve(appConfig.motionLevel, com.houseconsole.app.ui.rememberReducedMotion())
+                val reducedMotion = motionLevel != com.houseconsole.app.ui.MotionLevel.FULL
                 val ambientCfg by app.kioskPrefs.ambient.collectAsState()
                 val screenHealth by app.kioskPrefs.screenHealth.collectAsState()
                 val restricted = remember(rawEntities, policyReady) { app.ha.isRestrictedOrChildSession() }
@@ -107,8 +114,12 @@ class HouseAmbientDreamService :
                     }
                 }
 
-                WcTheme(WcTokens.Dark) {
-                    AmbientDisplayOverlay(
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.houseconsole.app.ui.LocalMotionLevel provides motionLevel,
+                    com.houseconsole.app.ui.LocalReducedMotion provides reducedMotion,
+                ) {
+                    WcTheme(WcTokens.Dark, homeZone = homeZone, unitPrefs = unitPrefs) {
+                        AmbientDisplayOverlay(
                         entities = entities,
                         lightsOn = lightsOn,
                         rest = if (restricted) ({ kotlinx.serialization.json.JsonArray(emptyList()) }) else ({ p -> app.ha.rest(p) }),
@@ -138,6 +149,7 @@ class HouseAmbientDreamService :
                         screenHealthCare = screenHealth,
                         isPreview = false,
                     )
+                    }
                 }
             }
         }

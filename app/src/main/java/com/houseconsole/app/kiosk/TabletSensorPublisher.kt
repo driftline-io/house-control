@@ -9,6 +9,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.BatteryManager
 import android.os.Build
+import com.houseconsole.app.core.PresenceSettings
 import com.houseconsole.app.ha.HaSocket
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +33,7 @@ class TabletSensorPublisher(
     private val context: Context,
     private val ha: HaSocket,
     private val prefs: KioskPreferences,
+    private val isWallMode: () -> Boolean = { false },
 ) : SensorEventListener {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -39,6 +41,8 @@ class TabletSensorPublisher(
     private val tickMutex = Mutex()
     private var lightRegistered = false
     @Volatile private var running = false
+    @Volatile private var started = false
+    private var demandJob: Job? = null
     private var loopJob: Job? = null
 
     @Volatile private var latestLux: Float? = null
@@ -53,22 +57,40 @@ class TabletSensorPublisher(
     private val numericBackoff = ReconnectBackoff()
 
     fun start() {
-        if (loopJob != null) return
-        running = true
-        val lightSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT)
-        if (lightSensor != null && !lightRegistered) {
-            sensorManager.registerListener(this, lightSensor, SensorManager.SENSOR_DELAY_NORMAL)
-            lightRegistered = true
-        }
-        loopJob = scope.launch {
-            while (isActive && running) {
-                tick()
-                delay(5_000L)
-            }
+        if (started) return
+        started = true
+        syncDemand()
+        demandJob = scope.launch {
+            prefs.presence.collect { syncDemand(it) }
         }
     }
 
-    fun stop() {
+    fun syncDemand(pres: PresenceSettings = prefs.presence.value) {
+        val needed = BackgroundLoopPolicy.shouldRunTabletSensors(
+            presenceEnabled = pres.enabled,
+            publishHaSensors = pres.publishHaSensors,
+            isWallMode = isWallMode(),
+        )
+        if (needed) {
+            if (loopJob != null) return
+            running = true
+            val lightSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT)
+            if (lightSensor != null && !lightRegistered) {
+                sensorManager.registerListener(this, lightSensor, SensorManager.SENSOR_DELAY_NORMAL)
+                lightRegistered = true
+            }
+            loopJob = scope.launch {
+                while (isActive && running) {
+                    tick()
+                    delay(5_000L)
+                }
+            }
+        } else {
+            stopLoop()
+        }
+    }
+
+    private fun stopLoop() {
         running = false
         loopJob?.cancel()
         loopJob = null
@@ -76,6 +98,13 @@ class TabletSensorPublisher(
             runCatching { sensorManager.unregisterListener(this) }
             lightRegistered = false
         }
+    }
+
+    fun stop() {
+        started = false
+        demandJob?.cancel()
+        demandJob = null
+        stopLoop()
     }
 
     fun onMotionDetected() {
@@ -107,7 +136,7 @@ class TabletSensorPublisher(
         val pres = prefs.presence.value
         if (!pres.enabled || !pres.publishHaSensors || ha.link.value != HaSocket.Link.Online) return
         val slug = sanitizeDeviceSlug(pres.deviceSlug.ifBlank { Build.MODEL })
-        val friendlyPrefix = pres.deviceSlug.ifBlank { Build.MODEL }.trim().ifBlank { "House Console" }
+        val friendlyPrefix = pres.deviceSlug.ifBlank { Build.MODEL }.trim().ifBlank { "House Control" }
         val now = System.currentTimeMillis()
 
         val motionOn = lastMotionMs > 0L && (now - lastMotionMs) < PRESENCE_HOLD_MS

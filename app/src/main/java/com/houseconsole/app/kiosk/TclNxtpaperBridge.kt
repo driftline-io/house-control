@@ -77,16 +77,20 @@ class TclNxtpaperBridge(
     private val context: Context,
     private val scope: CoroutineScope,
     private val ha: HaSocket,
+    private val isWallMode: () -> Boolean = { false },
+    private val isUiForeground: () -> Boolean = { false },
 ) {
     private var watchJob: Job? = null
     private var observer: ContentObserver? = null
     @Volatile private var lastAppWriteMs: Long = 0L
     @Volatile private var lastSeenHaState: String? = null
     @Volatile private var lastObservedHelperId: String? = null
-
-    fun isSupportedDevice(): Boolean =
+    private val supportedDevice by lazy {
         runCatching { Settings.Secure.getInt(context.contentResolver, KEY_STYLE_STATE, -1) >= 0 }
             .getOrDefault(false)
+    }
+
+    fun isSupportedDevice(): Boolean = supportedDevice
 
     fun hasPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_SECURE_SETTINGS) ==
@@ -133,9 +137,26 @@ class TclNxtpaperBridge(
         }.getOrDefault(false)
     }
 
+    fun syncDemand() {
+        if (BackgroundLoopPolicy.shouldRunNxtpaperBridge(isSupportedDevice(), isWallMode(), isUiForeground())) {
+            start()
+        } else {
+            stop()
+        }
+    }
+
+    fun stop() {
+        watchJob?.cancel()
+        watchJob = null
+        observer?.let { obs ->
+            runCatching { context.contentResolver.unregisterContentObserver(obs) }
+        }
+        observer = null
+    }
+
     fun start() {
         if (watchJob != null) return
-        if (!isSupportedDevice()) return
+        if (!BackgroundLoopPolicy.shouldRunNxtpaperBridge(isSupportedDevice(), isWallMode(), isUiForeground())) return
         Log.i(TAG, "TCL NXTPaper device detected (WRITE_SECURE_SETTINGS=${hasPermission()})")
 
         watchJob = scope.launch {

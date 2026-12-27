@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from typing import Any
+import uuid
 
 from .const import APPLIANCE_CLAIM_TTL_SEC
 
@@ -98,8 +99,11 @@ class HouseControlState:
         return False
 
     def add_promise(self, promise: dict[str, Any], now_ms: int | None = None) -> list[dict[str, Any]]:
-        promises = [p for p in (self.data.get("promises") or []) if p.get("id") != promise.get("id")]
-        promises.append(promise)
+        item = dict(promise)
+        if not str(item.get("id") or "").strip():
+            item["id"] = uuid.uuid4().hex[:12]
+        promises = [p for p in (self.data.get("promises") or []) if p.get("id") != item["id"]]
+        promises.append(item)
         self.data["promises"] = promises
         self._bump(now_ms)
         return promises
@@ -112,3 +116,24 @@ class HouseControlState:
             self._bump(now_ms)
             return True
         return False
+
+    def sync_promises(self, promises: list[dict[str, Any]], now_ms: int | None = None) -> list[dict[str, Any]]:
+        normalized: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        for raw in promises:
+            item = dict(raw)
+            pid = str(item.get("id") or "").strip() or uuid.uuid4().hex[:12]
+            if pid in seen_ids:
+                continue
+            seen_ids.add(pid)
+            item["id"] = pid
+            normalized.append(item)
+        self.data["promises"] = normalized
+        self._bump(now_ms)
+        return normalized
+
+    def sync_thermostats(self, thermostats: list[dict[str, Any]], now_ms: int | None = None) -> list[dict[str, Any]]:
+        normalized = [dict(vt) for vt in thermostats]
+        self.data["thermostats"] = normalized
+        self._bump(now_ms)
+        return normalized

@@ -295,6 +295,7 @@ object TvAccessControl {
     ): Set<String> {
         val all = setOf("Home", "Cameras", "Rooms", "Energy", "Climate", "Family", "Settings")
         if (isAdmin) return all
+        if (isExpiredPolicy(policy)) return emptySet()
         val childRestricted = personRole == TvPersonRole.CHILD
         if (policy == null) {
             return if (childRestricted) {

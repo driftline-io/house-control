@@ -73,12 +73,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             climateEvTemplate = nil
             announceTemplate = nil
             let signIn = CPInformationTemplate(
-                title: "House Console",
+                title: "House Control",
                 layout: .leading,
                 items: [
                     CPInformationItem(
                         title: "Sign in on iPhone",
-                        detail: "Open House Console on your iPhone to finish connecting to Home Assistant."
+                        detail: "Open House Control on your iPhone to finish connecting to Home Assistant."
                     ),
                 ],
                 actions: []
@@ -93,7 +93,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             climateEvTemplate = nil
             announceTemplate = nil
             let locked = CPInformationTemplate(
-                title: "House Console",
+                title: "House Control",
                 layout: .leading,
                 items: [
                     CPInformationItem(
@@ -113,7 +113,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             climateEvTemplate = nil
             announceTemplate = nil
             let connecting = CPInformationTemplate(
-                title: "House Console",
+                title: "House Control",
                 layout: .leading,
                 items: [
                     CPInformationItem(

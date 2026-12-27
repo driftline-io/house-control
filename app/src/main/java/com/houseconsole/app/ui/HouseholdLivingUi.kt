@@ -78,18 +78,13 @@ fun PassTheBatonCard(
 ) {
     if (statuses.isEmpty()) return
     val t = LocalWc.current
-    val overdueCount = statuses.count { it.isOverdue }
-    val doneCount = statuses.count { it.isDone }
-    val snoozed = nudgesSnoozedUntilMs > nowMs
-    val tint = if (overdueCount > 0) WcTokens.Amber else HL_EMERALD
+    val overdueCount = statuses.count { it.isOverdue }; val doneCount = statuses.count { it.isDone }
+    val snoozed = nudgesSnoozedUntilMs > nowMs; val tint = if (overdueCount > 0) WcTokens.Amber else HL_EMERALD
+    var showCareLog by remember { mutableStateOf(false) }
 
     WcCard(padding = 16.dp) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(34.dp).clip(RoundedCornerShape(10.dp))
-                    .background(tint.copy(alpha = if (t.dark) 0.18f else 0.12f)),
-                contentAlignment = Alignment.Center,
-            ) {
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = if (t.dark) 0.18f else 0.12f)), contentAlignment = Alignment.Center) {
                 MdiIcon("check-circle", tint, Modifier.size(18.dp))
             }
             Spacer(Modifier.width(10.dp))
@@ -122,19 +117,17 @@ fun PassTheBatonCard(
                 }
                 Spacer(Modifier.width(6.dp))
             }
+            Box(Modifier.clip(RoundedCornerShape(50)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(50)).clickable { showCareLog = true }.padding(horizontal = 10.dp, vertical = 5.dp)) {
+                Text("Log", style = WcType.label.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold), color = t.inkMuted)
+            }
             if (onManage != null) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(t.sunken)
-                        .border(1.dp, t.border, RoundedCornerShape(50))
-                        .clickable(onClick = onManage)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                ) {
+                Spacer(Modifier.width(6.dp))
+                Box(Modifier.clip(RoundedCornerShape(50)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(50)).clickable(onClick = onManage).padding(horizontal = 10.dp, vertical = 5.dp)) {
                     Text("Edit", style = WcType.label.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold), color = t.inkMuted)
                 }
             }
         }
+        if (showCareLog) CareLogDialog(remember(statuses, nowMs) { com.houseconsole.app.core.HouseholdDFeatures.buildCareLog(statuses.map { it.baton }, nowMs) }) { showCareLog = false }
         Spacer(Modifier.height(12.dp))
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
@@ -848,10 +841,10 @@ fun AdaptiveHomeScreen(
                         Text("Leaving Check", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Box(
-                        Modifier.weight(1f).height(50.dp).clip(RoundedCornerShape(16.dp))
+                        Modifier.weight(1f).heightIn(min = 50.dp).clip(RoundedCornerShape(16.dp))
                             .background(t.surface).border(1.dp, t.border, RoundedCornerShape(16.dp))
                             .clickable(onClick = onOpenGuestGuide)
-                            .padding(horizontal = 10.dp),
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text("House Guide & Wi-Fi", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -942,16 +935,18 @@ fun AdaptiveHomeScreen(
                     Spacer(Modifier.width(8.dp))
                     Box(
                         Modifier
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(if (isOn) WcTokens.Amber else t.sunken)
                             .border(1.5.dp, if (isOn) Color.Transparent else t.border, RoundedCornerShape(14.dp))
                             .clickable { onToggleLightGroup(s) }
                             .padding(horizontal = if (isSenior) 16.dp else 14.dp, vertical = if (isSenior) 12.dp else 10.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             if (isOn) "Turn OFF" else "Turn ON",
                             style = WcType.body.copy(fontSize = if (isSenior) 16.sp else 13.sp, fontWeight = FontWeight.Bold),
-                            color = if (isOn) Color.White else t.ink,
+                            color = if (isOn) t.onLights else t.ink,
                             maxLines = 1,
                             softWrap = false,
                         )

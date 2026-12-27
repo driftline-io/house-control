@@ -163,6 +163,7 @@ fun SpatialFloorplanView(
     areaOf: Map<String, String>,
     calibration: CalibrationProfile = CalibrationProfile(),
     detectedAreaId: String? = null,
+    loadHistory: (suspend (List<String>, Long, Long) -> Map<String, List<kotlinx.serialization.json.JsonObject>>)? = null,
     onApplyHorizonHour: ((Double) -> Unit)? = null,
     onToggleGlareGuard: ((String) -> Unit)? = null,
     onSelectArea: (String) -> Unit,
@@ -172,7 +173,10 @@ fun SpatialFloorplanView(
     val scope = rememberCoroutineScope()
     val homeZone = LocalHomeZone.current
     var overlay by remember { mutableStateOf(FloorplanLayoutEngine.FloorplanOverlay.STANDARD) }
+    var rewindMode by remember { mutableStateOf(false) }
     var hoursAgo by remember { mutableIntStateOf(0) }
+    var historyByEntity by remember { mutableStateOf<Map<String, List<com.houseconsole.app.core.HouseholdDFeatures.HistoryPoint>>>(emptyMap()) }
+    var loadingHistory by remember { mutableStateOf(false) }
     var horizonHourOverride by remember { mutableStateOf<Double?>(null) }
     var pendingUploadFloor by remember { mutableStateOf<String?>(null) }
     var editingFloorName by remember { mutableStateOf<String?>(null) }
@@ -219,7 +223,22 @@ fun SpatialFloorplanView(
         }
     }
 
-    val floors = remember(summaries, config, entities, areas, areaOf, overlay, calibration, hoursAgo) {
+    LaunchedEffect(rewindMode, loadHistory) {
+        if (rewindMode && loadHistory != null && historyByEntity.isEmpty()) {
+            loadingHistory = true
+            try {
+                val ids = areaOf.keys.filter { it.startsWith("light.") || it.startsWith("climate.") || it.startsWith("sensor.") || it.startsWith("binary_sensor.") }.take(80)
+                if (ids.isNotEmpty()) {
+                    val endMs = System.currentTimeMillis()
+                    val raw = runCatching { loadHistory(ids, endMs - 86_400_000L, endMs) }.getOrDefault(emptyMap())
+                    historyByEntity = com.houseconsole.app.core.HouseholdDFeatures.parseHistoryResponse(raw)
+                }
+            } finally {
+                loadingHistory = false
+            }
+        }
+    }
+    val floors = remember(summaries, config, entities, areas, areaOf, overlay, calibration, rewindMode, hoursAgo, historyByEntity) {
         FloorplanLayoutEngine.buildFloorplans(
             summaries = summaries,
             config = config,
@@ -228,7 +247,8 @@ fun SpatialFloorplanView(
             areaOf = areaOf,
             overlay = overlay,
             calibration = calibration,
-            hoursAgo = hoursAgo,
+            hoursAgo = if (rewindMode) hoursAgo else 0,
+            historyByEntity = historyByEntity,
         )
     }
 
@@ -279,19 +299,20 @@ fun SpatialFloorplanView(
                 }
             }
 
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "LIVE",
-                    style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.1.sp, fontWeight = FontWeight.Bold),
-                    color = t.accent,
-                )
-            }
+            FloorplanRewindBar(
+                hasLoader = loadHistory != null, rewindMode = rewindMode, loadingHistory = loadingHistory,
+                hasHistory = historyByEntity.isNotEmpty(), hoursAgo = hoursAgo,
+                timeLabel = "%02d:%02d".format(java.util.Locale.US, nowZdt.hour, nowZdt.minute),
+                accent = t.accent, track = t.border,
+                onSetRewind = { on -> rewindMode = on; if (!on) hoursAgo = 0 },
+                onHoursChange = { hoursAgo = it },
+            )
             if (skyTelemetry.elevationDeg > 2.0) {
                 val skyPct = (skyTelemetry.transmittance * 100.0).roundToInt()
                 val skyLabel = if (skyTelemetry.isCloudyDip) {
                     "CLOUDY · $skyPct% SUN · +${skyTelemetry.cloudCompensationBoostPct}% indoor"
                 } else {
-                    "HELIOTWIN · $skyPct% SUN"
+                    "SOLAR SKY · $skyPct% SUN"
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     MdiIcon("white-balance-sunny", if (skyTelemetry.isCloudyDip) t.inkMuted else t.lights, Modifier.size(13.dp))
@@ -456,7 +477,7 @@ private fun BlueprintActionLink(label: String, accent: Color, bg: Color, onClick
 }
 
 @Composable
-private fun HairlineTimelineScrubber(
+internal fun HairlineTimelineScrubber(
     hoursAgo: Int,
     accent: Color,
     track: Color,
@@ -520,12 +541,6 @@ private fun ArchitecturalFloorplanCanvas(
     onSelectArea: (String) -> Unit,
 ) {
     val t = LocalWc.current
-    val canvasHeight = when {
-        floor.blocks.size <= 1 -> 132.dp
-        floor.blocks.size <= 2 -> 170.dp
-        floor.blocks.size <= 6 -> 240.dp
-        else -> 296.dp
-    }
     val paperBg = if (t.dark) Color(0xFF0C121D) else Color(0xFFF6F3EC)
     val gridMinor = if (t.dark) Color(0xFF162133) else Color(0xFFE9E3D7)
     val gridMajor = if (t.dark) Color(0xFF1E2D45) else Color(0xFFDDD5C5)
@@ -534,14 +549,11 @@ private fun ArchitecturalFloorplanCanvas(
     val cadStroke = if (t.dark) Color(0xFF63625D).copy(alpha = 0.36f) else Color(0xFF52565E).copy(alpha = 0.24f)
     val windowPane = Color(0xFF1684C4)
 
-    BoxWithConstraints(
-        Modifier
-            .fillMaxWidth()
-            .height(canvasHeight)
-            .clip(RoundedCornerShape(14.dp))
-            .background(paperBg)
-            .border(1.dp, gridMajor, RoundedCornerShape(14.dp))
-            .padding(14.dp),
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val baseH = when { floor.blocks.size <= 1 -> 132.dp; floor.blocks.size <= 2 -> 170.dp; floor.blocks.size <= 6 -> 240.dp; else -> 296.dp }
+        val canvasHeight = if (maxWidth < 400.dp) (baseH * 0.85f).coerceAtLeast(120.dp) else baseH
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().height(canvasHeight).clip(RoundedCornerShape(14.dp)).background(paperBg).border(1.dp, gridMajor, RoundedCornerShape(14.dp)).padding(14.dp),
     ) {
         val cw = maxWidth
         val ch = maxHeight
@@ -656,41 +668,30 @@ private fun ArchitecturalFloorplanCanvas(
                 room.doors.forEach { door ->
                     val doorLen = min(20.dp.toPx(), min(w, h) * 0.32f)
                     when (door.edge) {
+                        FloorplanLayoutEngine.WallEdge.TOP -> {
+                            val x0 = l + w * door.pos - doorLen / 2f
+                            drawLine(paperBg, Offset(x0, tp), Offset(x0 + doorLen, tp), strokeWidth = partStroke + 3f)
+                            drawLine(wallColor, Offset(x0, tp), Offset(x0, tp + doorLen), strokeWidth = 1.3.dp.toPx())
+                            drawArc(partitionColor.copy(alpha = 0.65f), 0f, 90f, false, Offset(x0 - doorLen, tp - doorLen), Size(doorLen * 2f, doorLen * 2f), style = Stroke(width = thinStroke, pathEffect = dashDoor))
+                        }
+                        FloorplanLayoutEngine.WallEdge.LEFT -> {
+                            val y0 = tp + h * door.pos - doorLen / 2f
+                            drawLine(paperBg, Offset(l, y0), Offset(l, y0 + doorLen), strokeWidth = partStroke + 3f)
+                            drawLine(wallColor, Offset(l, y0), Offset(l + doorLen, y0), strokeWidth = 1.3.dp.toPx())
+                            drawArc(partitionColor.copy(alpha = 0.65f), 0f, 90f, false, Offset(l - doorLen, y0 - doorLen), Size(doorLen * 2f, doorLen * 2f), style = Stroke(width = thinStroke, pathEffect = dashDoor))
+                        }
                         FloorplanLayoutEngine.WallEdge.BOTTOM -> {
-                            val cx = l + w * door.pos
-                            val y = tp + h
-                            val x0 = cx - doorLen / 2f
-                            val x1 = cx + doorLen / 2f
-                            drawLine(paperBg, Offset(x0, y), Offset(x1, y), strokeWidth = partStroke + 3f)
+                            val x0 = l + w * door.pos - doorLen / 2f; val y = tp + h
+                            drawLine(paperBg, Offset(x0, y), Offset(x0 + doorLen, y), strokeWidth = partStroke + 3f)
                             drawLine(wallColor, Offset(x0, y), Offset(x0, y - doorLen), strokeWidth = 1.3.dp.toPx())
-                            drawArc(
-                                partitionColor.copy(alpha = 0.65f),
-                                startAngle = 270f,
-                                sweepAngle = 90f,
-                                useCenter = false,
-                                topLeft = Offset(x0 - doorLen, y - doorLen),
-                                size = Size(doorLen * 2f, doorLen * 2f),
-                                style = Stroke(width = thinStroke, pathEffect = dashDoor),
-                            )
+                            drawArc(partitionColor.copy(alpha = 0.65f), 270f, 90f, false, Offset(x0 - doorLen, y - doorLen), Size(doorLen * 2f, doorLen * 2f), style = Stroke(width = thinStroke, pathEffect = dashDoor))
                         }
                         FloorplanLayoutEngine.WallEdge.RIGHT -> {
-                            val cy = tp + h * door.pos
-                            val x = l + w
-                            val y0 = cy - doorLen / 2f
-                            val y1 = cy + doorLen / 2f
-                            drawLine(paperBg, Offset(x, y0), Offset(x, y1), strokeWidth = partStroke + 3f)
+                            val x = l + w; val y0 = tp + h * door.pos - doorLen / 2f
+                            drawLine(paperBg, Offset(x, y0), Offset(x, y0 + doorLen), strokeWidth = partStroke + 3f)
                             drawLine(wallColor, Offset(x, y0), Offset(x - doorLen, y0), strokeWidth = 1.3.dp.toPx())
-                            drawArc(
-                                partitionColor.copy(alpha = 0.65f),
-                                startAngle = 90f,
-                                sweepAngle = 90f,
-                                useCenter = false,
-                                topLeft = Offset(x - doorLen, y0 - doorLen),
-                                size = Size(doorLen * 2f, doorLen * 2f),
-                                style = Stroke(width = thinStroke, pathEffect = dashDoor),
-                            )
+                            drawArc(partitionColor.copy(alpha = 0.65f), 90f, 90f, false, Offset(x - doorLen, y0 - doorLen), Size(doorLen * 2f, doorLen * 2f), style = Stroke(width = thinStroke, pathEffect = dashDoor))
                         }
-                        else -> Unit
                     }
                 }
             }
@@ -792,6 +793,7 @@ private fun ArchitecturalFloorplanCanvas(
                     )
                 }
             }
+        }
         }
     }
 }
@@ -926,65 +928,55 @@ private fun CustomFloorplanCanvas(
         }
 
         var boxSize by remember { mutableStateOf(IntSize(1, 1)) }
+        fun fitRect(w: Float, h: Float): Rect {
+            val bw = bitmap.width.coerceAtLeast(1).toFloat(); val bh = bitmap.height.coerceAtLeast(1).toFloat()
+            val sc = min(w / bw, h / bh); val dw = bw * sc; val dh = bh * sc
+            val ox = (w - dw) / 2f; val oy = (h - dh) / 2f
+            return Rect(ox, oy, ox + dw, oy + dh)
+        }
         Box(
             Modifier
-                .fillMaxWidth()
-                .aspectRatio(aspect)
-                .clip(RoundedCornerShape(14.dp))
+                .fillMaxWidth().aspectRatio(aspect).clip(RoundedCornerShape(14.dp))
                 .background(if (t.dark) Color(0xFF0C121D) else Color(0xFFF6F3EC))
                 .border(1.dp, if (isEditing) t.accent else t.border, RoundedCornerShape(14.dp))
                 .onSizeChanged { boxSize = it }
                 .pointerInput(isEditing, selectedAreaId, boxSize) {
                     if (isEditing && selectedAreaId != null) {
                         detectTapGestures { offset ->
-                            val nx = (offset.x / boxSize.width.coerceAtLeast(1)).coerceIn(0.05f, 0.95f)
-                            val ny = (offset.y / boxSize.height.coerceAtLeast(1)).coerceIn(0.05f, 0.95f)
+                            val r = fitRect(boxSize.width.toFloat(), boxSize.height.toFloat())
+                            val nx = ((offset.x - r.left) / r.width.coerceAtLeast(1f)).coerceIn(0.05f, 0.95f)
+                            val ny = ((offset.y - r.top) / r.height.coerceAtLeast(1f)).coerceIn(0.05f, 0.95f)
                             onPinPlace(selectedAreaId, nx, ny)
                         }
                     }
                 },
         ) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = "${floor.floorName} uploaded floorplan",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
-            // Soft live radial heatmap auras at pinned rooms
+            Image(bitmap = bitmap, contentDescription = "${floor.floorName} uploaded floorplan", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             Canvas(Modifier.fillMaxSize()) {
+                val r = fitRect(size.width, size.height)
                 pins.forEach { (room, pin) ->
                     val glowCol = when (overlay) {
-                        FloorplanLayoutEngine.FloorplanOverlay.STANDARD ->
-                            if (room.lightsOn > 0) WcTokens.Amber.copy(alpha = 0.36f) else Color.Transparent
-                        FloorplanLayoutEngine.FloorplanOverlay.THERMAL ->
-                            lerp(Color(0xFF1684C4), Color(0xFFD93832), room.heatFraction).copy(alpha = 0.42f)
-                        FloorplanLayoutEngine.FloorplanOverlay.POWER ->
-                            if (room.heatFraction > 0.04f) WcTokens.Amber.copy(alpha = 0.24f + 0.28f * room.heatFraction) else Color.Transparent
-                        FloorplanLayoutEngine.FloorplanOverlay.PRESENCE ->
-                            if (room.occupied) Color(0xFF119B67).copy(alpha = 0.40f) else Color.Transparent
-                        FloorplanLayoutEngine.FloorplanOverlay.WIFI_RSSI ->
-                            lerp(Color(0xFFD93832), Color(0xFF1684C4), room.heatFraction).copy(alpha = 0.40f)
+                        FloorplanLayoutEngine.FloorplanOverlay.STANDARD -> if (room.lightsOn > 0) WcTokens.Amber.copy(alpha = 0.36f) else Color.Transparent
+                        FloorplanLayoutEngine.FloorplanOverlay.THERMAL -> lerp(Color(0xFF1684C4), Color(0xFFD93832), room.heatFraction).copy(alpha = 0.42f)
+                        FloorplanLayoutEngine.FloorplanOverlay.POWER -> if (room.heatFraction > 0.04f) WcTokens.Amber.copy(alpha = 0.24f + 0.28f * room.heatFraction) else Color.Transparent
+                        FloorplanLayoutEngine.FloorplanOverlay.PRESENCE -> if (room.occupied) Color(0xFF119B67).copy(alpha = 0.40f) else Color.Transparent
+                        FloorplanLayoutEngine.FloorplanOverlay.WIFI_RSSI -> lerp(Color(0xFFD93832), Color(0xFF1684C4), room.heatFraction).copy(alpha = 0.40f)
                     }
                     if (glowCol.alpha > 0.01f) {
-                        val cx = size.width * pin.x
-                        val cy = size.height * pin.y
-                        val rad = min(size.width, size.height) * 0.19f
-                        drawCircle(
-                            Brush.radialGradient(listOf(glowCol, Color.Transparent), center = Offset(cx, cy), radius = rad),
-                            radius = rad,
-                            center = Offset(cx, cy),
-                        )
+                        val cx = r.left + r.width * pin.x; val cy = r.top + r.height * pin.y
+                        val rad = min(r.width, r.height) * 0.19f
+                        drawCircle(Brush.radialGradient(listOf(glowCol, Color.Transparent), center = Offset(cx, cy), radius = rad), radius = rad, center = Offset(cx, cy))
                     }
                 }
             }
-            // Interactive room pin badges
+            val rBox = fitRect(boxSize.width.toFloat(), boxSize.height.toFloat())
             pins.forEach { (room, pin) ->
                 val isHere = detectedAreaId == room.areaId
-                val px = (boxSize.width * pin.x).roundToInt()
-                val py = (boxSize.height * pin.y).roundToInt()
+                val px = (rBox.left + rBox.width * pin.x).roundToInt()
+                val py = (rBox.top + rBox.height * pin.y).roundToInt()
                 Row(
                     Modifier
-                        .offset { IntOffset((px - 44).coerceAtLeast(4), (py - 16).coerceAtLeast(4)) }
+                        .offset { IntOffset((px - 44).coerceIn(4, (boxSize.width - 110).coerceAtLeast(4)), (py - 16).coerceIn(4, (boxSize.height - 32).coerceAtLeast(4))) }
                         .clip(RoundedCornerShape(10.dp))
                         .background(t.surface.copy(alpha = 0.92f))
                         .border(1.dp, if (isHere) t.accent else t.border, RoundedCornerShape(10.dp))

@@ -46,6 +46,8 @@ public struct HaStateSnapshot: Equatable, Sendable {
     public var familyMessages: [FamilyMessage]
     public var notifyServices: Set<String>
     public var policyReady: Bool
+    public var haBrainActive: Bool
+    public var haBrainState: HouseControlProtocol.StateSnapshot?
     public var homeTimeZoneId: String
     public var homeUnitSystem: HaUnitSystem
 
@@ -70,6 +72,8 @@ public struct HaStateSnapshot: Equatable, Sendable {
         familyMessages: [FamilyMessage] = [],
         notifyServices: Set<String> = [],
         policyReady: Bool = false,
+        haBrainActive: Bool = false,
+        haBrainState: HouseControlProtocol.StateSnapshot? = nil,
         homeTimeZoneId: String = TimeZone.current.identifier,
         homeUnitSystem: HaUnitSystem = .metric
     ) {
@@ -89,6 +93,8 @@ public struct HaStateSnapshot: Equatable, Sendable {
         self.familyMessages = familyMessages
         self.notifyServices = notifyServices
         self.policyReady = policyReady
+        self.haBrainActive = haBrainActive
+        self.haBrainState = haBrainState
         self.homeTimeZoneId = homeTimeZoneId
         self.homeUnitSystem = homeUnitSystem
     }
@@ -321,6 +327,8 @@ public actor HaSocket {
         snapshot.remoteSharedConfig = nil
         snapshot.remoteConfigChecked = false
         snapshot.policyReady = false
+        snapshot.haBrainActive = false
+        snapshot.haBrainState = nil
         activePolicy = nil
         forcedChildSession = false
         lastAccessContextUserId = nil
@@ -655,9 +663,12 @@ public actor HaSocket {
             "type": .string("subscribe_entities"),
         ], timeoutMs: 15_000)
 
-        // 3. Load single HA-wide shared household config + synced House Brain log + Family Chat + notify services
+        // 3. Load single HA-wide shared household config + probe optional HA Brain + synced House Brain log + Family Chat
         _ = try? await loadSharedConfig()
-        Task { _ = await self.loadBrainLog() }
+        Task { [weak self] in
+            _ = await self?.probeHaBrain()
+            _ = await self?.loadBrainLog()
+        }
         Task { _ = await self.loadFamilyMessages() }
         Task { _ = await self.refreshNotifyServices() }
         if snapshot.isAdmin {
@@ -773,6 +784,66 @@ public actor HaSocket {
         }
 
         scheduleCacheSave()
+    }
+
+    // MARK: - Optional Always-On HA Brain (`house_control`)
+
+    @discardableResult
+    public func probeHaBrain() async -> Bool {
+        let pingOk = (try? await call(HouseControlProtocol.cmdPing)) != nil
+        snapshot.haBrainActive = pingOk
+        if pingOk {
+            await subscribeHaBrain()
+        } else {
+            snapshot.haBrainState = nil
+        }
+        broadcastState()
+        return pingOk
+    }
+
+    private func subscribeHaBrain() async {
+        let subId = allocateId()
+        eventSubs[subId] = { [weak self] ev in
+            Task { await self?.handleHaBrainDelta(ev) }
+        }
+        do {
+            let res = try await sendAndAwait(id: subId, payload: [
+                "id": .int(Int64(subId)),
+                "type": .string(HouseControlProtocol.cmdSubscribe),
+            ], timeoutMs: 5_000)
+            if let obj = res.objectValue {
+                snapshot.haBrainState = HouseControlProtocol.parseStateSnapshot(obj)
+                broadcastState()
+            }
+        } catch {
+            eventSubs.removeValue(forKey: subId)
+        }
+    }
+
+    private func handleHaBrainDelta(_ ev: JSONObject) async {
+        let delta = HouseControlProtocol.parseDeltaEvent(ev)
+        let cur = snapshot.haBrainState ?? HouseControlProtocol.StateSnapshot()
+        snapshot.haBrainState = HouseControlProtocol.applyDelta(current: cur, delta: delta)
+        broadcastState()
+        if delta.changed.contains(where: { $0 == "shared_config" || $0 == "promises" || $0 == "thermostats" }) {
+            _ = try? await loadSharedConfig()
+        }
+    }
+
+    @discardableResult
+    public func callHaBrain(_ type: String, payload: JSONObject = [:]) async -> Bool {
+        (try? await call(type, extra: payload)) != nil
+    }
+
+    public func syncHaBrainRules(promises: [HousePromise], thermostats: [VirtualThermostatConfig]) async {
+        _ = await callHaBrain(
+            HouseControlProtocol.cmdSyncPromises,
+            payload: HouseControlProtocol.syncPromisesPayload(promises)
+        )
+        _ = await callHaBrain(
+            HouseControlProtocol.cmdSyncThermostats,
+            payload: HouseControlProtocol.syncThermostatsPayload(thermostats)
+        )
     }
 
     private func subscribeEvent(

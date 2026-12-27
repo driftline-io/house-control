@@ -1,6 +1,8 @@
 package com.houseconsole.tv.ui
 
+import android.content.Context
 import android.graphics.BitmapFactory
+import android.provider.Settings
 import android.view.KeyEvent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
@@ -56,7 +58,9 @@ import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -142,24 +146,26 @@ fun TvAmbientScreensaver(
     }
     val lightsOn = remember(live.visibleEntities) { live.visibleEntities.values.count { it.domain == "light" && it.isOn } }
 
-    val availableModes = remember(energy.hasData, media, prefs.autoNowPlaying, live.visibleEntities) {
-        val hasCameras = live.visibleEntities.values.any { it.domain == "camera" && it.available }
+    val availableModes = remember(energy.hasData, media, prefs.autoNowPlaying, live.visibleEntities, live.isRestricted) {
+        val hasCameras = !live.isRestricted && live.visibleEntities.values.any { it.domain == "camera" && it.available }
         buildList {
             add("clock" to "Clock")
             if (energy.hasData) add("energy" to "Energy")
             add("night_sky" to "Sky")
             add("weather" to "Weather")
-            if (hasCameras) add("photo_frame" to "Photos")
+            if (hasCameras) add("photo_frame" to "Cameras")
             if (prefs.autoNowPlaying && media != null && media.isPlaying) add("now_playing" to "Now Playing")
         }
     }
 
     var activeMode by remember(initialMode, prefs.defaultMode) {
-        mutableStateOf(
-            initialMode?.takeIf { m -> availableModes.any { it.first == m } }
-                ?: prefs.defaultMode.takeIf { m -> availableModes.any { it.first == m } }
-                ?: "clock",
-        )
+        val candidate = initialMode ?: prefs.defaultMode
+        mutableStateOf(candidate.takeIf { m -> availableModes.any { it.first == m } } ?: "clock")
+    }
+    var userPickedMode by remember(initialMode) { mutableStateOf(initialMode != null) }
+    LaunchedEffect(availableModes, prefs.defaultMode, userPickedMode) {
+        if (availableModes.none { it.first == activeMode }) activeMode = "clock"
+        else if (!userPickedMode && availableModes.any { it.first == prefs.defaultMode }) activeMode = prefs.defaultMode
     }
     var lastSlideDir by remember { mutableStateOf(1) }
 
@@ -177,11 +183,13 @@ fun TvAmbientScreensaver(
                     val idx = availableModes.indexOfFirst { it.first == activeMode }.coerceAtLeast(0)
                     when (native.keyCode) {
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            userPickedMode = true
                             lastSlideDir = 1
                             activeMode = availableModes[(idx + 1) % availableModes.size].first
                             return@onPreviewKeyEvent true
                         }
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
+                            userPickedMode = true
                             lastSlideDir = -1
                             activeMode = availableModes[(idx - 1 + availableModes.size) % availableModes.size].first
                             return@onPreviewKeyEvent true
@@ -229,11 +237,15 @@ fun TvAmbientScreensaver(
             }
         }
 
-        // Bottom 10-foot ambient mode switcher indicator (D-pad Left / Right)
+        // Bottom 10-foot ambient mode switcher indicator (D-pad Left / Right, shifted with OLED burn-in drift)
         Row(
             Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 26.dp)
+                .graphicsLayer {
+                    translationX = animDriftX.dp.toPx()
+                    translationY = animDriftY.dp.toPx()
+                }
                 .clip(RoundedCornerShape(50))
                 .background(Color.Black.copy(alpha = 0.48f))
                 .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
@@ -276,8 +288,9 @@ private fun TvAmbientClockContent(
     media: TvMediaSummary?,
     live: TvLiveState,
 ) {
-    val inf = rememberInfiniteTransition(label = "tv_clock_glow")
-    val phase by inf.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(42_000, easing = LinearEasing), RepeatMode.Restart), label = "orb")
+    val reduced = rememberTvReducedMotion()
+    val inf = if (!reduced) rememberInfiniteTransition(label = "tv_clock_glow") else null
+    val phase = if (inf != null) inf.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(42_000, easing = LinearEasing), RepeatMode.Restart), label = "orb").value else 0f
 
     Box(Modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
@@ -382,6 +395,8 @@ private fun TvAmbientEnergyContent(
     }
 }
 
+    // Reduced-motion helper lives in TvCameraComponents.kt
+
 /**
  * Animated 10-foot Solar / Battery / Grid / Home / EV conduit diagram with 12/3/6/9 o'clock anchor
  * connections and live kW-scaled flowing energy pulses. Shared by the Energy tab and Ambient screen!
@@ -392,6 +407,7 @@ fun TvEnergyFlowDiagram(
     chargingEv: TvEvSummary?,
     modifier: Modifier = Modifier,
 ) {
+    val reduced = rememberTvReducedMotion()
     // Fixed-step phase accumulator so particles never teleport when kW speed varies!
     val phaseRef = remember { doubleArrayOf(0.0) }
     var solarPhase by remember { mutableStateOf(0f) }
@@ -399,7 +415,14 @@ fun TvEnergyFlowDiagram(
     var gridPhase by remember { mutableStateOf(0f) }
     var evPhase by remember { mutableStateOf(0f) }
     var batPhase by remember { mutableStateOf(0f) }
-    LaunchedEffect(energy, chargingEv) {
+    val hasActiveFlow = energy.solarKw > 0.05 ||
+        energy.homeLoadKw > 0.05 ||
+        energy.gridExportKw > 0.05 ||
+        energy.gridImportKw > 0.05 ||
+        energy.evKw > 0.05 ||
+        kotlin.math.abs(energy.batteryKw) > 0.05
+    LaunchedEffect(energy, chargingEv, reduced, hasActiveFlow) {
+        if (reduced || !hasActiveFlow) return@LaunchedEffect
         var lastNs = 0L
         while (true) {
             androidx.compose.runtime.withFrameNanos { nowNs ->
@@ -472,7 +495,7 @@ fun TvEnergyFlowDiagram(
                     startCol == TvColors.Emerald || endCol == TvColors.Emerald -> batPhase
                     else -> homePhase
                 }
-                for (i in 0 until dotCount) {
+                if (!reduced) for (i in 0 until dotCount) {
                     val t = ((livePhase + i.toFloat() / dotCount) % 1f)
                     val pt = cubicPoint(p0, c1, c2, p3, t)
                     drawCircle(endCol.copy(alpha = 0.35f), radius = 8.dp.toPx(), center = pt)
@@ -612,8 +635,9 @@ private fun TvAmbientNightSkyContent(
         }
     }
 
-    val inf = rememberInfiniteTransition(label = "tv_sky_twinkle")
-    val twinkle by inf.animateFloat(0f, 1f, infiniteRepeatable(tween(6500, easing = LinearEasing), RepeatMode.Restart), label = "tw")
+    val skyReduced = rememberTvReducedMotion()
+    val inf = if (!skyReduced) rememberInfiniteTransition(label = "tv_sky_twinkle") else null
+    val twinkle = if (inf != null) inf.animateFloat(0f, 1f, infiniteRepeatable(tween(6500, easing = LinearEasing), RepeatMode.Restart), label = "tw").value else 0.5f
 
     Box(
         Modifier
@@ -691,8 +715,9 @@ private fun TvAmbientWeatherContent(
         else -> listOf(Color(0xFF0B3A75), Color(0xFF1D6BB3), Color(0xFF3492CC))
     }
 
-    val inf = rememberInfiniteTransition(label = "tv_wx_mood")
-    val drift by inf.animateFloat(0f, 1f, infiniteRepeatable(tween(14_000, easing = LinearEasing), RepeatMode.Restart), label = "wx_d")
+    val wxReduced = rememberTvReducedMotion()
+    val inf = if (!wxReduced) rememberInfiniteTransition(label = "tv_wx_mood") else null
+    val drift = if (inf != null) inf.animateFloat(0f, 1f, infiniteRepeatable(tween(14_000, easing = LinearEasing), RepeatMode.Restart), label = "wx_d").value else 0f
 
     Box(Modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
@@ -744,34 +769,28 @@ private fun TvAmbientPhotoFrameContent(
     weather: TvWeatherSummary?,
     proxyImage: suspend (String) -> ByteArray?,
 ) {
-    val cameras = remember(live.visibleEntities, live.visibleAreas, live.areaOf) {
-        TvDomainResolver.resolveCameras(live.visibleEntities, live.visibleAreas, live.areaOf)
+    val cameras = remember(live.visibleEntities, live.visibleAreas, live.areaOf, live.isRestricted) {
+        if (live.isRestricted) emptyList()
+        else TvDomainResolver.resolveCameras(live.visibleEntities, live.visibleAreas, live.areaOf)
     }
     var camIdx by remember { mutableStateOf(0) }
-    var currentFrame by remember { mutableStateOf<ImageBitmap?>(null) }
-
-    LaunchedEffect(cameras.size) {
-        if (cameras.isEmpty()) return@LaunchedEffect
-        while (true) {
-            delay(12_000L)
-            camIdx = (camIdx + 1) % cameras.size
-        }
-    }
-
+    var currentFramePair by remember { mutableStateOf<Pair<String, ImageBitmap>?>(null) }
+    LaunchedEffect(cameras.size) { if (cameras.isNotEmpty()) while (true) { delay(12_000L); camIdx = (camIdx + 1) % cameras.size } }
     val activeCam = cameras.getOrNull(camIdx % cameras.size.coerceAtLeast(1))
-    LaunchedEffect(activeCam?.entity?.id) {
+    LaunchedEffect(activeCam?.entity?.id, live.isRestricted) {
+        if (live.isRestricted) { currentFramePair = null; return@LaunchedEffect }
         val cam = activeCam ?: return@LaunchedEffect
+        if (currentFramePair?.first != cam.entity.id) currentFramePair = null
         while (true) {
-            val bmp = withContext(Dispatchers.IO) {
-                proxyImage(cam.proxyPath)?.let { b -> BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }
-            }
-            if (bmp != null) currentFrame = bmp
+            withContext(Dispatchers.IO) { proxyImage(cam.proxyPath)?.let { decodeTvSampledBitmap(it, 1280, 720) } }
+                ?.let { currentFramePair = cam.entity.id to it }
             delay(6_000L)
         }
     }
 
+    val activeFrame = currentFramePair?.takeIf { it.first == activeCam?.entity?.id }?.second
     Box(Modifier.fillMaxSize().background(Color(0xFF060A13))) {
-        Crossfade(targetState = currentFrame, animationSpec = tween(900), label = "tv_photo_frame") { bmp ->
+        Crossfade(targetState = activeFrame, animationSpec = tween(900), label = "tv_photo_frame") { bmp ->
             if (bmp != null) {
                 Image(bmp, activeCam?.entity?.name ?: "Home View", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
@@ -980,7 +999,7 @@ private fun TvAmbientNowPlayingContent(
         val loaded = withContext(Dispatchers.IO) {
             proxyImage(p)?.let { b ->
                 Triple(
-                    BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap(),
+                    decodeTvSampledBitmap(b, maxW = 640, maxH = 640),
                     createTvBlurredBackdrop(b, targetSize = 96, radius = 5, passes = 3),
                     extractTvArtworkAccent(b),
                 )
@@ -1013,7 +1032,8 @@ private fun TvAmbientNowPlayingContent(
     val eq0: Float
     val eq1: Float
     val eq2: Float
-    if (media.isPlaying) {
+    val npReduced = rememberTvReducedMotion()
+    if (media.isPlaying && !npReduced) {
         val inf = rememberInfiniteTransition(label = "tv_np_motion")
         bgScale = inf.animateFloat(1.14f, 1.26f, infiniteRepeatable(tween(20_000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "tv_bg_scale").value
         bgX = inf.animateFloat(-30f, 30f, infiniteRepeatable(tween(24_000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "tv_bg_x").value

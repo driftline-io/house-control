@@ -497,6 +497,7 @@ fun GuestWelcomePackDialog(
         )
     }
     var checkedOut by remember { mutableStateOf(setOf<String>()) }
+    var revealWifiPass by remember(guestStay.wifiPassword) { mutableStateOf(false) }
     val qrPayload = remember(draft.wifiSsid, draft.wifiPassword) {
         HousingModesEngine.buildWifiQrString(draft.wifiSsid, draft.wifiPassword)
     }
@@ -576,37 +577,26 @@ fun GuestWelcomePackDialog(
                     ) { Text("Save Guest Welcome Pack", style = WcType.body.copy(fontWeight = FontWeight.SemiBold), color = Color.White) }
                 } else {
                     if (qrPayload.isNotBlank()) {
-                        androidx.compose.foundation.layout.BoxWithConstraints(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(18.dp)).padding(14.dp),
-                        ) {
+                        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(18.dp)).padding(14.dp)) {
+                            val wifiText: @Composable (Modifier) -> Unit = { colMod ->
+                                Column(colMod) {
+                                    Text("GUEST WI-FI", style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.2.sp), color = t.accent)
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(draft.wifiSsid, style = WcType.body.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold), color = t.ink)
+                                    if (draft.wifiPassword.isNotBlank()) {
+                                        Text("Pass: ${if (revealWifiPass) draft.wifiPassword else "••••••••"} (tap)", style = WcType.bodySm, color = t.inkMuted, modifier = Modifier.clickable { revealWifiPass = !revealWifiPass })
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text("Scan with any phone camera to join instantly.", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
+                                }
+                            }
                             if (maxWidth < 360.dp) {
                                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    OfflineQrCanvas(qrPayload)
-                                    Column(Modifier.fillMaxWidth()) {
-                                        Text("GUEST WI-FI", style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.2.sp), color = t.accent)
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(draft.wifiSsid, style = WcType.body.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold), color = t.ink)
-                                        if (draft.wifiPassword.isNotBlank()) {
-                                            Text("Pass: ${draft.wifiPassword}", style = WcType.bodySm, color = t.inkMuted)
-                                        }
-                                        Spacer(Modifier.height(4.dp))
-                                        Text("Scan with any phone camera to join instantly.", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
-                                    }
+                                    OfflineQrCanvas(qrPayload); wifiText(Modifier.fillMaxWidth())
                                 }
                             } else {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    OfflineQrCanvas(qrPayload)
-                                    Spacer(Modifier.width(14.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text("GUEST WI-FI", style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.2.sp), color = t.accent)
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(draft.wifiSsid, style = WcType.body.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold), color = t.ink)
-                                        if (draft.wifiPassword.isNotBlank()) {
-                                            Text("Pass: ${draft.wifiPassword}", style = WcType.bodySm, color = t.inkMuted)
-                                        }
-                                        Spacer(Modifier.height(6.dp))
-                                        Text("Scan with any phone camera to join instantly.", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
-                                    }
+                                    OfflineQrCanvas(qrPayload); Spacer(Modifier.width(14.dp)); wifiText(Modifier.weight(1f))
                                 }
                             }
                         }
@@ -828,7 +818,7 @@ fun LivingModesHubDialog(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Household & Living Modes", style = WcType.headlineSm.copy(fontWeight = FontWeight.Bold), color = t.ink)
-                    Text("Tailor House Console for families, seniors, renters, pets, guests & multi-home living.", style = WcType.bodySm, color = t.inkMuted)
+                    Text("Tailor House Control for families, seniors, renters, pets, guests & multi-home living.", style = WcType.bodySm, color = t.inkMuted)
                 }
                 Box(Modifier.size(36.dp).clip(CircleShape).background(t.sunken).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
                     MdiIcon("close", t.ink, Modifier.size(18.dp))

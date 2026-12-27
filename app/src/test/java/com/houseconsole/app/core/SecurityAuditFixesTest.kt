@@ -43,7 +43,7 @@ class SecurityAuditFixesTest {
         assertTrue(Endpoints.isLocalAddress("http://192.168.1.50:8123"))
         assertTrue(Endpoints.isLocalAddress("http://10.0.0.5:8123"))
         assertTrue(Endpoints.isLocalAddress("http://172.16.0.10:8123"))
-        assertTrue(Endpoints.isLocalAddress("http://100.100.10.2:8123")) // Tailscale CGNAT
+        assertFalse(Endpoints.isLocalAddress("http://100.100.10.2:8123")) // CGNAT requires HTTPS, never cleartext HTTP
         assertTrue(Endpoints.isLocalAddress("http://homeassistant.local:8123"))
         assertTrue(Endpoints.isLocalAddress("http://127.0.0.1:8123"))
         assertTrue(Endpoints.isLocalAddress("http://[fd12:3456:789a::1]:8123"))
