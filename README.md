@@ -53,14 +53,14 @@
 
 | Wall Tablet (Light) | Phone (Dark) |
 | :---: | :---: |
-| ![Tablet walkthrough](docs/screenshots/demo-tablet.gif)<br>*Overview · 2D Floorplan · Lights & Moods · Energy Flow · Climate* · [HD MP4 (1.4 MB)](docs/screenshots/demo-tablet.mp4) | ![Phone walkthrough](docs/screenshots/demo-phone.gif)<br>*Floating Dock · 2D Floorplan · Gesture Pads · Energy · Climate* · [HD MP4 (1.4 MB)](docs/screenshots/demo-phone.mp4) |
+| ![Tablet walkthrough](docs/screenshots/demo-tablet.gif)<br>*Overview · 2D Floorplan · Lights & Moods · Energy Flow · Climate* · [HD MP4 (1.3 MB)](docs/screenshots/demo-tablet.mp4) | ![Phone walkthrough](docs/screenshots/demo-phone.gif)<br>*Floating Dock · 2D Floorplan · Gesture Pads · Energy · Climate* · [HD MP4 (1.4 MB)](docs/screenshots/demo-phone.mp4) |
 
 ### Ambient Mode · Google TV · Wear OS
 
 <table>
 <tr>
-<td align="center" width="42%"><img src="docs/screenshots/demo-ambient.gif" width="100%" alt="Ambient modes walkthrough" /><br/><sub><strong>Ambient Mode (Wall Tablet)</strong><br/>Clock · Ken Burns Photos · Weather · Night Sky · Energy · Now Playing<br/><a href="docs/screenshots/demo-ambient.mp4">HD MP4 (2.3 MB)</a></sub></td>
-<td align="center" width="40%"><img src="docs/screenshots/demo-tv.gif" width="100%" alt="Google TV walkthrough" /><br/><sub><strong>Google TV / Android TV (1080p)</strong><br/>Home · Rooms · Energy &amp; EV · Climate · Cameras · Screensaver<br/><a href="docs/screenshots/demo-tv.mp4">HD MP4 (1.4 MB)</a></sub></td>
+<td align="center" width="42%"><img src="docs/screenshots/demo-ambient.gif" width="100%" alt="Ambient modes walkthrough" /><br/><sub><strong>Ambient Mode (Wall Tablet)</strong><br/>Clock · Ken Burns Photos · Weather · Night Sky · Energy · Now Playing<br/><a href="docs/screenshots/demo-ambient.mp4">HD MP4 (1.3 MB)</a></sub></td>
+<td align="center" width="40%"><img src="docs/screenshots/demo-tv.gif" width="100%" alt="Google TV walkthrough" /><br/><sub><strong>Google TV / Android TV (1080p)</strong><br/>Home · Rooms · Energy &amp; EV · Climate · Cameras · Screensaver<br/><a href="docs/screenshots/demo-tv.mp4">HD MP4 (733 KB)</a></sub></td>
 <td align="center" width="18%"><img src="docs/screenshots/demo-wear.gif" width="100%" alt="Wear OS walkthrough" /><br/><sub><strong>Wear OS (OLED)</strong><br/>Hub · Lights · Dial · EV · Energy<br/><a href="docs/screenshots/demo-wear.mp4">HD MP4 (448 KB)</a></sub></td>
 </tr>
 </table>
@@ -175,7 +175,7 @@ For extra features, see the full guide in **[`home-assistant/README.md`](home-as
 | ![Tablet Home Overview Light](docs/screenshots/tablet-overview.png)<br>*Overview* | ![Tablet Home Overview Dark](docs/screenshots/tablet-overview-dark.png)<br>*Overview* |
 | ![Tablet Doorbell Live Video Call Light](docs/screenshots/tablet-doorbell.png)<br>*Doorbell Live Video Call* | ![Tablet Doorbell Live Video Call Dark](docs/screenshots/tablet-doorbell-dark.png)<br>*Doorbell Live Video Call* |
 | ![Tablet Spatial Data Lenses Light](docs/screenshots/tablet-lenses.png)<br>*Spatial Lenses — Thermal &amp; Mould* | ![Tablet Spatial Data Lenses Dark](docs/screenshots/tablet-lenses-dark.png)<br>*Spatial Lenses — Live Power* |
-| ![Tablet 2D Spatial Floorplan Light](docs/screenshots/tablet-floorplan.png)<br>*2D Floorplan &amp; 24h Scrubber* | ![Tablet 2D Spatial Floorplan Dark](docs/screenshots/tablet-floorplan-dark.png)<br>*2D Floorplan &amp; 24h Scrubber* |
+| ![Tablet 2D Spatial Floorplan Light](docs/screenshots/tablet-floorplan.png)<br>*2D Floorplan &amp; Live Sensors* | ![Tablet 2D Spatial Floorplan Dark](docs/screenshots/tablet-floorplan-dark.png)<br>*2D Floorplan &amp; Live Sensors* |
 | ![Tablet Flows Light](docs/screenshots/tablet-flows.png)<br>*Flows &amp; Ghost Automations* | ![Tablet Flows Dark](docs/screenshots/tablet-flows-dark.png)<br>*Flows &amp; Ghost Automations* |
 | ![Tablet Settings Light](docs/screenshots/tablet-settings.png)<br>*Searchable Settings* | ![Tablet Settings Dark](docs/screenshots/tablet-settings-dark.png)<br>*Searchable Settings* |
 | ![Tablet Household & Living Modes Light](docs/screenshots/tablet-living.png)<br>*Living Modes* | ![Tablet Household & Living Modes Dark](docs/screenshots/tablet-living-dark.png)<br>*Living Modes* |

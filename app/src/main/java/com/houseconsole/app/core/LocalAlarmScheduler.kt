@@ -55,12 +55,17 @@ object LocalAlarmScheduler {
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        runCatching {
-            val info = AlarmManager.AlarmClockInfo(triggerMs, showPi)
-            am.setAlarmClock(info, firePi)
-        }.onFailure {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, firePi)
+        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
+        if (canExact) {
+            try {
+                val info = AlarmManager.AlarmClockInfo(triggerMs, showPi)
+                am.setAlarmClock(info, firePi)
+                return
+            } catch (_: SecurityException) {
+                // Fall back to inexact Doze-safe alarm below if exact-alarm permission was revoked.
+            }
         }
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, firePi)
     }
 
     fun startRingtone(context: Context) {
