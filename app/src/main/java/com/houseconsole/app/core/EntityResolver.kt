@@ -268,11 +268,9 @@ object EntityResolver {
         return false
     }
 
-    fun primaryLock(config: AppConfig, entities: Map<String, Entity>): Entity? =
-        entities.values
-            .filter { it.domain == "lock" && !isEvEntity(config, it.id) }
-            .sortedBy { if (it.id.contains("front", ignoreCase = true)) 0 else 1 }
-            .firstOrNull()
+    fun houseLocks(config: AppConfig, entities: Map<String, Entity>): List<Entity> = SafetyAndTruthHelpers.houseLocks(config, entities)
+    fun isGarageOrGateCover(e: Entity): Boolean = SafetyAndTruthHelpers.isGarageOrGateCover(e)
+    fun primaryLock(config: AppConfig, entities: Map<String, Entity>): Entity? = houseLocks(config, entities).firstOrNull()
 
     fun primaryAlarm(entities: Map<String, Entity>): Entity? =
         entities.values.firstOrNull { it.domain == "alarm_control_panel" }
@@ -326,23 +324,14 @@ object EntityResolver {
      * Supports an explicit configured `doorbellTrigger` (`event.*`, `binary_sensor.*`, etc.),
      * falling back to auto-detected `event.*doorbell*`/`*chime*` or active (`on`) `binary_sensor.*doorbell*`/`*ding*`/`*visitor*`.
      */
-    fun doorbellChimeState(config: AppConfig, entities: Map<String, Entity>): String? {
+    fun doorbellChimeState(config: AppConfig, entities: Map<String, Entity>, nowMs: Long = System.currentTimeMillis()): String? {
         val explicitId = config.entities.doorbellTrigger.trim()
         if (explicitId.isNotBlank()) {
             val e = entities[explicitId] ?: return null
-            if (e.state.isBlank() || e.state == "unknown" || e.state == "unavailable") return null
-            return when (e.domain) {
-                "binary_sensor" -> if (e.state == "on") "${e.id}|on|${e.lastChanged}" else null
-                else -> "${e.id}|${e.state}|${e.lastChanged}"
-            }
+            if (e.state.isBlank() || e.state == "unknown" || e.state == "unavailable" || !SafetyAndTruthHelpers.isFreshDoorbellPress(e, nowMs)) return null
+            return if (e.domain == "binary_sensor") (if (e.state == "on") "${e.id}|on|${e.lastChanged}" else null) else "${e.id}|${e.state}|${e.lastChanged}"
         }
-        val ev = entities.values
-            .filter {
-                it.domain == "event" &&
-                    (it.id.contains("doorbell", ignoreCase = true) || it.id.contains("chime", ignoreCase = true)) &&
-                    it.state.isNotBlank() && it.state != "unknown" && it.state != "unavailable"
-            }
-            .maxByOrNull { it.lastChanged }
+        val ev = entities.values.filter { it.domain == "event" && (it.id.contains("doorbell", true) || it.id.contains("chime", true)) && it.state.isNotBlank() && it.state != "unknown" && it.state != "unavailable" && SafetyAndTruthHelpers.isFreshDoorbellPress(it, nowMs) }.maxByOrNull { it.lastChanged }
         if (ev != null) return "${ev.id}|${ev.state}|${ev.lastChanged}"
 
         val bin = doorbellTriggerCandidates(entities)

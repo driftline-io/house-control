@@ -247,8 +247,8 @@ class UserAccessControlTest {
         assertTrue(UserAccessControl.isForcedKidMode(mayaRole))
         assertFalse(UserAccessControl.isForcedKidMode(partnerRole))
 
-        // Untagged non-admin -> default-deny (cannot bypass); untagged admin -> allowed
-        assertFalse(UserAccessControl.canPauseLocation(isAdmin = false, personRole = untaggedRole))
+        // Untagged non-admin partner -> allowed to pause; only 'child'-tagged accounts are blocked
+        assertTrue(UserAccessControl.canPauseLocation(isAdmin = false, personRole = untaggedRole))
         assertTrue(UserAccessControl.canPauseLocation(isAdmin = true, personRole = untaggedRole))
     }
 

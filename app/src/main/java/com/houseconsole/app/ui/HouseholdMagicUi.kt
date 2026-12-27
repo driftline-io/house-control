@@ -71,6 +71,8 @@ fun EmergencyOverlayDialog(
 ) {
     val ctx = LocalContext.current
     val isLeak = emergency.kind == "leak"
+    val isLifeSafety = emergency.kind in setOf("fire", "gas", "alarm", "safety")
+    EmergencyAlarmToneEffect(emergency.id, isLifeSafety)
     val accentRed = Color(0xFFD93832)
     val leakBlue = Color(0xFF1684C4)
     val heroColor = if (isLeak) leakBlue else accentRed
@@ -143,12 +145,7 @@ fun EmergencyOverlayDialog(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                Text(
-                    emergency.detail,
-                    style = WcType.bodySm.copy(fontSize = 14.sp, lineHeight = 20.sp),
-                    color = Color(0xFFC5C8CE),
-                    textAlign = TextAlign.Center,
-                )
+                Text(if (isLifeSafety && emergency.kind != "alarm") "${emergency.detail}\nNot a replacement for certified smoke or CO alarms." else emergency.detail, style = WcType.bodySm.copy(fontSize = 14.sp, lineHeight = 20.sp), color = Color(0xFFC5C8CE), textAlign = TextAlign.Center)
                 Spacer(Modifier.height(22.dp))
 
                 if (onRunEmergencyActions != null && emergency.emergencyCalls.isNotEmpty() && emergency.actionLabel.isNotBlank()) {

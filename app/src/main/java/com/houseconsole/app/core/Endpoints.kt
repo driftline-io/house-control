@@ -145,11 +145,11 @@ object Endpoints {
             return false
         }
 
-        // If the household pinned a Home Wi-Fi SSID and we are on a different Wi-Fi network, refuse cleartext LAN
+        // If the household pinned a Home Wi-Fi SSID and we are on a different or unknown Wi-Fi network, refuse cleartext LAN
         val pinnedSsid = cfg.homeWifiSsid.trim()
         if (pinnedSsid.isNotBlank() && lan.startsWith("http://", ignoreCase = true)) {
             val activeSsid = currentWifiSsid()
-            if (activeSsid != null && !activeSsid.equals(pinnedSsid, ignoreCase = true)) {
+            if (activeSsid == null || !activeSsid.equals(pinnedSsid, ignoreCase = true)) {
                 home = false
                 return false
             }

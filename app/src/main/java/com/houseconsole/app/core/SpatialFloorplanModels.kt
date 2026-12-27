@@ -121,6 +121,7 @@ object FloorplanLayoutEngine {
         calibration: CalibrationProfile = CalibrationProfile(),
         hoursAgo: Int = 0,
         nowMs: Long = System.currentTimeMillis(),
+        historyByEntity: Map<String, List<HouseholdDFeatures.HistoryPoint>> = emptyMap(),
     ): List<FloorLayout> {
         if (summaries.isEmpty()) return emptyList()
 
@@ -141,10 +142,6 @@ object FloorplanLayoutEngine {
             }.thenBy { it.key.lowercase() },
         )
 
-        val replayPhaseShiftRad = (hoursAgo.coerceIn(0, 24) / 24.0) * 2.0 * Math.PI
-        val replayTempOffset = if (hoursAgo == 0) 0.0 else -1.8 * cos(replayPhaseShiftRad)
-        val replayActivityScale = if (hoursAgo == 0) 1f else (0.5f + 0.5f * sin(replayPhaseShiftRad + 0.8).toFloat()).coerceIn(0.15f, 1f)
-
         return sortedFloors.map { (floorName, roomSummaries) ->
             val level = roomSummaries.minOfOrNull { it.area.floorLevel } ?: 99
             val sortedRooms = roomSummaries.sortedWith(
@@ -155,13 +152,13 @@ object FloorplanLayoutEngine {
                 val ps = powerSnaps[aid]
                 val ts = thermalSnaps[aid]
                 val prs = presenceSnaps[aid]
-                val liveTemp = ts?.temperatureC ?: summary.temp
-                val simTemp = liveTemp?.plus(replayTempOffset)
-                val baseWatts = ps?.watts ?: 0.0
-                val simWatts = if (hoursAgo == 0) baseWatts else baseWatts * replayActivityScale
+                val hist = if (hoursAgo > 0 && historyByEntity.isNotEmpty()) {
+                    HouseholdDFeatures.sampleAreaFromHistory(aid, nowMs - hoursAgo * 3_600_000L, historyByEntity, areaOf)
+                } else null
+                val simTemp = hist?.tempC ?: ts?.temperatureC ?: summary.temp
+                val simWatts = ps?.watts ?: 0.0
                 val rssi = rssiByArea[aid]
-                val liveOcc = prs?.motionActive == true || summary.lightsOn > 0
-                val simOcc = if (hoursAgo == 0) liveOcc else (summary.lights > 0 && replayActivityScale > 0.62f && (aid.hashCode() + hoursAgo) % 3 == 0)
+                val simOcc = hist?.occupied ?: (prs?.motionActive == true || summary.lightsOn > 0)
 
                 val devCount = areaOf.values.count { it == aid }
                 val (badge, heat) = when (overlay) {

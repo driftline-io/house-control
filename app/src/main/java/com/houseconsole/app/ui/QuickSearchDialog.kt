@@ -5,9 +5,11 @@ import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,7 +76,7 @@ private sealed interface SearchHit {
  * 1.4 Global Quick Search command palette: search rooms, lights, switches, scenes, scripts,
  * climates, covers, locks, media, and sensors (tap sensors to view 24h history sparklines).
  */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun QuickSearchDialog(
     areas: List<AreaSummary>,
@@ -450,6 +452,7 @@ fun QuickSearchDialog(
                                 val stateLabel = if (unit.isNotBlank()) "${e.state} $unit" else e.state
                                 val actionHint = when (e.domain) {
                                     "light", "switch", "fan" -> if (e.on) "On · tap to turn off" else "Off · tap to turn on"
+                                    "lock" -> if (e.state == "locked") "Locked · hold to unlock" else "Unlocked · tap to lock"
                                     "scene", "script" -> "Tap to run"
                                     "sensor", "binary_sensor" -> "$stateLabel · tap for 24h history"
                                     else -> stateLabel
@@ -460,18 +463,24 @@ fun QuickSearchDialog(
                                         .clip(RoundedCornerShape(14.dp))
                                         .background(if (e.on && e.domain in setOf("light", "switch", "fan")) t.accent.copy(alpha = 0.12f) else t.sunken)
                                         .border(1.dp, if (e.on && e.domain in setOf("light", "switch", "fan")) t.accent.copy(alpha = 0.35f) else Color.Transparent, RoundedCornerShape(14.dp))
-                                        .clickable {
-                                            when (e.domain) {
-                                                "light", "switch", "fan", "lock" -> onToggleEntity(e)
-                                                "scene", "script" -> { onTriggerSceneOrScript(e); onClose() }
-                                                "climate" -> { onClose(); onOpenClimate(e.id) }
-                                                "cover" -> { onClose(); onOpenCover(e.id) }
-                                                "media_player" -> { onClose(); onOpenMedia(e.id) }
-                                                "vacuum" -> { onClose(); onOpenVacuum(e.id) }
-                                                "camera" -> { onClose(); onOpenCamera(e.id, e.name) }
-                                                else -> { onClose(); onOpenHistory(e) }
-                                            }
-                                        }
+                                        .combinedClickable(
+                                            onClick = {
+                                                when (e.domain) {
+                                                    "light", "switch", "fan" -> onToggleEntity(e)
+                                                    "lock" -> if (e.state != "locked") onToggleEntity(e)
+                                                    "scene", "script" -> { onTriggerSceneOrScript(e); onClose() }
+                                                    "climate" -> { onClose(); onOpenClimate(e.id) }
+                                                    "cover" -> { onClose(); onOpenCover(e.id) }
+                                                    "media_player" -> { onClose(); onOpenMedia(e.id) }
+                                                    "vacuum" -> { onClose(); onOpenVacuum(e.id) }
+                                                    "camera" -> { onClose(); onOpenCamera(e.id, e.name) }
+                                                    else -> { onClose(); onOpenHistory(e) }
+                                                }
+                                            },
+                                            onLongClick = {
+                                                if (e.domain == "lock" && e.state == "locked") onToggleEntity(e)
+                                            },
+                                        )
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {

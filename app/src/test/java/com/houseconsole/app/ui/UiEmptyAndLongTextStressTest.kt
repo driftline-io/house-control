@@ -307,26 +307,27 @@ class UiEmptyAndLongTextStressTest {
 
     @Test
     fun doorbellChimeStateSupportsExplicitAndAutoEventOrBinarySensor() {
-        val chimeEvent = entity("event.front_doorbell_chime", "2026-12-17T03:00:00Z", lastChanged = 100.0)
+        val nowSec = (System.currentTimeMillis() / 1000L).toDouble()
+        val chimeEvent = entity("event.front_doorbell_chime", "2026-12-17T03:00:00Z", lastChanged = nowSec - 10.0)
         val binRingOff = entity(
             "binary_sensor.front_doorbell_visitor",
             "off",
             buildJsonObject { put("friendly_name", "Front Doorbell Visitor") },
-            lastChanged = 101.0,
+            lastChanged = nowSec - 8.0,
         )
-        val binRingOn = binRingOff.copy(state = "on", lastChanged = 102.0)
+        val binRingOn = binRingOff.copy(state = "on", lastChanged = nowSec - 5.0)
 
         // Auto-detects event.* first
         val autoEventSig = EntityResolver.doorbellChimeState(
             AppConfig(),
             mapOf(chimeEvent.id to chimeEvent, binRingOn.id to binRingOn),
         )
-        assertEquals("event.front_doorbell_chime|2026-12-17T03:00:00Z|100.0", autoEventSig)
+        assertEquals("event.front_doorbell_chime|2026-12-17T03:00:00Z|${nowSec - 10.0}", autoEventSig)
 
         // Falls back to active binary_sensor when no event.* exists
         assertNull(EntityResolver.doorbellChimeState(AppConfig(), mapOf(binRingOff.id to binRingOff)))
         assertEquals(
-            "binary_sensor.front_doorbell_visitor|on|102.0",
+            "binary_sensor.front_doorbell_visitor|on|${nowSec - 5.0}",
             EntityResolver.doorbellChimeState(AppConfig(), mapOf(binRingOn.id to binRingOn)),
         )
 
@@ -336,7 +337,7 @@ class UiEmptyAndLongTextStressTest {
             EntityResolver.doorbellChimeState(explicitCfg, mapOf(chimeEvent.id to chimeEvent, binRingOff.id to binRingOff)),
         )
         assertEquals(
-            "binary_sensor.front_doorbell_visitor|on|102.0",
+            "binary_sensor.front_doorbell_visitor|on|${nowSec - 5.0}",
             EntityResolver.doorbellChimeState(explicitCfg, mapOf(chimeEvent.id to chimeEvent, binRingOn.id to binRingOn)),
         )
 

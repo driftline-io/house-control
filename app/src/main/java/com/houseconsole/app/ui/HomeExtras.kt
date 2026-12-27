@@ -445,14 +445,17 @@ data class OverviewCardDef(
 )
 
 val DEFAULT_OVERVIEW_CARDS = listOf(
+    OverviewCardDef("agenda", "Calendar Agenda", Icons.Filled.CalendarMonth, conditional = true, category = OverviewCardCategory.LIVING),
+    OverviewCardDef("kid_routines", "Kids' Routines", Icons.Filled.School, conditional = true, category = OverviewCardCategory.MODES, defaultWide = true),
+    OverviewCardDef("fridge_board", "Kitchen Fridge Board", Icons.Filled.StickyNote2, conditional = false, category = OverviewCardCategory.LIVING, defaultWide = true),
+    OverviewCardDef("notes", "Family Notes", Icons.Filled.StickyNote2, conditional = false, category = OverviewCardCategory.LIVING),
+    OverviewCardDef("bedtime", "Bedtime Checklist", Icons.Filled.Bedtime, conditional = true, category = OverviewCardCategory.INTEL),
     OverviewCardDef("predictive_actions", "Right Now Actions", Icons.Filled.AutoAwesome, conditional = true, category = OverviewCardCategory.INTEL, defaultWide = true),
     OverviewCardDef("life_modes", "Life-Event Modes", Icons.Filled.Tune, conditional = false, category = OverviewCardCategory.MODES, defaultWide = true),
     OverviewCardDef("care_home", "Care-Home Peace of Mind", Icons.Filled.Favorite, conditional = true, category = OverviewCardCategory.MODES, defaultWide = true),
     OverviewCardDef("pet_guardian", "Pet Thermal Guardian", Icons.Filled.Pets, conditional = true, category = OverviewCardCategory.MODES, defaultWide = true),
-    OverviewCardDef("kid_routines", "Kids' Routines", Icons.Filled.School, conditional = true, category = OverviewCardCategory.MODES, defaultWide = true),
     OverviewCardDef("pass_baton", "Pass the Baton", Icons.Filled.Checklist, conditional = true, category = OverviewCardCategory.LIVING, defaultWide = true),
     OverviewCardDef("shared_appliances", "Shared Appliance Queue", Icons.Filled.LocalLaundryService, conditional = true, category = OverviewCardCategory.MODES, defaultWide = true),
-    OverviewCardDef("fridge_board", "Kitchen Fridge Board", Icons.Filled.StickyNote2, conditional = false, category = OverviewCardCategory.LIVING, defaultWide = true),
     OverviewCardDef("day_plan", "Today's Plan", Icons.Filled.EventNote, conditional = true, category = OverviewCardCategory.INTEL, defaultWide = true),
     OverviewCardDef("one_button", "Quick Suggestion", Icons.Filled.AutoAwesome, conditional = true, category = OverviewCardCategory.INTEL, defaultWide = true),
     OverviewCardDef("now_feed", "Assistant Feed", Icons.Filled.AutoAwesome, conditional = true, category = OverviewCardCategory.INTEL, defaultWide = true),
@@ -465,15 +468,12 @@ val DEFAULT_OVERVIEW_CARDS = listOf(
     OverviewCardDef("thermal_advice", "Solar Thermal Advice", Icons.Filled.WbSunny, conditional = true, category = OverviewCardCategory.INTEL),
     OverviewCardDef("suggested", "Suggested Actions", Icons.Filled.Lightbulb, conditional = true, category = OverviewCardCategory.INTEL),
     OverviewCardDef("right_now", "Right Now Summary", Icons.Filled.Dashboard, conditional = false, category = OverviewCardCategory.CORE),
-    OverviewCardDef("bedtime", "Bedtime Checklist", Icons.Filled.Bedtime, conditional = true, category = OverviewCardCategory.INTEL),
-    OverviewCardDef("agenda", "Calendar Agenda", Icons.Filled.CalendarMonth, conditional = true, category = OverviewCardCategory.LIVING),
     OverviewCardDef("power", "Energy & Solar", Icons.Filled.Bolt, conditional = true, category = OverviewCardCategory.CORE),
     OverviewCardDef("vehicle", "EV / Vehicle", Icons.Filled.ElectricCar, conditional = true, category = OverviewCardCategory.CORE),
     OverviewCardDef("parking", "Parking Watch", Icons.Filled.DirectionsCar, conditional = true, category = OverviewCardCategory.CORE),
     OverviewCardDef("air", "Air Quality", Icons.Filled.Air, conditional = true, category = OverviewCardCategory.CORE),
     OverviewCardDef("security", "Security & Cameras", Icons.Filled.Shield, conditional = true, category = OverviewCardCategory.CORE),
     OverviewCardDef("snapshots", "Doorbell Snapshots", Icons.Filled.PhotoCamera, conditional = true, category = OverviewCardCategory.CORE),
-    OverviewCardDef("notes", "Family Notes", Icons.Filled.StickyNote2, conditional = false, category = OverviewCardCategory.LIVING),
     OverviewCardDef("broadcast", "Intercom & Broadcast", Icons.Filled.Campaign, conditional = false, category = OverviewCardCategory.LIVING),
 )
 
@@ -489,10 +489,8 @@ val DEFAULT_WIDE_OVERVIEW_CARDS: Set<String> = DEFAULT_OVERVIEW_CARDS
 val DEFAULT_HIDDEN_OVERVIEW_CARDS: Set<String> = setOf(
     "care_home",
     "pet_guardian",
-    "kid_routines",
     "pass_baton",
     "shared_appliances",
-    "fridge_board",
     "day_plan",
     "one_button",
     "now_feed",
@@ -500,11 +498,9 @@ val DEFAULT_HIDDEN_OVERVIEW_CARDS: Set<String> = setOf(
     "notifications",
     "thermal_advice",
     "suggested",
-    "bedtime",
     "parking",
     "air",
     "snapshots",
-    "notes",
     "broadcast",
 )
 

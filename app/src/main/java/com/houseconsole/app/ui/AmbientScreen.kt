@@ -2041,9 +2041,11 @@ private fun AmbientNightSkyView(
                 val mr = 10.5.dp.toPx()
                 drawCircle(Color(0xFFFFF6D6).copy(alpha = 0.20f), mr * 2.3f, mc)
                 drawCircle(Color(0xFFFFF4CC), mr, mc)
-                val shadowOff = ((moonEph.phase - 0.5) * 2.0).toFloat() * mr * 1.45f
-                if (kotlin.math.abs(moonEph.phase - 0.5) > 0.06) {
-                    drawCircle(Color(0xFF061024), mr * 0.96f, Offset(mc.x + shadowOff, mc.y))
+                val distFromNew = if (moonEph.phase <= 0.5) moonEph.phase else (1.0 - moonEph.phase)
+                if (distFromNew < 0.46) {
+                    val shift = (distFromNew * 2.0).toFloat() * mr * 1.9f
+                    val dir = if (moonEph.phase <= 0.5) -1f else 1f
+                    drawCircle(Color(0xFF061024), mr * 0.98f, Offset(mc.x + dir * shift, mc.y))
                 }
             }
 

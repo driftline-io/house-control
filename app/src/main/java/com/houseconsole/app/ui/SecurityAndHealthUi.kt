@@ -1,10 +1,12 @@
 package com.houseconsole.app.ui
 
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -151,8 +153,8 @@ internal fun selectSecurityPerimeterSensors(
                 )
     }
     if (hasAnySecurityTag) {
-        val tagged = candidates.filter { hasSecurityLabel(it.id, labelsOf) }
-        return tagged.sortedBy { it.name.lowercase() } to true
+        val tagged = candidates.filter { hasSecurityLabel(it.id, labelsOf) || EntityResolver.isGarageOrGateCover(it) }
+        return tagged.distinctBy { it.id }.sortedBy { it.name.lowercase() } to true
     }
     val fallback = candidates.filter { e ->
         val low = "${e.id.substringAfter('.').replace('_', ' ').lowercase()} ${e.name.lowercase()}"
@@ -165,7 +167,7 @@ internal fun selectSecurityPerimeterSensors(
 /* 3.1 — DEDICATED SECURITY & MULTI-CAMERA WALL TAB                           */
 /* -------------------------------------------------------------------------- */
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun SecurityTab(
     entities: Map<String, Entity>,
@@ -194,7 +196,7 @@ fun SecurityTab(
     val hasSecurityLabelInHa = remember(labelsOf) { labelsOf.values.any { "security" in it } }
     val alarm = remember(entities) { EntityResolver.primaryAlarm(entities) }
     val locks = remember(entities, config, labelsOf) {
-        val allHouseLocks = entities.values.filter { it.domain == "lock" && !EntityResolver.isEvEntity(config, it.id) && it.available }
+        val allHouseLocks = EntityResolver.houseLocks(config, entities)
         val taggedLocks = allHouseLocks.filter { hasSecurityLabel(it.id, labelsOf) }
         (if (taggedLocks.isNotEmpty()) taggedLocks else allHouseLocks).sortedBy { it.name.lowercase() }
     }
@@ -287,16 +289,11 @@ fun SecurityTab(
             WcCard(padding = 18.dp) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val hasSecurityEntities = alarm != null || locks.isNotEmpty() || perimeterPool.isNotEmpty()
-                    val allSecure = hasSecurityEntities && locks.all { it.state == "locked" } && openPerimeter.isEmpty()
-                    val statusCol = when {
-                        alarm?.state == "triggered" -> SEC_RED
-                        !hasSecurityEntities -> t.inkMuted
-                        allSecure -> SEC_EMERALD
-                        else -> SEC_AMBER
-                    }
-                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(statusCol.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Security, null, tint = statusCol, modifier = Modifier.size(21.dp))
-                    }
+                    val unverifiedLocks = locks.count { !it.available || it.state in setOf("unavailable", "unknown") }
+                    val unlockedLocks = locks.count { it.available && it.state != "locked" && it.state !in setOf("unavailable", "unknown") }
+                    val allSecure = hasSecurityEntities && unverifiedLocks == 0 && unlockedLocks == 0 && openPerimeter.isEmpty()
+                    val statusCol = if (alarm?.state == "triggered") SEC_RED else if (!hasSecurityEntities) t.inkMuted else if (allSecure) SEC_EMERALD else SEC_AMBER
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(statusCol.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Security, null, tint = statusCol, modifier = Modifier.size(21.dp)) }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text("SECURITY & PERIMETER", style = WcType.label.copy(fontSize = 10.5.sp, letterSpacing = 1.2.sp), color = statusCol, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -304,7 +301,7 @@ fun SecurityTab(
                             alarm?.state == "triggered" -> "Alarm triggered!"
                             !hasSecurityEntities -> "No security sensors configured"
                             allSecure -> "Perimeter secure"
-                            else -> "${locks.count { it.state != "locked" }} unlocked · ${openPerimeter.size} open"
+                            else -> listOfNotNull(if (unlockedLocks > 0) "$unlockedLocks unlocked" else null, if (unverifiedLocks > 0) "$unverifiedLocks offline" else null, if (openPerimeter.isNotEmpty()) "${openPerimeter.size} open" else null).joinToString(" · ").ifBlank { "Check perimeter" }
                         }
                         Text(headline, style = WcType.headlineSm.copy(fontWeight = FontWeight.SemiBold), color = t.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
@@ -366,18 +363,20 @@ fun SecurityTab(
                     Spacer(Modifier.height(12.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         locks.forEach { l ->
-                            val locked = l.state == "locked"
+                            val unverified = !l.available || l.state in setOf("unavailable", "unknown")
+                            val locked = l.state == "locked" && !unverified
+                            val chipBg = if (unverified) SEC_RED.copy(alpha = 0.14f) else if (locked) SEC_EMERALD.copy(alpha = 0.12f) else SEC_AMBER.copy(alpha = 0.16f)
+                            val chipTint = if (unverified) SEC_RED else if (locked) SEC_EMERALD else SEC_AMBER
+                            val stateText = if (unverified) "Offline" else if (locked) "Locked (hold to unlock)" else "Unlocked"
                             Row(
-                                Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (locked) SEC_EMERALD.copy(alpha = 0.12f) else SEC_AMBER.copy(alpha = 0.16f))
-                                    .clickable { onToggleLock(l) }
+                                Modifier.clip(RoundedCornerShape(12.dp)).background(chipBg)
+                                    .combinedClickable(onClick = { if (!locked && !unverified) onToggleLock(l) }, onLongClick = { if (locked) onToggleLock(l) })
                                     .padding(horizontal = 10.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen, null, tint = if (locked) SEC_EMERALD else SEC_AMBER, modifier = Modifier.size(15.dp))
+                                Icon(if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen, null, tint = chipTint, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("${l.name}: ${if (locked) "Locked" else "Unlocked"}", style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium), color = t.ink)
+                                Text("${l.name}: $stateText", style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium), color = t.ink)
                             }
                         }
                         openPerimeter.forEach { d ->

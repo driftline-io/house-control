@@ -1,0 +1,11 @@
+{
+  "domain": "house_control",
+  "name": "House Control",
+  "codeowners": ["@driftline-io"],
+  "config_flow": true,
+  "documentation": "https://github.com/driftline-io/house-control",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "requirements": [],
+  "version": "0.20.0"
+}

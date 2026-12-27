@@ -296,17 +296,15 @@ fun FamilyTab(
         }
     }
 
-    // Fetch 24h / 3d / 7d GPS history from Home Assistant recorder for all visible members
-    LaunchedEffect(visibleMembers.map { it.trackerId ?: it.personId }, historyHours, flCfg.speedingThresholdKmh, hideExactGps) {
-        if (hideExactGps) {
-            tracksByPerson.clear()
-            tripsByPerson.clear()
-            return@LaunchedEffect
-        }
-        val ids = visibleMembers.mapNotNull { it.trackerId ?: it.personId }.distinct()
+    // Fetch 24h / 3d / 7d GPS history from Home Assistant recorder for all visible, non-paused members
+    LaunchedEffect(visibleMembers.map { it.trackerId ?: it.personId }, flCfg.pausedMembers, historyHours, flCfg.speedingThresholdKmh, hideExactGps) {
+        if (hideExactGps) { tracksByPerson.clear(); tripsByPerson.clear(); return@LaunchedEffect }
+        val nowMs = System.currentTimeMillis()
+        val activeMembers = visibleMembers.filter { m -> maxOf(flCfg.pausedMembers[m.personId] ?: 0L, m.trackerId?.let { flCfg.pausedMembers[it] } ?: 0L) <= nowMs }
+        visibleMembers.filterNot { it in activeMembers }.forEach { m -> (m.trackerId ?: m.personId).let { tracksByPerson.remove(it); tripsByPerson.remove(it) } }
+        val ids = activeMembers.mapNotNull { it.trackerId ?: it.personId }.distinct()
         if (ids.isEmpty()) return@LaunchedEffect
         loadingHistory = true
-        val nowMs = System.currentTimeMillis()
         val startMs = nowMs - historyHours * 3_600_000L
         val raw = runCatching { historyLoader(ids, startMs, nowMs) }.getOrNull().orEmpty()
         for (m in visibleMembers) {

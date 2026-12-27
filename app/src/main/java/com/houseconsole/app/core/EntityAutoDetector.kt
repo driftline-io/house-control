@@ -71,7 +71,7 @@ object EntityAutoDetector {
         val fallbackEvBattery = pick(
             sensors,
             deviceClass = "battery",
-            anyOf = listOf("ev", "car", "vehicle", "tesla", "rivian", "polestar", "ioniq", "byd", "atto", "model_"),
+            anyOf = listOf("_ev_", "_ev", "ev_", "car", "vehicle", "tesla", "rivian", "polestar", "ioniq", "byd", "atto", "model_"),
             exclude = listOf("phone", "watch", "tablet", "ipad", "pixel", "iphone", "home_battery", "solar", "inverter"),
             preferNumeric = true,
         )

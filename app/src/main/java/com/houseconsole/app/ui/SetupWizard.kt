@@ -110,6 +110,9 @@ fun SetupWizardScreen(
     var enable3d by remember(initialConfig) { mutableStateOf(false) }
     var houseLocalUrl by remember(initialConfig) { mutableStateOf(initialConfig.houseLocalUrl) }
     var houseRemoteUrl by remember(initialConfig) { mutableStateOf(initialConfig.houseRemoteUrl) }
+    var easyDoorbell by remember(initialConfig) { mutableStateOf(initialConfig.entities.doorbellRingSound) }
+    var easyLocation by remember { mutableStateOf(false) }
+    var easyBigText by remember(initialConfig) { mutableStateOf(initialConfig.uiMode == AppConfig.UI_MODE_SENIOR) }
 
     var busy by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -143,6 +146,8 @@ fun SetupWizardScreen(
         houseLocalUrl = AppConfig.normalizeUrl(houseLocalUrl),
         houseRemoteUrl = AppConfig.normalizeUrl(houseRemoteUrl, defaultHttps = true),
         homeWifiSsid = initialConfig.homeWifiSsid.ifBlank { Endpoints.currentWifiSsid().orEmpty() },
+        uiMode = if (easyBigText) AppConfig.UI_MODE_SENIOR else initialConfig.uiMode,
+        entities = initialConfig.entities.copy(doorbellRingSound = easyDoorbell),
         setupComplete = complete,
     )
 
@@ -609,12 +614,7 @@ fun SetupWizardScreen(
                         }
 
                         Spacer(Modifier.height(14.dp))
-                        Text(
-                            "Rooms, lights, climate, covers, media, calendars, weather, people, cameras, locks, and vacuums appear automatically. Optional integrations (Solar/Battery, EV, Pool, Appliances) can be mapped anytime in Settings → Connection & Home.",
-                            style = WcType.bodySm,
-                            color = t.inkMuted,
-                        )
-
+                        EasyJoinQuickChoices(easyDoorbell, { easyDoorbell = it }, easyLocation, { easyLocation = it }, easyBigText, { easyBigText = it })
                         Spacer(Modifier.height(20.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             OutlinedButton(onClick = { step = 2 }) { Text("Back") }

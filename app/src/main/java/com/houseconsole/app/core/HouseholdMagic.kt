@@ -359,12 +359,12 @@ object HouseholdMagic {
     ): EmergencyState? {
         val ec = config.entities
 
-        val triggeredSafety = entities.values.firstOrNull { isSafetyEmergencySensor(it, config) }
-        val triggeredAlarm = entities.values.firstOrNull { e ->
-            e.domain == "alarm_control_panel" && e.available && e.state == "triggered" &&
-                e.id !in ec.excludedEntities
-        }
-        val source = triggeredSafety ?: triggeredAlarm ?: return null
+        val triggeredSensors = entities.values.filter { isSafetyEmergencySensor(it, config) }
+        val triggeredAlarms = entities.values.filter { e -> e.domain == "alarm_control_panel" && e.available && e.state == "triggered" && e.id !in ec.excludedEntities }
+        val allActive = (triggeredSensors + triggeredAlarms).distinctBy { it.id }
+            .sortedWith(compareBy<Entity>({ SafetyAndTruthHelpers.emergencyPriority(it) }, { it.id }))
+        val source = allActive.firstOrNull() ?: return null
+        val extraAlerts = allActive.drop(1)
 
         val dc = source.str("device_class")?.lowercase()
         val kind = when {
@@ -436,7 +436,7 @@ object HouseholdMagic {
             "alarm" -> "SECURITY ALARM TRIGGERED"
             else -> "SAFETY ALERT"
         }
-        val detail = when (kind) {
+        val baseDetail = when (kind) {
             "leak" -> if (areaName != null) {
                 "${source.name} detected moisture in $areaName. Shut off water & inspect immediately."
             } else {
@@ -448,6 +448,7 @@ object HouseholdMagic {
                 "${source.name} triggered. Tap below to turn all lights to 100%, unlock exits, and stop HVAC."
             }
         }
+        val detail = if (extraAlerts.isEmpty()) baseDetail else "$baseDetail Also active: ${extraAlerts.take(2).joinToString(", ") { it.name }}."
         val actionLabel = if (kind == "leak") {
             val roomLabel = areaName ?: "Room"
             when {
@@ -477,21 +478,17 @@ object HouseholdMagic {
     /* 2.2 "THAT'S UNUSUAL" SENTINEL                                      */
     /* ------------------------------------------------------------------ */
 
-    fun detectAnomalies(
-        entities: Map<String, Entity>,
-        config: AppConfig,
-        areaOf: Map<String, String> = emptyMap(),
-        now: ZonedDateTime = ZonedDateTime.now(),
-        nowMs: Long = now.toInstant().toEpochMilli(),
-    ): List<HouseIntelligence.OversightAlert> {
+    private val sustainedHighSinceMs = mutableMapOf<String, Long>()
+    private fun sustainedDurationMs(entity: Entity, active: Boolean, nowMs: Long): Long {
+        if (!active) { sustainedHighSinceMs.remove(entity.id); return 0L }
+        val fallback = if (entity.lastChanged > 1_000_000_000.0) (entity.lastChanged * 1000.0).toLong() else nowMs
+        return (nowMs - sustainedHighSinceMs.getOrPut(entity.id) { minOf(nowMs, fallback) }).coerceAtLeast(0L)
+    }
+    fun detectAnomalies(entities: Map<String, Entity>, config: AppConfig, areaOf: Map<String, String> = emptyMap(), now: ZonedDateTime = ZonedDateTime.now(), nowMs: Long = now.toInstant().toEpochMilli()): List<HouseIntelligence.OversightAlert> {
         val alerts = mutableListOf<HouseIntelligence.OversightAlert>()
-
-        // A. Fridge / Freezer sustained high power draw (door ajar or compressor strain)
         val fridgeSensor = entities.values.firstOrNull { e ->
-            isPowerSensorEntity(e) &&
-                listOf("fridge", "freezer", "refrigerator").any { kw -> e.id.lowercase().contains(kw) || e.name.lowercase().contains(kw) } &&
-                (sensorWatts(e) ?: 0.0) >= 280.0 &&
-                (nowMs - (e.lastChanged * 1000.0).toLong()) >= 30 * 60_000L
+            isPowerSensorEntity(e) && listOf("fridge", "freezer", "refrigerator").any { e.id.lowercase().contains(it) || e.name.lowercase().contains(it) } &&
+                sustainedDurationMs(e, (sensorWatts(e) ?: 0.0) >= 280.0, nowMs) >= 30 * 60_000L
         }
         if (fridgeSensor != null) {
             val w = (sensorWatts(fridgeSensor) ?: 0.0).roundToInt()
@@ -514,7 +511,7 @@ object HouseholdMagic {
                 "switch", "binary_sensor" -> e.on
                 else -> false
             }
-            active && (nowMs - (e.lastChanged * 1000.0).toLong()) >= 120 * 60_000L
+            sustainedDurationMs(e, active, nowMs) >= 120 * 60_000L
         }
         if (ovenEntity != null) {
             val kitchenArea = areaOf[ovenEntity.id]
@@ -661,7 +658,7 @@ object HouseholdMagic {
             nowMs: Long = System.currentTimeMillis(),
         ): List<PlugApplianceCycle> {
             val ec = config.entities
-            val dedicated = setOf(ec.washerPower, ec.dryerPower, ec.dishwasherPower, ec.pvPower, ec.loadPower, ec.batteryPower, ec.gridImportPower, ec.gridExportPower)
+            val dedicated = setOf(ec.pvPower, ec.loadPower, ec.batteryPower, ec.gridImportPower, ec.gridExportPower)
                 .filter { it.isNotBlank() }.toSet()
 
             for (e in entities.values) {

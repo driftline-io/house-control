@@ -20,18 +20,18 @@ As soon as you connect, the app auto-discovers:
 - **Security**: Locks (`lock.*`), Alarm (`alarm_control_panel.*`), Cameras (`camera.*`), Doorbell chimes (`event.*doorbell*` / `event.*chime*`)
 - **Hidden entities**: Any entity marked **Hidden** in Home Assistant's entity registry is automatically hidden from the app UI.
 
-## 3. Optional Home Assistant Packages
+## 3. Optional Always-On House Control Integration & Packages (No HACS Required)
 
-If you want extra features (TTS broadcast from Overview, smart-plug clothes dryer tracking, AC auto-off timers, or AC sleep holds), install the included YAML package:
+House Control runs on-device by default, and **optionally** hands off One-Off Promises, Virtual Thermostat failsafes, Care/Baton atomic sync, and Appliance claims to Home Assistant when `custom_components/house_control` is installed.
 
-1. Ensure `configuration.yaml` has packages enabled:
-   ```yaml
-   homeassistant:
-     packages: !include_dir_named packages
-   ```
-2. Copy [`packages/house_console_helpers.yaml`](packages/house_console_helpers.yaml) into your Home Assistant `config/packages/` directory.
-3. Edit the entity IDs inside the file (e.g. your smart-plug power sensor, speaker media_player, or AC climate entities).
-4. In Home Assistant: **Developer Tools → YAML → Check Configuration**, then **Restart** (or reload Automations / Scripts / Helpers).
+Run the single setup script against your local `/config` folder or over SSH (no HACS needed):
+
+```bash
+./home-assistant/install-ha.sh --target root@homeassistant.local:/config
+```
+
+Then in Home Assistant: **Settings → Devices & Services → + Add Integration → House Control**.
+*(If you only want the YAML helpers manually, copy [`packages/house_console_helpers.yaml`](packages/house_console_helpers.yaml) into `config/packages/`.)*
 
 ## 4. Optional Integrations (Energy, EV, Pool, Appliances)
 

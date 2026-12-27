@@ -99,8 +99,10 @@ class EnergyNow(
 
     val liveSelfPowered: Int?
         get() {
-            val l = pos(loadKw)
-            if (l < 0.05) return 100
+            val rawLoad = loadKw ?: return null
+            if (importKw == null && solarKw == null) return null
+            val l = pos(rawLoad)
+            if (l < 0.05) return if (pos(importKw) < 0.01 && solarKw != null) 100 else null
             val imp = pos(importKw)
             return ((1.0 - imp / l) * 100.0).coerceIn(0.0, 100.0).roundToInt()
         }

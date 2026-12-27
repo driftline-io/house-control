@@ -15,18 +15,7 @@ TARGETS = [
     "WasteCollectionCard",
     "LowBatteryWatchCard",
     "SecurityReadinessCard",
-    "LocalSoundMonitor",
-    "RemoteAdminRouter",
-    "AlarmAndTimerPolicy",
-    "VoiceSatellitePolicy",
-    "CompassNavPolicy",
-    "BatteryLimiterPolicy",
-    "AmbientPerfPolicy",
     "VirtualPowerEngine",
-    "PlacesPolicy",
-    "ModuleVisibilityPolicy",
-    "LocalizationStrings",
-    "RoomConsensusEngine",
 ]
 
 # Modules that must have at least one real caller OUTSIDE RuntimeCapabilityRegistry.kt.
@@ -35,14 +24,14 @@ STRICT_NON_REGISTRY = {
     "LowBatteryWatchCard",
     "SecurityReadinessCard",
     "VirtualPowerEngine",
-    "PlacesPolicy",
-    "LocalizationStrings",
     "SignOutSweeper",
     "ThemeSchedulePolicy",
     "NvrTimelineMath",
     "CapabilityLeaseArbiter",
     "ClockDriftFilter",
     "ReconnectBackoff",
+    "SafetyAndTruthHelpers",
+    "HouseholdDFeatures",
 }
 
 

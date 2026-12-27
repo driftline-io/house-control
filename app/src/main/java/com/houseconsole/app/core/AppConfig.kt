@@ -480,7 +480,7 @@ data class FamilyLocatorConfig(
     /** Adult-initiated temporary location pauses (`personOrTrackerId -> resumeAtEpochMs`). */
     val pausedMembers: Map<String, Long> = emptyMap(),
     /** Allow optional third-party OSRM / Nominatim map lookups (road ETA, road snapping, street names). */
-    val externalMapLookupsEnabled: Boolean = true,
+    val externalMapLookupsEnabled: Boolean = false,
 )
 
 /**
@@ -710,42 +710,24 @@ data class EntityConfig(
     val audioEndpointEnabled: Boolean = false,
     /** Optional LAN auto-discovery & direct peer-to-peer tablet calls (OFF by default). */
     val lanPeerCallsEnabled: Boolean = false,
-    /** #1 On-device Baby / Pet / Smoke sound monitor (OFF by default; audio never leaves device). */
-    val soundMonitor: com.houseconsole.app.audio.SoundMonitorConfig = com.houseconsole.app.audio.SoundMonitorConfig(),
     /** #2 Scheduled Quiet Hours for intercom chimes and doorbell rings. */
     val quietHours: QuietHoursConfig = QuietHoursConfig(),
-    /** #6 Optional HA-local voice message transcription (e.g., Wyoming Whisper STT). */
-    val voiceTranscripts: com.houseconsole.app.family.VoiceTranscriptConfig = com.houseconsole.app.family.VoiceTranscriptConfig(),
     /** #8 Local-only STUN/TURN privacy setting for WebRTC / peer calls. */
     val rtcPrivacy: RtcPrivacyConfig = RtcPrivacyConfig(),
     /** #1 Recurring home maintenance log tasks. */
     val upkeepTasks: List<UpkeepTask> = emptyList(),
     /** #2 Chronological front door visits timeline. */
     val frontDoorVisits: List<FrontDoorVisit> = emptyList(),
-    /** Multi-station room-presence consensus, doorway hysteresis, thermal occupancy & MQTT/HA contract. */
-    val presenceConsensus: com.houseconsole.app.positioning.PresenceConsensusConfig = com.houseconsole.app.positioning.PresenceConsensusConfig(),
-    /** kiosk-satellite #1/#2 Remote web admin & fleet sync. */
-    val remoteAdmin: com.houseconsole.app.kiosk.RemoteAdminConfig = com.houseconsole.app.kiosk.RemoteAdminConfig(),
     /** kiosk-satellite #3 Alarms & multi-timers. */
     val homeAlarms: List<HomeAlarm> = emptyList(),
     val homeTimers: List<HomeTimer> = emptyList(),
     /** kiosk-satellite #4/#5 Native voice satellite & identity match. */
     val voiceSatellite: com.houseconsole.app.assistant.VoiceSatelliteConfig = com.houseconsole.app.assistant.VoiceSatelliteConfig(),
     val identityMatchProfiles: List<com.houseconsole.app.assistant.IdentityMatchProfile> = emptyList(),
-    /** kiosk-satellite #7 Compass edge-swipe navigation. */
-    val compassNav: com.houseconsole.app.ui.CompassNavConfig = com.houseconsole.app.ui.CompassNavConfig(),
-    /** kiosk-satellite #8 Smart-plug battery charge limiter. */
-    val batteryLimiter: com.houseconsole.app.kiosk.BatteryLimiterConfig = com.houseconsole.app.kiosk.BatteryLimiterConfig(),
-    /** kiosk-satellite #9 Ambient CPU/GPU pause optimizations. */
-    val ambientPerf: com.houseconsole.app.ambient.AmbientPerfConfig = com.houseconsole.app.ambient.AmbientPerfConfig(),
     /** PowerCalc-inspired virtual power profiles (dynamic wattage, standby, rollups & cost). */
     val virtualPowerProfiles: List<VirtualPowerProfile> = emptyList(),
-    /** `places`-inspired reverse-geocode display, distance/direction, jitter filter & map links. */
-    val places: PlacesConfig = PlacesConfig(),
     /** Paddock #3 Automatically hide tabs/modules with zero configured or discovered entities. */
     val autoHideEmptyModules: Boolean = false,
-    /** Paddock #5 Preferred UI locale code ("en", "fr", "es", "de", "it", "pl", "ru", "zh", "ja"). */
-    val uiLocale: String = "en",
     /** aura-domu #1 Color-coded waste / bin collection sensors. */
     val wasteBins: List<WasteBin> = emptyList(),
     /** aura-domu #2 Low-battery sensor watch alert threshold (%). */
@@ -781,7 +763,6 @@ data class EntityConfig(
     fun sanitizedForSharedSync(): EntityConfig = copy(
         evs = evs.map { it.sanitizedForSharedSync() },
         guestStay = guestStay.copy(wifiPassword = ""),
-        remoteAdmin = remoteAdmin.copy(apiToken = ""),
         evImageUrl = evImageUrl.takeUnless { it.trim().startsWith("file://", ignoreCase = true) }.orEmpty(),
         evDrivingImageUrl = evDrivingImageUrl.takeUnless { it.trim().startsWith("file://", ignoreCase = true) }.orEmpty(),
         evChargingImageUrl = evChargingImageUrl.takeUnless { it.trim().startsWith("file://", ignoreCase = true) }.orEmpty(),
@@ -876,6 +857,7 @@ data class AppConfig(
     val motionLevel: String = "full",
     val dimScheduleEnabled: Boolean = false, val dimStartHour: Int = 21, val dimEndHour: Int = 5,
     val themeScheduleEnabled: Boolean = false, val darkStartHour: Int = 19, val lightStartHour: Int = 7,
+    val preferHaBrain: Boolean = true,
 ) {
     val hasHaUrl: Boolean get() = haLocalUrl.isNotBlank() || haRemoteUrl.isNotBlank()
     val hasHouseUrl: Boolean get() = houseLocalUrl.isNotBlank() || houseRemoteUrl.isNotBlank()

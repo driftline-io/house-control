@@ -849,7 +849,7 @@ fun GuestModeSetupDialog(
                                     contentAlignment = Alignment.Center,
                                 ) { Text("Generate Scoped Guest Pass", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = Color.White) }
                                 mintedPassQr?.let { qrRaw ->
-                                    Text("Pass saved & active (${passHours}h). Scan from Guest phone or share policy:", style = WcType.label, color = Color(0xFF119B67))
+                                    Text("Pass saved & active (${passHours}h). Limits this app only (uses your HA connection — share only with trusted guests):", style = WcType.label, color = Color(0xFF119B67))
                                     Text(qrRaw, style = WcType.label.copy(fontSize = 10.sp), color = t.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                             }

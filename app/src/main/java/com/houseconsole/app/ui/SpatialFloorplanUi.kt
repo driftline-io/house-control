@@ -279,34 +279,12 @@ fun SpatialFloorplanView(
                 }
             }
 
-            // Sleek hairline timeline scrubber (replaces chunky Material Slider)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (hoursAgo == 0) "LIVE" else "${hoursAgo}H AGO",
+                    "LIVE",
                     style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.1.sp, fontWeight = FontWeight.Bold),
-                    color = if (hoursAgo == 0) t.accent else WcTokens.Amber,
+                    color = t.accent,
                 )
-                Spacer(Modifier.width(10.dp))
-                HairlineTimelineScrubber(
-                    hoursAgo = hoursAgo,
-                    accent = t.accent,
-                    track = t.border,
-                    onChange = { hoursAgo = it },
-                    modifier = Modifier.weight(1f),
-                )
-                if (hoursAgo != 0) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "Now",
-                        style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
-                        color = t.accent,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(t.accent.copy(alpha = 0.12f))
-                            .clickable { hoursAgo = 0 }
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
-                }
             }
             if (skyTelemetry.elevationDeg > 2.0) {
                 val skyPct = (skyTelemetry.transmittance * 100.0).roundToInt()

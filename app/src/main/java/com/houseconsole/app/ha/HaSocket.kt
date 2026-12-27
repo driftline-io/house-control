@@ -98,6 +98,7 @@ class HaSocket(
     private val _remoteConfigChecked = MutableStateFlow(false)
     private val _remoteBrainLog = MutableStateFlow<List<com.houseconsole.app.assistant.AssistantLogEntry>>(emptyList())
     private val _familyMessages = MutableStateFlow<List<com.houseconsole.app.family.FamilyMessage>>(emptyList())
+    private val _haBrainActive = MutableStateFlow(false); val haBrainActive: StateFlow<Boolean> = _haBrainActive
     private val _notifyServices = MutableStateFlow<Set<String>>(emptySet())
     private val homeTzFile: File? get() = cacheFile?.parentFile?.let { File(it, "home_tz.txt") }
     private val _homeZone = MutableStateFlow<java.time.ZoneId>(
@@ -1006,12 +1007,10 @@ class HaSocket(
         if (recordHabit) emitCall(domain, service, listOf(entityId), data, pre)
     }
 
-    /** Executes a list of captured service calls (used by Saved Moods and 6-second Undo). */
+    /** Executes captured service calls; throws if any call fails. */
     suspend fun executeServiceCalls(calls: List<com.houseconsole.app.core.ServiceCallSpec>, recordHabit: Boolean = true) {
-        for (c in calls) {
-            runCatching { callService(c.domain, c.service, c.entityId, c.data, recordHabit = recordHabit) }
-                .onFailure { if (com.houseconsole.app.BuildConfig.DEBUG) Log.w(TAG, "executeServiceCalls ${c.domain}.${c.service} (${c.entityId}): ${it.message}") }
-        }
+        val failures = calls.mapNotNull { c -> runCatching { callService(c.domain, c.service, c.entityId, c.data, recordHabit = recordHabit) }.exceptionOrNull()?.let { "${c.entityId}: ${it.message ?: "failed"}" } }
+        if (failures.isNotEmpty()) throw IllegalStateException(if (failures.size == 1) failures.first() else "${failures.size}/${calls.size} failed (${failures.first()})")
     }
 
     /** Calls an HA service with a JSON-encoded service_data string (used by One-Off Promises). */
@@ -1020,7 +1019,8 @@ class HaSocket(
         if (entityId.isNotBlank()) callService(domain, service, entityId, data)
         else service(domain, service, data)
     }
-
+    suspend fun probeHaBrain(): Boolean = runCatching { call("house_control/ping"); true }.getOrDefault(false).also { _haBrainActive.value = it }
+    suspend fun callHaBrain(type: String, payload: JsonObject = JsonObject(emptyMap())): Boolean = runCatching { call(type, payload); true }.getOrDefault(false)
     /** A node returned by Home Assistant's `media_player/browse_media` WebSocket API. */
     data class MediaBrowseItem(
         val title: String,
@@ -1669,8 +1669,8 @@ class HaSocket(
 
         // 2. Load the single HA-wide household config (readable by ALL users, editable by HA admins)
         val sharedLoadedOk = loadSharedConfigWithStatus()
-        // 2b. Load synced House Brain activity log, Family Chat messages & available notify services
-        scope.launch { runCatching { loadBrainLog() } }
+        // 2b. Probe optional HA Brain, synced House Brain log, Family Chat & notify services
+        scope.launch { probeHaBrain(); runCatching { loadBrainLog() } }
         scope.launch { runCatching { loadFamilyMessages() } }
         scope.launch { runCatching { refreshNotifyServices() } }
         if (_isAdmin.value) {

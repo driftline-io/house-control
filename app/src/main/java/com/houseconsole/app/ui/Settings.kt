@@ -794,12 +794,6 @@ fun SettingsPage(
                     onUpdateUpkeep = { next -> onUpdateEntityConfig?.invoke(appConfig.entities.copy(upkeepTasks = next)) },
                 )
             }
-            item(key = "runtime_capabilities_diag") {
-                val caps = remember(appConfig) {
-                    com.houseconsole.app.core.RuntimeCapabilityRegistry.snapshot(appConfig)
-                }
-                RuntimeCapabilitiesCard(caps)
-            }
         }
         if (showCatItem("intercom", "intercom baby monitor cry smoke alarm quiet hours doorbell opener whisper stt transcript stun turn privacy") && onUpdateEntityConfig != null && !isRestrictedSession && !forcedKidMode) {
             item(key = "intercom_monitor_settings") {
@@ -992,7 +986,7 @@ fun SettingsPage(
                         val subtitle = when {
                             watches.isNotEmpty() -> "Paired: ${watches.joinToString { it.displayName }} · auto-syncs Home Assistant sign-in & live glance."
                             wearState.available -> "No Wear OS watch currently connected. Install the Wear OS companion APK (house-wear.apk) to auto-sync."
-                            else -> "Install House Console on your Wear OS watch for wrist controls, live energy, EV, tiles, and complications."
+                            else -> "Install House Control on your Wear OS watch for wrist controls, live energy, EV, tiles, and complications."
                         }
                         Text(subtitle, style = WcType.bodySm, color = t.inkMuted)
                         if (!wearState.lastStatus.isNullOrBlank()) {
@@ -1150,7 +1144,7 @@ fun SettingsPage(
                     labelsOf = labelsOf,
                     policies = appConfig.entities.userAccessPolicies,
                     onRefreshAccounts = { onRefreshHaAccounts?.invoke() },
-                    onSavePolicies = onSaveUserAccessPolicies,
+                    onSavePolicies = { policies -> runWithAdminPinIfSet { onSaveUserAccessPolicies(policies) } },
                 )
             }
         }
@@ -1204,7 +1198,7 @@ fun SettingsPage(
                 }
                 val remoteSummary = when {
                     remoteShared == null && isHaAdmin -> "Stored once per Home Assistant install (no YAML needed). Tap Save to HA to share your entity config across every device and user."
-                    remoteShared == null -> "No household config has been saved in Home Assistant yet — ask a Home Assistant admin to open House Console once to sync it."
+                    remoteShared == null -> "No household config has been saved in Home Assistant yet — ask a Home Assistant admin to open House Control once to sync it."
                     else -> {
                         val homeZone = LocalHomeZone.current
                         val whenStr = if (remoteShared.updatedAt > 0L) {
@@ -1466,7 +1460,7 @@ fun SettingsPage(
                                 }
                             }
                         }
-                        Chip("logout", "Sign out") { act.signOut() }
+                        Chip("logout", "Sign out") { runWithAdminPinIfSet { act.signOut() } }
                     }
                 }
                 if (!updateCheckNote.isNullOrBlank()) {
@@ -1587,6 +1581,7 @@ fun SettingsPage(
                     if (activeSession == null) {
                         Text("Connect to home Wi-Fi and sign in first to share a pairing session.", style = WcType.bodySm, color = t.alert)
                     } else {
+                        Text("Note: Transfers your own HA login & permissions. For family members, sign in with their own HA account.", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
                         val matrix = remember(activeSession.uri) { com.houseconsole.app.core.QrEncoder.encode(activeSession.uri) }
                         androidx.compose.foundation.Canvas(
                             Modifier

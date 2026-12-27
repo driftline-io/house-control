@@ -635,11 +635,10 @@ fun CalendarTab(
             calendars = calendars,
             initialDate = anchor,
             onSave = { calId, summary, start, end, allDay, location, desc ->
-                createOpen = false
                 scope.launch {
-                    runCatching { onCreateEvent(calId, summary, start, end, allDay, location, desc) }
-                    CalendarCache.invalidate()
-                    reloadNonce++
+                    if (runCatching { onCreateEvent(calId, summary, start, end, allDay, location, desc) }.isSuccess) {
+                        createOpen = false; CalendarCache.invalidate(); reloadNonce++
+                    }
                 }
             },
             onClose = { createOpen = false },

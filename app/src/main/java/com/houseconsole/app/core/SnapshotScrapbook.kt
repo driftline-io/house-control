@@ -118,7 +118,7 @@ object LiveProgressNotifier {
         if (mgr.getNotificationChannel(CHANNEL_FAMILY_MESSAGES) == null) {
             mgr.createNotificationChannel(
                 NotificationChannel(CHANNEL_FAMILY_MESSAGES, "Family Messages", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Direct and group messages from family members in House Console"
+                    description = "Direct and group messages from family members in House Control"
                 },
             )
         }

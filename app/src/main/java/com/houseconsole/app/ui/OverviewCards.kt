@@ -2427,21 +2427,7 @@ fun BedtimeCard(
     val t = LocalWc.current
     if (!isBedtimeNow()) return
     val cfg = com.houseconsole.app.core.Endpoints.currentConfig()
-    data class Item(val status: String, val icon: String, val text: String, val tab: Tab?)
-    val bad = setOf("unavailable", "unknown")
-    val items = buildList {
-        com.houseconsole.app.core.EntityResolver.primaryLock(cfg, entities)?.takeIf { it.state !in bad }?.let { l -> val ok = l.state == "locked"; add(Item(if (ok) "ok" else "warn", if (ok) "lock" else "lock-open-variant", if (ok) "${l.name} locked" else "${l.name} unlocked", null)) }
-        com.houseconsole.app.core.EntityResolver.primaryAlarm(entities)?.takeIf { it.state !in bad }?.let { a -> val armed = a.state.startsWith("armed"); val arming = a.state == "arming"
-            add(Item(if (armed) "ok" else if (arming) "info" else "warn", "shield-home", if (armed) "Alarm armed" else if (arming) "Alarm arming" else "Alarm not armed", null)) }
-        val lit = lightIds.mapNotNull { entities[it] }.filter { it.on }
-        if (lightIds.isNotEmpty()) {
-            if (lit.isEmpty()) add(Item("ok", "lightbulb-off-outline", "All lights off", Tab.Lights))
-            else add(Item("warn", "lightbulb-on", "${lit.size} light${if (lit.size == 1) "" else "s"} on: ${lit.take(3).joinToString(", ") { it.name }}${if (lit.size > 3) " +${lit.size - 3} more" else ""}", Tab.Lights))
-        }
-        entities.values.filter { it.domain == "media_player" && it.state == "playing" && !com.houseconsole.app.core.EntityResolver.isEvEntity(cfg, it.id) }.map { it.name }.distinct().takeIf { it.isNotEmpty() }?.let { add(Item("warn", "television-play", "${it.joinToString(", ")} playing", Tab.Media)) }
-        entities.values.count { it.domain == "climate" && it.state !in bad && it.state != "off" }.takeIf { it > 0 }?.let { add(Item("info", "air-conditioner", "$it heating/cooling running", Tab.Climate)) }
-        entities.values.count { it.domain == "cover" && it.state in setOf("open", "opening") }.takeIf { it > 0 }?.let { add(Item("info", "blinds-open", "$it blind${if (it == 1) "" else "s"} open", Tab.Covers)) }
-    }
+    val items = buildBedtimeCheckRows(cfg, entities, lightIds)
     if (items.isEmpty()) return
     val warn = items.count { it.status == "warn" }
     WcCard(padding = 22.dp) {

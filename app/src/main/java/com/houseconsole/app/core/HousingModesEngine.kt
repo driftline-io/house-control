@@ -240,16 +240,23 @@ object HousingModesEngine {
     fun evaluateVirtualThermostats(
         thermostats: List<VirtualThermostatConfig>,
         entities: Map<String, Entity>,
+        nowMs: Long = System.currentTimeMillis(),
+        maxRunMs: Long = 3L * 3_600_000L,
     ): List<VirtualThermostatState> = thermostats.map { vt ->
         val sw = entities[vt.switchEntityId]
         val tempE = entities[vt.tempSensorEntityId]
         val curTemp = tempE?.takeIf { it.available }?.let { it.double("current_temperature") ?: it.state.toDoubleOrNull() }
         val swOn = sw?.available == true && sw.on
         val hyst = vt.hysteresisC.coerceIn(0.2, 2.0)
+        val runMs = if (swOn && sw != null && sw.lastChanged > 1_000_000_000.0) {
+            (nowMs - (sw.lastChanged * 1000.0).toLong()).coerceAtLeast(0L)
+        } else 0L
+        val maxRunExceeded = vt.enabled && swOn && maxRunMs > 0L && runMs >= maxRunMs
 
         val desiredOn: Boolean? = when {
             !vt.enabled -> if (swOn) false else null
-            curTemp == null -> null
+            curTemp == null -> if (swOn) false else null
+            maxRunExceeded -> false
             vt.mode.equals("cool", true) -> when {
                 curTemp >= vt.targetTempC + hyst -> true
                 curTemp <= vt.targetTempC - hyst -> false
@@ -268,7 +275,8 @@ object HousingModesEngine {
 
         val statusText = when {
             !vt.enabled -> "Off"
-            curTemp == null -> "Sensor unavailable"
+            curTemp == null -> if (swOn) "Sensor unavailable — turning off" else "Sensor unavailable"
+            maxRunExceeded -> "Max run time reached — turning off"
             swOn -> if (vt.mode.equals("cool", true)) "Cooling to ${"%.1f".format(vt.targetTempC)}°" else "Heating to ${"%.1f".format(vt.targetTempC)}°"
             else -> "Holding at ${"%.1f".format(curTemp)}°"
         }

@@ -3,7 +3,6 @@ package com.houseconsole.app
 import com.houseconsole.app.assistant.CapabilityLeaseArbiter
 import com.houseconsole.app.assistant.LeaseBid
 import com.houseconsole.app.assistant.SharedAudioBuffer
-import com.houseconsole.app.audio.SilencedCaptureWatch
 import com.houseconsole.app.core.AccountSwitchGuard
 import com.houseconsole.app.core.AppConfig
 import com.houseconsole.app.core.ClockDriftFilter
@@ -15,14 +14,7 @@ import com.houseconsole.app.core.NvrTimelineMath
 import com.houseconsole.app.core.SignOutScopeManifest
 import com.houseconsole.app.core.ThemeSchedulePolicy
 import com.houseconsole.app.core.VoiceDuckController
-import com.houseconsole.app.kiosk.FleetProfile
-import com.houseconsole.app.kiosk.FleetProfilePolicy
-import com.houseconsole.app.kiosk.NonceLedger
 import com.houseconsole.app.kiosk.ReconnectBackoff
-import com.houseconsole.app.kiosk.RemoteAdminAuditLog
-import com.houseconsole.app.kiosk.RemoteAdminConfig
-import com.houseconsole.app.kiosk.RemoteAdminRateLimiter
-import com.houseconsole.app.kiosk.RemoteAdminRouter
 import com.houseconsole.app.kiosk.WakeRedrawWatchdog
 import com.houseconsole.app.ui.MotionLevel
 import org.junit.Assert.assertEquals
@@ -55,53 +47,7 @@ class DashieBoardFeaturesTest {
     }
 
     @Test
-    fun remoteAdminTokenStrippedAndHardened() {
-        val ec = EntityConfig(
-            remoteAdmin = RemoteAdminConfig(enabled = true, apiToken = "super-secret-token"),
-        )
-        assertEquals("", ec.sanitizedForSharedSync().remoteAdmin.apiToken)
-
-        val cfg = RemoteAdminConfig(enabled = true, apiToken = "tok123", requireLanSubnet = true)
-        val ledger = NonceLedger(ttlMs = 60_000L, maxEntries = 8)
-        val limiter = RemoteAdminRateLimiter(maxRequestsPerWindow = 5, maxAuthFailures = 2, windowMs = 60_000L, lockoutMs = 60_000L)
-        val audit = RemoteAdminAuditLog(capacity = 10)
-        val fleet = FleetProfile()
-
-        // Public IP rejected with 403
-        val ext = RemoteAdminRouter.handle("GET", "/api/status", "", "Bearer tok123", cfg, "Tab", 80, false, fleet, remoteIp = "8.8.8.8", auditLog = audit, nowMs = 1_000L)
-        assertEquals(403, ext.statusCode)
-
-        // Fresh nonce accepted, replay rejected with 409
-        val ok = RemoteAdminRouter.handle("GET", "/api/status", "", "Bearer tok123", cfg, "Tab", 80, false, fleet, remoteIp = "192.168.1.50", nonce = "n1", nonceLedger = ledger, rateLimiter = limiter, auditLog = audit, nowMs = 2_000L)
-        assertEquals(200, ok.statusCode)
-        val replay = RemoteAdminRouter.handle("GET", "/api/status", "", "Bearer tok123", cfg, "Tab", 80, false, fleet, remoteIp = "192.168.1.50", nonce = "n1", nonceLedger = ledger, rateLimiter = limiter, auditLog = audit, nowMs = 2_100L)
-        assertEquals(409, replay.statusCode)
-
-        // Auth failure triggers lockout -> 429
-        assertEquals(401, RemoteAdminRouter.handle("GET", "/api/status", "", "Bearer bad", cfg, "Tab", 80, false, fleet, remoteIp = "192.168.1.60", rateLimiter = limiter, nowMs = 3_000L).statusCode)
-        assertEquals(401, RemoteAdminRouter.handle("GET", "/api/status", "", "Bearer bad", cfg, "Tab", 80, false, fleet, remoteIp = "192.168.1.60", rateLimiter = limiter, nowMs = 3_100L).statusCode)
-        assertEquals(429, RemoteAdminRouter.handle("GET", "/api/status", "", "Bearer tok123", cfg, "Tab", 80, false, fleet, remoteIp = "192.168.1.60", rateLimiter = limiter, nowMs = 3_200L).statusCode)
-
-        // Fleet allowlist sanitizes bad values
-        val clean = FleetProfilePolicy.sanitize(FleetProfile(group = "bad group!!", theme = "neon", brightnessPct = 0, idleTimeoutSec = 5, quietStartHour = 99, quietEndHour = -2))
-        assertEquals("badgroup", clean.group)
-        assertEquals("auto", clean.theme)
-        assertEquals(5, clean.brightnessPct)
-        assertEquals(30, clean.idleTimeoutSec)
-        assertEquals(23, clean.quietStartHour)
-        assertEquals(0, clean.quietEndHour)
-        assertTrue(audit.snapshot().none { it.toString().contains("tok123") })
-    }
-
-    @Test
-    fun tabletReliabilityBackoffWatchdogAndSilencedMic() {
-        val watch = SilencedCaptureWatch(consecutiveZeroFramesLimit = 3)
-        val zeros = ShortArray(32)
-        assertFalse(watch.observe(zeros))
-        assertFalse(watch.observe(zeros))
-        assertTrue(watch.observe(zeros))
-        assertFalse(watch.observe(shortArrayOf(0, 12, 0)))
-
+    fun tabletReliabilityBackoffAndWatchdog() {
         val bo = ReconnectBackoff(longArrayOf(1_000L, 2_000L, 5_000L))
         assertEquals(1_000L, bo.recordFailure(100L))
         assertFalse(bo.shouldAttempt(500L))

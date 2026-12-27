@@ -735,10 +735,7 @@ object HouseIntelligence {
         val affected = mutableListOf<Entity>()
         val calls = mutableListOf<ServiceCallSpec>()
 
-        EntityResolver.primaryLock(config, entities)?.takeIf { it.available && it.state != "locked" }?.let { l ->
-            affected += l
-            calls += ServiceCallSpec("lock", "lock", l.id)
-        }
+        EntityResolver.houseLocks(config, entities).filter { it.available && it.state != "locked" }.forEach { l -> affected += l; calls += ServiceCallSpec("lock", "lock", l.id) }
         lightIds.distinct().mapNotNull { entities[it] }.filter { it.on && it.available }.forEach { l ->
             affected += l
             calls += ServiceCallSpec("light", "turn_off", l.id)

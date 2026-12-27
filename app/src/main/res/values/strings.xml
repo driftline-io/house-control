@@ -1,5 +1,5 @@
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
-    <string name="app_name">House Console</string>
+    <string name="app_name">House Control</string>
     <string name="kiosk_admin_description">Enables full Lock Task kiosk mode on dedicated wall tablets.</string>
     <string name="kiosk_media_listener_label">House Kiosk Media Monitor</string>
     <string name="dream_service_label">House Ambient</string>
@@ -41,7 +41,7 @@
 
     <!-- Setup & connection -->
     <string name="setup_title">Connect Home Assistant</string>
-    <string name="setup_subtitle">Point House Console at your Home Assistant URL and sign in to mirror your smart home.</string>
+    <string name="setup_subtitle">Point House Control at your Home Assistant URL and sign in to mirror your smart home.</string>
     <string name="setup_local_url">Local URL (LAN)</string>
     <string name="setup_remote_url">Remote URL (HTTPS)</string>
     <string name="setup_long_lived_token">Long-lived access token</string>

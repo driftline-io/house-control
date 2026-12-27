@@ -354,7 +354,7 @@ object UserAccessControl {
     fun canPauseLocation(isAdmin: Boolean, personRole: PersonRole): Boolean = when (personRole) {
         PersonRole.CHILD -> false
         PersonRole.ADULT -> true
-        PersonRole.UNSPECIFIED -> isAdmin
+        PersonRole.UNSPECIFIED -> true
     }
 
     /** When tagged `child` / `kid` in Home Assistant, Kid Mode is enforced automatically and cannot be disabled locally. */

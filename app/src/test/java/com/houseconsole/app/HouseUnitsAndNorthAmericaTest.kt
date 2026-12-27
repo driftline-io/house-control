@@ -184,10 +184,6 @@ class HouseUnitsAndNorthAmericaTest {
         assertEquals(22.0, risks[0].tempC, 0.2)
         assertEquals(ClimateIntelligence.MouldSeverity.HIGH, risks[0].severity)
         assertTrue(risks[0].reason.contains("mold", ignoreCase = true))
-        assertEquals("Mold", HouseStrings.moldWord(ResolvedUnitPrefs.US_IMPERIAL, capitalized = true))
-        assertEquals("Mould", HouseStrings.moldWord(ResolvedUnitPrefs.METRIC, capitalized = true))
-        assertEquals("Color", HouseStrings.colorWord(ResolvedUnitPrefs.US_IMPERIAL, capitalized = true))
-        assertEquals("Colour", HouseStrings.colorWord(ResolvedUnitPrefs.METRIC, capitalized = true))
     }
 
     @Test

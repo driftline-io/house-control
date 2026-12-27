@@ -31,10 +31,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.houseconsole.app.audio.SoundMonitorConfig
 import com.houseconsole.app.core.EntityConfig
 import com.houseconsole.app.core.QuietHoursPolicy
-import com.houseconsole.app.core.RtcPrivacyPolicy
 
 /**
  * Clean Settings panel exposing controls for:
@@ -51,14 +49,11 @@ fun IntercomAndMonitorSettingsCard(
     onUpdate: (EntityConfig) -> Unit,
 ) {
     val t = LocalWc.current
-    val sm = entityConfig.soundMonitor
     val qh = entityConfig.quietHours
-    val stt = entityConfig.voiceTranscripts
     val rtc = entityConfig.rtcPrivacy
 
     var openerDraft by remember(entityConfig.doorbellOpenerEntity) { mutableStateOf(entityConfig.doorbellOpenerEntity) }
     var openerLabelDraft by remember(entityConfig.doorbellOpenerLabel) { mutableStateOf(entityConfig.doorbellOpenerLabel) }
-    var sttEntityDraft by remember(stt.sttEntityId) { mutableStateOf(stt.sttEntityId) }
     var turnDraft by remember(rtc.customTurnUrl) { mutableStateOf(rtc.customTurnUrl) }
 
     @Composable
@@ -102,54 +97,8 @@ fun IntercomAndMonitorSettingsCard(
     var showAdvanced by remember { mutableStateOf(false) }
 
     WcCard(padding = 20.dp) {
-        Text("INTERCOM, SOUND MONITOR & PRIVACY", style = WcType.label.copy(fontSize = 13.sp), color = t.inkMuted)
+        Text("INTERCOM, QUIET HOURS & PRIVACY", style = WcType.label.copy(fontSize = 13.sp), color = t.inkMuted)
         Spacer(Modifier.height(10.dp))
-
-        // #1 Baby / Sound Monitor — plain-English trust copy (#7.4)
-        ToggleRow(
-            title = "Home Sound Monitor",
-            subtitle = "Audio stays in your home — never recorded or uploaded",
-            checked = sm.enabled,
-            onCheckedChange = { onUpdate(entityConfig.copy(soundMonitor = sm.copy(enabled = it))) },
-        )
-        if (sm.enabled) {
-            Spacer(Modifier.height(6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    SoundMonitorConfig.MODE_BABY_CRY to "Baby Cry",
-                    SoundMonitorConfig.MODE_PET_BARK to "Pet Bark",
-                    SoundMonitorConfig.MODE_SMOKE_ALARM to "Smoke Alarm",
-                    SoundMonitorConfig.MODE_ALL to "All",
-                ).forEach { (id, lbl) ->
-                    Pill(lbl, sm.mode == id) {
-                        onUpdate(entityConfig.copy(soundMonitor = sm.copy(mode = id)))
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Text("Sensitivity: ${sm.sensitivity}%", style = WcType.bodySm.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"), color = t.inkMuted)
-            Slider(
-                value = sm.sensitivity.toFloat(),
-                onValueChange = { onUpdate(entityConfig.copy(soundMonitor = sm.copy(sensitivity = it.toInt().coerceIn(0, 100)))) },
-                valueRange = 10f..100f,
-            )
-            Text("Sleep sound", style = WcType.bodySm.copy(fontSize = 12.sp), color = t.inkMuted)
-            Spacer(Modifier.height(4.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    SoundMonitorConfig.SLEEP_NONE to "Off",
-                    SoundMonitorConfig.SLEEP_WHITE_NOISE to "White Noise",
-                    SoundMonitorConfig.SLEEP_RAIN to "Rain",
-                    SoundMonitorConfig.SLEEP_HEARTBEAT to "Heartbeat",
-                ).forEach { (id, lbl) ->
-                    Pill(lbl, sm.sleepSoundPreset == id) {
-                        onUpdate(entityConfig.copy(soundMonitor = sm.copy(sleepSoundPreset = id)))
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
 
         // #2 Scheduled Quiet Hours + #7.3 1-tap "Quiet for 2 hours" / Naptime preset
         ToggleRow(
@@ -198,16 +147,6 @@ fun IntercomAndMonitorSettingsCard(
             )
         }
 
-        Spacer(Modifier.height(14.dp))
-
-        // #8 Plain-language call privacy summary (#7.4)
-        ToggleRow(
-            title = "Keep Calls Inside Your Home",
-            subtitle = if (rtc.localOnly) "Calls stay on your home Wi-Fi — no outside servers used" else RtcPrivacyPolicy.privacySummary(rtc),
-            checked = rtc.localOnly,
-            onCheckedChange = { onUpdate(entityConfig.copy(rtcPrivacy = rtc.copy(localOnly = it))) },
-        )
-
         Spacer(Modifier.height(10.dp))
         // #7.2 Collapsible Advanced setup hides developer entity IDs & protocol strings
         Row(
@@ -253,31 +192,6 @@ fun IntercomAndMonitorSettingsCard(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(12.dp))
-            ToggleRow(
-                title = "Voice Note Transcription",
-                subtitle = "Transcribe incoming voice notes using Home Assistant speech-to-text",
-                checked = stt.enabled,
-                onCheckedChange = { onUpdate(entityConfig.copy(voiceTranscripts = stt.copy(enabled = it))) },
-            )
-            if (stt.enabled) {
-                OutlinedTextField(
-                    value = sttEntityDraft,
-                    onValueChange = {
-                        sttEntityDraft = it
-                        onUpdate(entityConfig.copy(voiceTranscripts = stt.copy(sttEntityId = it.trim())))
-                    },
-                    label = { Text("Speech-to-text entity", style = WcType.bodySm) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                ToggleRow(
-                    title = "Home Assistant only (local)",
-                    subtitle = "Prevents audio from leaving your home network",
-                    checked = stt.haOnly,
-                    onCheckedChange = { onUpdate(entityConfig.copy(voiceTranscripts = stt.copy(haOnly = it))) },
-                )
-            }
             if (!rtc.localOnly) {
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(

@@ -157,16 +157,19 @@ class BedtimeSweepTileService : TileService() {
             app.scope.launch {
                 val entities = app.ha.accessibleEntities()
                 val cfg = app.config.current
+                var anyFailed = false
                 val litIds = areaSummaries(entities, app.ha.accessibleAreas(), app.ha.areaOf.value)
                     .flatMap { it.lightIds }.distinct().filter { entities[it]?.on == true }
-                if (litIds.isNotEmpty()) runCatching { app.ha.callService("light", "turn_off", litIds) }
+                if (litIds.isNotEmpty() && runCatching { app.ha.callService("light", "turn_off", litIds) }.isFailure) anyFailed = true
                 val unlocked = entities.values.filter { it.domain == "lock" && !EntityResolver.isEvEntity(cfg, it.id) && it.state != "locked" }.map { it.id }
-                if (unlocked.isNotEmpty()) runCatching { app.ha.callService("lock", "lock", unlocked) }
-                val openCovers = entities.values.filter { it.domain == "cover" && it.state in setOf("open", "opening") }.map { it.id }
-                if (openCovers.isNotEmpty()) runCatching { app.ha.callService("cover", "close_cover", openCovers) }
+                if (unlocked.isNotEmpty() && runCatching { app.ha.callService("lock", "lock", unlocked) }.isFailure) anyFailed = true
+                val openCovers = entities.values.filter { it.domain == "cover" && !EntityResolver.isEvEntity(cfg, it.id) && it.state in setOf("open", "opening") }.map { it.id }
+                if (openCovers.isNotEmpty() && runCatching { app.ha.callService("cover", "close_cover", openCovers) }.isFailure) anyFailed = true
                 qsTile?.apply {
                     state = Tile.STATE_INACTIVE
-                    if (Build.VERSION.SDK_INT >= 29) subtitle = "Locked & off"
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        subtitle = if (anyFailed) "Failed — check locks" else "Locked & off"
+                    }
                     updateTile()
                 }
             }

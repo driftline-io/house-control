@@ -395,28 +395,23 @@ class AssistantEngine(private val app: HouseApp) {
         vacationActive.value = vacSimRunning
         val isOnVacation = EntityResolver.vacationStatus(cfg, ents, simulatorActive = vacSimRunning).active
         val cycles = plugTracker.update(ents, cfg, nowMs)
+            .filterNot { com.houseconsole.app.core.HouseholdDFeatures.shouldSuppressApplianceAlert(it.entityId, cfg.entities.sharedLiving.applianceClaims, nowMs) }
         plugCycles.value = cycles
         if (!isOnVacation) {
             HouseholdMagic.BedroomSleepCoach.recordOvernightSample(app, ents, areas, areaOf, now)
         }
 
-        // Emergencies: local alert on every device; the brain also pushes to phones
         HouseholdMagic.detectEmergency(ents, cfg, areas, areaOf)?.let { em ->
-            if (em.id !in notified) {
+            val lastNotified = notified[em.id] ?: 0L
+            val isLifeSafety = em.kind in setOf("fire", "gas", "alarm", "safety")
+            if (em.id !in notified || (isLifeSafety && nowMs - lastNotified >= 60_000L)) {
                 LiveProgressNotifier.postAlert(app, "${em.title}${em.areaName?.let { " · $it" }.orEmpty()}", em.detail)
-                if (active) notifyFamily(em.id, em.title, em.detail, ents, cfg, force = true)
+                val pushed = if (active) notifyFamily(em.id, em.title, em.detail, ents, cfg, force = true) else 0
                 notified[em.id] = nowMs
-                addLog(
-                    kind = "emergency",
-                    title = "${em.title}${em.areaName?.let { " in $it" }.orEmpty()}",
-                    saved = 0.0,
-                    dedupeId = em.id,
-                    reason = em.detail,
-                    actions = if (active) listOf("Alerted wall screen & pushed notification to family phones") else listOf("Displayed emergency alert"),
-                    areaName = em.areaName.orEmpty(),
-                    autonomous = active,
-                    mirrorLogbook = active,
-                )
+                if (lastNotified == 0L) {
+                    val actionDesc = if (!active) "Displayed emergency alert" else if (pushed > 0) "Alerted wall screen & pushed to $pushed family phone(s)" else "Alerted wall screen (no phone notify succeeded)"
+                    addLog("emergency", "${em.title}${em.areaName?.let { " in $it" }.orEmpty()}", 0.0, em.id, em.detail, listOf(actionDesc), areaName = em.areaName.orEmpty(), autonomous = active, mirrorLogbook = active)
+                }
             }
         }
 
@@ -1241,7 +1236,8 @@ class AssistantEngine(private val app: HouseApp) {
     private suspend fun notifyFamily(id: String, title: String, message: String, ents: Map<String, Entity>, cfg: AppConfig, force: Boolean = false): Int {
         if (!cfg.entities.notifyPhones && !force) return 0
         val nowMs = System.currentTimeMillis()
-        if (id in notified && !id.startsWith("emergency")) return 0
+        val isEmergency = force || id.startsWith("emergency")
+        if (id in notified && !isEmergency) return 0
         notified[id] = nowMs
         notified.entries.removeAll { nowMs - it.value > 3 * DAY }
         prefs.edit().putString("notified", json.encodeToString(MapSerializer(String.serializer(), Long.serializer()), notified)).apply()
@@ -1252,7 +1248,7 @@ class AssistantEngine(private val app: HouseApp) {
                 app.ha.service("notify", svc, buildJsonObject {
                     put("title", title)
                     put("message", message)
-                    put("data", buildJsonObject { put("tag", id.take(64)); put("group", "house-console") })
+                    put("data", com.houseconsole.app.core.SafetyAndTruthHelpers.emergencyPushData(id, isEmergency))
                 })
                 sent++
             }
@@ -1528,7 +1524,11 @@ class AssistantEngine(private val app: HouseApp) {
     }
 
     fun deleteFlow(id: String) {
+        val removed = app.config.current.entities.flows.firstOrNull { it.id == id }
         saveShared { cur -> cur.copy(flows = cur.flows.filterNot { it.id == id }) }
+        removed?.haAutomationId?.trim()?.takeIf { it.isNotBlank() }?.let { haAutoId ->
+            app.scope.launch { runCatching { app.ha.callService("automation", "turn_off", haAutoId) } }
+        }
         refresh()
     }
 
