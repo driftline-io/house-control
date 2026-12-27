@@ -2,17 +2,184 @@
   "trustedOrigins": {
     "haRemoteUrl": "https://ha.example.com",
     "cases": [
-      { "url": "https://ha.example.com/api/states", "trusted": true },
-      { "url": "http://ha.example.com/api/states", "trusted": false },
-      { "url": "https://user:pass@ha.example.com/api/states", "trusted": false },
-      { "url": "https://ha.example.com:8443/api/states", "trusted": false },
-      { "url": "https://unconfigured.example.com/api/states", "trusted": false }
+      {
+        "url": "https://ha.example.com/api/states",
+        "trusted": true
+      },
+      {
+        "url": "http://ha.example.com/api/states",
+        "trusted": false
+      },
+      {
+        "url": "https://user:pass@ha.example.com/api/states",
+        "trusted": false
+      },
+      {
+        "url": "https://ha.example.com:8443/api/states",
+        "trusted": false
+      },
+      {
+        "url": "https://unconfigured.example.com/api/states",
+        "trusted": false
+      }
     ]
   },
   "unitConversion": [
-    { "valueC": 20.0, "expectedF": 68.0 },
-    { "valueC": 0.0, "expectedF": 32.0 },
-    { "valueC": 22.5, "expectedF": 72.5 }
+    {
+      "valueC": 20.0,
+      "expectedF": 68.0
+    },
+    {
+      "valueC": 0.0,
+      "expectedF": 32.0
+    },
+    {
+      "valueC": 22.5,
+      "expectedF": 72.5
+    }
   ],
-  "fadePresetsSeconds": [0, 1, 3, 10, 45]
+  "fadePresetsSeconds": [
+    0,
+    1,
+    3,
+    10,
+    45
+  ],
+  "moduleVisibility": {
+    "candidateTabs": [
+      "overview",
+      "areas",
+      "lights",
+      "cars",
+      "cameras",
+      "energy",
+      "settings"
+    ],
+    "onlyLightsAndEnergy": [
+      "overview",
+      "areas",
+      "lights",
+      "energy",
+      "settings"
+    ]
+  },
+  "alarmCountdown": [
+    {
+      "totalSec": 0,
+      "expected": "00:00"
+    },
+    {
+      "totalSec": 240,
+      "expected": "04:00"
+    },
+    {
+      "totalSec": 3665,
+      "expected": "1:01:05"
+    }
+  ],
+  "virtualPowerCost": [
+    {
+      "watts": 100.0,
+      "ratePerKwh": 0.3,
+      "hours": 24.0,
+      "expected": 0.72
+    },
+    {
+      "watts": 100.0,
+      "ratePerKwh": 0.3,
+      "hours": 720.0,
+      "expected": 21.6
+    }
+  ],
+  "rtcLocalHostChecks": [
+    {
+      "url": "turn:192.168.1.50:3478",
+      "local": true
+    },
+    {
+      "url": "turn:nas.local:3478",
+      "local": true
+    },
+    {
+      "url": "stun:stun.cloudflare.com:3478",
+      "local": false
+    },
+    {
+      "url": "http://192.168.1.50:3478",
+      "safe": false
+    }
+  ],
+  "haBrainContract": {
+    "subscribeCommand": "house_control/subscribe",
+    "capabilities": [
+      "promises",
+      "thermostats",
+      "batons",
+      "claims",
+      "subscribe"
+    ],
+    "trackedSections": [
+      "shared_config",
+      "batons",
+      "appliance_claims",
+      "promises",
+      "thermostats"
+    ],
+    "allowedPromiseDomains": [
+      "light",
+      "switch",
+      "cover",
+      "climate",
+      "fan",
+      "media_player",
+      "vacuum",
+      "scene",
+      "script"
+    ],
+    "blockedPromiseDomains": [
+      "homeassistant",
+      "shell_command",
+      "python_script",
+      "hassio"
+    ],
+    "claimTtlHours": 4,
+    "thermostatCases": [
+      {
+        "mode": "heat",
+        "switchState": "on",
+        "onDurationSec": 60,
+        "tempC": null,
+        "targetC": 21.0,
+        "hysteresisC": 0.5,
+        "expected": "turn_off"
+      },
+      {
+        "mode": "heat",
+        "switchState": "on",
+        "onDurationSec": 14400,
+        "tempC": 19.0,
+        "targetC": 21.0,
+        "hysteresisC": 0.5,
+        "expected": "turn_off"
+      },
+      {
+        "mode": "heat",
+        "switchState": "off",
+        "onDurationSec": 0,
+        "tempC": 20.0,
+        "targetC": 21.0,
+        "hysteresisC": 0.5,
+        "expected": "turn_on"
+      },
+      {
+        "mode": "cool",
+        "switchState": "off",
+        "onDurationSec": 0,
+        "tempC": 23.0,
+        "targetC": 22.0,
+        "hysteresisC": 0.5,
+        "expected": "turn_on"
+      }
+    ]
+  }
 }

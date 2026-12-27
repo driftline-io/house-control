@@ -164,8 +164,8 @@ public enum HouseControlProtocol {
     }
 
     public static func parseDeltaEvent(_ obj: JSONObject) -> DeltaEvent {
-        let version = obj.int("version") ?? 0
-        let updatedAtMs = obj.int("updated_at_ms") ?? 0
+        let version = obj.int64("version") ?? 0
+        let updatedAtMs = obj.int64("updated_at_ms") ?? 0
         var seen: Set<String> = []
         var changed: [String] = []
         for s in obj.arr("changed")?.compactMap(\.stringValue) ?? [] {
@@ -188,8 +188,8 @@ public enum HouseControlProtocol {
     public static func parseStateSnapshot(_ obj: JSONObject) -> StateSnapshot {
         let st = obj.obj("state") ?? obj
         return StateSnapshot(
-            version: st.int("version") ?? 0,
-            updatedAtMs: st.int("updated_at_ms") ?? 0,
+            version: st.int64("version") ?? 0,
+            updatedAtMs: st.int64("updated_at_ms") ?? 0,
             batons: st.obj("batons").map(parseBatonsMap) ?? [:],
             applianceClaims: st.obj("appliance_claims").map(parseClaimsMap) ?? [:],
             promiseCount: st.arr("promises")?.count ?? 0,
@@ -215,7 +215,7 @@ public enum HouseControlProtocol {
             out[k] = BatonEntry(
                 id: item.str("id") ?? k,
                 title: item.str("title") ?? "",
-                doneAtMs: item.int("done_at_ms") ?? 0,
+                doneAtMs: item.int64("done_at_ms") ?? 0,
                 doneBy: item.str("done_by") ?? ""
             )
         }
@@ -230,7 +230,7 @@ public enum HouseControlProtocol {
                 entityId: item.str("entity_id") ?? k,
                 applianceName: item.str("appliance_name") ?? "",
                 claimedBy: item.str("claimed_by") ?? "",
-                claimedAtMs: item.int("claimed_at_ms") ?? 0
+                claimedAtMs: item.int64("claimed_at_ms") ?? 0
             )
         }
         return out
