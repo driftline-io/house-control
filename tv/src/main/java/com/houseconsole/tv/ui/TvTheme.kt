@@ -35,15 +35,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
@@ -161,9 +165,38 @@ fun TvTheme(motionPref: String = "full", content: @Composable () -> Unit) {
     }
 }
 
+private fun Modifier.tvFocusGlowHalo(
+    focused: Boolean,
+    accent: Color,
+    shape: RoundedCornerShape,
+): Modifier = if (!focused) this else drawBehind {
+    val layers = listOf(8.dp to 0.06f, 5.dp to 0.12f, 2.5.dp to 0.22f)
+    layers.forEach { (pad, alpha) ->
+        val padPx = pad.toPx()
+        val outer = Size(size.width + padPx * 2f, size.height + padPx * 2f)
+        translate(-padPx, -padPx) {
+            drawOutline(
+                outline = shape.createOutline(outer, layoutDirection, this),
+                color = accent.copy(alpha = alpha),
+            )
+        }
+    }
+}
+
+private fun compositeTvSurfaceColor(focused: Boolean, active: Boolean, accent: Color): Color {
+    val baseSurface = if (focused) TvColors.SurfaceFocused else TvColors.Surface
+    val tintAlpha = when {
+        focused && active -> 0.20f
+        focused -> 0.08f
+        active -> 0.13f
+        else -> 0f
+    }
+    return if (tintAlpha > 0f) accent.copy(alpha = tintAlpha).compositeOver(baseSurface) else baseSurface
+}
+
 /**
  * Primary 10-foot D-pad focusable card:
- * - Scales smoothly (`1.04x`) with a crisp glowing accent ring & shadow on TV remote focus.
+ * - Scales smoothly (`1.04x`) with a crisp glowing accent ring & outer halo on TV remote focus.
  * - Supports optional custom D-pad Left/Right handlers (e.g., dimming lights or adjusting thermostat right from a card!).
  */
 @Composable
@@ -180,6 +213,7 @@ fun TvFocusCard(
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
     val motionLevel = LocalTvMotionLevel.current
     val isStill = motionLevel == TvMotionLevel.STILL
     val scale by animateFloatAsState(
@@ -188,12 +222,7 @@ fun TvFocusCard(
         label = "tv_card_scale",
     )
     val bgColor by animateColorAsState(
-        targetValue = when {
-            focused && active -> accent.copy(alpha = 0.24f)
-            focused -> TvColors.SurfaceFocused
-            active -> accent.copy(alpha = 0.14f)
-            else -> TvColors.Surface
-        },
+        targetValue = compositeTvSurfaceColor(focused, active, accent),
         animationSpec = if (isStill) tween(0) else tween(180, easing = FastOutSlowInEasing),
         label = "tv_card_bg",
     )
@@ -207,6 +236,11 @@ fun TvFocusCard(
         label = "tv_card_border",
     )
     val borderWidth = if (focused) 2.5.dp else 1.dp
+    val cardBrush = if (focused) {
+        Brush.verticalGradient(listOf(accent.copy(alpha = 0.08f).compositeOver(bgColor), bgColor))
+    } else {
+        SolidColor(bgColor)
+    }
 
     Box(
         modifier = modifier
@@ -214,12 +248,9 @@ fun TvFocusCard(
                 scaleX = scale
                 scaleY = scale
             }
-            .then(
-                if (focused) Modifier.shadow(18.dp, shape, ambientColor = accent, spotColor = accent)
-                else Modifier,
-            )
+            .tvFocusGlowHalo(focused, accent, shape)
             .clip(shape)
-            .background(bgColor)
+            .background(cardBrush, shape)
             .border(BorderStroke(borderWidth, borderColor), shape)
             .onFocusChanged { st ->
                 focused = st.isFocused
@@ -240,24 +271,13 @@ fun TvFocusCard(
                 false
             }
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick,
             )
-            .focusable()
+            .focusable(interactionSource = interactionSource)
             .padding(contentPadding),
     ) {
-        if (focused) {
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(accent.copy(alpha = 0.10f), Color.Transparent),
-                        ),
-                    ),
-            )
-        }
         content(focused)
     }
 }
@@ -279,6 +299,7 @@ fun TvHoldToConfirmCard(
 ) {
     var focused by remember { mutableStateOf(false) }
     var holding by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
     val progress = remember { Animatable(0f) }
 
     LaunchedEffect(holding) {
@@ -306,16 +327,14 @@ fun TvHoldToConfirmCard(
         animationSpec = if (isStillHold) tween(0) else spring(dampingRatio = 0.72f, stiffness = 420f),
         label = "tv_hold_scale",
     )
+    val holdBg = compositeTvSurfaceColor(focused, active = false, accent = accent)
 
     Box(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .then(
-                if (focused) Modifier.shadow(18.dp, shape, ambientColor = accent, spotColor = accent)
-                else Modifier,
-            )
+            .tvFocusGlowHalo(focused, accent, shape)
             .clip(shape)
-            .background(if (focused) TvColors.SurfaceFocused else TvColors.Surface)
+            .background(holdBg)
             .border(BorderStroke(if (focused) 2.5.dp else 1.dp, if (focused) accent else TvColors.Border), shape)
             .onFocusChanged { st ->
                 focused = st.isFocused
@@ -352,7 +371,7 @@ fun TvHoldToConfirmCard(
                 }
                 false
             }
-            .focusable(),
+            .focusable(interactionSource = interactionSource),
     ) {
         if (progress.value > 0.01f) {
             val p = progress.value

@@ -60,7 +60,7 @@
 <table>
 <tr>
 <td align="center" width="42%"><img src="docs/screenshots/demo-ambient.gif" width="100%" alt="Ambient modes walkthrough" /><br/><sub><strong>Ambient Mode (Wall Tablet)</strong><br/>Clock · Ken Burns Photos · Weather · Night Sky · Energy · Now Playing<br/><a href="docs/screenshots/demo-ambient.mp4">HD MP4 (648 KB)</a></sub></td>
-<td align="center" width="40%"><img src="docs/screenshots/demo-tv.gif" width="100%" alt="Google TV walkthrough" /><br/><sub><strong>Google TV / Android TV (1080p)</strong><br/>Home · Cameras · Rooms &amp; Night Glow · Energy &amp; EV · Climate · Ambient<br/><a href="docs/screenshots/demo-tv.mp4">HD MP4 (925 KB)</a></sub></td>
+<td align="center" width="40%"><img src="docs/screenshots/demo-tv.gif" width="100%" alt="Google TV walkthrough" /><br/><sub><strong>Google TV / Android TV (1080p)</strong><br/>Home · Cameras · Rooms &amp; Night Glow · Energy &amp; EV · Climate · Ambient<br/><a href="docs/screenshots/demo-tv.mp4">HD MP4 (926 KB)</a></sub></td>
 <td align="center" width="18%"><img src="docs/screenshots/demo-wear.gif" width="100%" alt="Wear OS walkthrough" /><br/><sub><strong>Wear OS (OLED)</strong><br/>Hub · Lights · Dial · EV · Energy<br/><a href="docs/screenshots/demo-wear.mp4">HD MP4 (447 KB)</a></sub></td>
 </tr>
 </table>

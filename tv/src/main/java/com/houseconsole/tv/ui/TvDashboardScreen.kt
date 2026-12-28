@@ -217,7 +217,7 @@ fun TvDashboardScreen(
                 Text("QUICK LIVING ROOM ACTIONS", style = TvType.eyebrow, color = TvColors.InkDim)
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    contentPadding = PaddingValues(vertical = 4.dp),
+                    contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp),
                 ) {
                     // Ambient Screensaver Launcher
                     item {

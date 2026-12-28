@@ -117,7 +117,7 @@ fun TvRoomsScreen(
                 columns = GridCells.Fixed(3),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
-                contentPadding = PaddingValues(vertical = 4.dp, horizontal = 4.dp),
+                contentPadding = PaddingValues(vertical = 8.dp, horizontal = 8.dp),
             ) {
                 items(rooms, key = { it.area.id }) { room ->
                     val lit = room.lightsOn > 0
