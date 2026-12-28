@@ -356,123 +356,14 @@ object HouseholdMagic {
         config: AppConfig,
         areas: List<Area>,
         areaOf: Map<String, String>,
-    ): EmergencyState? {
-        val ec = config.entities
-
-        val triggeredSensors = entities.values.filter { isSafetyEmergencySensor(it, config) }
-        val triggeredAlarms = entities.values.filter { e -> e.domain == "alarm_control_panel" && e.available && e.state == "triggered" && e.id !in ec.excludedEntities }
-        val allActive = (triggeredSensors + triggeredAlarms).distinctBy { it.id }
-            .sortedWith(compareBy<Entity>({ SafetyAndTruthHelpers.emergencyPriority(it) }, { it.id }))
-        val source = allActive.firstOrNull() ?: return null
-        val extraAlerts = allActive.drop(1)
-
-        val dc = source.str("device_class")?.lowercase()
-        val kind = when {
-            source.domain == "alarm_control_panel" -> "alarm"
-            dc == "smoke" -> "fire"
-            dc == "carbon_monoxide" || dc == "gas" -> "gas"
-            dc == "moisture" -> "leak"
-            else -> "safety"
-        }
-        val (areaId, areaName) = resolveEmergencyArea(source, areas, areaOf)
-
-        val allRoomLights = entities.values.filter {
-            it.domain == "light" && it.available && !it.attrs.containsKey("entity_id") &&
-                it.id !in ec.excludedEntities
-        }
-        val exteriorLocks = entities.values.filter {
-            it.domain == "lock" && it.available && !EntityResolver.isEvEntity(config, it.id)
-        }
-        val activeClimates = entities.values.filter {
-            it.domain == "climate" && it.available && it.state != "off" &&
-                !EntityResolver.isEvEntity(config, it.id) && it.id != ec.poolHeater
-        }
-        val waterValves = entities.values.filter { e ->
-            (e.domain == "valve" || (e.domain == "switch" && (e.id.lowercase().contains("water") || e.name.lowercase().contains("water valve")))) &&
-                e.available && e.id !in ec.excludedEntities
-        }
-
-        // For water leaks, ONLY light the specific affected room (never fall back to lighting the whole house).
-        val leakRoomLights = if (kind == "leak" && areaId != null) {
-            allRoomLights.filter { areaOf[it.id] == areaId }
-        } else {
-            emptyList()
-        }
-
-        val calls = if (kind == "leak") {
-            buildList {
-                waterValves.forEach { v ->
-                    if (v.domain == "valve") add(ServiceCallSpec("valve", "close_valve", v.id))
-                    else add(ServiceCallSpec("switch", "turn_off", v.id))
-                }
-                leakRoomLights.forEach { l ->
-                    add(ServiceCallSpec("light", "turn_on", l.id, JsonObject(mapOf("brightness_pct" to JsonPrimitive(100)))))
-                }
-            }
-        } else if (kind == "alarm") {
-            // Intrusion / burglar alarm: turn lights on full as a deterrent, NEVER unlock exterior doors.
-            buildList {
-                allRoomLights.forEach { l ->
-                    add(ServiceCallSpec("light", "turn_on", l.id, JsonObject(mapOf("brightness_pct" to JsonPrimitive(100)))))
-                }
-            }
-        } else {
-            // Fire / smoke / CO / gas life-safety emergency: full lights, stop HVAC air circulation, unlock exits.
-            buildList {
-                allRoomLights.forEach { l ->
-                    add(ServiceCallSpec("light", "turn_on", l.id, JsonObject(mapOf("brightness_pct" to JsonPrimitive(100)))))
-                }
-                exteriorLocks.forEach { lk -> add(ServiceCallSpec("lock", "unlock", lk.id)) }
-                activeClimates.forEach { ac ->
-                    add(ServiceCallSpec("climate", "set_hvac_mode", ac.id, JsonObject(mapOf("hvac_mode" to JsonPrimitive("off")))))
-                }
-            }
-        }
-
-        val title = when (kind) {
-            "fire" -> "SMOKE DETECTED"
-            "gas" -> "GAS / CO ALERT"
-            "leak" -> "WATER LEAK DETECTED"
-            "alarm" -> "SECURITY ALARM TRIGGERED"
-            else -> "SAFETY ALERT"
-        }
-        val baseDetail = when (kind) {
-            "leak" -> if (areaName != null) {
-                "${source.name} detected moisture in $areaName. Shut off water & inspect immediately."
-            } else {
-                "${source.name} detected moisture (no room assigned in Home Assistant). Shut off water & inspect immediately."
-            }
-            else -> if (areaName != null) {
-                "${source.name} triggered in $areaName. Tap below to turn all lights to 100%, unlock exits, and stop HVAC."
-            } else {
-                "${source.name} triggered. Tap below to turn all lights to 100%, unlock exits, and stop HVAC."
-            }
-        }
-        val detail = if (extraAlerts.isEmpty()) baseDetail else "$baseDetail Also active: ${extraAlerts.take(2).joinToString(", ") { it.name }}."
-        val actionLabel = if (kind == "leak") {
-            val roomLabel = areaName ?: "Room"
-            when {
-                waterValves.isNotEmpty() && leakRoomLights.isNotEmpty() -> "Shut Off Water & Light $roomLabel 100%"
-                waterValves.isNotEmpty() -> "Shut Off Water Valve"
-                leakRoomLights.isNotEmpty() -> "Light $roomLabel 100%"
-                else -> ""
-            }
-        } else {
-            "Lights 100% · Unlock Exits · Stop AC"
-        }
-
-        return EmergencyState(
-            id = "emergency:${source.id}:${source.lastChanged.toLong()}",
-            kind = kind,
-            title = title,
-            sensorName = source.name,
-            areaId = areaId,
-            areaName = areaName,
-            detail = detail,
-            actionLabel = actionLabel,
-            emergencyCalls = calls,
-        )
-    }
+    ): EmergencyState? = LenaSafetiesRuntime.buildEmergencyState(
+        entities = entities,
+        config = config,
+        areas = areas,
+        areaOf = areaOf,
+        isSafetySensor = ::isSafetyEmergencySensor,
+        resolveArea = ::resolveEmergencyArea,
+    )
 
     /* ------------------------------------------------------------------ */
     /* 2.2 "THAT'S UNUSUAL" SENTINEL                                      */

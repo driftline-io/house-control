@@ -1471,7 +1471,7 @@ class MainActivity : ComponentActivity() {
             if (!bs.isDone && com.houseconsole.app.core.HouseholdDFeatures.evaluateDoubleDose(bs.baton) != null) { pendingDoubleDoseBaton = bs; return }
             commitBatonToggle(bs)
         }
-        com.houseconsole.app.ui.HaBrainRulesSyncEffect(online, isHaAdmin, useHaBrain, app.ha, appConfig.entities.promises, appConfig.entities.renter.virtualThermostats)
+        com.houseconsole.app.ui.HaBrainRulesSyncEffect(online, isHaAdmin, useHaBrain, app.ha, appConfig.entities.promises, appConfig.entities.renter.virtualThermostats, appConfig.entities.lightSchedules, appConfig.entities.energyWatch, app.assistant.lightScheduleRuntime)
         // One-Off Promises, Room Holds & Household Automation cycle (extracted to HouseholdAutomationCoordinator)
         val unitPrefsNow = com.houseconsole.app.ui.LocalUnitPrefs.current
         androidx.compose.runtime.LaunchedEffect(online, isHaAdmin, activeAccessPolicy, forcedKidMode, guestState.active) {
@@ -2875,33 +2875,23 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val activeEmergency = remember(entities, areas, areaOf, appConfig) {
-            com.houseconsole.app.core.HouseholdMagic.detectEmergency(entities, appConfig, areas, areaOf)
-        }
-        val canRunEmergencyControls = !guestState.active && activeAccessPolicy == null && !forcedKidMode
-        if (activeEmergency != null && activeEmergency.id != acknowledgedEmergencyId) {
-            com.houseconsole.app.ui.EmergencyOverlayDialog(
-                emergency = activeEmergency,
-                has3d = canUse3d,
-                onRunEmergencyActions = if (canRunEmergencyControls) ({
-                    runHa("emergency choreography") { app.ha.executeServiceCalls(activeEmergency.emergencyCalls) }
-                    acknowledgedEmergencyId = activeEmergency.id
-                }) else null,
-                onOpenRoom = if (canRunEmergencyControls) ({ areaId ->
-                    acknowledgedEmergencyId = activeEmergency.id
-                    navigateTo(com.houseconsole.app.ui.Tab.Areas, newArea = areaId)
-                }) else null,
-                onShowIn3d = if (canUse3d) ({ areaId ->
-                    acknowledgedEmergencyId = activeEmergency.id
-                    if (areaId != null) {
-                        swoopRoomId = areaId
-                        swoopBanner = "${activeEmergency.title}${activeEmergency.areaName?.let { " · $it" }.orEmpty()}"
-                    }
-                    full3d = true
-                }) else null,
-                onDismiss = { acknowledgedEmergencyId = activeEmergency.id },
-            )
-        }
+        com.houseconsole.app.ui.EmergencyOverlayHost(
+            entities = entities,
+            areas = areas,
+            areaOf = areaOf,
+            appConfig = appConfig,
+            ownerPersonId = assistant.ownerPersonId(),
+            canRunEmergencyControls = !guestState.active && activeAccessPolicy == null && !forcedKidMode,
+            canUse3d = canUse3d,
+            acknowledgedEmergencyId = acknowledgedEmergencyId,
+            onAcknowledge = { acknowledgedEmergencyId = it },
+            onRunCalls = { calls -> runHa("emergency choreography") { app.ha.executeServiceCalls(calls) } },
+            onOpenRoom = { areaId -> navigateTo(com.houseconsole.app.ui.Tab.Areas, newArea = areaId) },
+            onShowIn3d = { areaId, banner ->
+                if (areaId != null) { swoopRoomId = areaId; swoopBanner = banner }
+                full3d = true
+            },
+        )
 
         // #3 Life-Event Modes & Storm Survival Dialogs + #8 Mood Painter Dialog
         activateLifeModeKind?.let { kind ->

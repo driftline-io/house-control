@@ -242,6 +242,9 @@ fun EnergyTab(
     val homeZone = LocalHomeZone.current
     val appConfig by ctx.house.config.config.collectAsState()
     val x = EnergyNow(entities)
+    val watchState = remember(entities, appConfig.entities, homeZone, clockMinute()) {
+        com.houseconsole.app.core.EnergyWatchDetector.evaluateAll(appConfig, entities, homeZone)
+    }
     var series by remember { mutableStateOf(EnergySeries()) }
 
     LaunchedEffect(online, stats != null, homeZone) {
@@ -715,23 +718,12 @@ fun EnergyTab(
                                 }
                                 Spacer(Modifier.width(6.dp))
                                 Box(
-                                    Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(t.surface)
-                                        .clickable {
-                                            savingsPrefs.edit().putLong("anom_dismissed_${a.entityId}", System.currentTimeMillis() + 24L * 3600L * 1000L).apply()
-                                            energyDismissRev += 1
-                                        },
+                                    Modifier.size(24.dp).clip(CircleShape).background(t.surface).clickable {
+                                        savingsPrefs.edit().putLong("anom_dismissed_${a.entityId}", System.currentTimeMillis() + 24L * 3600L * 1000L).apply()
+                                        energyDismissRev += 1
+                                    },
                                     contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        androidx.compose.material.icons.Icons.Filled.Close,
-                                        contentDescription = "Dismiss alert",
-                                        tint = t.inkMuted,
-                                        modifier = Modifier.size(13.dp),
-                                    )
-                                }
+                                ) { Icon(Icons.Filled.Close, "Dismiss alert", tint = t.inkMuted, modifier = Modifier.size(13.dp)) }
                             }
                         }
                     }
@@ -740,13 +732,7 @@ fun EnergyTab(
         }
         if (stethoscopeSignatures.isNotEmpty() || shortCycleAlert != null) {
             item(key = "energy_wattage_stethoscope", span = FullLine) {
-                WattageStethoscopeCard(
-                    signatures = stethoscopeSignatures,
-                    shortCycleAlert = shortCycleAlert,
-                    onNameSignature = { k, lbl ->
-                        stethoscopeLabels = com.houseconsole.app.core.WattageStethoscopeEngine.saveLabel(stethoscopePrefs, k, lbl)
-                    },
-                )
+                WattageStethoscopeCard(signatures = stethoscopeSignatures, shortCycleAlert = shortCycleAlert, onNameSignature = { k, lbl -> stethoscopeLabels = com.houseconsole.app.core.WattageStethoscopeEngine.saveLabel(stethoscopePrefs, k, lbl) })
             }
         }
         if (!dismissAutoDetectBanner && autoDetected.filledCount > 0) {
@@ -814,30 +800,30 @@ fun EnergyTab(
                 onSaveEntityConfig = saveEc,
             )
         }
-        // 7b. Live Plug Running Costs (Renter & Apartment Mode #8)
         if (runningPlugCosts.isNotEmpty()) {
-            item(key = "energy_running_plugs") {
-                RunningPlugCostsCard(costs = runningPlugCosts, onTurnOff = { id -> onTurnOffEntity?.invoke(id) })
-            }
+            item(key = "energy_running_plugs") { RunningPlugCostsCard(costs = runningPlugCosts, onTurnOff = { id -> onTurnOffEntity?.invoke(id) }) }
         }
-        // 7c. Sub-Meter Zone Energy Split (Share-House & Granny-Flat #10)
         if (subMeterSplits.isNotEmpty()) {
-            item(key = "energy_sub_meters") {
-                SubMeterSplitCard(splits = subMeterSplits)
+            item(key = "energy_sub_meters") { SubMeterSplitCard(splits = subMeterSplits) }
+        }
+        item(span = FullLine) { EnergyUsageTodayCard(x, series.hours) }
+        // 8b. Phase Load & Main-Fuse Headroom (#1/#3) + Dynamic Spot & Good Moment (#2/#4)
+        item {
+            PhaseFuseHeadroomCard(
+                watchState = watchState,
+                ewConfig = appConfig.entities.energyWatch,
+                currencySymbol = appConfig.entities.tariff.currencySymbol,
+                onSaveConfig = { nextEw -> saveEc(appConfig.entities.copy(energyWatch = nextEw)) },
+            )
+        }
+        if (watchState.spotSlots.isNotEmpty() || watchState.goodMoment != null || watchState.batteryArbitrage != null) {
+            item(span = FullLine) {
+                DynamicSpotPricingCard(watchState = watchState, currencySymbol = appConfig.entities.tariff.currencySymbol)
             }
         }
-        // 8. Energy Usage Today (headline + 5 summary tiles + interactive 24h stacked bar chart)
-        item(span = FullLine) { EnergyUsageTodayCard(x, series.hours) }
-        // 9. EV summary cards when available
-        x.vehicles.forEachIndexed { idx, ev ->
-            item(key = "ev_summary_$idx") { EvSummaryCard(ev) }
-        }
+        x.vehicles.forEachIndexed { idx, ev -> item(key = "ev_summary_$idx") { EvSummaryCard(ev) } }
     }
 }
-
-/* -------------------------------------------------------------------------- */
-/* 1. ENERGY FLOW SANKEY CARD                                                 */
-/* -------------------------------------------------------------------------- */
 
 @Composable
 private fun EnergyFlowCard(x: EnergyNow) {

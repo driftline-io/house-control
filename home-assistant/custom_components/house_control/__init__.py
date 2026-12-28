@@ -20,6 +20,7 @@ from .brain import (
     is_promise_due,
 )
 from .const import BRAIN_TICK_INTERVAL_SEC, DOMAIN, STORAGE_KEY, STORAGE_VERSION
+from .ha_runtime import LightScheduleCoordinator
 from .push_hub import HouseControlPushHub
 from .store import HouseControlState
 from .websocket_api import async_register_websocket
@@ -49,9 +50,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def _save() -> None:
         await store.async_save(state.data)
 
+    light_coord = LightScheduleCoordinator(hass, state, _save, _notify, lock)
+    light_coord.start()
+
     async def _tick(_now: Any) -> None:
         pending_calls: list[tuple[str, str, dict[str, Any]]] = []
         changed_keys: list[str] = []
+        due_schedules: list[tuple[dict[str, Any], str]] = []
         async with lock:
             if state.prune_expired_claims():
                 changed_keys.append("appliance_claims")
@@ -113,6 +118,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 state._bump()
                 changed_keys.append("promises")
 
+            due_schedules = await light_coord.evaluate_tick(_now)
             if changed_keys:
                 await _save()
 
@@ -121,6 +127,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         for domain, service, data in pending_calls:
             await hass.services.async_call(domain, service, data, blocking=False)
+        for sched, phase in due_schedules:
+            await light_coord.execute_schedule(sched, phase)
+
+    async def _trigger_schedule(schedule_id: str, phase: str = "on", dry_run: bool = False) -> dict[str, Any]:
+        target = next((s for s in (state.data.get("light_schedules") or []) if s.get("id") == schedule_id), None)
+        if not target:
+            return {"ok": False, "error": "Schedule not found"}
+        return await light_coord.execute_schedule(target, phase, dry_run=dry_run)
 
     unsub = async_track_time_interval(hass, _tick, timedelta(seconds=BRAIN_TICK_INTERVAL_SEC))
     hass.data[DOMAIN] = {
@@ -130,6 +144,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "push_hub": push_hub,
         "unsub": unsub,
         "lock": lock,
+        "light_coord": light_coord,
+        "trigger_schedule": _trigger_schedule,
     }
     async_register_websocket(hass)
     _LOGGER.info("House Control brain integration initialized (version=%s)", state.data.get("version"))
@@ -139,6 +155,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload House Control config entry."""
     runtime = hass.data.pop(DOMAIN, None)
+    if runtime and runtime.get("light_coord"):
+        runtime["light_coord"].stop()
     if runtime and runtime.get("unsub"):
         runtime["unsub"]()
     return True

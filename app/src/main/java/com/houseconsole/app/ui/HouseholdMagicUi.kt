@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.houseconsole.app.core.HouseholdMagic
+import com.houseconsole.app.core.LenaSafetiesRuntime
+import com.houseconsole.core.ha.AckOrigin
 import com.houseconsole.app.core.ServiceCallSpec
 import kotlin.math.roundToInt
 
@@ -64,14 +66,17 @@ import kotlin.math.roundToInt
 fun EmergencyOverlayDialog(
     emergency: HouseholdMagic.EmergencyState,
     has3d: Boolean,
+    isUserAway: Boolean = false,
     onRunEmergencyActions: (() -> Unit)?,
     onOpenRoom: ((String) -> Unit)? = null,
     onShowIn3d: ((String?) -> Unit)? = null,
+    onSilenceRoomsToo: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val isLeak = emergency.kind == "leak"
-    val isLifeSafety = emergency.kind in setOf("fire", "gas", "alarm", "safety")
+    val isGas = emergency.kind == "gas"
+    val isLifeSafety = emergency.kind in setOf("fire", "co", "gas", "alarm", "safety")
     EmergencyAlarmToneEffect(emergency.id, isLifeSafety)
     val accentRed = Color(0xFFD93832)
     val leakBlue = Color(0xFF1684C4)
@@ -146,6 +151,15 @@ fun EmergencyOverlayDialog(
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(if (isLifeSafety && emergency.kind != "alarm") "${emergency.detail}\nNot a replacement for certified smoke or CO alarms." else emergency.detail, style = WcType.bodySm.copy(fontSize = 14.sp, lineHeight = 20.sp), color = Color(0xFFC5C8CE), textAlign = TextAlign.Center)
+                if (isGas) {
+                    Spacer(Modifier.height(8.dp))
+                    Box(Modifier.clip(RoundedCornerShape(50)).background(accentRed.copy(alpha = 0.22f)).padding(horizontal = 10.dp, vertical = 4.dp)) {
+                        Text("SPARK-SAFE · WALL SWITCHES UNTOUCHED", style = WcType.label.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = Color.White)
+                    }
+                } else if (isLifeSafety) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Escalates every 30s → 2m → 5m → 15m · 2s pauses for \"Stop\"", style = WcType.bodySm.copy(fontSize = 11.sp), color = Color(0xFF9CA3AF), textAlign = TextAlign.Center)
+                }
                 Spacer(Modifier.height(22.dp))
 
                 if (onRunEmergencyActions != null && emergency.emergencyCalls.isNotEmpty() && emergency.actionLabel.isNotBlank()) {
@@ -214,14 +228,14 @@ fun EmergencyOverlayDialog(
                                 }
                                 if (show3d) {
                                     EmergencySecondaryBtn(Icons.Filled.Home, "Show in 3D", Modifier.weight(1f)) {
-                                        onShowIn3d!!(emergency.areaId)
+                                        onShowIn3d?.invoke(emergency.areaId)
                                     }
                                 }
                             }
-                            if (showOpenRoom) {
-                                val roomId = emergency.areaId!!
+                            val emAreaId = emergency.areaId
+                            if (showOpenRoom && emAreaId != null) {
                                 EmergencySecondaryBtn(Icons.Filled.Home, "Open ${emergency.areaName ?: "Room"}", Modifier.fillMaxWidth()) {
-                                    onOpenRoom!!(roomId)
+                                    onOpenRoom?.invoke(emAreaId)
                                 }
                             }
                         }
@@ -232,15 +246,15 @@ fun EmergencyOverlayDialog(
                                     runCatching { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$emergencyDial")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                                 }
                             }
-                            if (showOpenRoom) {
-                                val roomId = emergency.areaId!!
+                            val emAreaId = emergency.areaId
+                            if (showOpenRoom && emAreaId != null) {
                                 EmergencySecondaryBtn(Icons.Filled.Home, "Open ${emergency.areaName ?: "Room"}", Modifier.weight(1f)) {
-                                    onOpenRoom!!(roomId)
+                                    onOpenRoom?.invoke(emAreaId)
                                 }
                             }
                             if (show3d) {
                                 EmergencySecondaryBtn(Icons.Filled.Home, "Show in 3D", Modifier.weight(1f)) {
-                                    onShowIn3d!!(emergency.areaId)
+                                    onShowIn3d?.invoke(emergency.areaId)
                                 }
                             }
                         }
@@ -248,24 +262,95 @@ fun EmergencyOverlayDialog(
                     Spacer(Modifier.height(10.dp))
                 }
 
+                val ackOrigin = if (isUserAway) AckOrigin.PHONE_AWAY else AckOrigin.PHONE_AT_HOME
+                val ackPlan = LenaSafetiesRuntime.acknowledgePreview(ackOrigin)
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.06f))
-                        .clickable(onClick = onDismiss)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .clickable {
+                            LenaSafetiesRuntime.acknowledgeEmergency(ackOrigin)
+                            onDismiss()
+                        }
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        "Acknowledge & Dismiss",
+                        if (isUserAway) "Silence My Phone Only (Keep Rooms Loud)" else "Acknowledge & Quiet Rooms",
                         style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color(0xFF8A8F98),
+                        color = Color(0xFFD1D5DB),
                     )
+                }
+                if (ackPlan.offerQuietRoomsButton) {
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.04f))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                            .clickable {
+                                LenaSafetiesRuntime.acknowledgeEmergency(AckOrigin.PHONE_AWAY, forceQuietRooms = true)
+                                onSilenceRoomsToo?.invoke()
+                                onDismiss()
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "Quiet Home Rooms Too",
+                            style = WcType.bodySm.copy(fontWeight = FontWeight.Medium),
+                            color = Color(0xFF9CA3AF),
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+fun EmergencyOverlayHost(
+    entities: Map<String, com.houseconsole.app.ha.Entity>,
+    areas: List<com.houseconsole.app.ha.Area>,
+    areaOf: Map<String, String>,
+    appConfig: com.houseconsole.app.core.AppConfig,
+    ownerPersonId: String?,
+    canRunEmergencyControls: Boolean,
+    canUse3d: Boolean,
+    acknowledgedEmergencyId: String?,
+    onAcknowledge: (String) -> Unit,
+    onRunCalls: (List<ServiceCallSpec>) -> Unit,
+    onOpenRoom: (String) -> Unit,
+    onShowIn3d: (String?, String) -> Unit,
+) {
+    val activeEmergency = androidx.compose.runtime.remember(entities, areas, areaOf, appConfig) {
+        HouseholdMagic.detectEmergency(entities, appConfig, areas, areaOf)
+    } ?: return
+    if (activeEmergency.id == acknowledgedEmergencyId) return
+    val isAway = androidx.compose.runtime.remember(entities, ownerPersonId) {
+        LenaSafetiesRuntime.isCurrentUserAway(entities, ownerPersonId)
+    }
+    EmergencyOverlayDialog(
+        emergency = activeEmergency,
+        has3d = canUse3d,
+        isUserAway = isAway,
+        onRunEmergencyActions = if (canRunEmergencyControls) ({
+            onRunCalls(activeEmergency.emergencyCalls)
+            onAcknowledge(activeEmergency.id)
+        }) else null,
+        onOpenRoom = if (canRunEmergencyControls) ({ areaId ->
+            onAcknowledge(activeEmergency.id)
+            onOpenRoom(areaId)
+        }) else null,
+        onShowIn3d = if (canUse3d) ({ areaId ->
+            onAcknowledge(activeEmergency.id)
+            val banner = "${activeEmergency.title}${activeEmergency.areaName?.let { " · $it" }.orEmpty()}"
+            onShowIn3d(areaId, banner)
+        }) else null,
+        onDismiss = { onAcknowledge(activeEmergency.id) },
+    )
 }
 
 /* -------------------------------------------------------------------------- */

@@ -97,6 +97,9 @@ class AssistantEngine(private val app: HouseApp) {
     private val vacationSimulator = VacationSimulator().apply {
         restoreSimulatedOn(prefs.getStringSet("vac_sim_on", emptySet()).orEmpty())
     }
+    val lightScheduleRuntime = com.houseconsole.app.core.LightScheduleRuntime(app.ha, app.scope) { upd ->
+        saveShared { cur -> cur.copy(lightSchedules = cur.lightSchedules.map { if (it.id == upd.id) upd else it }) }
+    }
     private val overrideExpiryMutex = kotlinx.coroutines.sync.Mutex()
     private val firedOverrideKeys = com.houseconsole.app.kiosk.BoundedKeySet(maxSize = 512)
     private val log: MutableList<AssistantLogEntry> =
@@ -115,9 +118,8 @@ class AssistantEngine(private val app: HouseApp) {
     val plugCycles = MutableStateFlow<List<HouseholdMagic.PlugApplianceCycle>>(emptyList())
 
     fun clearLocalData() {
-        synchronized(log) { log.clear() }; logs.value = emptyList(); feed.value = emptyList(); oneButton.value = null
-        plan.value = null; weatherFacts.value = null; events.value = emptyList(); rhythm.value = emptyList()
-        digest.value = null; executedSteps.value = emptySet(); plugCycles.value = emptyList(); recentAuto.value = emptyList()
+        synchronized(log) { log.clear() }; logs.value = emptyList(); feed.value = emptyList(); oneButton.value = null; plan.value = null; weatherFacts.value = null
+        events.value = emptyList(); rhythm.value = emptyList(); digest.value = null; executedSteps.value = emptySet(); plugCycles.value = emptyList(); recentAuto.value = emptyList()
         autoDone.clear(); notified.clear(); loggedIds.clear(); brainCalls.clear(); firedOverrideKeys.clear(); homeAddresses = emptyList(); homeAddrCoordKey = null
         prefs.edit().clear().apply()
         listOf(memoryFile, habitsFile, logFile, vacationHistoryFile).forEach { runCatching { it.delete() } }
@@ -264,20 +266,18 @@ class AssistantEngine(private val app: HouseApp) {
             val now = System.currentTimeMillis()
             memory.observe(prev, cur, app.ha.areaOf.value, now, zone)
             referee.observe(prev, cur, now, recentBrainEntityIds(now))
+            cur.values.forEach { e -> if (e.domain == "light") lightScheduleRuntime.onEntityStateTransition(e, prev[e.id], now) }
             prev = cur
         }
     }
 
     private suspend fun observeCalls() {
         app.ha.serviceCalls.collect { ev ->
+            lightScheduleRuntime.onOutgoingLightService(ev.domain, ev.service, ev.entityIds, ev.data.keys)
             if (isBrainCall(ev)) return@collect
-            val ents = app.ha.entities.value
-            val owner = ownerPersonId()
-            val home = owner?.let { ents[it]?.state.equals("home", true) } ?: true
+            val ents = app.ha.entities.value; val owner = ownerPersonId(); val home = owner?.let { ents[it]?.state.equals("home", true) } ?: true
             val room = runCatching { app.positioning.detectedRoom.value?.areaId }.getOrNull()
-            ev.entityIds.forEach { id ->
-                habits.record(ev.domain, ev.service, id, ev.data, ev.ts, zone, room ?: app.ha.areaOf.value[id], home)
-            }
+            ev.entityIds.forEach { id -> habits.record(ev.domain, ev.service, id, ev.data, ev.ts, zone, room ?: app.ha.areaOf.value[id], home) }
         }
     }
 
@@ -746,41 +746,18 @@ class AssistantEngine(private val app: HouseApp) {
 
             // Fallback in-app Vacation presence simulator: only fires lights directly if native HA automation
             // is unavailable or paused (prevents double-firing while keeping a rock-solid fallback).
+            if (vacationWanted) lightScheduleRuntime.captureVacationBaseline(ents.values.filter { it.domain == "light" }.map { it.id }, ents)
             val nativeHaHandling = haAutoSyncedThisTick || haAutoEntity?.on == true
-            if (!nativeHaHandling) {
-                val vacRes = vacationSimulator.evaluateDetailed(
-                    ec.vacation, ents, areaOf, now, vacationHistory.value, haVacationActive = haVacOnSync,
-                )
-                if (vacRes.calls.isNotEmpty()) {
-                    prefs.edit().putStringSet("vac_sim_on", vacationSimulator.currentSimulatedOn()).apply()
-                    val undo = runCatching { executeTracked(vacRes.calls, ents) }.getOrDefault(emptyList())
-                    val onCnt = vacRes.calls.count { it.service == "turn_on" }
-                    val offCnt = vacRes.calls.count { it.service == "turn_off" }
-                    val summaryTitle = when {
-                        vacRes.calls.size == 1 -> "Vacation: ${BrainLogSync.describeServiceCalls(vacRes.calls, ents).first()}"
-                        onCnt > 0 && offCnt > 0 -> "Vacation lights: $onCnt on, $offCnt off"
-                        onCnt > 0 -> "Vacation: turned on $onCnt light${if (onCnt == 1) "" else "s"}"
-                        else -> "Vacation: turned off $offCnt light${if (offCnt == 1) "" else "s"}"
-                    }
-                    val eids = vacRes.calls.map { it.entityId }.distinct()
-                    addLog(
-                        kind = "vacation",
-                        title = summaryTitle,
-                        saved = 0.0,
-                        dedupeId = "vac:${eids.sorted().joinToString(",")}:${nowMs / 300_000L}",
-                        reason = vacRes.reason.ifBlank { "Replaying lived-in evening lighting schedule while everyone is away." },
-                        actions = BrainLogSync.describeServiceCalls(vacRes.calls, ents),
-                        entityIds = eids,
-                        areaName = resolveAreasLabel(eids, areaOf, areas),
-                        autonomous = true,
-                        undo = undo.map { CallSpec.from(it) },
-                        mirrorLogbook = true,
-                    )
-                }
-            } else if (vacationSimulator.currentSimulatedOn().isNotEmpty()) {
-                // Native HA automation now owns scheduled lights; clear legacy local tracking
-                vacationSimulator.restoreSimulatedOn(emptySet())
-                prefs.edit().remove("vac_sim_on").apply()
+            val vacRes = if (!nativeHaHandling) vacationSimulator.evaluateDetailed(ec.vacation, ents, areaOf, now, vacationHistory.value, haVacationActive = haVacOnSync) else null
+            if (vacRes != null && vacRes.calls.isNotEmpty()) {
+                prefs.edit().putStringSet("vac_sim_on", vacationSimulator.currentSimulatedOn()).apply()
+                val undo = runCatching { executeTracked(vacRes.calls, ents) }.getOrDefault(emptyList())
+                val onCnt = vacRes.calls.count { it.service == "turn_on" }; val offCnt = vacRes.calls.count { it.service == "turn_off" }
+                val summaryTitle = when { vacRes.calls.size == 1 -> "Vacation: ${BrainLogSync.describeServiceCalls(vacRes.calls, ents).first()}"; onCnt > 0 && offCnt > 0 -> "Vacation lights: $onCnt on, $offCnt off"; onCnt > 0 -> "Vacation: turned on $onCnt light${if (onCnt == 1) "" else "s"}"; else -> "Vacation: turned off $offCnt light${if (offCnt == 1) "" else "s"}" }
+                val eids = vacRes.calls.map { it.entityId }.distinct()
+                addLog(kind = "vacation", title = summaryTitle, saved = 0.0, dedupeId = "vac:${eids.sorted().joinToString(",")}:${nowMs / 300_000L}", reason = vacRes.reason.ifBlank { "Replaying lived-in evening lighting schedule while everyone is away." }, actions = BrainLogSync.describeServiceCalls(vacRes.calls, ents), entityIds = eids, areaName = resolveAreasLabel(eids, areaOf, areas), autonomous = true, undo = undo.map { CallSpec.from(it) }, mirrorLogbook = true)
+            } else if (nativeHaHandling && vacationSimulator.currentSimulatedOn().isNotEmpty()) {
+                vacationSimulator.restoreSimulatedOn(emptySet()); prefs.edit().remove("vac_sim_on").apply()
             }
             // Energy Auto-Run Scheduler ("Run when free / solar surplus")
             val readyJobs = jobEvals.filter { it.readyNow }
@@ -815,6 +792,9 @@ class AssistantEngine(private val app: HouseApp) {
                         },
                     )
                 }
+            }
+            if (!nativeHaHandling) runCatching {
+                lightScheduleRuntime.evaluateTick(ec.lightSchedules, ents, areas, areaOf, now, useHaBrain = app.ha.haBrainActive.value && cfg.preferHaBrain)
             }
             if (active && nowMs - lastBeatMs >= 120_000L) heartbeat(nowMs)
             // Sweep any relayed non-admin family messages so they persist into synced family chat promptly
@@ -1154,6 +1134,11 @@ class AssistantEngine(private val app: HouseApp) {
             val key = "${p.dateIso}:${s.id}"
             if (key in executedSteps.value) continue
             if (nowMin !in s.timeMinute..(s.timeMinute + 20)) continue
+            val respectKey = s.autonomyKey.orEmpty()
+            if (respectKey.isNotBlank() && com.houseconsole.app.core.LenaSafetiesRuntime.isRuleSuppressed(respectKey, nowMs)) {
+                com.houseconsole.app.core.LenaSafetiesRuntime.recordKeptQuiet(respectKey, s.title, "respect_manual_undo_14d", "Paused 14 days after manual undo.", nowMs)
+                continue
+            }
             var executedCalls: List<ServiceCallSpec> = emptyList()
             var undoSpecs: List<CallSpec> = emptyList()
             val actionDescs = mutableListOf<String>()

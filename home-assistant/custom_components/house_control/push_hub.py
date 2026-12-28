@@ -12,6 +12,11 @@ TRACKED_SECTIONS = (
     "appliance_claims",
     "promises",
     "thermostats",
+    "light_schedules",
+    "rescue_lamps",
+    "energy_watch",
+    "kept_quiet",
+    "automation_respect",
 )
 
 

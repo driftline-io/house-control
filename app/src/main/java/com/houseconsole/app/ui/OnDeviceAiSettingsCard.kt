@@ -131,6 +131,11 @@ fun OnDeviceAiSettingsCard(
                         },
                     )
                 }
+                LenaVoiceAndFirewallSection(voiceCfg) { updater ->
+                    configStore.update { cur ->
+                        cur.copy(entities = cur.entities.copy(voiceSatellite = updater(cur.entities.voiceSatellite)))
+                    }
+                }
             }
             Spacer(Modifier.height(14.dp))
         }

@@ -624,20 +624,18 @@ fun VacationScheduleDialog(
                                     .clip(RoundedCornerShape(50))
                                     .background(if (sel) accent else t.sunken)
                                     .border(1.dp, if (sel) accent else t.border, RoundedCornerShape(50))
-                                    .clickable {
-                                        val nextFrom = minOf(vacationConfig.activeFromHour, h - 1)
-                                        onUpdateVacation(vacationConfig.copy(activeFromHour = nextFrom, activeUntilHour = h))
-                                    }
+                                    .clickable { val nextFrom = minOf(vacationConfig.activeFromHour, h - 1); onUpdateVacation(vacationConfig.copy(activeFromHour = nextFrom, activeUntilHour = h)) }
                                     .padding(horizontal = 10.dp, vertical = 5.dp),
-                            ) {
-                                Text(
-                                    formatVacHourShort(h),
-                                    style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
-                                    color = if (sel) Color.White else t.ink,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
+                            ) { Text(formatVacHourShort(h), style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium), color = if (sel) Color.White else t.ink, maxLines = 1, softWrap = false) }
+                        }
+                    }
+                    FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Jitter:", style = WcType.bodySm.copy(fontSize = 12.sp), color = t.inkMuted, modifier = Modifier.align(Alignment.CenterVertically))
+                        listOf(0 to "Off", 15 to "±15m", 30 to "±30m", 45 to "±45m", 60 to "±60m").forEach { (mins, lbl) ->
+                            val sel = vacationConfig.jitterMinutes == mins
+                            Box(
+                                Modifier.clip(RoundedCornerShape(50)).background(if (sel) accent else t.sunken).border(1.dp, if (sel) accent else t.border, RoundedCornerShape(50)).clickable { onUpdateVacation(vacationConfig.copy(jitterMinutes = mins)) }.padding(horizontal = 10.dp, vertical = 5.dp),
+                            ) { Text(lbl, style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium), color = if (sel) Color.White else t.ink, maxLines = 1, softWrap = false) }
                         }
                     }
 

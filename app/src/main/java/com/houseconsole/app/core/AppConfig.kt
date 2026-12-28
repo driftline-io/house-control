@@ -319,6 +319,10 @@ data class EntityConfig(
     val lowBatteryThresholdPct: Int = 25,
     /** ha-security-panel #1–#6 Readiness exclusions, shutter toggle & Alarmo config. */
     val securityPanel: SecurityPanelConfig = SecurityPanelConfig(),
+    /** schedule-studio #1–#7 Recurring lighting schedules with smooth gamma fades & rescue. */
+    val lightSchedules: List<com.houseconsole.core.ha.LightScheduleRule> = emptyList(),
+    /** fusewatch #1–#4 Per-phase fuse headroom, dynamic spot pricing, safe meter & gas ledger. */
+    val energyWatch: EnergyWatchConfig = EnergyWatchConfig(),
 ) {
     /** Returns all configured EVs (falling back to legacy single-EV fields if `evs` is empty). */
     fun resolvedEvs(): List<EvConfig> {
@@ -418,28 +422,21 @@ data class AppConfig(
     val authMode: String = AUTH_TOKEN,
     val oauthClientId: String = "",
     val enable3d: Boolean = false,
-    /** Optional per-device display override retained for shared-config compatibility. */
     val device3dOverride: Boolean? = null,
     val houseLocalUrl: String = "",
     val houseRemoteUrl: String = "",
     val otaUrl: String = "",
-    /** Optional pinned Home Wi-Fi SSID for safe cleartext LAN auto-detection (`Endpoints.atHome()`). */
     val homeWifiSsid: String = "",
     val setupComplete: Boolean = false,
     val entities: EntityConfig = EntityConfig(),
     val lastSyncedConfigAt: Long = 0L,
-    /** #5 Per-device ergonomic interface mode: `"standard"` | `"simple"` | `"senior"`. */
     val uiMode: String = UI_MODE_STANDARD,
-    /** #6 Active home profile ID and local Multi-Home / Care-Home profiles (tokens stored in Keystore). */
     val activeHomeId: String = "primary",
     val savedHomes: List<HomeProfile> = emptyList(),
-    /** Regional display overrides (`"auto"` follows HA `unit_system` / device locale). */
     val unitSystemPref: String = ResolvedUnitPrefs.PREF_AUTO,
     val clockFormatPref: String = ResolvedUnitPrefs.CLOCK_AUTO,
     val englishVariant: String = ResolvedUnitPrefs.LANG_AUTO,
-    /** Palette contrast mode: `"auto"` (follows OS High Contrast) | `"standard"` (A2) | `"high"` (A2+ WCAG AA). */
     val highContrastMode: String = CONTRAST_AUTO,
-    /** Opt-in privacy-preserving crash & diagnostic telemetry settings. */
     val crashTelemetryEnabled: Boolean = false,
     val crashTelemetryEndpoint: String = "",
     /** Motion (`full|reduced|still`), Dim window, and Light/Dark schedule (used when Theme is Auto). */

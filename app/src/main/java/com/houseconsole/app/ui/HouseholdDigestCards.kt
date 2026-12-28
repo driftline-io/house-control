@@ -55,6 +55,7 @@ fun HouseholdReadyCheckSection(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SecurityReadinessCard(report = securityReport, onActionItem = onActionSecurity)
+        EmergencyRehearsalCard()
         if (energySummary != null) {
             RoomEnergyInsightsCard(energySummary, ratePerKwh = energyRatePerKwh)
         }

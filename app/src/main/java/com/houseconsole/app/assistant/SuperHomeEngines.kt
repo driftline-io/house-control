@@ -984,18 +984,13 @@ class VacationSimulator {
         }
 
         private fun jitteredBounds(
-            date: LocalDate,
-            entityId: String,
-            rawStartMin: Int,
-            rawEndMin: Int,
-            winStartMin: Int,
-            winEndMin: Int,
-            applyJitter: Boolean,
+            date: LocalDate, entityId: String, rawStartMin: Int, rawEndMin: Int, winStartMin: Int, winEndMin: Int, applyJitter: Boolean, maxJitterMin: Int = JITTER_MAX_MIN,
         ): Pair<Int, Int> {
-            if (!applyJitter) return rawStartMin.coerceIn(winStartMin, winEndMin) to rawEndMin.coerceIn(winStartMin, winEndMin)
-            val span = (JITTER_MAX_MIN * 2) + 1
-            val startDelta = (stableHash(date.toEpochDay(), entityId, "start") % span) - JITTER_MAX_MIN
-            val endDelta = (stableHash(date.toEpochDay(), entityId, "end") % span) - JITTER_MAX_MIN
+            val cap = maxJitterMin.coerceIn(0, 60)
+            if (!applyJitter || cap == 0) return rawStartMin.coerceIn(winStartMin, winEndMin) to rawEndMin.coerceIn(winStartMin, winEndMin)
+            val span = (cap * 2) + 1
+            val startDelta = (stableHash(date.toEpochDay(), entityId, "start") % span) - cap
+            val endDelta = (stableHash(date.toEpochDay(), entityId, "end") % span) - cap
             val minDur = minOf(15, (rawEndMin - rawStartMin).coerceAtLeast(1))
             val s = (rawStartMin + startDelta).coerceIn(winStartMin, (winEndMin - minDur).coerceAtLeast(winStartMin))
             val e = (rawEndMin + endDelta).coerceIn((s + minDur).coerceAtMost(winEndMin), winEndMin)
@@ -1134,13 +1129,8 @@ class VacationSimulator {
 
                     fun flushHistoryRun(run: OpenRun) {
                         val (sMin, eMin) = jitteredBounds(
-                            date = date,
-                            entityId = run.entity.id,
-                            rawStartMin = run.startSlot * 30,
-                            rawEndMin = run.endSlot * 30,
-                            winStartMin = winStartMin,
-                            winEndMin = winEndMin,
-                            applyJitter = applyJitter,
+                            date = date, entityId = run.entity.id, rawStartMin = run.startSlot * 30, rawEndMin = run.endSlot * 30,
+                            winStartMin = winStartMin, winEndMin = winEndMin, applyJitter = applyJitter, maxJitterMin = cfg.jitterMinutes,
                         )
                         val avgPct = ((run.probSum / run.slotCount.coerceAtLeast(1)) * 100.0).roundToInt().coerceIn(1, 100)
                         finished += ScheduleEntry(

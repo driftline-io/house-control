@@ -158,7 +158,9 @@ object HouseholdAutomationCoordinator {
             )
             if (advice != null && !advice.alreadyApplied && advice.plans.isNotEmpty() && advice.windowKey !in autoAppliedTariffWindows) {
                 val allow = (advice.isPeakShift && tcCfg.autoPeakShift) || (advice.isPrecondition && tcCfg.autoPrecondition)
-                if (allow) {
+                if (allow && LenaSafetiesRuntime.isRuleSuppressed("tariff_climate", nowMs)) {
+                    LenaSafetiesRuntime.recordKeptQuiet("tariff_climate", advice.title, "respect_manual_undo_14d", "Paused 14 days after manual undo.", nowMs)
+                } else if (allow) {
                     autoAppliedTariffWindows += advice.windowKey
                     val before = advice.plans.mapNotNull { entities[it.override.entityId] }
                     val undoCalls = SceneSnapshotter.buildRestoreCalls(SceneSnapshotter.captureAll(before))

@@ -46,10 +46,25 @@ fun EmergencyAlarmToneEffect(emergencyId: String, active: Boolean) {
     LaunchedEffect(emergencyId, active) {
         if (!active) return@LaunchedEffect
         val tone = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 100) }.getOrNull() ?: return@LaunchedEffect
+        var elapsed = 0L
+        var nagCount = 0
+        val startedAt = System.currentTimeMillis()
+        var lastNagAt = startedAt
         try {
             while (true) {
-                runCatching { tone.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 900) }
-                delay(1400L)
+                val roomsSilenced = com.houseconsole.app.core.LenaSafetiesRuntime.emergencyRoomsSilenced.value
+                val phase = com.houseconsole.core.ha.RingPauseCadence.phaseAt(elapsed)
+                val now = System.currentTimeMillis()
+                val renagDue = com.houseconsole.core.ha.EmergencyEscalationPolicy.isRenagDue(startedAt, lastNagAt, nagCount, now)
+                if (!roomsSilenced && phase.isRingingBurst) {
+                    runCatching { tone.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 900) }
+                } else if (renagDue && !roomsSilenced) {
+                    lastNagAt = now
+                    nagCount++
+                    runCatching { tone.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 1000) }
+                }
+                delay(1_000L)
+                elapsed += 1_000L
             }
         } finally {
             runCatching { tone.release() }
@@ -268,9 +283,12 @@ fun HaBrainRulesSyncEffect(
     ha: com.houseconsole.app.ha.HaSocket,
     promises: List<com.houseconsole.app.core.HousePromise>,
     thermostats: List<com.houseconsole.app.core.VirtualThermostatConfig>,
+    lightSchedules: List<com.houseconsole.core.ha.LightScheduleRule> = emptyList(),
+    energyWatch: com.houseconsole.app.core.EnergyWatchConfig = com.houseconsole.app.core.EnergyWatchConfig(),
+    lightRuntime: com.houseconsole.app.core.LightScheduleRuntime? = null,
 ) {
-    LaunchedEffect(online, isAdmin, useHaBrain, promises, thermostats) {
+    LaunchedEffect(online, isAdmin, useHaBrain, promises, thermostats, lightSchedules, energyWatch) {
         if (!online || !isAdmin || !useHaBrain) return@LaunchedEffect
-        SafetyAndTruthHelpers.syncHaBrainRules(ha, promises, thermostats)
+        SafetyAndTruthHelpers.syncHaBrainRules(ha, promises, thermostats, lightSchedules, energyWatch, lightRuntime)
     }
 }

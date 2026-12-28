@@ -253,9 +253,10 @@ fun RingingAlertOverlay(
 ) {
     if (ringingTimer == null && ringingAlarm == null) return
     val ctx = LocalContext.current
+    var inBargePause by remember { mutableStateOf(false) }
 
-    // Audible alarm/timer chime while overlay is displayed
-    DisposableEffect(ringingTimer?.id, ringingAlarm?.id) {
+    // Audible alarm/timer chime pulsed in 2s-on / 2s-off windows so "Stop" voice barge-in hears cleanly (#2)
+    LaunchedEffect(ringingTimer?.id, ringingAlarm?.id) {
         val ringtone: Ringtone? = runCatching {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
@@ -265,10 +266,25 @@ fun RingingAlertOverlay(
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build()
                 isLooping = true
-                play()
             }
         }.getOrNull()
-        onDispose { runCatching { ringtone?.stop() } }
+        var elapsed = 0L
+        try {
+            while (true) {
+                val phase = com.houseconsole.core.ha.RingPauseCadence.phaseAt(elapsed)
+                inBargePause = phase.shouldOpenMic
+                if (phase.isRingingBurst) {
+                    if (ringtone?.isPlaying == false) runCatching { ringtone.play() }
+                } else {
+                    if (ringtone?.isPlaying == true) runCatching { ringtone.stop() }
+                }
+                kotlinx.coroutines.delay(250L)
+                elapsed += 250L
+            }
+        } finally {
+            inBargePause = false
+            runCatching { ringtone?.stop() }
+        }
     }
 
     val pulse = if (LocalReducedMotion.current) 1.0f else rememberInfiniteTransition(label = "ring_pulse").animateFloat(
@@ -280,7 +296,7 @@ fun RingingAlertOverlay(
 
     val isAlarm = ringingAlarm != null
     val title = ringingAlarm?.label ?: ringingTimer?.label ?: "Timer"
-    val sub = if (isAlarm) formatAlarmClock(ringingAlarm!!.hour, ringingAlarm.minute) else "Shared household timer finished"
+    val sub = if (ringingAlarm != null) formatAlarmClock(ringingAlarm.hour, ringingAlarm.minute) else "Shared household timer finished"
     val bgBrush = if (isAlarm) {
         Brush.verticalGradient(listOf(Color(0xFF1F160E), Color(0xFF45240E), Color(0xFF140E0A)))
     } else {
@@ -331,8 +347,8 @@ fun RingingAlertOverlay(
                         .background(Color.White.copy(alpha = 0.14f))
                         .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
                         .clickable {
-                            if (isAlarm) onSnoozeAlarm(ringingAlarm!!.id)
-                            else onAddMinuteTimer(ringingTimer!!.id)
+                            if (ringingAlarm != null) onSnoozeAlarm(ringingAlarm.id)
+                            else if (ringingTimer != null) onAddMinuteTimer(ringingTimer.id)
                         }
                         .padding(horizontal = 24.dp, vertical = 16.dp),
                 ) {
@@ -349,8 +365,8 @@ fun RingingAlertOverlay(
                         .clip(RoundedCornerShape(50))
                         .background(accent)
                         .clickable {
-                            if (isAlarm) onStopAlarm(ringingAlarm!!.id)
-                            else onDismissTimer(ringingTimer!!.id)
+                            if (ringingAlarm != null) onStopAlarm(ringingAlarm.id)
+                            else if (ringingTimer != null) onDismissTimer(ringingTimer.id)
                         }
                         .padding(horizontal = 28.dp, vertical = 16.dp),
                 ) {
@@ -363,6 +379,12 @@ fun RingingAlertOverlay(
                     )
                 }
             }
+            Text(
+                if (inBargePause) "Listening now — say \"Stop\" or \"Snooze\"" else "2s alarm bursts with pause windows for voice \"Stop\"",
+                style = WcType.bodySm.copy(fontSize = 11.5.sp),
+                color = if (inBargePause) Color(0xFF4ADE80) else Color.White.copy(alpha = 0.65f),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
         }
     }
 }

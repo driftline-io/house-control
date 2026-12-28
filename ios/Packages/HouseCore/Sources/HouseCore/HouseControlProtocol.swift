@@ -14,6 +14,15 @@ public enum HouseControlProtocol {
     public static let cmdDeletePromise = "house_control/delete_promise"
     public static let cmdSyncPromises = "house_control/sync_promises"
     public static let cmdSyncThermostats = "house_control/sync_thermostats"
+    public static let cmdSyncLightSchedules = "house_control/sync_light_schedules"
+    public static let cmdSkipLightSchedule = "house_control/skip_light_schedule"
+    public static let cmdOverrideLightSchedule = "house_control/override_light_schedule"
+    public static let cmdTriggerLightSchedule = "house_control/trigger_light_schedule"
+    public static let cmdClearRescue = "house_control/clear_rescue"
+    public static let cmdSetEnergyWatch = "house_control/set_energy_watch"
+    public static let cmdRecordKeptQuiet = "house_control/record_kept_quiet"
+    public static let cmdSetAutomationRespect = "house_control/set_automation_respect"
+    public static let cmdRehearseEmergency = "house_control/rehearse_emergency"
 
     public static let eventChanged = "house_control_changed"
     public static let trackedSections: Set<String> = [
@@ -22,6 +31,22 @@ public enum HouseControlProtocol {
         "appliance_claims",
         "promises",
         "thermostats",
+        "light_schedules",
+        "rescue_lamps",
+        "energy_watch",
+        "kept_quiet",
+        "automation_respect",
+    ]
+    public static let expectedCapabilities: Set<String> = [
+        "promises",
+        "thermostats",
+        "batons",
+        "claims",
+        "subscribe",
+        "light_schedules",
+        "energy_watch",
+        "emergency_safeties",
+        "kept_quiet",
     ]
 
     public struct BatonEntry: Codable, Equatable, Hashable, Sendable {
@@ -89,6 +114,8 @@ public enum HouseControlProtocol {
         public var applianceClaims: [String: ApplianceClaimEntry]
         public var promiseCount: Int
         public var thermostatCount: Int
+        public var lightScheduleCount: Int
+        public var rescueCount: Int
 
         public init(
             version: Int64 = 0,
@@ -98,7 +125,9 @@ public enum HouseControlProtocol {
             batons: [String: BatonEntry] = [:],
             applianceClaims: [String: ApplianceClaimEntry] = [:],
             promiseCount: Int = 0,
-            thermostatCount: Int = 0
+            thermostatCount: Int = 0,
+            lightScheduleCount: Int = 0,
+            rescueCount: Int = 0
         ) {
             self.version = version
             self.updatedAtMs = updatedAtMs
@@ -108,6 +137,8 @@ public enum HouseControlProtocol {
             self.applianceClaims = applianceClaims
             self.promiseCount = promiseCount
             self.thermostatCount = thermostatCount
+            self.lightScheduleCount = lightScheduleCount
+            self.rescueCount = rescueCount
         }
     }
 
@@ -211,8 +242,18 @@ public enum HouseControlProtocol {
             batons: st.obj("batons").map(parseBatonsMap) ?? [:],
             applianceClaims: st.obj("appliance_claims").map(parseClaimsMap) ?? [:],
             promiseCount: st.arr("promises")?.count ?? 0,
-            thermostatCount: st.arr("thermostats")?.count ?? 0
+            thermostatCount: st.arr("thermostats")?.count ?? 0,
+            lightScheduleCount: st.arr("light_schedules")?.count ?? 0,
+            rescueCount: st.obj("rescue_lamps")?.count ?? 0
         )
+    }
+
+    public static func skipLightSchedulePayload(scheduleId: String, mode: String) -> JSONObject {
+        ["schedule_id": .string(scheduleId), "mode": .string(mode)]
+    }
+
+    public static func triggerLightSchedulePayload(scheduleId: String, phase: String = "on", dryRunOnly: Bool = false) -> JSONObject {
+        ["schedule_id": .string(scheduleId), "phase": .string(phase), "dry_run": .bool(dryRunOnly)]
     }
 
     private static func maxOptionalInt64(_ a: Int64?, _ b: Int64?) -> Int64? {

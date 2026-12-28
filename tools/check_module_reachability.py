@@ -30,6 +30,12 @@ STRICT_NON_REGISTRY = {
     "LowBatteryWatchCard",
     "SecurityReadinessCard",
     "VirtualPowerEngine",
+    "CoreLightScheduler",
+    "CoreEnergyInsights",
+    "LightScheduleRuntime",
+    "EnergyWatchDetector",
+    "ScheduleTimelineCard",
+    "PhaseFuseHeadroomCard",
     "SignOutSweeper",
     "ThemeSchedulePolicy",
     "ClockDriftFilter",
@@ -53,6 +59,13 @@ STRICT_NON_REGISTRY = {
     "CoreBleProximity",
     "CoreFleetHealth",
     "CoreHaDeltaSync",
+    "EmergencyEscalationPolicy",
+    "RingPauseCadence",
+    "PromptInjectionFirewall",
+    "VoiceIdentityAndTone",
+    "LenaSafetiesRuntime",
+    "EmergencyRehearsalCard",
+    "KeptQuietAndRespectCard",
 }
 
 

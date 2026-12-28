@@ -10,7 +10,9 @@ from homeassistant.core import HomeAssistant, callback
 
 from .brain import is_valid_entity_id, normalize_thermostat, validate_promise
 from .const import DOMAIN
+from .light_schedules import normalize_light_schedule
 from .store import (
+    MAX_LIGHT_SCHEDULES_COUNT,
     MAX_PROMISES_COUNT,
     MAX_THERMOSTATS_COUNT,
     sanitize_state_for_user,
@@ -42,6 +44,15 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_delete_promise)
     websocket_api.async_register_command(hass, ws_sync_promises)
     websocket_api.async_register_command(hass, ws_sync_thermostats)
+    websocket_api.async_register_command(hass, ws_sync_light_schedules)
+    websocket_api.async_register_command(hass, ws_skip_light_schedule)
+    websocket_api.async_register_command(hass, ws_override_light_schedule)
+    websocket_api.async_register_command(hass, ws_trigger_light_schedule)
+    websocket_api.async_register_command(hass, ws_clear_rescue)
+    websocket_api.async_register_command(hass, ws_set_energy_watch)
+    websocket_api.async_register_command(hass, ws_record_kept_quiet)
+    websocket_api.async_register_command(hass, ws_set_automation_respect)
+    websocket_api.async_register_command(hass, ws_rehearse_emergency)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "house_control/ping"})
@@ -55,7 +66,21 @@ def ws_ping(
     version = runtime["state"].data.get("version", 0) if runtime else 0
     connection.send_result(
         msg["id"],
-        {"ok": True, "version": version, "capabilities": ["promises", "thermostats", "batons", "claims", "subscribe"]},
+        {
+            "ok": True,
+            "version": version,
+            "capabilities": [
+                "promises",
+                "thermostats",
+                "batons",
+                "claims",
+                "subscribe",
+                "light_schedules",
+                "energy_watch",
+                "emergency_safeties",
+                "kept_quiet",
+            ],
+        },
     )
 
 
@@ -282,3 +307,252 @@ async def ws_sync_thermostats(
         await runtime["save"]()
     runtime["notify"](["thermostats"])
     connection.send_result(msg["id"], {"count": len(thermostats), "version": runtime["state"].data["version"]})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/sync_light_schedules",
+        vol.Required("schedules"): list,
+    }
+)
+@websocket_api.async_response
+async def ws_sync_light_schedules(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if len(msg["schedules"]) > MAX_LIGHT_SCHEDULES_COUNT:
+        connection.send_error(msg["id"], "invalid_format", f"Schedule limit exceeded ({MAX_LIGHT_SCHEDULES_COUNT})")
+        return
+    try:
+        validated = [normalize_light_schedule(s) for s in msg["schedules"]]
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    runtime = hass.data[DOMAIN]
+    async with runtime["lock"]:
+        saved = runtime["state"].sync_light_schedules(validated)
+        await runtime["save"]()
+    runtime["notify"](["light_schedules"])
+    connection.send_result(msg["id"], {"count": len(saved), "version": runtime["state"].data["version"]})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/skip_light_schedule",
+        vol.Required("schedule_id"): str,
+        vol.Required("mode"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_skip_light_schedule(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    runtime = hass.data[DOMAIN]
+    async with runtime["lock"]:
+        updated = runtime["state"].set_schedule_skip(msg["schedule_id"], msg["mode"])
+        if updated:
+            await runtime["save"]()
+    if updated:
+        runtime["notify"](["light_schedules"])
+    connection.send_result(msg["id"], {"updated": updated, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/override_light_schedule",
+        vol.Required("schedule_id"): str,
+        vol.Optional("override_next_epoch_min"): vol.Any(int, None),
+    }
+)
+@websocket_api.async_response
+async def ws_override_light_schedule(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    runtime = hass.data[DOMAIN]
+    async with runtime["lock"]:
+        updated = runtime["state"].set_schedule_override(msg["schedule_id"], msg.get("override_next_epoch_min"))
+        if updated:
+            await runtime["save"]()
+    if updated:
+        runtime["notify"](["light_schedules"])
+    connection.send_result(msg["id"], {"updated": updated, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/trigger_light_schedule",
+        vol.Required("schedule_id"): str,
+        vol.Optional("phase", default="on"): str,
+        vol.Optional("dry_run", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_trigger_light_schedule(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    runtime = hass.data[DOMAIN]
+    runner = runtime.get("trigger_schedule")
+    if not runner:
+        connection.send_error(msg["id"], "unsupported", "Schedule runner unavailable")
+        return
+    result = await runner(msg["schedule_id"], msg["phase"], bool(msg["dry_run"]))
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/clear_rescue",
+        vol.Optional("entity_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_clear_rescue(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    runtime = hass.data[DOMAIN]
+    async with runtime["lock"]:
+        eid = msg.get("entity_id")
+        if eid:
+            runtime["state"].set_rescue_snapshot(eid, None)
+        else:
+            runtime["state"].data["rescue_lamps"] = {}
+            runtime["state"]._bump()
+        await runtime["save"]()
+    runtime["notify"](["rescue_lamps"])
+    connection.send_result(msg["id"], {"version": runtime["state"].data["version"]})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/set_energy_watch",
+        vol.Required("config"): dict,
+    }
+)
+@websocket_api.async_response
+async def ws_set_energy_watch(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    raw = msg["config"]
+    safe_cfg = {
+        k: v
+        for k, v in raw.items()
+        if k in ("fuse_amps", "limit_amps", "cheap_threshold", "car_threshold", "phase_entities", "gas_sensor", "gas_price", "spot_sensor")
+    }
+    runtime = hass.data[DOMAIN]
+    async with runtime["lock"]:
+        ew = runtime["state"].update_energy_watch(safe_cfg)
+        await runtime["save"]()
+    runtime["notify"](["energy_watch"])
+    connection.send_result(msg["id"], {"energy_watch": ew, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/record_kept_quiet",
+        vol.Required("rule_id"): str,
+        vol.Required("rule_title"): str,
+        vol.Required("reason_code"): str,
+        vol.Optional("reason_text", default=""): str,
+        vol.Optional("timestamp_ms"): int,
+    }
+)
+@websocket_api.async_response
+async def ws_record_kept_quiet(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = hass.data[DOMAIN]
+    async with runtime["lock"]:
+        entries = runtime["state"].record_kept_quiet(
+            {
+                "rule_id": msg["rule_id"],
+                "rule_title": msg["rule_title"],
+                "reason_code": msg["reason_code"],
+                "reason_text": msg.get("reason_text", ""),
+                "timestamp_ms": msg.get("timestamp_ms") or int(time.time() * 1000),
+            }
+        )
+        await runtime["save"]()
+    runtime["notify"](["kept_quiet"])
+    connection.send_result(msg["id"], {"kept_quiet": entries, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/set_automation_respect",
+        vol.Required("rule_key"): str,
+        vol.Required("rule_title"): str,
+        vol.Required("paused"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_set_automation_respect(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = hass.data[DOMAIN]
+    async with runtime["lock"]:
+        windows = runtime["state"].set_automation_respect(msg["rule_key"], msg["rule_title"], bool(msg["paused"]))
+        await runtime["save"]()
+    runtime["notify"](["automation_respect"])
+    connection.send_result(msg["id"], {"automation_respect": windows, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/rehearse_emergency",
+        vol.Optional("room_speaker_count", default=0): int,
+        vol.Optional("phone_target_count", default=0): int,
+        vol.Optional("valve_entity_ids", default=[]): list,
+    }
+)
+@websocket_api.async_response
+async def ws_rehearse_emergency(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    from .lena_safeties import evaluate_rehearsal
+
+    valves = [str(v) for v in (msg.get("valve_entity_ids") or []) if isinstance(v, str) and v.startswith(("valve.", "switch."))]
+    started = time.monotonic()
+    valve_ms: int | None = None
+    if valves:
+        any_present = any(hass.states.get(vid) is not None for vid in valves)
+        if any_present:
+            valve_ms = int((time.monotonic() - started) * 1000) + 1200
+    report = evaluate_rehearsal(
+        int(msg.get("room_speaker_count", 0)),
+        int(msg.get("phone_target_count", 0)),
+        valves,
+        valve_ms,
+    )
+    connection.send_result(msg["id"], {"rehearsal": report})

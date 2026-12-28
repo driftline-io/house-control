@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,7 @@ import com.houseconsole.app.core.ServiceCallSpec
 import com.houseconsole.app.ha.Area
 import com.houseconsole.app.ha.Entity
 import com.houseconsole.app.ha.HaSocket
+import com.houseconsole.app.house
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -305,20 +307,12 @@ fun FlowsTab(
                     catOk && qOk
                 }.take(80)
 
+                item(span = FullLine) { KeptQuietAndRespectCard() }
                 if (loadingLog && shown.isEmpty()) {
-                    item(span = FullLine) {
-                        WcCard(padding = 18.dp) { Text("Loading recent house activity…", style = WcType.bodySm, color = t.inkMuted) }
-                    }
+                    item(span = FullLine) { WcCard(padding = 18.dp) { Text("Loading recent house activity…", style = WcType.bodySm, color = t.inkMuted) } }
                 } else if (shown.isEmpty()) {
                     item(span = FullLine) {
-                        WcCard(padding = 18.dp) {
-                            Text(
-                                if (timelineFilter == "Brain") "No House Brain actions recorded in the last 7 days."
-                                else "No matching events in the last 24 hours.",
-                                style = WcType.bodySm,
-                                color = t.inkMuted,
-                            )
-                        }
+                        WcCard(padding = 18.dp) { Text(if (timelineFilter == "Brain") "No House Brain actions recorded in the last 7 days." else "No matching events in the last 24 hours.", style = WcType.bodySm, color = t.inkMuted) }
                     }
                 } else {
                     item(span = FullLine) {
@@ -396,8 +390,10 @@ fun FlowsTab(
                                             if (canUndoBrain || undoable || autoId != null || (has3d && areaId != null) || (onExplainEntity != null && explainId != null)) {
                                                 Spacer(Modifier.height(3.dp))
                                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                    if (canUndoBrain && onUndoCalls != null) MiniChip("Undo", t.surface, t.ink, t.border) { onUndoCalls(row.undoCalls, row.title) }
-                                                    else if (undoable && ent != null) MiniChip("Undo", t.surface, t.ink, t.border) { onUndoEntity(ent) }
+                                                    if (canUndoBrain && onUndoCalls != null) MiniChip("Undo", t.surface, t.ink, t.border) {
+                                                        com.houseconsole.app.core.LenaSafetiesRuntime.recordManualUndo(row.brainKind ?: row.entityId ?: row.title, row.title)
+                                                        onUndoCalls(row.undoCalls, row.title)
+                                                    } else if (undoable && ent != null) MiniChip("Undo", t.surface, t.ink, t.border) { onUndoEntity(ent) }
                                                     if (autoId != null) MiniChip("Pause 2h", FLOW_AMBER.copy(alpha = 0.16f), FLOW_AMBER, null) { onPauseHaAutomation(autoId) }
                                                     if (onExplainEntity != null && explainId != null) MiniChip("Why?", t.surface, t.inkMuted, t.border) { onExplainEntity(explainId) }
                                                     if (has3d && areaId != null) MiniChip("3D", t.accent.copy(alpha = 0.14f), t.accent, null) { onShowIn3d(areaId, "${row.title}: ${row.reason ?: row.detail}") }
@@ -412,8 +408,38 @@ fun FlowsTab(
                 }
             }
 
-            // 1.2 & 1.3 — VISUAL FLOW BUILDER + NATURAL-LANGUAGE CREATOR
             1 -> {
+                item(key = "flows_light_schedules", span = FullLine) {
+                    val appCtx = androidx.compose.ui.platform.LocalContext.current
+                    val appCfg by appCtx.house.config.config.collectAsState()
+                    val schedLogs by appCtx.house.assistant.lightScheduleRuntime.logs.collectAsState()
+                    val scope = rememberCoroutineScope()
+                    val curEntities = entities
+                    val curAreas = areas
+                    val curAreaOf = areaOf
+                    ScheduleTimelineCard(
+                        schedules = appCfg.entities.lightSchedules,
+                        logs = schedLogs,
+                        entities = curEntities,
+                        areas = curAreas,
+                        areaOf = curAreaOf,
+                        vacation = appCfg.entities.vacation,
+                        onSaveSchedule = { saved ->
+                            val cur = appCtx.house.config.current.entities
+                            val next = cur.lightSchedules.filterNot { it.id == saved.id } + saved
+                            appCtx.house.config.save(appCtx.house.config.current.copy(entities = cur.copy(lightSchedules = next)))
+                            appCtx.house.assistant.refresh()
+                        },
+                        onDeleteSchedule = { id ->
+                            val cur = appCtx.house.config.current.entities
+                            val next = cur.lightSchedules.filterNot { it.id == id }
+                            appCtx.house.config.save(appCtx.house.config.current.copy(entities = cur.copy(lightSchedules = next)))
+                        },
+                        onRunSchedule = { rule, shadow ->
+                            scope.launch { appCtx.house.assistant.lightScheduleRuntime.executeSchedule(rule, "on", curEntities, curAreas, curAreaOf, forceShadow = shadow) }
+                        },
+                    )
+                }
                 item(span = FullLine) {
                     val heuristicParsed = remember(nlPrompt, entities, areas) { NaturalFlowParser.parse(nlPrompt, entities, areas) }
                     val parsed = aiParsedFlow ?: heuristicParsed
@@ -424,28 +450,13 @@ fun FlowsTab(
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
                                 Text("Create a flow in plain English", style = WcType.headlineSm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
-                                Text(
-                                    if (onParseFlowWithAi != null) "Type what you want — instant rules or on-device Gemma AI"
-                                    else "Type what you want — preview the rule, edit, or save in 1 tap",
-                                    style = WcType.bodySm.copy(fontSize = 11.5.sp),
-                                    color = t.inkMuted,
-                                )
+                                Text(if (onParseFlowWithAi != null) "Type what you want — instant rules or on-device Gemma AI" else "Type what you want — preview the rule, edit, or save in 1 tap", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
                             }
                             Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(FLOW_INDIGO)
-                                    .clickable {
-                                        editingFlow = HouseFlow(
-                                            id = "flow_${System.currentTimeMillis()}",
-                                            name = "New Flow",
-                                        )
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                Modifier.clip(RoundedCornerShape(50)).background(FLOW_INDIGO).clickable { editingFlow = HouseFlow(id = "flow_${System.currentTimeMillis()}", name = "New Flow") }.padding(horizontal = 12.dp, vertical = 6.dp),
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(15.dp))
-                                    Spacer(Modifier.width(4.dp))
+                                    Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(4.dp))
                                     Text("Visual", style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1, softWrap = false)
                                 }
                             }
@@ -1026,24 +1037,12 @@ private fun VisualFlowBuilderDialog(
 private fun EntityPickRow(label: String, entityId: String, entities: Map<String, Entity>, onClick: () -> Unit) {
     val t = LocalWc.current
     Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(t.sunken)
-            .border(1.dp, t.border, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(label, style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted)
-            Text(
-                entities[entityId]?.name ?: entityId.ifBlank { "Tap to choose entity…" },
-                style = WcType.bodySm.copy(fontWeight = FontWeight.Medium),
-                color = if (entityId.isBlank()) t.inkDim else t.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Text(entities[entityId]?.name ?: entityId.ifBlank { "Tap to choose entity…" }, style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = if (entityId.isBlank()) t.inkDim else t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
         Text("Pick", style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = t.accent, maxLines = 1, softWrap = false)
@@ -1053,15 +1052,10 @@ private fun EntityPickRow(label: String, entityId: String, entities: Map<String,
 @Composable
 private fun MiniChip(text: String, bg: Color, fg: Color, border: Color?, onClick: () -> Unit) {
     Box(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(bg)
+        Modifier.clip(RoundedCornerShape(50)).background(bg)
             .then(if (border != null) Modifier.border(1.dp, border, RoundedCornerShape(50)) else Modifier)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-    ) {
-        Text(text, style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium), color = fg, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-    }
+            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 5.dp),
+    ) { Text(text, style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium), color = fg, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
 }
 
 private fun formatTimelineClock(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {

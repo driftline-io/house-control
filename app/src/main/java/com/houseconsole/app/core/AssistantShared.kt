@@ -80,6 +80,8 @@ data class VacationConfig(
     val areaIds: List<String> = emptyList(),
     val activeFromHour: Int = 18,
     val activeUntilHour: Int = 23,
+    /** Deterministic daily vacation jitter window in minutes (`0, 15, 30, 45, 60`). */
+    val jitterMinutes: Int = 15,
 )
 
 /** An armed energy auto-scheduler job ("Run when power is free or solar has surplus"). */

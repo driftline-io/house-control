@@ -57,6 +57,7 @@ MAX_SHARED_CONFIG_BYTES = 16384
 MAX_BATONS_COUNT = 128
 MAX_PROMISES_COUNT = 250
 MAX_THERMOSTATS_COUNT = 64
+MAX_LIGHT_SCHEDULES_COUNT = 128
 
 
 def _contains_sensitive_key(obj: Any) -> bool:
@@ -112,6 +113,12 @@ def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, A
             "appliance_claims": dict(data.get("appliance_claims") or {}),
             "promises": list(data.get("promises") or []),
             "thermostats": list(data.get("thermostats") or []),
+            "light_schedules": list(data.get("light_schedules") or []),
+            "rescue_lamps": dict(data.get("rescue_lamps") or {}),
+            "schedule_run_log": list(data.get("schedule_run_log") or []),
+            "energy_watch": dict(data.get("energy_watch") or {}),
+            "kept_quiet": list(data.get("kept_quiet") or []),
+            "automation_respect": dict(data.get("automation_respect") or {}),
         }
     non_admin_cfg = {
         k: v for k, v in raw_cfg.items()
@@ -127,6 +134,12 @@ def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, A
         "appliance_claims": dict(data.get("appliance_claims") or {}),
         "promises": [],
         "thermostats": [],
+        "light_schedules": [],
+        "rescue_lamps": {},
+        "schedule_run_log": [],
+        "energy_watch": dict(data.get("energy_watch") or {}),
+        "kept_quiet": [],
+        "automation_respect": {},
     }
 
 
@@ -136,7 +149,7 @@ def sanitize_delta_for_user(delta: dict[str, Any], is_admin: bool) -> dict[str, 
         return dict(delta)
     allowed_changed = [
         k for k in (delta.get("changed") or [])
-        if k in ("batons", "appliance_claims", "shared_config")
+        if k in ("batons", "appliance_claims", "shared_config", "energy_watch")
     ]
     if not allowed_changed:
         return None
@@ -151,6 +164,8 @@ def sanitize_delta_for_user(delta: dict[str, Any], is_admin: bool) -> dict[str, 
         out["batons"] = dict(delta["batons"] or {})
     if "appliance_claims" in delta:
         out["appliance_claims"] = dict(delta["appliance_claims"] or {})
+    if "energy_watch" in delta:
+        out["energy_watch"] = dict(delta["energy_watch"] or {})
     if "shared_config" in delta:
         raw_cfg = delta.get("shared_config") or {}
         out["shared_config"] = {
@@ -171,6 +186,12 @@ def default_state() -> dict[str, Any]:
         "appliance_claims": {},
         "promises": [],
         "thermostats": [],
+        "light_schedules": [],
+        "rescue_lamps": {},
+        "schedule_run_log": [],
+        "energy_watch": {},
+        "kept_quiet": [],
+        "automation_respect": {},
     }
 
 
@@ -300,3 +321,80 @@ class HouseControlState:
         self.data["thermostats"] = normalized
         self._bump(now_ms)
         return normalized
+
+    def sync_light_schedules(self, schedules: list[dict[str, Any]], now_ms: int | None = None) -> list[dict[str, Any]]:
+        existing = {s.get("id"): s for s in (self.data.get("light_schedules") or []) if isinstance(s, dict) and s.get("id")}
+        merged = []
+        for s in schedules:
+            item = dict(s)
+            prev = existing.get(item.get("id"))
+            if prev:
+                item.setdefault("last_run_slot", prev.get("last_run_slot"))
+            merged.append(item)
+        self.data["light_schedules"] = merged
+        self._bump(now_ms)
+        return merged
+
+    def set_schedule_skip(self, schedule_id: str, mode: str, now_ms: int | None = None) -> bool:
+        for s in self.data.get("light_schedules") or []:
+            if s.get("id") == schedule_id:
+                s["skip_mode"] = mode if mode in ("none", "cycle", "off_only") else "none"
+                self._bump(now_ms)
+                return True
+        return False
+
+    def set_schedule_override(self, schedule_id: str, epoch_min: int | None, now_ms: int | None = None) -> bool:
+        for s in self.data.get("light_schedules") or []:
+            if s.get("id") == schedule_id:
+                s["override_next_epoch_min"] = int(epoch_min) if epoch_min and int(epoch_min) > 0 else None
+                self._bump(now_ms)
+                return True
+        return False
+
+    def append_schedule_log(self, entry: dict[str, Any], now_ms: int | None = None) -> None:
+        log = list(self.data.get("schedule_run_log") or [])
+        log.insert(0, dict(entry))
+        self.data["schedule_run_log"] = log[:60]
+        self._bump(now_ms)
+
+    def set_rescue_snapshot(self, entity_id: str, snap: dict[str, Any] | None, now_ms: int | None = None) -> None:
+        lamps = dict(self.data.get("rescue_lamps") or {})
+        if snap is None:
+            lamps.pop(entity_id, None)
+        else:
+            lamps[entity_id] = dict(snap)
+        self.data["rescue_lamps"] = lamps
+        self._bump(now_ms)
+
+    def update_energy_watch(self, patch: dict[str, Any], now_ms: int | None = None) -> dict[str, Any]:
+        ew = dict(self.data.get("energy_watch") or {})
+        ew.update(patch)
+        self.data["energy_watch"] = ew
+        self._bump(now_ms)
+        return ew
+
+    def record_kept_quiet(self, entry: dict[str, Any], now_ms: int | None = None) -> list[dict[str, Any]]:
+        from .lena_safeties import append_kept_quiet
+
+        updated = append_kept_quiet(list(self.data.get("kept_quiet") or []), entry)
+        self.data["kept_quiet"] = updated
+        self._bump(now_ms)
+        return updated
+
+    def set_automation_respect(
+        self,
+        rule_key: str,
+        rule_title: str,
+        paused: bool,
+        now_ms: int | None = None,
+    ) -> dict[str, Any]:
+        from .lena_safeties import create_respect_window
+
+        cur = dict(self.data.get("automation_respect") or {})
+        if paused:
+            cur[rule_key] = create_respect_window(rule_key, rule_title, now_ms=now_ms)
+        else:
+            cur.pop(rule_key, None)
+        self.data["automation_respect"] = cur
+        self._bump(now_ms)
+        return cur

@@ -286,9 +286,15 @@ object SafetyAndTruthHelpers {
         ha: HaSocket,
         promises: List<HousePromise>,
         thermostats: List<VirtualThermostatConfig>,
+        lightSchedules: List<com.houseconsole.core.ha.LightScheduleRule> = emptyList(),
+        energyWatch: EnergyWatchConfig = EnergyWatchConfig(),
+        runtime: LightScheduleRuntime? = null,
     ) {
         runCatching { ha.callHaBrain("house_control/sync_promises", haBrainSyncPromisesPayload(promises)) }
         runCatching { ha.callHaBrain("house_control/sync_thermostats", haBrainSyncThermostatsPayload(thermostats)) }
+        if (runtime != null) {
+            runCatching { runtime.syncToHaBrain(lightSchedules, energyWatch) }
+        }
     }
 
     fun relayApplianceClaimToHaBrain(

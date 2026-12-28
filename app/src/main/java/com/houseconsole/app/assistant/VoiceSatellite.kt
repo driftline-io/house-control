@@ -22,6 +22,12 @@ data class VoiceSatelliteConfig(
     val micMutedIndicator: Boolean = true,
     /** Setup preset shown above advanced controls: "simple" | "local" | "custom". */
     val setupPreset: String = PRESET_SIMPLE,
+    /** Acoustic speaker echo subtraction + 2s alarm ring-pause "Stop" gating. */
+    val bargeInEchoFilter: Boolean = true,
+    /** Ask a brief confirmation when local voice ID confidence falls in the uncertain band. */
+    val voiceIdConfirmMaybe: Boolean = true,
+    /** Transient 5m-TTL whisper/tone adaptation in RAM only (never persisted). */
+    val ephemeralToneHints: Boolean = true,
 ) {
     companion object {
         const val PRESET_SIMPLE = "simple"

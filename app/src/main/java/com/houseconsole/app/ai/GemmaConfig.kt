@@ -6,6 +6,8 @@ import com.houseconsole.app.core.HouseFlow
 import com.houseconsole.app.core.ServiceCallSpec
 import com.houseconsole.app.ha.Area
 import com.houseconsole.app.ha.Entity
+import com.houseconsole.core.ha.AiPromptMode
+import com.houseconsole.core.ha.PromptInjectionFirewall
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -182,14 +184,15 @@ object GemmaPrompts {
         "You are a private on-device home camera assistant. Describe what is clearly visible in 1-2 concise, factual sentences (people, visitors, packages, vehicles, pets, open doors/gates, or if quiet/empty). Never invent details you cannot see."
 
     fun cameraVisionPrompt(cameraName: String, isDoorbell: Boolean, question: String? = null): String {
-        val q = question?.trim().orEmpty()
+        val safeCam = PromptInjectionFirewall.sanitizeUntrustedHaText(cameraName, 64)
+        val q = question?.trim()?.let { PromptInjectionFirewall.sanitizeUntrustedHaText(it, 140) }.orEmpty()
         if (q.isNotEmpty()) {
-            return "Answer this specific question about the '$cameraName' snapshot in 1-2 short, factual sentences based strictly on what is visible: $q"
+            return "Answer this specific question about the '$safeCam' snapshot in 1-2 short, factual sentences based strictly on what is visible: $q"
         }
         return if (isDoorbell) {
-            "This is a live snapshot from the '$cameraName' doorbell camera. In 1-2 short sentences, describe who or what is at the door (visitor, delivery/package, vehicle, pet, or no one visible)."
+            "This is a live snapshot from the '$safeCam' doorbell camera. In 1-2 short sentences, describe who or what is at the door (visitor, delivery/package, vehicle, pet, or no one visible)."
         } else {
-            "This is a live snapshot from the '$cameraName' security camera. In 1-2 short sentences, describe any people, vehicles, animals, packages, or notable activity, or say if the scene looks quiet."
+            "This is a live snapshot from the '$safeCam' security camera. In 1-2 short sentences, describe any people, vehicles, animals, packages, or notable activity, or say if the scene looks quiet."
         }
     }
 
@@ -200,7 +203,8 @@ object GemmaPrompts {
         areas: List<Area>,
         config: AppConfig = AppConfig(),
     ): String {
-        val tokens = tokenize(userRequest)
+        val safeReq = PromptInjectionFirewall.sanitizeUntrustedHaText(userRequest, 240)
+        val tokens = tokenize(safeReq)
         val candidates = entities.values
             .asSequence()
             .filter { e ->
@@ -218,14 +222,15 @@ object GemmaPrompts {
             .toList()
 
         val sb = StringBuilder()
-        sb.appendLine("USER REQUEST: $userRequest")
+        sb.appendLine("USER REQUEST: $safeReq")
         if (areas.isNotEmpty()) {
-            sb.appendLine("ROOMS: ${areas.joinToString(", ") { it.name }}")
+            sb.appendLine("ROOMS: ${areas.joinToString(", ") { PromptInjectionFirewall.sanitizeUntrustedHaText(it.name, 48) }}")
         }
         sb.appendLine("AVAILABLE ENTITIES (entity_id | name | state | class):")
         for (e in candidates) {
-            val dc = e.str("device_class")?.let { " | $it" }.orEmpty()
-            sb.appendLine("- ${e.id} | ${e.name} | ${e.state}$dc")
+            val dc = e.str("device_class")?.let { " | ${PromptInjectionFirewall.sanitizeUntrustedHaText(it, 32)}" }.orEmpty()
+            val cleanName = PromptInjectionFirewall.sanitizeUntrustedHaText(e.name, 64)
+            sb.appendLine("- ${e.id} | $cleanName | ${PromptInjectionFirewall.sanitizeUntrustedHaText(e.state, 32)}$dc")
         }
         sb.appendLine()
         sb.appendLine("Rules:")
@@ -362,27 +367,28 @@ object GemmaPrompts {
         val climates = entities.values.filter { it.domain == "climate" && it.available && !EntityResolver.isEvEntity(config, it.id) }
 
         val sb = StringBuilder()
-        sb.appendLine("HOME: $homeName")
+        sb.appendLine("HOME: ${PromptInjectionFirewall.sanitizeUntrustedHaText(homeName, 64)}")
         if (temp != null || cond != null) {
             val wUnit = EntityResolver.currentWeatherTempUnit(config, entities) ?: "°"
-            sb.appendLine("WEATHER: ${temp?.let { "${it.roundToInt()}$wUnit" } ?: ""} ${cond.orEmpty()}".trim())
+            val cleanCond = cond?.let { PromptInjectionFirewall.sanitizeUntrustedHaText(it, 32) }.orEmpty()
+            sb.appendLine("WEATHER: ${temp?.let { "${it.roundToInt()}$wUnit" } ?: ""} $cleanCond".trim())
         }
         if (people.isNotEmpty()) {
-            sb.appendLine("PEOPLE: ${people.joinToString(", ") { "${it.name}=${it.state}" }}")
+            sb.appendLine("PEOPLE: ${people.joinToString(", ") { "${PromptInjectionFirewall.sanitizeUntrustedHaText(it.name, 48)}=${PromptInjectionFirewall.sanitizeUntrustedHaText(it.state, 32)}" }}")
         }
         if (locks.isNotEmpty()) {
-            sb.appendLine("LOCKS: ${locks.joinToString(", ") { "${it.name}=${it.state}" }}")
+            sb.appendLine("LOCKS: ${locks.joinToString(", ") { "${PromptInjectionFirewall.sanitizeUntrustedHaText(it.name, 48)}=${PromptInjectionFirewall.sanitizeUntrustedHaText(it.state, 24)}" }}")
         }
         sb.appendLine(
             "OPEN DOORS/WINDOWS: " + if (openDoors.isEmpty()) "none" else openDoors.take(12).joinToString(", ") { e ->
-                val rm = areaOf[e.id]?.let { areaNameById[it] }?.let { " ($it)" }.orEmpty()
-                "${e.name}$rm"
+                val rm = areaOf[e.id]?.let { areaNameById[it] }?.let { " (${PromptInjectionFirewall.sanitizeUntrustedHaText(it, 48)})" }.orEmpty()
+                "${PromptInjectionFirewall.sanitizeUntrustedHaText(e.name, 64)}$rm"
             },
         )
         sb.appendLine(
             "LIGHTS ON (${lightsOn.size}): " + if (lightsOn.isEmpty()) "none" else lightsOn.take(15).joinToString(", ") { e ->
-                val rm = areaOf[e.id]?.let { areaNameById[it] }?.let { " [$it]" }.orEmpty()
-                "${e.name}$rm"
+                val rm = areaOf[e.id]?.let { areaNameById[it] }?.let { " [${PromptInjectionFirewall.sanitizeUntrustedHaText(it, 48)}]" }.orEmpty()
+                "${PromptInjectionFirewall.sanitizeUntrustedHaText(e.name, 64)}$rm"
             },
         )
         if (climates.isNotEmpty()) {
@@ -390,7 +396,7 @@ object GemmaPrompts {
                 "CLIMATE: " + climates.take(8).joinToString(", ") { c ->
                     val cur = c.double("current_temperature")?.let { " ${it.roundToInt()}°" }.orEmpty()
                     val tgt = c.double("temperature")?.let { "->${it.roundToInt()}°" }.orEmpty()
-                    "${c.name}=${c.state}$cur$tgt"
+                    "${PromptInjectionFirewall.sanitizeUntrustedHaText(c.name, 48)}=${PromptInjectionFirewall.sanitizeUntrustedHaText(c.state, 24)}$cur$tgt"
                 },
             )
         }
@@ -411,22 +417,28 @@ object GemmaPrompts {
         if (relevant.isNotEmpty()) {
             sb.appendLine("RELEVANT ENTITIES (entity_id | name | state | room):")
             for (e in relevant) {
-                val rm = areaOf[e.id]?.let { areaNameById[it] }.orEmpty()
-                val unit = e.str("unit_of_measurement").orEmpty()
-                sb.appendLine("- ${e.id} | ${e.name} | ${e.state}$unit${if (rm.isNotEmpty()) " | $rm" else ""}")
+                val rm = areaOf[e.id]?.let { areaNameById[it] }?.let { PromptInjectionFirewall.sanitizeUntrustedHaText(it, 48) }.orEmpty()
+                val unit = e.str("unit_of_measurement")?.let { PromptInjectionFirewall.sanitizeUntrustedHaText(it, 16) }.orEmpty()
+                val cleanName = PromptInjectionFirewall.sanitizeUntrustedHaText(e.name, 64)
+                val cleanState = PromptInjectionFirewall.sanitizeUntrustedHaText(e.state, 32)
+                sb.appendLine("- ${e.id} | $cleanName | $cleanState$unit${if (rm.isNotEmpty()) " | $rm" else ""}")
             }
         }
         sb.appendLine()
-        sb.appendLine("USER QUESTION OR COMMAND: $query")
+        sb.appendLine("USER QUESTION OR COMMAND: ${PromptInjectionFirewall.sanitizeUntrustedHaText(query, 240)}")
         sb.appendLine("Return JSON {answer, actions}. Leave actions=[] for pure questions. Only propose safe actions with exact entity_id from RELEVANT ENTITIES.")
         return sb.toString()
     }
 
     /**
      * Parses Gemma's house Q&A JSON response and strictly filters proposed actions through
-     * [SAFE_DOMAIN_SERVICES] and live [entities] existence (never allows unlock/disarm/hallucinated IDs).
+     * [SAFE_DOMAIN_SERVICES] and [PromptInjectionFirewall] (tool-less background modes return zero actions).
      */
-    fun parseHouseQueryJson(rawOutput: String, entities: Map<String, Entity>): AiHouseAnswer {
+    fun parseHouseQueryJson(
+        rawOutput: String,
+        entities: Map<String, Entity>,
+        mode: AiPromptMode = AiPromptMode.INTERACTIVE_USER_QUERY,
+    ): AiHouseAnswer {
         val obj = extractJsonObject(rawOutput)
         if (obj == null) {
             val cleaned = rawOutput.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
@@ -434,6 +446,9 @@ object GemmaPrompts {
         }
         val answer = (obj["answer"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
             .ifBlank { "Done." }
+        if (!PromptInjectionFirewall.isToolExecutionAllowed(mode)) {
+            return AiHouseAnswer(answer = answer, actions = emptyList())
+        }
         val actions = (obj["actions"] as? JsonArray).orEmpty().mapNotNull { el ->
             val a = el as? JsonObject ?: return@mapNotNull null
             val domain = (a["domain"] as? JsonPrimitive)?.content?.trim()?.lowercase().orEmpty()

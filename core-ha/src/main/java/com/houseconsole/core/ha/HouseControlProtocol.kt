@@ -29,6 +29,15 @@ object HouseControlProtocol {
     const val CMD_DELETE_PROMISE = "house_control/delete_promise"
     const val CMD_SYNC_PROMISES = "house_control/sync_promises"
     const val CMD_SYNC_THERMOSTATS = "house_control/sync_thermostats"
+    const val CMD_SYNC_LIGHT_SCHEDULES = "house_control/sync_light_schedules"
+    const val CMD_SKIP_LIGHT_SCHEDULE = "house_control/skip_light_schedule"
+    const val CMD_OVERRIDE_LIGHT_SCHEDULE = "house_control/override_light_schedule"
+    const val CMD_TRIGGER_LIGHT_SCHEDULE = "house_control/trigger_light_schedule"
+    const val CMD_CLEAR_RESCUE = "house_control/clear_rescue"
+    const val CMD_SET_ENERGY_WATCH = "house_control/set_energy_watch"
+    const val CMD_RECORD_KEPT_QUIET = "house_control/record_kept_quiet"
+    const val CMD_SET_AUTOMATION_RESPECT = "house_control/set_automation_respect"
+    const val CMD_REHEARSE_EMERGENCY = "house_control/rehearse_emergency"
 
     const val EVENT_CHANGED = "house_control_changed"
     const val HA_CONFIG_STORAGE_URL_PATH = "house-console-config"
@@ -39,6 +48,11 @@ object HouseControlProtocol {
         "appliance_claims",
         "promises",
         "thermostats",
+        "light_schedules",
+        "rescue_lamps",
+        "energy_watch",
+        "kept_quiet",
+        "automation_respect",
     )
 
     val EXPECTED_CAPABILITIES = setOf(
@@ -47,6 +61,10 @@ object HouseControlProtocol {
         "batons",
         "claims",
         "subscribe",
+        "light_schedules",
+        "energy_watch",
+        "emergency_safeties",
+        "kept_quiet",
     )
 
     @Serializable
@@ -86,6 +104,8 @@ object HouseControlProtocol {
         val applianceClaims: Map<String, ApplianceClaimEntry> = emptyMap(),
         val promiseCount: Int = 0,
         val thermostatCount: Int = 0,
+        val lightScheduleCount: Int = 0,
+        val rescueCount: Int = 0,
     )
 
     @Serializable
@@ -221,6 +241,30 @@ object HouseControlProtocol {
             put("promise_id", promiseId)
         }
 
+    fun recordKeptQuietPayload(entry: KeptQuietEntry): JsonObject =
+        buildJsonObject {
+            put("id", entry.id)
+            put("rule_id", entry.ruleId)
+            put("rule_title", entry.ruleTitle)
+            put("reason_code", entry.reasonCode)
+            put("reason_text", entry.reasonText)
+            put("timestamp_ms", entry.timestampMs)
+        }
+
+    fun setAutomationRespectPayload(ruleKey: String, ruleTitle: String, paused: Boolean): JsonObject =
+        buildJsonObject {
+            put("rule_key", ruleKey)
+            put("rule_title", ruleTitle)
+            put("paused", paused)
+        }
+
+    fun rehearseEmergencyPayload(roomSpeakerCount: Int, phoneTargetCount: Int, valveEntityIds: List<String>): JsonObject =
+        buildJsonObject {
+            put("room_speaker_count", roomSpeakerCount)
+            put("phone_target_count", phoneTargetCount)
+            put("valve_entity_ids", JsonArray(valveEntityIds.map { JsonPrimitive(it) }))
+        }
+
     fun subscribeFrame(id: Int): String =
         buildJsonObject {
             put("id", id)
@@ -267,8 +311,29 @@ object HouseControlProtocol {
             applianceClaims = (stateObj["appliance_claims"] as? JsonObject)?.let(::parseClaimsMap) ?: emptyMap(),
             promiseCount = (stateObj["promises"] as? JsonArray)?.size ?: 0,
             thermostatCount = (stateObj["thermostats"] as? JsonArray)?.size ?: 0,
+            lightScheduleCount = (stateObj["light_schedules"] as? JsonArray)?.size ?: 0,
+            rescueCount = (stateObj["rescue_lamps"] as? JsonObject)?.size ?: 0,
         )
     }
+
+    fun skipLightSchedulePayload(scheduleId: String, mode: String): JsonObject =
+        buildJsonObject {
+            put("schedule_id", scheduleId)
+            put("mode", mode)
+        }
+
+    fun overrideLightSchedulePayload(scheduleId: String, overrideEpochMin: Long?): JsonObject =
+        buildJsonObject {
+            put("schedule_id", scheduleId)
+            if (overrideEpochMin != null) put("override_next_epoch_min", overrideEpochMin)
+        }
+
+    fun triggerLightSchedulePayload(scheduleId: String, phase: String = "on", dryRunOnly: Boolean = false): JsonObject =
+        buildJsonObject {
+            put("schedule_id", scheduleId)
+            put("phase", phase)
+            put("dry_run", dryRunOnly)
+        }
 
     private fun maxNullableLong(a: Long?, b: Long?): Long? = when {
         a == null -> b

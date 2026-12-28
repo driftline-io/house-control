@@ -129,4 +129,22 @@ class HouseControlProtocolTest {
         assertEquals(0L, clearedAt)
         assertEquals("", clearedBy)
     }
+
+    @Test
+    fun newLightScheduleAndEnergyWatchCommandsAreRegisteredAndSerialized() {
+        assertTrue("light_schedules" in HouseControlProtocol.EXPECTED_CAPABILITIES)
+        assertTrue("energy_watch" in HouseControlProtocol.EXPECTED_CAPABILITIES)
+        assertTrue("light_schedules" in HouseControlProtocol.TRACKED_SECTIONS)
+        assertTrue("energy_watch" in HouseControlProtocol.TRACKED_SECTIONS)
+        val skip = HouseControlProtocol.skipLightSchedulePayload("porch", "off_only")
+        assertEquals("{\"schedule_id\":\"porch\",\"mode\":\"off_only\"}", skip.toString())
+        val trig = HouseControlProtocol.triggerLightSchedulePayload("porch", phase = "on", dryRunOnly = true)
+        assertEquals("{\"schedule_id\":\"porch\",\"phase\":\"on\",\"dry_run\":true}", trig.toString())
+        assertTrue("emergency_safeties" in HouseControlProtocol.EXPECTED_CAPABILITIES)
+        assertTrue("kept_quiet" in HouseControlProtocol.EXPECTED_CAPABILITIES)
+        assertTrue("kept_quiet" in HouseControlProtocol.TRACKED_SECTIONS)
+        assertTrue("automation_respect" in HouseControlProtocol.TRACKED_SECTIONS)
+        val reh = HouseControlProtocol.rehearseEmergencyPayload(2, 1, listOf("valve.main"))
+        assertEquals("{\"room_speaker_count\":2,\"phone_target_count\":1,\"valve_entity_ids\":[\"valve.main\"]}", reh.toString())
+    }
 }

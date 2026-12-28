@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.23.0] - 2026-12-28
+
+### Added
+- **Lighting Schedule Studio Engine & 24h Timeline (`CoreLightScheduler`, `LightScheduleRuntime`, `ScheduleTimelineCard`, `LightScheduleEngine.swift`, `house_control/light_schedules.py`)**: Perceptual gamma smooth fades (`15s`–`60m`) with manual-override step-aside and transition-free final `turn_off`, Brightness & Colour Rescue (`< 5s` guard + explicit-service cancel), Smart Skip Next / Move Once / DST fold guard, sunrise/sunset `±180m` + `Not Before`/`Not After` clamps, interactive 24h timeline + weekly conflict ring + Shadow dry-run mode, dynamic floor/area targets filtering groups/wrappers with per-bulb Kelvin clamps, and SHA-256 daily vacation jitter with baseline restore.
+- **Energy Watch Phase Headroom, Spot Pricing & Gap-Safe Ledger (`CoreEnergyInsights`, `EnergyWatchDetector`, `EnergyWatchCards`, `EnergyWatchEngine.swift`, `house_control/energy_watch.py`)**: Per-phase `L1`/`L2`/`L3` fuse headroom bars with 5m staleness guard, Today + Tomorrow spot price slots with forecast bands/solar share/negative pricing and debounced `Good Moment` / `EV Charge Now` triggers, gap/reset-safe meter ledger with `Approximate` badge + Gas `m³` billing, and Battery Arbitrage Plan (`Normal`/`Hold`/`Charge`/`Sell`) with provisional `carriedOverValue` separation.
+- **Emergency Hardening, 2s Barge-In Pauses, Prompt Firewall & Voice/Tone Cues (`CoreLenaSafeties`, `LenaSafetiesRuntime`, `LenaSafetyAndExplainCards`, `LenaSafeties.swift`, `house_control/lena_safeties.py`)**: Spark-safe gas leak alerts (no switch toggles), sprinkler preservation during smoke fires, `unavailable != clear` hazard latching, `30s -> 2m -> 5m -> 15m` re-nag, away-vs-home ack split, one-tap 45s **Rehearse Emergency** audit, `2s`-on / `2s`-off alarm bursts + 4s rewind echo subtraction, tool-less `PromptInjectionFirewall` + untrusted HA name scrubbing, `"Kept Quiet"` / 14-day manual-undo respect, `"Maybe ask first"` voice confirmation, and ephemeral 5m whisper/tone scaling.
+
+### Changed & Fixed
+- **Safety, Gas Fallback & Decomposition (`HouseholdMagic.kt`, `EnergyWatchDetector.kt`, `GemmaConfig.kt`)**: Shrunk `HouseholdMagic.kt` by `-109` lines via `LenaSafetiesRuntime`, fixed initial empty-quarter fallback on daily gas sensors in `EnergyWatchDetector`, scrubbed all HA entity names inside `GemmaPrompts.buildHouseQueryPrompt`, and verified cross-platform tests (`core-ha`, Android `phone`/`phoneStore`/`kiosk`/`tv`/`wear`/`launcher`, HA Python, iOS `HouseCore`, Kover, and Play Store lint).
+
 ## [0.22.0] - 2026-12-28
 
 ### Added
