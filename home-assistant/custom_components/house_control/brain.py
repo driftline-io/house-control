@@ -127,6 +127,7 @@ ALLOWED_PROMISE_KEYS: frozenset[str] = frozenset(
     {
         "id",
         "title",
+        "label",
         "domain",
         "service",
         "entity_id",
@@ -146,6 +147,8 @@ ALLOWED_PROMISE_KEYS: frozenset[str] = frozenset(
         "notifyOnly",
         "created_at_ms",
         "createdAtMs",
+        "created_at",
+        "createdAt",
         "actor",
     }
 )
@@ -171,16 +174,21 @@ def evaluate_thermostat(
     temp_c: float | None,
     now_sec: float | None = None,
     max_run_sec: int = DEFAULT_MAX_THERMOSTAT_RUN_SEC,
+    cooldown_until_sec: float | None = None,
 ) -> str | None:
     """Return 'turn_on', 'turn_off', or None for a virtual thermostat config."""
     enabled = bool(cfg.get("enabled", False))
-    sw_on = switch_state == "on"
+    sw_id = str(cfg.get("switch_entity_id") or cfg.get("switchEntityId") or "")
+    is_climate = sw_id.startswith("climate.")
+    sw_on = (switch_state not in ("off", "unavailable", "unknown", None, "")) if is_climate else (switch_state == "on")
     if not enabled:
         return "turn_off" if sw_on else None
     if temp_c is None or not math.isfinite(temp_c):
         return "turn_off" if sw_on else None
 
     ts = now_sec if now_sec is not None else time.time()
+    if cooldown_until_sec and ts < cooldown_until_sec:
+        return "turn_off" if sw_on else None
     if sw_on and switch_last_changed_sec and (ts - switch_last_changed_sec) >= max_run_sec:
         return "turn_off"
 
@@ -213,7 +221,13 @@ def is_promise_due(
     """Pure evaluator for One-Off Promises running inside Home Assistant."""
     ts = now_ms if now_ms is not None else int(time.time() * 1000)
     kind = str(promise.get("trigger_kind") or promise.get("triggerKind") or "")
-    created_at = int(promise.get("created_at", promise.get("createdAt", 0)) or 0)
+    created_at = int(
+        promise.get(
+            "created_at_ms",
+            promise.get("createdAtMs", promise.get("created_at", promise.get("createdAt", 0))),
+        )
+        or 0
+    )
     if kind == "at_time":
         target_ms = int(promise.get("trigger_at_ms", promise.get("triggerAtMs", 0)) or 0)
         return target_ms > 0 and ts >= target_ms

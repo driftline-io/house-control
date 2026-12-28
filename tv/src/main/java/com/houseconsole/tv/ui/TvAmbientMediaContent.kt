@@ -532,11 +532,15 @@ internal fun TvAmbientNowPlayingContent(
                     AnimatedContent(
                         targetState = activeIdx,
                         transitionSpec = {
-                            (fadeIn(tween(460, delayMillis = 60, easing = TV_NP_EASE)) +
-                                slideInVertically(tween(520, easing = TV_NP_EASE)) { (it * 0.42f).roundToInt() } +
-                                scaleIn(tween(480, easing = TV_NP_EASE), initialScale = 0.94f)) togetherWith
-                                (fadeOut(tween(300, easing = TV_NP_EASE)) +
-                                    slideOutVertically(tween(380, easing = TV_NP_EASE)) { -(it * 0.36f).roundToInt() })
+                            if (isStill) {
+                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            } else {
+                                (fadeIn(tween(460, delayMillis = 60, easing = TV_NP_EASE)) +
+                                    slideInVertically(tween(520, easing = TV_NP_EASE)) { (it * 0.42f).roundToInt() } +
+                                    scaleIn(tween(480, easing = TV_NP_EASE), initialScale = 0.94f)) togetherWith
+                                    (fadeOut(tween(300, easing = TV_NP_EASE)) +
+                                        slideOutVertically(tween(380, easing = TV_NP_EASE)) { -(it * 0.36f).roundToInt() })
+                            }
                         },
                         label = "tv_lyric_line",
                     ) { idx ->

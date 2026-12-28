@@ -120,6 +120,15 @@ object SignOutSweeper {
                 clearedCount++
             }
         }
+        SignOutScopeManifest.prefsWithRetainedKeys().forEach { entry ->
+            runCatching {
+                val sp = context.getSharedPreferences(entry.name, Context.MODE_PRIVATE)
+                val ed = sp.edit()
+                sp.all.keys.filter { it !in entry.retainKeys }.forEach { ed.remove(it) }
+                ed.apply()
+                clearedCount++
+            }
+        }
         runCatching {
             context.getSharedPreferences(GUARD_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
         }

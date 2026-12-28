@@ -19,6 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -68,9 +69,13 @@ class WledControllerCoordinator(context: Context) {
     private val _lastDspFrame = MutableStateFlow<CoreWledAndAudioDsp.DspFrame?>(null)
     val lastDspFrame: StateFlow<CoreWledAndAudioDsp.DspFrame?> = _lastDspFrame.asStateFlow()
 
-    private var discoveryListener: NsdManager.DiscoveryListener? = null
+    @Volatile private var discoveryListener: NsdManager.DiscoveryListener? = null
+    private val resolveLock = Any()
+    private val resolveQueue = ArrayDeque<NsdServiceInfo>()
+    private var resolving = false
     private var musicSyncJob: Job? = null
 
+    @Synchronized
     fun startDiscovery() {
         val mgr = nsd ?: return
         if (discoveryListener != null) return
@@ -81,13 +86,17 @@ class WledControllerCoordinator(context: Context) {
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) { discoveryListener = null }
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
                 val nm = serviceInfo.serviceName ?: return
-                _discovered.value = _discovered.value.filterNot { it.name == nm }
+                _discovered.update { list -> list.filterNot { it.name == nm } }
             }
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 if (_discovered.value.size >= CoreWledAndAudioDsp.MAX_WLED_DISCOVERED_DEVICES) return
                 if (!serviceInfo.serviceType.contains("_wled", ignoreCase = true)) return
-                resolveWled(mgr, serviceInfo)
+                val next = synchronized(resolveLock) {
+                    if (resolving) { if (resolveQueue.size < 64) resolveQueue.addLast(serviceInfo); return }
+                    resolving = true; serviceInfo
+                }
+                resolveWled(mgr, next)
             }
         }
         discoveryListener = dl
@@ -95,34 +104,50 @@ class WledControllerCoordinator(context: Context) {
             .onFailure { discoveryListener = null }
     }
 
+    private fun finishWledResolve(mgr: NsdManager) {
+        val next = synchronized(resolveLock) {
+            val item = resolveQueue.removeFirstOrNull()
+            if (item == null) resolving = false
+            item
+        }
+        if (next != null) resolveWled(mgr, next)
+    }
+
     @Suppress("DEPRECATION")
     private fun resolveWled(mgr: NsdManager, info: NsdServiceInfo) {
-        runCatching {
+        val ok = runCatching {
             mgr.resolveService(
                 info,
                 object : NsdManager.ResolveListener {
-                    override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+                    override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) { finishWledResolve(mgr) }
                     override fun onServiceResolved(resolved: NsdServiceInfo) {
                         val ip = if (Build.VERSION.SDK_INT >= 34) {
                             resolved.hostAddresses.firstOrNull { it is Inet4Address }?.hostAddress
                         } else {
                             resolved.host?.hostAddress
                         }?.trim().orEmpty()
-                        if (!CoreWledAndAudioDsp.isStrictPrivateIpv4(ip)) return
-                        val name = resolved.serviceName?.trim()?.ifBlank { "WLED ($ip)" } ?: "WLED ($ip)"
-                        val current = _discovered.value.filterNot { it.ipv4 == ip }
-                        if (current.size >= CoreWledAndAudioDsp.MAX_WLED_DISCOVERED_DEVICES) return
-                        _discovered.value = (current + DiscoveredWledController(name, ip)).sortedBy { it.name.lowercase() }
+                        if (CoreWledAndAudioDsp.isStrictPrivateIpv4(ip)) {
+                            val name = resolved.serviceName?.trim()?.ifBlank { "WLED ($ip)" } ?: "WLED ($ip)"
+                            _discovered.update { prev ->
+                                val filtered = prev.filterNot { it.ipv4 == ip }
+                                if (filtered.size >= CoreWledAndAudioDsp.MAX_WLED_DISCOVERED_DEVICES) prev
+                                else (filtered + DiscoveredWledController(name, ip)).sortedBy { it.name.lowercase() }
+                            }
+                        }
+                        finishWledResolve(mgr)
                     }
                 },
             )
-        }
+        }.isSuccess
+        if (!ok) finishWledResolve(mgr)
     }
 
+    @Synchronized
     fun stopDiscovery() {
         val mgr = nsd ?: return
         val dl = discoveryListener ?: return
         discoveryListener = null
+        synchronized(resolveLock) { resolveQueue.clear(); resolving = false }
         runCatching { mgr.stopServiceDiscovery(dl) }
     }
 
@@ -132,7 +157,9 @@ class WledControllerCoordinator(context: Context) {
             val req = Request.Builder().url("http://$ipv4/json").get().build()
             http.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use DiscoveredWledController("WLED ($ipv4)", ipv4, CoreWledAndAudioDsp.WledReachability.OFFLINE_UNREACHABLE)
-                val body = resp.body.string().take(65_536)
+                val src = resp.body.source()
+                src.request(65_536L)
+                val body = src.buffer.clone().readUtf8(minOf(src.buffer.size, 65_536L))
                 val obj = json.parseToJsonElement(body) as? JsonObject ?: return@use null
                 val stateObj = obj["state"] as? JsonObject
                 val infoObj = obj["info"] as? JsonObject
@@ -215,8 +242,9 @@ class WledControllerCoordinator(context: Context) {
             val rec = runCatching {
                 AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT, minBuf)
             }.getOrNull()
-            if (rec == null) {
-                _musicSyncTargetIp.value = null
+            if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
+                runCatching { rec?.release() }
+                if (_musicSyncTargetIp.value == ipv4) _musicSyncTargetIp.value = null
                 return@launch
             }
             val dsp = CoreWledAndAudioDsp.MusicReactiveAudioDsp(rate, frameSamples)
@@ -262,8 +290,10 @@ class WledControllerCoordinator(context: Context) {
             } finally {
                 runCatching { rec.stop() }
                 runCatching { rec.release() }
-                _musicSyncTargetIp.value = null
-                _lastDspFrame.value = null
+                if (_musicSyncTargetIp.value == ipv4) {
+                    _musicSyncTargetIp.value = null
+                    _lastDspFrame.value = null
+                }
             }
         }
     }

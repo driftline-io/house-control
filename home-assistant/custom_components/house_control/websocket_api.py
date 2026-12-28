@@ -1056,9 +1056,13 @@ async def ws_configure_presence(
     runtime = _get_runtime(hass, connection, msg["id"])
     if runtime is None:
         return
-    async with runtime["lock"]:
-        cfg = runtime["state"].configure_presence(msg["config"])
-        await runtime["save"]()
+    try:
+        async with runtime["lock"]:
+            cfg = runtime["state"].configure_presence(msg["config"])
+            await runtime["save"]()
+    except (ValueError, TypeError, KeyError, OverflowError) as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
     runtime["notify"](["presence_state"])
     from .repairs import async_sync_repairs
 
@@ -1086,13 +1090,23 @@ async def ws_record_presence_spot(
     runtime = _get_runtime(hass, connection, msg["id"])
     if runtime is None:
         return
-    async with runtime["lock"]:
-        area = runtime["state"].record_presence_spot(
-            str(msg["area_id"]).strip()[:80],
-            msg["readings"],
-            spot_index=msg.get("spot_index"),
-        )
-        await runtime["save"]()
+    try:
+        clean_readings: dict[str, float] = {}
+        for rk, rv in (msg["readings"] or {}).items():
+            fv = float(rv)
+            if not math.isfinite(fv):
+                raise ValueError("Reading must be finite")
+            clean_readings[str(rk)] = fv
+        async with runtime["lock"]:
+            area = runtime["state"].record_presence_spot(
+                str(msg["area_id"]).strip()[:80],
+                clean_readings,
+                spot_index=msg.get("spot_index"),
+            )
+            await runtime["save"]()
+    except (ValueError, TypeError, KeyError, OverflowError) as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
     runtime["notify"](["presence_state"])
     connection.send_result(msg["id"], {"area": area, "version": runtime["state"].data["version"]})
 
@@ -1120,9 +1134,13 @@ async def ws_ingest_ble_sightings(
         for st in hass.states.async_all()
     }
     own_ids = set(runtime.get("own_entity_ids") or set())
-    async with runtime["lock"]:
-        p_state, filtered = runtime["state"].ingest_ble_sightings(msg["sightings"], ha_states, own_entity_ids=own_ids)
-        await runtime["save"]()
+    try:
+        async with runtime["lock"]:
+            p_state, filtered = runtime["state"].ingest_ble_sightings(msg["sightings"], ha_states, own_entity_ids=own_ids)
+            await runtime["save"]()
+    except (ValueError, TypeError, KeyError, OverflowError) as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
     runtime["notify"](["presence_state"])
     connection.send_result(
         msg["id"],
@@ -1156,7 +1174,7 @@ async def ws_configure_tv_rooms(
         async with runtime["lock"]:
             cfg = runtime["state"].configure_tv_rooms(msg["config"])
             await runtime["save"]()
-    except ValueError as err:
+    except (ValueError, TypeError, KeyError, OverflowError) as err:
         connection.send_error(msg["id"], "invalid_format", str(err))
         return
     runtime["notify"](["tv_rooms"])
@@ -1202,7 +1220,21 @@ async def ws_tv_command(
     )
 
     if action == "sleep_timer":
-        mins = max(1, min(240, int(param or 30)))
+        try:
+            raw_mins = 30 if param is None else int(param)
+        except (ValueError, TypeError, OverflowError):
+            connection.send_error(msg["id"], "invalid_format", "Invalid sleep_timer minutes")
+            return
+        if raw_mins <= 0:
+            async with runtime["lock"]:
+                cleared = runtime["state"].clear_tv_sleep_timer(rid)
+                if cleared:
+                    await runtime["save"]()
+            if cleared:
+                runtime["notify"](["tv_sleep_timers"])
+            connection.send_result(msg["id"], {"ok": True, "cleared": cleared, "version": runtime["state"].data["version"]})
+            return
+        mins = max(1, min(240, raw_mins))
         async with runtime["lock"]:
             entry = runtime["state"].arm_tv_sleep_timer(rid, mins, actor=_actor_name(connection))
             await runtime["save"]()
@@ -1226,15 +1258,67 @@ async def ws_tv_command(
         return
 
     if action == "volume":
-        clamped = await tv_mgr.set_volume_capped(room, float(param or 0))
+        try:
+            vol_pct = float(0 if param is None else param)
+            if not math.isfinite(vol_pct):
+                raise ValueError("Non-finite volume")
+            clamped = await tv_mgr.set_volume_capped(room, vol_pct)
+        except (ValueError, TypeError, OverflowError) as err:
+            connection.send_error(msg["id"], "invalid_format", str(err))
+            return
         connection.send_result(msg["id"], {"ok": True, "clamped_volume_pct": clamped})
+        return
+
+    if action == "volume_step":
+        try:
+            delta = float(0 if param is None else param)
+            if not math.isfinite(delta):
+                raise ValueError("Non-finite volume_step")
+        except (ValueError, TypeError, OverflowError) as err:
+            connection.send_error(msg["id"], "invalid_format", str(err))
+            return
+        audio_eid = str(room.get("audio_entity") or room.get("tv_entity") or room.get("streamer_media") or "").strip()
+        cur_st = hass.states.get(audio_eid) if audio_eid else None
+        cur_lvl = (cur_st.attributes.get("volume_level") if cur_st else None)
+        if isinstance(cur_lvl, (int, float)) and not isinstance(cur_lvl, bool) and math.isfinite(float(cur_lvl)):
+            clamped = await tv_mgr.set_volume_capped(room, float(cur_lvl) * 100.0 + delta)
+            connection.send_result(msg["id"], {"ok": True, "clamped_volume_pct": clamped})
+            return
+        if audio_eid:
+            svc = "volume_up" if delta >= 0 else "volume_down"
+            await hass.services.async_call("media_player", svc, {"entity_id": audio_eid}, blocking=False)
+        connection.send_result(msg["id"], {"ok": bool(audio_eid), "action": "volume_step"})
         return
 
     if action == "mute":
         audio_eid = str(room.get("audio_entity") or room.get("tv_entity") or room.get("streamer_media") or "").strip()
+        muted_val = (
+            param.strip().lower() not in ("false", "0", "off", "no", "")
+            if isinstance(param, str)
+            else bool(param)
+        )
         if audio_eid:
-            await hass.services.async_call("media_player", "volume_mute", {"entity_id": audio_eid, "is_volume_muted": bool(param)}, blocking=False)
-        connection.send_result(msg["id"], {"ok": bool(audio_eid)})
+            await hass.services.async_call("media_player", "volume_mute", {"entity_id": audio_eid, "is_volume_muted": muted_val}, blocking=False)
+        connection.send_result(msg["id"], {"ok": bool(audio_eid), "is_volume_muted": muted_val})
+        return
+
+    if action == "digits":
+        digits = "".join(ch for ch in str(param or "") if ch.isdigit())[:8]
+        if not digits:
+            connection.send_error(msg["id"], "invalid_format", "No channel digits provided")
+            return
+        media_eid = str(room.get("streamer_media") or room.get("tv_entity") or "").strip()
+        if media_eid:
+            await hass.services.async_call(
+                "media_player",
+                "play_media",
+                {"entity_id": media_eid, "media_content_id": digits, "media_content_type": "channel"},
+                blocking=False,
+            )
+        else:
+            for ch in digits:
+                await tv_mgr.send_key(room, ch)
+        connection.send_result(msg["id"], {"ok": bool(media_eid or room.get("streamer_remote")), "digits": digits})
         return
 
     if action == "source":
@@ -1260,7 +1344,7 @@ async def ws_tv_command(
         connection.send_result(msg["id"], {"ok": bool(tv_eid), "action": "power_on"})
         return
 
-    if action == "favorite":
+    if action in ("favorite", "bookmark"):
         favs = resolve_room_favorites(room, list(tv_cfg.get("household_favorites") or []))
         bm = resolve_bookmark_by_query(str(param or ""), favs)
         if not bm:
@@ -1300,9 +1384,13 @@ async def ws_configure_surplus_arbiter(hass: HomeAssistant, connection: websocke
     runtime = _get_runtime(hass, connection, msg["id"])
     if runtime is None:
         return
-    async with runtime["lock"]:
-        res = runtime["state"].configure_surplus_arbiter(msg["config"])
-        await runtime["save"]()
+    try:
+        async with runtime["lock"]:
+            res = runtime["state"].configure_surplus_arbiter(msg["config"])
+            await runtime["save"]()
+    except (ValueError, TypeError, KeyError, OverflowError) as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
     runtime["notify"](["surplus_arbiter"])
     connection.send_result(msg["id"], {"surplus_arbiter": res, "version": runtime["state"].data["version"]})
 
@@ -1316,9 +1404,13 @@ async def ws_record_pv_day(hass: HomeAssistant, connection: websocket_api.Active
     runtime = _get_runtime(hass, connection, msg["id"])
     if runtime is None:
         return
-    async with runtime["lock"]:
-        res = runtime["state"].record_pv_day(msg["day"])
-        await runtime["save"]()
+    try:
+        async with runtime["lock"]:
+            res = runtime["state"].record_pv_day(msg["day"])
+            await runtime["save"]()
+    except (ValueError, TypeError, KeyError, OverflowError) as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
     runtime["notify"](["pv_health"])
     connection.send_result(msg["id"], {"pv_health": res, "version": runtime["state"].data["version"]})
 
@@ -1346,7 +1438,7 @@ async def ws_arm_timed_command(hass: HomeAssistant, connection: websocket_api.Ac
     if runtime is None:
         return
     raw_cmd = dict(msg["command"])
-    eid = str(raw_cmd.get("entity_id") or "")
+    eid = str(raw_cmd.get("entity_id") or "").strip().lower()
     if not _is_admin(connection) and eid.split(".", 1)[0] in ("cover", "climate"):
         connection.send_error(msg["id"], "unauthorized", "Admin required for timed cover/climate commands")
         return
@@ -1354,7 +1446,7 @@ async def ws_arm_timed_command(hass: HomeAssistant, connection: websocket_api.Ac
         async with runtime["lock"]:
             entry = runtime["state"].arm_timed_command(raw_cmd, actor=_actor_name(connection))
             await runtime["save"]()
-    except ValueError as err:
+    except (ValueError, TypeError, OverflowError) as err:
         connection.send_error(msg["id"], "invalid_format", str(err))
         return
     runtime["notify"](["timed_commands"])
@@ -1367,8 +1459,12 @@ async def ws_cancel_timed_command(hass: HomeAssistant, connection: websocket_api
     runtime = _get_runtime(hass, connection, msg["id"])
     if runtime is None:
         return
+    eid = str(msg["entity_id"]).strip().lower()
+    if not _is_admin(connection) and eid.startswith(("cover.", "climate.")):
+        connection.send_error(msg["id"], "unauthorized", "Admin required to cancel timed cover/climate commands")
+        return
     async with runtime["lock"]:
-        ok = runtime["state"].cancel_timed_command(str(msg["entity_id"]))
+        ok = runtime["state"].cancel_timed_command(eid)
         if ok:
             await runtime["save"]()
     if ok:
@@ -1385,9 +1481,13 @@ async def ws_configure_load_shedding(hass: HomeAssistant, connection: websocket_
     runtime = _get_runtime(hass, connection, msg["id"])
     if runtime is None:
         return
-    async with runtime["lock"]:
-        res = runtime["state"].configure_load_shedding(msg["config"])
-        await runtime["save"]()
+    try:
+        async with runtime["lock"]:
+            res = runtime["state"].configure_load_shedding(msg["config"])
+            await runtime["save"]()
+    except (ValueError, TypeError, KeyError, OverflowError) as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
     runtime["notify"](["load_shedding"])
     connection.send_result(msg["id"], {"load_shedding": res, "version": runtime["state"].data["version"]})
 

@@ -233,10 +233,13 @@ object CoreEnergyArbiterAndPvHealth {
             }
             for (load in config.loads.filter { it.enabled }) {
                 val cur = nextLoadStates[load.entityId] ?: ArbiterLoadRuntime()
-                if (cur.granted) {
+                val reset = cur.copy(engageEligibleSinceMs = null, releaseEligibleSinceMs = null)
+                if (reset.granted) {
                     actions += ArbiterAction(load.entityId, turnOn = false, reason = reason)
                     log(load.entityId, "revoke", reason)
-                    nextLoadStates[load.entityId] = cur.copy(granted = false, revokedAtMs = nowMs, idleSinceMs = null, status = ArbiterLoadStatus.WAITING.name)
+                    nextLoadStates[load.entityId] = reset.copy(granted = false, revokedAtMs = nowMs, idleSinceMs = null, status = ArbiterLoadStatus.WAITING.name)
+                } else {
+                    nextLoadStates[load.entityId] = reset
                 }
                 statuses[load.entityId] = if (input.loadOnlineByEntity[load.entityId] == false) ArbiterLoadStatus.OFFLINE else ArbiterLoadStatus.WAITING
             }
@@ -284,7 +287,7 @@ object CoreEnergyArbiterAndPvHealth {
                 statuses[load.entityId] = ArbiterLoadStatus.MANUAL_OVERRIDE
                 continue
             }
-            if (rt.granted && liveW != null && liveW > 20.0) {
+            if (rt.granted && liveW != null && liveW.isFinite() && liveW > 20.0) {
                 val runs = rt.learnedRuns + 1
                 val ema = rt.learnedWatts?.let { it * 0.75 + liveW * 0.25 } ?: liveW
                 rt = rt.copy(learnedWatts = ema, learnedRuns = min(runs, 200), idleSinceMs = null)
@@ -319,7 +322,7 @@ object CoreEnergyArbiterAndPvHealth {
             val pool = if (isAboveBat) remainingBalance else min(remainingBalance, remainingExport)
             val tolerance = if (input.hasBattery) 0.0 else load.toleratedImportW.coerceAtLeast(0.0)
             val minRunOk = (nowMs - rt.grantedAtMs) >= load.minRunSec.coerceAtLeast(0) * 1000L
-            val discharging = input.hasBattery && smoothedBalance < 0.0
+            val discharging = input.hasBattery && remainingBalance < 0.0
             val inDeficit = pool < -tolerance || discharging
             if (inDeficit) {
                 val relSince = rt.releaseEligibleSinceMs ?: nowMs

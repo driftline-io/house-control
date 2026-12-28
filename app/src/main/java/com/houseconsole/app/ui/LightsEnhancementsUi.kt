@@ -161,7 +161,7 @@ fun CategorizedWledEffectsSheet(
 }
 
 /**
- * Ambilight Studio #1–#4: WLED mDNS discovery & Identify flash, session-only Music Sync DDP,
+ * Lighting & ambient sync cards: WLED mDNS discovery & Identify flash, session-only Music Sync DDP,
  * Room Music Mood Sync opt-in, and Fixture Role tags (`Overhead` vs `TV Bias` vs `Strip`).
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -240,18 +240,20 @@ fun RoomFixtureRoleAndMusicSyncCard(
                         Text(info?.name ?: "WLED ($ip)", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
                         Text("$ip · $reachLabel", style = WcType.label.copy(fontSize = 10.5.sp), color = if (reach == WledReachability.OFFLINE_UNREACHABLE) t.alert else t.inkMuted)
                     }
-                    Box(
-                        Modifier.clip(RoundedCornerShape(50)).background(t.surface).border(1.dp, t.border, RoundedCornerShape(50))
-                            .clickable { scope.launch { app.wled.identifyWledOrLight(app.ha, null, ip, info?.ledCount ?: 60) } }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    ) { Text("Identify", style = WcType.label, color = t.ink) }
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        Modifier.clip(RoundedCornerShape(50)).background(if (isSync) t.lights else t.surface)
-                            .border(1.dp, if (isSync) Color.Transparent else t.border, RoundedCornerShape(50))
-                            .clickable { app.wled.toggleMusicSyncSession(scope, ip, info?.ledCount ?: 60) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    ) { Text(if (isSync) "Stop Sync" else "Music Sync", style = WcType.label, color = if (isSync) t.onLights else t.ink) }
+                    if (isAdmin) {
+                        Box(
+                            Modifier.clip(RoundedCornerShape(50)).background(t.surface).border(1.dp, t.border, RoundedCornerShape(50))
+                                .clickable { scope.launch { app.wled.identifyWledOrLight(app.ha, null, ip, info?.ledCount ?: 60) } }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        ) { Text("Identify", style = WcType.label, color = t.ink) }
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            Modifier.clip(RoundedCornerShape(50)).background(if (isSync) t.lights else t.surface)
+                                .border(1.dp, if (isSync) Color.Transparent else t.border, RoundedCornerShape(50))
+                                .clickable { app.wled.toggleMusicSyncSession(scope, ip, info?.ledCount ?: 60) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        ) { Text(if (isSync) "Stop Sync" else "Music Sync", style = WcType.label, color = if (isSync) t.onLights else t.ink) }
+                    }
                 }
             }
             if (syncIp != null && dsp != null) {
@@ -289,7 +291,7 @@ fun RoomFixtureRoleAndMusicSyncCard(
                     Box(
                         Modifier.clip(RoundedCornerShape(50)).background(if (enabled) t.ev else t.sunken)
                             .border(1.dp, if (enabled) Color.Transparent else t.border, RoundedCornerShape(50))
-                            .clickable {
+                            .clickable(enabled = isAdmin) {
                                 val next = if (enabled) cfg.entities.musicMoodSyncAreaIds - area.id else cfg.entities.musicMoodSyncAreaIds + area.id
                                 app.config.update { cur -> cur.copy(entities = cur.entities.copy(musicMoodSyncAreaIds = next)) }
                             }.padding(horizontal = 12.dp, vertical = 6.dp),

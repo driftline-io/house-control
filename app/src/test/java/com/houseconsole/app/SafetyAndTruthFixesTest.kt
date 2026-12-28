@@ -203,7 +203,7 @@ class SafetyAndTruthFixesTest {
         assertEquals(30, warn.minutesAgo)
 
         // #25 Washing claim suppression
-        val claims = listOf(ApplianceClaim(entityId = "sensor.washer_power", applianceName = "Washer", claimedBy = "Luke", claimedAtMs = nowMs - 10 * 60_000L))
+        val claims = listOf(ApplianceClaim(entityId = "sensor.washer_power", applianceName = "Washer", claimedBy = "Alex", claimedAtMs = nowMs - 10 * 60_000L))
         assertTrue(HouseholdDFeatures.shouldSuppressApplianceAlert("sensor.washer_power", claims, nowMs))
         assertFalse(HouseholdDFeatures.shouldSuppressApplianceAlert("sensor.dryer_power", claims, nowMs))
 

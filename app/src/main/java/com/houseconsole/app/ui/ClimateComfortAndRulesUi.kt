@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -96,40 +97,45 @@ fun ComfortProfilesCard(
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        // Compact 3-day schedule frieze
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf("Today", "Tomorrow", "+2d").forEach { day ->
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(day, style = WcType.label.copy(fontSize = 9.5.sp), color = t.inkDim)
-                    Row(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp))) {
-                        Box(Modifier.weight(0.28f).height(6.dp).background(Color(0xFF6366F1)))
-                        Box(Modifier.weight(0.42f).height(6.dp).background(Color(0xFF16A34A)))
-                        Box(Modifier.weight(0.30f).height(6.dp).background(Color(0xFF0EA5E9)))
-                    }
-                }
-            }
-        }
+        Spacer(Modifier.height(4.dp))
     }
 }
 
 @Composable
-fun OpenWindowHoldBanner(holds: List<ShedHold>, onRelease: (String) -> Unit = {}) {
+fun OpenWindowHoldBanner(
+    holds: List<ShedHold>,
+    openClimates: List<Pair<String, String>> = emptyList(),
+    onPause: ((String) -> Unit)? = null,
+    onRelease: (String) -> Unit = {},
+) {
     val windowHolds = holds.filter { it.reason == "window" }
-    if (windowHolds.isEmpty()) return
+    if (windowHolds.isEmpty() && openClimates.isEmpty()) return
     val t = LocalWc.current
+    val amber = if (t.dark) Color(0xFFF59E0B) else Color(0xFFB45309)
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
             .background(Color(0xFFF59E0B).copy(alpha = if (t.dark) 0.18f else 0.10f))
-            .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+            .border(1.dp, amber.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("Open-window HVAC hold active", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = Color(0xFFF59E0B))
+        Text(
+            if (windowHolds.isNotEmpty()) "Open-window HVAC hold active" else "Window open while climate is running",
+            style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold),
+            color = amber,
+        )
         windowHolds.forEach { h ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("${h.entityId.substringAfter('.')} paused (restores ${h.previousMode.ifBlank { "auto" }})", style = WcType.label, color = t.ink, modifier = Modifier.weight(1f))
-                Text("Resume", style = WcType.label.copy(fontWeight = FontWeight.Bold), color = t.accent, modifier = Modifier.clickable { onRelease(h.entityId) })
+                Text("Resume", style = WcType.label.copy(fontWeight = FontWeight.Bold), color = t.accent, modifier = Modifier.clickable { onRelease(h.entityId) }.padding(4.dp))
+            }
+        }
+        openClimates.forEach { (eid, areaLabel) ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("${eid.substringAfter('.')} running ($areaLabel window open)", style = WcType.label, color = t.ink, modifier = Modifier.weight(1f))
+                if (onPause != null) {
+                    Text("Pause", style = WcType.label.copy(fontWeight = FontWeight.Bold), color = amber, modifier = Modifier.clickable { onPause(eid) }.padding(4.dp))
+                }
             }
         }
     }
@@ -256,54 +262,96 @@ fun MeteredPlugDetailSheet(
     )
 }
 
-/** Stateful Climate Tab section wiring Comfort Profiles (with 3-day frieze) & Open-Window HVAC Holds. */
+/** Top-level host sweeping unconfirmed lock/cover orders and rendering warnings across every tab. */
+@Composable
+fun OrderOutcomeHost(app: com.houseconsole.app.HouseApp) {
+    val overlay = app.optimisticOverlay
+    val activeOutcomes by overlay.activeOutcomes.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(activeOutcomes.isNotEmpty()) {
+        while (activeOutcomes.isNotEmpty()) {
+            kotlinx.coroutines.delay(2_000L)
+            overlay.sweepTimeouts()
+        }
+    }
+    if (activeOutcomes.any { it.status == OrderOutcomeStatus.NO_CONFIRMATION || it.status == OrderOutcomeStatus.FAILED }) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+            OrderOutcomeBanner(activeOutcomes) { overlay.dismissOutcome(it) }
+        }
+    }
+}
+
+/** Stateful Climate Tab section wiring Comfort Profiles & Open-Window HVAC Pause/Resume controls. */
 @Composable
 fun ClimateProfilesAndWindowSection(
     entities: Map<String, Entity>,
     areaOf: Map<String, String>,
     areas: List<Area>,
+    canBulkControl: Boolean = false,
     onSetModeTemp: (Entity, String, Double) -> Unit,
 ) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     val prefs = remember(ctx) { ctx.getSharedPreferences("comfort_profiles_prefs", Context.MODE_PRIVATE) }
-    val json = remember { Json { ignoreUnknownKeys = true; encodeDefaults = true } }
     var activeProfileId by remember { mutableStateOf(prefs.getString("active_profile", "home")) }
-    var dismissedHolds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    val profiles = remember { defaultComfortProfiles() }
-    val openSinceByContact = remember(entities) {
-        val now = System.currentTimeMillis()
+    var pausedSnapshot by remember { mutableStateOf<Map<String, Pair<String, Double?>>>(emptyMap()) }
+    var profiles by remember { mutableStateOf(defaultComfortProfiles()) }
+    val ha = ctx.house.ha
+    val brainActive by ha.haBrainActive.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(brainActive) {
+        if (!brainActive) return@LaunchedEffect
+        val raw = runCatching { ha.call(com.houseconsole.core.ha.HouseControlProtocol.CMD_GET_STATE) }.getOrNull() as? kotlinx.serialization.json.JsonObject ?: return@LaunchedEffect
+        val loaded = CoreEnergyProtection.parseComfortProfilesFromHa(raw["comfort_profiles"])
+        if (loaded.isNotEmpty()) profiles = loaded
+    }
+    val nowMs = clockMinute()
+    val openSinceByContact = remember(entities, nowMs) {
         entities.values.filter { e ->
             e.domain == "binary_sensor" && e.str("device_class") in setOf("window", "door", "opening") && e.state == "on"
-        }.associate { it.id to (if (it.lastChanged > 1_000_000_000.0) (it.lastChanged * 1000.0).toLong() else now - 180_000L) }
+        }.associate { it.id to (if (it.lastChanged > 1_000_000_000.0) (it.lastChanged * 1000.0).toLong() else nowMs - 180_000L) }
     }
-    val holds = remember(entities, areaOf, areas, openSinceByContact, dismissedHolds) {
-        val rules = areas.mapNotNull { a ->
-            val contacts = openSinceByContact.keys.filter { areaOf[it] == a.id }
-            val hvacs = entities.values.filter { it.domain == "climate" && areaOf[it.id] == a.id && it.id !in dismissedHolds }.map { it.id }
-            if (contacts.isEmpty() || hvacs.isEmpty()) null else OpenWindowRule(a.id, a.name, contacts, hvacs, delaySec = 60)
+    val openClimates = remember(entities, areaOf, areas, openSinceByContact, nowMs) {
+        areas.flatMap { a ->
+            val openLong = openSinceByContact.entries.any { (cid, ts) -> areaOf[cid] == a.id && nowMs - ts >= 60_000L }
+            if (!openLong) emptyList()
+            else entities.values.filter { it.domain == "climate" && it.available && it.state != "off" && areaOf[it.id] == a.id }.map { it.id to a.name }
         }
-        CoreEnergyProtection.evaluateOpenWindowHolds(
-            rules, openSinceByContact, System.currentTimeMillis(), emptyMap(),
-            entities.mapValues { it.value.state }, entities.mapValues { it.value.double("temperature") },
-        ).first.values.toList()
+    }
+    val pausedHolds = remember(pausedSnapshot) {
+        pausedSnapshot.map { (eid, prev) -> ShedHold(eid, "window", prev.first, prev.second, nowMs) }
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ComfortProfilesCard(profiles, activeProfileId) { p ->
-            activeProfileId = p.id
-            prefs.edit().putString("active_profile", p.id).apply()
-            entities.values.filter { it.domain == "climate" && it.available && !ClimateRules.isVehicle(it.id) }.forEach { c ->
-                val zt = p.targets[c.id] ?: p.targets["default"]
-                val mode = zt?.hvacMode ?: if (p.id == "away") "off" else if (c.state == "off") "auto" else c.state
-                val targetC = zt?.targetTempC ?: when (p.id) { "eco" -> 20.0; "night" -> 19.0; else -> 21.5 }
-                onSetModeTemp(c, mode, targetC)
-            }
-            scope.launch {
-                runCatching {
-                    ctx.house.ha.call(CoreEnergyArbiterAndPvHealth.CMD_CONFIGURE_COMFORT_PROFILES, buildJsonObject { put("profiles", json.encodeToJsonElement(profiles)) })
+        if (canBulkControl) {
+            ComfortProfilesCard(profiles, activeProfileId) { p ->
+                activeProfileId = p.id
+                prefs.edit().putString("active_profile", p.id).apply()
+                entities.values.filter { it.domain == "climate" && it.available && !ClimateRules.isVehicle(it.id) }.forEach { c ->
+                    val zt = p.targets[c.id] ?: p.targets["default"]
+                    val supported = c.strings("hvac_modes").filter { it != "off" }
+                    val fallbackMode = listOf("heat_cool", "auto", "heat", "cool").firstOrNull { it in supported } ?: supported.firstOrNull() ?: "auto"
+                    val mode = zt?.hvacMode ?: if (p.id == "away") "off" else if (c.state == "off") fallbackMode else c.state
+                    val isCooling = mode == "cool"
+                    val targetC = zt?.targetTempC ?: when (p.id) {
+                        "eco" -> if (isCooling) 25.0 else 19.5
+                        "night" -> if (isCooling) 24.0 else 18.5
+                        else -> 21.5
+                    }
+                    onSetModeTemp(c, mode, targetC)
                 }
             }
         }
-        OpenWindowHoldBanner(holds) { eid -> dismissedHolds = dismissedHolds + eid }
+        OpenWindowHoldBanner(
+            holds = pausedHolds,
+            openClimates = openClimates,
+            onPause = { eid ->
+                val c = entities[eid] ?: return@OpenWindowHoldBanner
+                pausedSnapshot = pausedSnapshot + (eid to (c.state to c.double("temperature")))
+                onSetModeTemp(c, "off", c.double("temperature") ?: 21.0)
+            },
+            onRelease = { eid ->
+                val prev = pausedSnapshot[eid]
+                val c = entities[eid]
+                pausedSnapshot = pausedSnapshot - eid
+                if (c != null && prev != null) onSetModeTemp(c, prev.first, prev.second ?: 21.0)
+            },
+        )
     }
 }

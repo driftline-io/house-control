@@ -255,7 +255,8 @@ fun TvEnergyEvScreen(
                         // Charge Port
                         primaryEv.chargePortEntityId?.let { pid ->
                             val portDomain = pid.substringBefore('.')
-                            val needsHold = TvSensitiveActionPolicy.requiresHoldToConfirm(portDomain, if (primaryEv.chargePortOpen) "close_cover" else "open_cover", pid, "")
+                            val portSvc = if (portDomain == "lock") (if (primaryEv.chargePortOpen) "lock" else "unlock") else if (portDomain == "cover") (if (primaryEv.chargePortOpen) "close_cover" else "open_cover") else "toggle"
+                            val needsHold = TvSensitiveActionPolicy.requiresHoldToConfirm(portDomain, portSvc, pid, "")
                             if (needsHold) {
                                 TvHoldToConfirmCard(
                                     onConfirmed = {

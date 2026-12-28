@@ -313,14 +313,10 @@ object TvAccessControl {
         }
     }
 
-    fun allowedTabKeys(
-        policy: TvUserAccessPolicy?,
-        personRole: TvPersonRole = TvPersonRole.UNSPECIFIED,
-        isAdmin: Boolean = false,
-    ): Set<String> {
+    fun allowedTabKeys(policy: TvUserAccessPolicy?, personRole: TvPersonRole = TvPersonRole.UNSPECIFIED, isAdmin: Boolean = false, policyReady: Boolean = true): Set<String> {
         val all = setOf("Home", "Cameras", "Rooms", "Energy", "Climate", "Family", "Settings")
         if (isAdmin) return all
-        if (isExpiredPolicy(policy)) return emptySet()
+        if (!policyReady || isExpiredPolicy(policy)) return emptySet()
         val childRestricted = personRole == TvPersonRole.CHILD
         if (policy == null || (policy.allowedTabs.isEmpty() && policy.allowedSubViews.isEmpty())) {
             return if (childRestricted) {
@@ -344,7 +340,7 @@ object TvAccessControl {
                 ).any { it in subViews }
             ) add("Rooms")
             if (SpaceMigration.SUBVIEW_ENERGY in subViews || SpaceMigration.SUBVIEW_CARS in subViews) add("Energy")
-            if (SpaceMigration.SUBVIEW_CLIMATE in subViews) add("Climate")
+            if (SpaceMigration.SUBVIEW_CLIMATE in subViews || SpaceMigration.SUBVIEW_WEATHER in subViews) add("Climate")
             if (SpaceMigration.SUBVIEW_FAMILY in subViews || SpaceMigration.SUBVIEW_CALENDAR in subViews) add("Family")
             if (isEmpty()) add("Home")
             add("Settings")

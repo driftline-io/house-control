@@ -54,7 +54,7 @@ struct FamilyTab: View {
                             memberCard(
                                 member,
                                 hideGps: hideGps,
-                                canControlPause: app.haState.isAdmin || member.personId == selfPersonId
+                                canControlPause: app.haState.isAdmin || (member.personId == selfPersonId && UserAccessControl.canPauseLocation(isAdmin: app.haState.isAdmin, personRole: app.selfPersonRole, hasActiveRestriction: app.isRestrictedSession, isGuest: app.isGuestSession))
                             )
                         }
                     }

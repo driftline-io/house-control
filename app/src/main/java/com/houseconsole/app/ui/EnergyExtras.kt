@@ -701,7 +701,7 @@ internal fun PowerBreakdownCard(
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (breakdown.measuredSensorCount == 0) "Tap any device to calibrate watts or add rules · add smart plugs or Powercalc for live watts"
+                if (breakdown.measuredSensorCount == 0) "Tap any device to calibrate watts or add rules · add smart plugs or power sensors for live watts"
                 else "Tap any device to calibrate watts, add dependency rules, view 24h history, or hide",
                 style = WcType.bodySm.copy(fontSize = 11.sp),
                 color = t.inkDim,

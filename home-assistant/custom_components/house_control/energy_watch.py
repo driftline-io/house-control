@@ -1,4 +1,4 @@
-"""Pure-Python clean-room energy insights inspired by `ainnovatedev/fusewatch-homeassistant` (#1–#4).
+"""Pure-Python energy insights (#1–#4).
 
 Includes:
 - #1 Per-phase amperage headroom + 5-minute staleness guard (`FUSE_MAX_AGE_MS`)

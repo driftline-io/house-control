@@ -133,7 +133,9 @@ public actor HaSocket {
     private var saveTask: Task<Void, Never>?
     private var entityBroadcastTask: Task<Void, Never>?
     private var lastEntityBroadcastMs: Int64 = 0
-    private var wakeContinuation: CheckedContinuation<Void, Never>?
+    private var backoffTask: Task<Void, Never>?
+    private var cachedAppConfig: AppConfig = AppConfig()
+    private var sharedConfigLoaded: Bool = false
 
     public struct NvrClipsLoadResult: Sendable {
         public let clips: [NvrEventClip]
@@ -355,8 +357,8 @@ public actor HaSocket {
         lastAccessContextPolicies = []
         lastAccessContextRole = nil
         broadcastState()
-        wakeContinuation?.resume()
-        wakeContinuation = nil
+        backoffTask?.cancel()
+        backoffTask = nil
     }
 
     /// Wipes in-memory state, access context, and cached `ha-cache.json` on sign-out.
@@ -412,7 +414,7 @@ public actor HaSocket {
         let base = forcedChildSession
             ? snapshot.entities.filter { !Self.childBlockedDomains.contains($0.value.domain) }
             : snapshot.entities
-        return UserAccessControl.filterEntities(base, areaOf: snapshot.areaOf, policy: activePolicy)
+        return UserAccessControl.filterEntities(base, areaOf: snapshot.areaOf, policy: activePolicy, config: cachedAppConfig)
     }
 
     public func accessibleAreas() -> [Area] {
@@ -475,7 +477,7 @@ public actor HaSocket {
                 throw HaSocketError.accessDenied("Wildcard target 'all' is restricted")
             }
             let ent = snapshot.entities[id] ?? Entity(id: id, state: "unknown", attrs: [:], lastChanged: 0)
-            if !UserAccessControl.isEntityAllowed(ent, areaOf: snapshot.areaOf, policy: policy, personTrackerIds: trackers) {
+            if !UserAccessControl.isEntityAllowed(ent, areaOf: snapshot.areaOf, policy: policy, personTrackerIds: trackers, config: cachedAppConfig) {
                 throw HaSocketError.accessDenied("Access restricted for \(id)")
             }
         }
@@ -483,13 +485,16 @@ public actor HaSocket {
 
     private func enforceCameraAllowed(entityId: String) throws {
         if snapshot.isAdmin { return }
-        if !snapshot.policyReady && snapshot.currentUser != nil {
+        if !snapshot.policyReady {
             throw HaSocketError.accessDenied("Access policy is still loading")
         }
-        if forcedChildSession && activePolicy == nil {
+        if forcedChildSession {
             throw HaSocketError.accessDenied("Camera access restricted for child accounts")
         }
         guard let policy = activePolicy else { return }
+        if UserAccessControl.isExpiredPolicy(policy) {
+            throw HaSocketError.accessDenied("Guest pass has expired")
+        }
         let secAllowed = (policy.allowedTabs.isEmpty && policy.allowedSubViews.isEmpty)
             || UserAccessControl.isSubViewAllowed(SpaceMigration.subviewSecurity, policy: policy)
         if !secAllowed {
@@ -497,15 +502,15 @@ public actor HaSocket {
         }
         let ent = snapshot.entities[entityId] ?? Entity(id: entityId, state: "unknown", attrs: [:], lastChanged: 0)
         let trackers = UserAccessControl.personLinkedTrackers(in: snapshot.entities)
-        if !UserAccessControl.isEntityAllowed(ent, areaOf: snapshot.areaOf, policy: policy, personTrackerIds: trackers) {
+        if !UserAccessControl.isEntityAllowed(ent, areaOf: snapshot.areaOf, policy: policy, personTrackerIds: trackers, config: cachedAppConfig) {
             throw HaSocketError.accessDenied("Camera access restricted for \(entityId)")
         }
     }
 
     public func reconnect() {
         activeConnection?.close()
-        wakeContinuation?.resume()
-        wakeContinuation = nil
+        backoffTask?.cancel()
+        backoffTask = nil
     }
 
     private func setLink(_ link: HaLinkState) {
@@ -516,25 +521,13 @@ public actor HaSocket {
     }
 
     private func sleepOrWake(milliseconds: UInt64) async {
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask {
-                try? await Task.sleep(nanoseconds: milliseconds * 1_000_000)
-            }
-            group.addTask { [weak self] in
-                await self?.waitForWake()
-            }
-            _ = await group.next()
-            group.cancelAll()
-            wakeContinuation?.resume()
-            wakeContinuation = nil
+        backoffTask?.cancel()
+        let t = Task<Void, Never> {
+            _ = try? await Task.sleep(nanoseconds: milliseconds * 1_000_000)
         }
-    }
-
-    private func waitForWake() async {
-        await withCheckedContinuation { cont in
-            wakeContinuation?.resume()
-            wakeContinuation = cont
-        }
+        backoffTask = t
+        await t.value
+        if backoffTask == t { backoffTask = nil }
     }
 
     // MARK: - WebSocket Session
@@ -684,7 +677,18 @@ public actor HaSocket {
         ], timeoutMs: 15_000)
 
         // 3. Load single HA-wide shared household config + probe optional HA Brain + synced House Brain log + Family Chat
-        _ = try? await loadSharedConfig()
+        cachedAppConfig = await endpoints.currentConfig()
+        sharedConfigLoaded = false
+        do {
+            _ = try await loadSharedConfig()
+            sharedConfigLoaded = true
+        } catch {
+            // Only mark policyReady for admins or when HA explicitly reported no shared config doc.
+            let msg = String(describing: error).lowercased()
+            if msg.contains("config not found") || msg.contains("config_not_found") {
+                sharedConfigLoaded = true
+            }
+        }
         for t in setupSubtasks { t.cancel() }
         setupSubtasks = [
             Task { [weak self] in
@@ -783,7 +787,7 @@ public actor HaSocket {
 
         await refreshLabels(cachedDevices: devList, cachedDisplayEntities: shown)
         recomputeAccessPolicy()
-        snapshot.policyReady = true
+        snapshot.policyReady = snapshot.isAdmin || sharedConfigLoaded
         broadcastState()
 
         // 5. Subscribe to registry / label updates (admin-only in HA; non-admins refresh on foreground)
@@ -989,15 +993,24 @@ public actor HaSocket {
 
     @discardableResult
     public func loadSharedConfig() async throws -> SharedHomeConfig? {
+        cachedAppConfig = await endpoints.currentConfig()
         var resolved: SharedHomeConfig?
-        if let doc = try? await call("lovelace/config", extra: [
-            "url_path": .string(AppConfig.haConfigStorageUrlPath),
-        ]).objectValue {
-            resolved = AppConfig.parseSharedFromLovelaceDoc(doc)
+        do {
+            if let doc = try await call("lovelace/config", extra: [
+                "url_path": .string(AppConfig.haConfigStorageUrlPath),
+            ]).objectValue {
+                resolved = AppConfig.parseSharedFromLovelaceDoc(doc)
+            }
+        } catch {
+            let msg = String(describing: error).lowercased()
+            if !(msg.contains("config not found") || msg.contains("config_not_found")) {
+                throw error
+            }
         }
         if let resolved {
             snapshot.remoteSharedConfig = resolved
         }
+        sharedConfigLoaded = true
         recomputeAccessPolicy()
         snapshot.remoteConfigChecked = true
         broadcastState()
@@ -1588,10 +1601,14 @@ public actor HaSocket {
         endMs: Int64,
         period: String
     ) async throws -> [String: [JSONObject]] {
+        let restricted = !snapshot.isAdmin && isRestrictedOrChildSession()
+        let allowedEnts = restricted ? accessibleEntities() : [:]
+        let filteredIds = restricted ? ids.filter { allowedEnts[$0] != nil } : ids
+        if restricted && filteredIds.isEmpty { return [:] }
         let res = try await call("recorder/statistics_during_period", extra: [
             "start_time": .string(Self.iso8601(ms: startMs)),
             "end_time": .string(Self.iso8601(ms: endMs)),
-            "statistic_ids": .array(ids.map { .string($0) }),
+            "statistic_ids": .array(filteredIds.map { .string($0) }),
             "period": .string(period),
             "types": .array([.string("mean")]),
         ])
@@ -1641,6 +1658,9 @@ public actor HaSocket {
     }
 
     public func persistentNotifications() async throws -> [HaNotification] {
+        if !snapshot.isAdmin && isRestrictedOrChildSession() {
+            return []
+        }
         let res = try await call("persistent_notification/get").arrayValue ?? []
         return res.compactMap { el in
             guard let o = el.objectValue, let id = o.str("notification_id") else { return nil }
@@ -1825,6 +1845,9 @@ public actor HaSocket {
         }
         let res = try await http.send(HAHTTPRequest(url: url, headers: headers))
         guard res.isSuccessful else { throw HaSocketError.httpError(res.statusCode, "") }
+        guard res.data.count <= 20 * 1024 * 1024 else {
+            throw HaSocketError.httpError(413, "Image exceeds 20 MB limit")
+        }
         return res.data
     }
 

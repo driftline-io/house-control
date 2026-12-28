@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-House Control — Home Assistant Auto-Discover & Config Validator CLI (Paddock-inspired).
+House Control — Home Assistant Auto-Discover & Config Validator CLI.
 
 Usage:
   python3 tools/discover_and_validate.py discover --url http://homeassistant.local:8123 --token $HA_TOKEN --out draft-config.json

@@ -182,15 +182,8 @@ internal fun DevicesSpaceHost(
                                 com.houseconsole.app.core.HaTvRoomClient.dispatchTvCommand(env.app.ha, room, actName, param)
                             }
                         },
+                        onOpenParty = if (maParty?.active == true && env.appConfig.partyJukeboxEnabled) { { showPartyOverlay = true } } else null,
                     )
-                    if (maParty?.active == true && env.appConfig.partyJukeboxEnabled) {
-                        Box(
-                            Modifier.align(Alignment.TopEnd).padding(top = 60.dp, end = 16.dp)
-                                .clip(RoundedCornerShape(50)).background(Color(0xFFFFC15E))
-                                .clickable { showPartyOverlay = true }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                        ) { Text("Party Jukebox", style = com.houseconsole.app.ui.WcType.label.copy(fontWeight = FontWeight.Bold), color = Color(0xFF1F140A)) }
-                    }
                     if (showPartyOverlay && maParty != null) {
                         com.houseconsole.app.ui.PartyJukeboxOverlay(party = maParty!!, onDismiss = { showPartyOverlay = false })
                     }

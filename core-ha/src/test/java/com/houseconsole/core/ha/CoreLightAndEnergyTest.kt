@@ -127,7 +127,7 @@ class CoreLightAndEnergyTest {
     }
 
     @Test
-    fun fusewatchPhaseHeadroomStalenessSpotDebounceAndMeterLedger() {
+    fun energyWatchPhaseHeadroomStalenessSpotDebounceAndMeterLedger() {
         val fresh = CoreEnergyInsights.evaluateFuseHeadroom(
             phases = listOf(
                 PhaseLoadReading("L1", amp = 14.0, watt = 3200.0),

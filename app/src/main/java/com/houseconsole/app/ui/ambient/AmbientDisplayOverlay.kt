@@ -361,8 +361,8 @@ fun AmbientDisplayOverlay(
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                             down.consume()
-                            waitForUpOrCancellation(pass = PointerEventPass.Initial)?.consume()
-                            onWake()
+                            val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
+                            if (up != null) { up.consume(); onWake() }
                         }
                     },
             )

@@ -463,17 +463,7 @@ class WearHaClient(
     }
 
     private suspend fun bootstrapSession() {
-        // Subscribe to compressed entity stream
-        val subId = ids.getAndIncrement()
-        entitySubId = subId
-        replaceOnNextEntityEvent = true
-        val done = CompletableDeferred<JsonElement>()
-        pending[subId] = done
-        socket?.send(buildJsonObject { put("id", subId); put("type", "subscribe_entities") }.toString())
-        withTimeout(10_000) { done.await() }
-        pending.remove(subId)
-
-        // Load shared household config + registry from HA Lovelace storage (fail-closed on transient RPC failures)
+        // Load identity, shared household config & registry BEFORE subscribing to entity deltas (fail-closed)
         val wsAtStart = socket
         val (userAndCfg, regAndReady) = WearHaGlanceBuilder.fetchInitialPolicyAndRegistry(
             callWs = { type, extra -> callWs(type, extra) },
@@ -496,6 +486,16 @@ class WearHaClient(
             policyReady = ready,
         )
         publishSnapshot(forceGlance = true)
+
+        // Now subscribe to compressed entity stream
+        val subId = ids.getAndIncrement()
+        entitySubId = subId
+        replaceOnNextEntityEvent = true
+        val done = CompletableDeferred<JsonElement>()
+        pending[subId] = done
+        socket?.send(buildJsonObject { put("id", subId); put("type", "subscribe_entities") }.toString())
+        withTimeout(10_000) { done.await() }
+        pending.remove(subId)
         if (user != null && !ready) {
             scope.launch(Dispatchers.IO) {
                 delay(2_500L)

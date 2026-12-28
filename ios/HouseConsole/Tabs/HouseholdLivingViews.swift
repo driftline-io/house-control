@@ -691,6 +691,8 @@ struct AdaptiveHomeView: View {
 struct CareHomeGlanceStrip: View {
     @Environment(AppState.self) private var app
     @Environment(\.wcTokens) private var t
+    @Environment(\.houseMotionLevel) private var motionLevel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var orbPulse = false
 
     let glances: [HousingModesEngine.CareHomeGlance]
@@ -726,8 +728,18 @@ struct CareHomeGlanceStrip: View {
                                 .frame(width: 10, height: 10)
                         }
                         .onAppear {
+                            guard motionLevel == .full, !reduceMotion else { orbPulse = false; return }
                             withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
                                 orbPulse = true
+                            }
+                        }
+                        .onChange(of: motionLevel) { _, lvl in
+                            if lvl != .full || reduceMotion {
+                                orbPulse = false
+                            } else {
+                                withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
+                                    orbPulse = true
+                                }
                             }
                         }
                         VStack(alignment: .leading, spacing: 2) {

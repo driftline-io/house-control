@@ -90,23 +90,28 @@ class EnergyComplicationService : SuspendingComplicationDataSourceService() {
 /** Watch Face Complication: EV Battery % & Range. */
 class EvComplicationService : SuspendingComplicationDataSourceService() {
     override fun getPreviewData(type: ComplicationType): ComplicationData? =
-        buildEvData(type, name = "EV", pct = 78f, rangeKm = 360, state = "Parked")
+        buildEvData(type, name = "EV", pct = 78f, rangeVal = 360, rangeUnit = "km", state = "Parked")
 
     override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
         val snap = applicationContext.wearApp.store.currentGlance
+        val rawRange = snap.evRangeKm
+        val useMi = snap.isImperialDistance && snap.evRangeUnit == "km"
+        val rangeVal = rawRange?.let { (if (useMi) it * 0.621371 else it).roundToInt() }
+        val rangeUnit = if (useMi) "mi" else snap.evRangeUnit
         return buildEvData(
             type = request.complicationType,
             name = snap.evName ?: "EV",
             pct = snap.evBatteryPct?.toFloat()?.coerceIn(0f, 100f),
-            rangeKm = snap.evRangeKm?.roundToInt(),
+            rangeVal = rangeVal,
+            rangeUnit = rangeUnit,
             state = snap.evState ?: "—",
         )
     }
 
-    private fun buildEvData(type: ComplicationType, name: String, pct: Float?, rangeKm: Int?, state: String): ComplicationData? {
+    private fun buildEvData(type: ComplicationType, name: String, pct: Float?, rangeVal: Int?, rangeUnit: String, state: String): ComplicationData? {
         val tap = openWatchRouteIntent("ev", 102)
         val pctText = pct?.let { "${it.roundToInt()}%" } ?: "—"
-        val rangeText = rangeKm?.let { "$it km" } ?: state
+        val rangeText = rangeVal?.let { "$it $rangeUnit" } ?: state
         return when (type) {
             ComplicationType.RANGED_VALUE -> RangedValueComplicationData.Builder(
                 value = pct ?: 0f,

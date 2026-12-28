@@ -331,7 +331,7 @@ def resolve_bookmark_by_query(
     if not q:
         return None
     for b in bookmarks:
-        if q == str(b.get("number") or "") or q == str(b.get("target") or ""):
+        if q == str(b.get("id") or "") or q == str(b.get("number") or "") or q == str(b.get("target") or ""):
             return dict(b)
     for b in bookmarks:
         if q in (b.get("aliases") or []):
@@ -347,8 +347,13 @@ def resolve_bookmark_by_query(
 
 
 def clamp_volume_pct(volume_pct: float, limit_pct: int = DEFAULT_VOLUME_LIMIT_PCT) -> int:
+    import math
+
     limit = max(MIN_VOLUME_LIMIT_PCT, min(MAX_VOLUME_LIMIT_PCT, int(limit_pct)))
-    val = int(round(float(volume_pct)))
+    fv = float(volume_pct)
+    if not math.isfinite(fv):
+        raise ValueError("volume_pct must be finite")
+    val = int(round(fv))
     return max(0, min(limit, val))
 
 
@@ -519,3 +524,14 @@ class TvRoomManager:
             remote_eid = str(room.get("streamer_remote") or "").strip()
             if remote_eid:
                 await self._call("remote", "turn_off", {"entity_id": remote_eid})
+
+    def stop(self) -> None:
+        """Cancel all pending debounced volume flush and active room tasks on unload."""
+        for task in list(self._vol_flush_tasks.values()):
+            if not task.done():
+                task.cancel()
+        self._vol_flush_tasks.clear()
+        for task in list(self._active_tasks.values()):
+            if not task.done():
+                task.cancel()
+        self._active_tasks.clear()

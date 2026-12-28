@@ -200,15 +200,20 @@ def score_area_signatures(
     scanner_floors: dict[str, int] | None = None,
     area_floor: int | None = None,
     cross_floor_penalty_db: float = DEFAULT_CROSS_FLOOR_PENALTY_DB,
+    area_id: str | None = None,
+    scanner_areas: dict[str, str] | None = None,
 ) -> float | None:
     """Score multi-spot Area signatures (up to 6 standing spots) in effective dBm."""
     if not live_by_scanner:
         return None
     if not spots:
-        # Fallback to strongest scanner adjusted for floor when uncalibrated
+        # Uncalibrated fallback: prefer scanners assigned to this area (penalize scanners in other areas).
         best = None
         for sid, dbm in live_by_scanner.items():
             adj = dbm
+            if area_id and scanner_areas and sid in scanner_areas and scanner_areas[sid]:
+                if scanner_areas[sid] != area_id:
+                    adj -= max(cross_floor_penalty_db, 10.0)
             if area_floor is not None and scanner_floors and sid in scanner_floors and scanner_floors[sid] != area_floor:
                 adj -= cross_floor_penalty_db
             if best is None or adj > best:
@@ -519,6 +524,7 @@ def run_presence_fusion(
     rt = dict(runtime_in or {})
     scanners_cfg = cfg.get("scanners") or {}
     scanner_floors = {sid: sc.get("floor") for sid, sc in scanners_cfg.items() if sc.get("floor") is not None}
+    scanner_areas = {sid: str(sc.get("area_id") or "") for sid, sc in scanners_cfg.items()}
     cross_penalty = float(cfg.get("cross_floor_penalty_db", DEFAULT_CROSS_FLOOR_PENALTY_DB))
 
     dev_cfg_by_id: dict[str, dict[str, Any]] = {}
@@ -595,7 +601,6 @@ def run_presence_fusion(
             continue
 
         scores: dict[str, float] = {}
-        pkts_by_area: dict[str, int] = {}
         for a in areas_cfg:
             aid = a["area_id"]
             sc = score_area_signatures(
@@ -604,22 +609,28 @@ def run_presence_fusion(
                 scanner_floors=scanner_floors,
                 area_floor=a.get("floor"),
                 cross_floor_penalty_db=cross_penalty,
+                area_id=aid,
+                scanner_areas=scanner_areas,
             )
             if sc is not None:
                 scores[aid] = sc
-                pkts_by_area[aid] = max(pkts_by_scanner.values() or [1])
 
         prev_rec = area_hist.get(did) or {}
+        cand_streaks: dict[str, int] = dict(prev_rec.get("cand_streaks") or {})
+        best_cand = max(scores.items(), key=lambda kv: kv[1])[0] if scores else None
+        next_streaks: dict[str, int] = {}
+        if best_cand:
+            next_streaks[best_cand] = int(cand_streaks.get(best_cand, 0)) + 1
         won_area, won_ms, _ = select_area_with_hysteresis(
             prev_rec.get("area_id"),
             int(prev_rec.get("switched_at_ms") or 0),
             scores,
-            pkts_by_area,
+            next_streaks,
             now_ms,
         )
         if not won_area:
             continue
-        area_hist[did] = {"area_id": won_area, "switched_at_ms": won_ms}
+        area_hist[did] = {"area_id": won_area, "switched_at_ms": won_ms, "cand_streaks": {} if won_area == best_cand else next_streaks}
 
         best_dbm = scores[won_area]
         conf_pct = max(25, min(99, int(round(((best_dbm + 95.0) / 55.0) * 100.0))))

@@ -321,7 +321,7 @@ fun ClimateTab(
         }
         item(key = "climate_profiles_window", span = FullLine) {
             val h = androidx.compose.ui.platform.LocalContext.current.house.ha
-            ClimateProfilesAndWindowSection(entities, h.areaOf.collectAsState().value, h.areas.collectAsState().value) { c, m, tc -> act.setMode(c.id, m); if (m != "off") act.setTemp(c.id, tc) }
+            ClimateProfilesAndWindowSection(entities, h.areaOf.collectAsState().value, h.areas.collectAsState().value, canBulkControl = h.isAdmin.collectAsState().value && !h.isRestrictedOrChildSession()) { c, m, tc -> act.setMode(c.id, m); if (m != "off") act.setTemp(c.id, tc) }
         }
         if (hasIntelRow) {
             item(key = "climate_intel_row", span = FullLine) {

@@ -1,4 +1,4 @@
-"""Unit tests for clean-room Lena safety, prompt firewall & automation respect logic."""
+"""Unit tests for safety interlocks, prompt firewall & automation respect logic."""
 
 from __future__ import annotations
 

@@ -102,19 +102,39 @@ class OptimisticStateOverlay {
         _activeOutcomes.value = outcomes.active()
     }
 
+    @Synchronized
+    fun forgetExpected(entityId: String) {
+        expected.forget(entityId)
+    }
+
     /** Applies optimistic held attributes and cover motion estimation to a raw HA [Entity]. */
     @Synchronized
     fun overlayEntity(entity: Entity): Entity {
-        val mergedAttrs = expected.view(entity.id, entity.attrs)
+        // Inject synthetic "on" / "hvac_mode" keys from raw HA state so ExpectedStatesTracker
+        // matches HA confirmations instead of holding stale synthetic keys for 20s.
+        val virtualInput: Map<String, JsonElement> = when (entity.domain) {
+            "light", "switch", "fan" -> entity.attrs + ("on" to JsonPrimitive(entity.on))
+            "climate" -> entity.attrs + ("hvac_mode" to JsonPrimitive(entity.state))
+            else -> entity.attrs
+        }
+        val mergedAttrs = expected.view(entity.id, virtualInput)
         var nextState = entity.state
-        var finalAttrs = if (mergedAttrs === entity.attrs) entity.attrs else JsonObject(mergedAttrs)
-        if (entity.domain == "light" || entity.domain == "switch" || entity.domain == "fan") {
-            (mergedAttrs["on"] as? JsonPrimitive)?.content?.let {
-                nextState = if (it == "true") "on" else "off"
+        var finalAttrs = entity.attrs
+        if (mergedAttrs !== virtualInput) {
+            val cleaned = mergedAttrs.toMutableMap()
+            val synOn = (cleaned.remove("on") as? JsonPrimitive)?.content
+            val synMode = (cleaned.remove("hvac_mode") as? JsonPrimitive)?.content
+            if (entity.domain == "light" || entity.domain == "switch" || entity.domain == "fan") {
+                synOn?.let { nextState = if (it == "true") "on" else "off" }
+            } else if (entity.domain == "climate") {
+                synMode?.let { nextState = it }
             }
-        } else if (entity.domain == "climate") {
-            (mergedAttrs["hvac_mode"] as? JsonPrimitive)?.content?.let { nextState = it }
-        } else if (entity.domain == "cover") {
+            // Strip synthetic keys unless HA originally had them
+            if ("on" !in entity.attrs) cleaned.remove("on")
+            if ("hvac_mode" !in entity.attrs) cleaned.remove("hvac_mode")
+            finalAttrs = JsonObject(cleaned)
+        }
+        if (entity.domain == "cover") {
             val rawPct = entity.int("current_position") ?: if (entity.state == "closed") 0 else 100
             val est = covers.view(entity.id, rawPct, entity.state)
             if (est.isEstimated) {
@@ -133,6 +153,9 @@ class OptimisticStateOverlay {
 
     @Synchronized
     fun clear() {
+        expected.clear()
+        covers.clear()
+        outcomes.clear()
         _activeOutcomes.value = emptyList()
     }
 }

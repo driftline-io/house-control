@@ -364,7 +364,7 @@ fun WeatherTab(
     val wApp = androidx.compose.ui.platform.LocalContext.current.house; val wCfg by wApp.config.config.collectAsState()
     val wZone = entities["zone.home"] ?: entities.values.firstOrNull { it.domain == "zone" && it.double("latitude") != null }
     TabGrid(480.dp) {
-        item(key = "weather_ensemble_conf", span = FullLine) { com.houseconsole.app.core.WeatherEnsembleConfidenceCard(wCfg.weatherEnsembleEnabled, wZone?.double("latitude"), wZone?.double("longitude"), wApp.http, { en -> wApp.config.update { it.copy(weatherEnsembleEnabled = en) } }) }
+        item(key = "weather_ensemble_conf", span = FullLine) { com.houseconsole.app.core.WeatherEnsembleConfidenceCard(wCfg.weatherEnsembleEnabled, wZone?.double("latitude"), wZone?.double("longitude"), wApp.http, { en -> wApp.config.update { it.copy(weatherEnsembleEnabled = en) } }, canToggle = wApp.ha.isAdmin.collectAsState().value && !wApp.ha.isRestrictedOrChildSession()) }
         // 1. Atmospheric Sky Hero Card
         item(span = FullLine) {
             val (skyTop, skyBot) = skyPalette(cond)

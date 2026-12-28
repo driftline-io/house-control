@@ -53,7 +53,7 @@
 
 | Wall Tablet (Light) | Phone (Dark) |
 | :---: | :---: |
-| ![Tablet walkthrough](docs/screenshots/demo-tablet.gif)<br>*Overview · 2D Floorplan · Lights · TV Rooms & Remote · Energy* · [HD MP4 (592 KB)](docs/screenshots/demo-tablet.mp4) | ![Phone walkthrough](docs/screenshots/demo-phone.gif)<br>*Floating Dock · 2D Floorplan · Lights · Media & TV Remote · Security* · [HD MP4 (689 KB)](docs/screenshots/demo-phone.mp4) |
+| ![Tablet walkthrough](docs/screenshots/demo-tablet.gif)<br>*Overview · Rooms &amp; Climate · Weather · Energy · Media* · [HD MP4 (461 KB)](docs/screenshots/demo-tablet.mp4) | ![Phone walkthrough](docs/screenshots/demo-phone.gif)<br>*Overview · Weather · Energy · Media &amp; TV Rooms* · [HD MP4 (558 KB)](docs/screenshots/demo-phone.mp4) |
 
 ### Ambient Mode · Google TV · Wear OS
 

@@ -23,7 +23,7 @@ import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
 /**
- * Synced configuration & runtime detector for clean-room Fusewatch-inspired features (#1–#4):
+ * Synced configuration & runtime detector for Energy Watch features (#1–#4):
  *  - #1 Per-phase amperage bars & main-fuse headroom + 5m staleness guard
  *  - #2 Dynamic wholesale spot pricing (Today + Tomorrow + debounced Good Moment triggers)
  *  - #3 Gap-safe cumulative meter ledger + `approximate` badge + Gas meter support

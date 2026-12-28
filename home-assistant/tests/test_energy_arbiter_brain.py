@@ -138,6 +138,80 @@ class EnergyArbiterBrainTests(unittest.TestCase):
         self.assertEqual(non_admin["load_shedding"]["config"].get("priority_entity_ids"), None)
         self.assertTrue(non_admin["surplus_arbiter"]["config"]["enabled"])
 
+    def test_hardening_timed_allowlist_arbiter_nan_discharge_and_window_aggregation(self):
+        # Padded/uppercase entity_id normalized; invalid entity IDs and unsafe services rejected
+        norm = ea.normalize_timed_command(
+            {"entity_id": "  SWITCH.Pool_Pump ", "action_service": "turn_on", "revert_service": "turn_off", "duration_sec": 60},
+            now_ms=1_000,
+        )
+        self.assertEqual(norm["entity_id"], "switch.pool_pump")
+        for bad in (
+            {"entity_id": "lock.front_door", "action_service": "unlock", "revert_service": "lock", "duration_sec": 60},
+            {"entity_id": "switch.pump", "action_service": "reboot", "revert_service": "turn_off", "duration_sec": 60},
+            {"entity_id": "bad entity id", "action_service": "turn_on", "revert_service": "turn_off", "duration_sec": 60},
+        ):
+            with self.assertRaises(ValueError):
+                ea.normalize_timed_command(bad, now_ms=1_000)
+
+        # Arbiter clears hold timers on meter_stale, ignores NaN live_w, and cascades battery discharge (< 0)
+        cfg = {
+            "enabled": True,
+            "priority_order": ["switch.pool", ea.BATTERY_PRIORITY_ID, "switch.ev"],
+            "loads": [
+                {"entity_id": "switch.pool", "name": "Pool", "nominal_watts": 1000.0, "enabled": True},
+                {"entity_id": "switch.ev", "name": "EV", "nominal_watts": 1500.0, "enabled": True},
+            ],
+            "engage_margin_w": 100.0,
+            "engage_hold_sec": 60,
+            "release_hold_sec": 60,
+        }
+        base_snap = {
+            "now_ms": 10_000,
+            "grid_import_w": -2000.0,
+            "grid_measured_at_ms": 10_000,
+            "has_battery": False,
+            "load_on": {"switch.pool": False, "switch.ev": False},
+        }
+        st_pending, _ = ea.evaluate_surplus_arbiter(cfg, base_snap)
+        self.assertIsNotNone(st_pending["load_states"]["switch.pool"].get("engage_eligible_since_ms"))
+        st_stale, _ = ea.evaluate_surplus_arbiter(
+            cfg, {**base_snap, "now_ms": 500_000, "grid_import_w": float("nan")}, st_pending
+        )
+        self.assertTrue(st_stale["meter_stale"])
+        self.assertIsNone(st_stale["load_states"]["switch.pool"].get("engage_eligible_since_ms"))
+
+        # Battery discharge (negative balance) still evaluates shedding cascade
+        dis_cfg = {**cfg, "engage_hold_sec": 0, "release_hold_sec": 0}
+        st_on = {"load_states": {"switch.pool": {"granted": True}, "switch.ev": {"granted": True}}}
+        _, dis_actions = ea.evaluate_surplus_arbiter(
+            dis_cfg,
+            {
+                "now_ms": 20_000,
+                "grid_import_w": 1800.0,
+                "grid_measured_at_ms": 20_000,
+                "has_battery": True,
+                "battery_charge_w": -1000.0,
+                "battery_measured_at_ms": 20_000,
+                "load_on": {"switch.pool": True, "switch.ev": True},
+            },
+            st_on,
+        )
+        self.assertTrue(any(not a["turn_on"] for a in dis_actions))
+
+        # Open-window holds aggregate per HVAC entity across multiple rules (closing one window does not restore)
+        rules = [
+            {"area_id": "a1", "area_name": "North", "contact_entity_ids": ["binary_sensor.win1"], "climate_entity_ids": ["climate.main"], "delay_sec": 10, "enabled": True},
+            {"area_id": "a2", "area_name": "South", "contact_entity_ids": ["binary_sensor.win2"], "climate_entity_ids": ["climate.main"], "delay_sec": 10, "enabled": True},
+        ]
+        wh, _ = ea.evaluate_open_window_holds(rules, {"binary_sensor.win1": 0, "binary_sensor.win2": 0}, 15_000, {}, {"climate.main": {"mode": "cool", "temp_c": 22.0}})
+        self.assertIn("climate.main", wh)
+        wh_still, cmds_still = ea.evaluate_open_window_holds(rules, {"binary_sensor.win2": 0}, 20_000, wh, {"climate.main": {"mode": "off", "temp_c": 22.0}})
+        self.assertIn("climate.main", wh_still)
+        self.assertEqual(cmds_still, [])
+        wh_clear, cmds_clear = ea.evaluate_open_window_holds(rules, {}, 25_000, wh_still, {"climate.main": {"mode": "off", "temp_c": 22.0}})
+        self.assertEqual(wh_clear, {})
+        self.assertTrue(cmds_clear[0]["restore"])
+
 
 if __name__ == "__main__":
     unittest.main()

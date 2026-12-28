@@ -33,6 +33,8 @@ class TlsPinStore(private val secrets: Secrets) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Volatile private var cache: Map<String, TlsCertPin> = loadFromSecrets()
+    private val _pins = MutableStateFlow(cache)
+    val pins: StateFlow<Map<String, TlsCertPin>> = _pins.asStateFlow()
 
     private fun loadFromSecrets(): Map<String, TlsCertPin> {
         val raw = secrets.get(SECRET_PINS) ?: return emptyMap()
@@ -41,18 +43,27 @@ class TlsPinStore(private val secrets: Secrets) {
 
     private fun persist(next: Map<String, TlsCertPin>) {
         cache = next
+        _pins.value = next
         secrets.put(SECRET_PINS, if (next.isEmpty()) null else json.encodeToString(next))
     }
 
     fun allPins(): Map<String, TlsCertPin> = cache
 
+    @Synchronized
     fun pin(cert: TlsCertPin) {
         val key = cert.hostPort.lowercase()
         persist(cache + (key to cert.copy(hostPort = key, pinnedAtMs = System.currentTimeMillis())))
     }
 
+    @Synchronized
     fun unpin(hostPort: String) {
         persist(cache - hostPort.lowercase())
+    }
+
+    @Synchronized
+    fun clearInMemory() {
+        cache = emptyMap()
+        _pins.value = emptyMap()
     }
 
     fun verify(hostPort: String, sha256Hex: String): TlsPinVerdict =
@@ -183,8 +194,11 @@ class TofuTlsManager(val pinStore: TlsPinStore) {
         }.socketFactory
     }
 
-    fun approvePendingPin() {
+    fun approvePendingPin(expected: TlsCertPin? = null) {
         val cert = _pendingReview.value ?: return
+        if (expected != null && (cert.hostPort != expected.hostPort || !cert.sha256Hex.equals(expected.sha256Hex, ignoreCase = true))) {
+            return
+        }
         pinStore.pin(cert)
         _pendingReview.value = null
     }

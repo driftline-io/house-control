@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -214,7 +215,7 @@ fun TvQuickCompactCard(
             Spacer(Modifier.height(10.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 favorites.take(4).forEach { bm ->
-                    TvBookmarkPlate(bm) { onCommand("bookmark", JsonPrimitive(bm.id)) }
+                    TvBookmarkPlate(bm) { onCommand("favorite", JsonPrimitive(bm.id)) }
                 }
             }
         }
@@ -256,7 +257,13 @@ fun TvRemoteSheet(
     val favorites = remember(room, householdFavorites) { CoreTvAndMediaControl.effectiveFavorites(room, householdFavorites) }
     val sources = tvEnt?.strings("source_list").orEmpty()
     val curSource = tvEnt?.str("source")
-    val minsLeft = sleepTimer?.let { ((it.fireAtMs - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L) }
+    val nowMinuteMs = clockMinute()
+    val minsLeft = sleepTimer?.let { ((it.fireAtMs - nowMinuteMs) / 60_000L).coerceAtLeast(1L) }
+
+    DisposableEffect(audioEnt?.id) {
+        val id = audioEnt?.id
+        onDispose { if (!id.isNullOrBlank()) app.irVolumeController.stopRamp(id) }
+    }
 
     fun sendCmd(action: String, param: JsonPrimitive? = null) {
         scope.launch {
@@ -330,7 +337,7 @@ fun TvRemoteSheet(
                             0 -> TvRemotePadPane(room, audioEnt, sources, curSource, minsLeft, onSend = ::sendCmd, onDebouncedVol = { v ->
                                 audioEnt?.let { app.volumeCoordinator.enqueueVolume(it.id, v, limitPct = room.volumeLimitPct) }
                             }, onIrStep = { id, dir, ramp -> if (ramp) app.irVolumeController.startRamp(id, dir) else { app.irVolumeController.step(id, dir); ({}) } })
-                            1 -> TvFavoritesPane(room, favorites, isAdmin, onSelect = { bm -> sendCmd("bookmark", JsonPrimitive(bm.id)) }, onUpdateFavorites = onUpdateFavorites)
+                            1 -> TvFavoritesPane(room, favorites, isAdmin, onSelect = { bm -> sendCmd("favorite", JsonPrimitive(bm.id)) }, onUpdateFavorites = onUpdateFavorites)
                             else -> TvKeypadPane(onDigit = { d ->
                                 digitOsd = (digitOsd + d).take(7)
                                 sendCmd("key", JsonPrimitive(d))
@@ -353,7 +360,7 @@ fun TvRemoteSheet(
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("FAVORITES & KEYPAD", style = WcType.label, color = t.inkMuted)
-                            TvFavoritesPane(room, favorites, isAdmin, onSelect = { bm -> sendCmd("bookmark", JsonPrimitive(bm.id)) }, onUpdateFavorites = onUpdateFavorites)
+                            TvFavoritesPane(room, favorites, isAdmin, onSelect = { bm -> sendCmd("favorite", JsonPrimitive(bm.id)) }, onUpdateFavorites = onUpdateFavorites)
                             TvKeypadPane(onDigit = { d ->
                                 digitOsd = (digitOsd + d).take(7)
                                 sendCmd("key", JsonPrimitive(d))
@@ -453,7 +460,7 @@ private fun TvRemotePadPane(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(-1 to "Vol − (Hold)", 1 to "Vol + (Hold)").forEach { (dir, lbl) ->
                     Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(12.dp))
-                        .pointerInput(audioEnt.id, dir) { detectTapGestures(onPress = { val stop = onIrStep(audioEnt.id, dir, true); tryAwaitRelease(); stop() }) }
+                        .pointerInput(audioEnt.id, dir) { detectTapGestures(onPress = { val stop = onIrStep(audioEnt.id, dir, true); try { tryAwaitRelease() } finally { stop() } }) }
                         .padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                         Text(lbl, style = WcType.label.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = t.ink)
                     }
@@ -472,7 +479,7 @@ private fun TvRemotePadPane(
             if (sleepMinsLeft != null) {
                 Box(
                     Modifier.clip(RoundedCornerShape(10.dp)).background(t.alert.copy(alpha = 0.14f))
-                        .clickable { onSend("sleep_timer", JsonPrimitive(0)) }.padding(horizontal = 12.dp, vertical = 7.dp),
+                        .clickable { onSend("clear_sleep_timer", null) }.padding(horizontal = 12.dp, vertical = 7.dp),
                 ) { Text("Cancel (${sleepMinsLeft}m)", style = WcType.bodySm, color = t.alert) }
             }
         }

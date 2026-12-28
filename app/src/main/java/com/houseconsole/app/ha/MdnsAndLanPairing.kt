@@ -60,8 +60,12 @@ class HaMdnsDiscovery(context: Context) {
     private val _servers = MutableStateFlow<List<DiscoveredHaServer>>(emptyList())
     val servers: StateFlow<List<DiscoveredHaServer>> = _servers.asStateFlow()
 
-    private var listener: NsdManager.DiscoveryListener? = null
+    @Volatile private var listener: NsdManager.DiscoveryListener? = null
+    private val resolveLock = Any()
+    private val resolveQueue = ArrayDeque<NsdServiceInfo>()
+    private var resolving = false
 
+    @Synchronized
     fun start() {
         val mgr = nsd ?: return
         if (listener != null) return
@@ -78,7 +82,7 @@ class HaMdnsDiscovery(context: Context) {
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 if (_servers.value.size >= 64) return
                 if (!serviceInfo.serviceType.contains("_home-assistant", ignoreCase = true)) return
-                resolveService(mgr, serviceInfo)
+                enqueueResolve(mgr, serviceInfo)
             }
         }
         listener = dl
@@ -86,13 +90,30 @@ class HaMdnsDiscovery(context: Context) {
             .onFailure { listener = null }
     }
 
+    private fun enqueueResolve(mgr: NsdManager, info: NsdServiceInfo) {
+        val next = synchronized(resolveLock) {
+            if (resolving) { if (resolveQueue.size < 64) resolveQueue.addLast(info); return }
+            resolving = true; info
+        }
+        resolveService(mgr, next)
+    }
+
+    private fun finishResolve(mgr: NsdManager) {
+        val next = synchronized(resolveLock) {
+            val item = resolveQueue.removeFirstOrNull()
+            if (item == null) resolving = false
+            item
+        }
+        if (next != null) resolveService(mgr, next)
+    }
+
     @Suppress("DEPRECATION")
     private fun resolveService(mgr: NsdManager, info: NsdServiceInfo) {
-        runCatching {
+        val ok = runCatching {
             mgr.resolveService(
                 info,
                 object : NsdManager.ResolveListener {
-                    override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+                    override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) { finishResolve(mgr) }
                     override fun onServiceResolved(resolved: NsdServiceInfo) {
                         val hostAddr = if (Build.VERSION.SDK_INT >= 34) {
                             resolved.hostAddresses.firstOrNull { it is Inet4Address }?.hostAddress
@@ -100,42 +121,39 @@ class HaMdnsDiscovery(context: Context) {
                                 ?: resolved.host?.hostAddress
                         } else {
                             resolved.host?.hostAddress
-                        }?.trim()?.takeIf { it.isNotEmpty() } ?: return
-
-                        val port = resolved.port.takeIf { it in 1..65535 } ?: 8123
-                        val attrs = resolved.attributes
-                        val internalRaw = attrs["internal_url"]?.decodeToString()?.trim().orEmpty()
-                        val baseRaw = attrs["base_url"]?.decodeToString()?.trim().orEmpty()
-                        val verRaw = attrs["version"]?.decodeToString()?.trim().orEmpty()
-                        val fallbackUrl = if (":" in hostAddr) "http://[$hostAddr]:$port" else "http://$hostAddr:$port"
-                        val candidateUrl = when {
-                            internalRaw.isNotBlank() && Endpoints.isLocalAddress(internalRaw) -> AppConfig.normalizeUrl(internalRaw)
-                            baseRaw.isNotBlank() && Endpoints.isLocalAddress(baseRaw) -> AppConfig.normalizeUrl(baseRaw)
-                            Endpoints.isLocalAddress(fallbackUrl) -> fallbackUrl
-                            else -> ""
+                        }?.trim()?.takeIf { it.isNotEmpty() }
+                        if (hostAddr != null) {
+                            val port = resolved.port.takeIf { it in 1..65535 } ?: 8123
+                            val attrs = resolved.attributes
+                            val internalRaw = attrs["internal_url"]?.decodeToString()?.trim().orEmpty()
+                            val baseRaw = attrs["base_url"]?.decodeToString()?.trim().orEmpty()
+                            val verRaw = attrs["version"]?.decodeToString()?.trim().orEmpty()
+                            val fallbackUrl = if (":" in hostAddr) "http://[$hostAddr]:$port" else "http://$hostAddr:$port"
+                            val candidateUrl = when {
+                                internalRaw.isNotBlank() && Endpoints.isLocalAddress(internalRaw) -> AppConfig.normalizeUrl(internalRaw)
+                                baseRaw.isNotBlank() && Endpoints.isLocalAddress(baseRaw) -> AppConfig.normalizeUrl(baseRaw)
+                                Endpoints.isLocalAddress(fallbackUrl) -> fallbackUrl
+                                else -> ""
+                            }
+                            if (candidateUrl.isNotBlank()) {
+                                val entry = DiscoveredHaServer(resolved.serviceName?.trim()?.ifBlank { "Home Assistant" } ?: "Home Assistant", hostAddr, port, candidateUrl, verRaw)
+                                _servers.value = (_servers.value.filterNot { it.localUrl == candidateUrl } + entry).take(64).sortedBy { it.serviceName.lowercase() }
+                            }
                         }
-                        if (candidateUrl.isBlank()) return
-                        val current = _servers.value.filterNot { it.localUrl == candidateUrl }
-                        if (current.size >= 64) return
-                        val entry = DiscoveredHaServer(
-                            serviceName = resolved.serviceName?.trim()?.ifBlank { "Home Assistant" } ?: "Home Assistant",
-                            host = hostAddr,
-                            port = port,
-                            localUrl = candidateUrl,
-                            version = verRaw,
-                        )
-                        _servers.value = (current + entry)
-                            .sortedBy { it.serviceName.lowercase() }
+                        finishResolve(mgr)
                     }
                 },
             )
-        }
+        }.isSuccess
+        if (!ok) finishResolve(mgr)
     }
 
+    @Synchronized
     fun stop() {
         val mgr = nsd ?: return
         val dl = listener ?: return
         listener = null
+        synchronized(resolveLock) { resolveQueue.clear(); resolving = false }
         runCatching { mgr.stopServiceDiscovery(dl) }
     }
 }
@@ -293,19 +311,25 @@ object LanPairingManager {
                     client.use { sock ->
                         sock.soTimeout = 4_000
                         val peerHost = sock.inetAddress?.hostAddress.orEmpty()
-                        if (!Endpoints.isLocalAddress("http://$peerHost")) {
+                        val peerUrl = if (":" in peerHost) "http://[$peerHost]" else "http://$peerHost"
+                        if (!Endpoints.isLocalAddress(peerUrl)) {
                             writeHttp(sock.getOutputStream(), 403, "Forbidden")
                             return@use
                         }
                         val reader = BufferedReader(InputStreamReader(sock.getInputStream()))
-                        val requestLine = reader.readLine().orEmpty()
+                        val requestLine = reader.readLine().orEmpty().take(2048)
                         val parts = requestLine.split(' ')
                         val method = parts.getOrNull(0).orEmpty()
                         val path = parts.getOrNull(1).orEmpty().substringBefore('?')
                         var contentLen = 0
+                        var hdrCount = 0
                         while (true) {
                             val hdr = reader.readLine() ?: break
                             if (hdr.isEmpty()) break
+                            if (++hdrCount > 64 || hdr.length > 4096) {
+                                writeHttp(sock.getOutputStream(), 400, "Bad request")
+                                return@use
+                            }
                             if (hdr.startsWith("Content-Length:", ignoreCase = true)) {
                                 contentLen = hdr.substringAfter(':').trim().toIntOrNull()?.coerceIn(0, 16_384) ?: 0
                             }
@@ -409,7 +433,7 @@ object LanPairingManager {
                 resp.body.string()
             }
             val challenge = runCatching { json.decodeFromString<PakeChallengeResponse>(challengeBody) }.getOrNull()
-            if (challenge == null || challenge.v < 2 || challenge.serverPub.isBlank()) {
+            if (challenge == null || challenge.v < 2 || challenge.serverPub.isBlank() || challenge.salt != salt) {
                 error("Pairing server must support encrypted PAKE v2.")
             }
             val rng = SecureRandom()
@@ -438,6 +462,7 @@ object LanPairingManager {
                 resp.body.string()
             }
             val env = json.decodeFromString<EncryptedEnvelope>(exchBody)
+            if (env.salt != salt) error("Pairing response salt mismatch.")
             decryptWithSessionKey(env, keyBytes)
         }
     }
@@ -556,7 +581,10 @@ object LanPairingManager {
         val bytes = body.toByteArray(Charsets.UTF_8)
         val status = when (code) {
             200 -> "200 OK"
+            400 -> "400 Bad Request"
+            401 -> "401 Unauthorized"
             403 -> "403 Forbidden"
+            429 -> "429 Too Many Requests"
             else -> "404 Not Found"
         }
         val hdr = "HTTP/1.1 $status\r\nContent-Type: $contentType\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"

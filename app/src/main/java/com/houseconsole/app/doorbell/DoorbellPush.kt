@@ -71,12 +71,22 @@ object UnifiedPushContract {
      * Supports plaintext `{"type":"doorbell_ring","secret":"..."}` and optional AES-256-GCM E2E
      * encrypted envelopes `{"v":1,"ref":"...","enc":"..."}` when [pushE2eKeyBase64] is configured.
      */
+    private val recentPushRefs = object : LinkedHashMap<String, Long>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > 128
+    }
+
     fun verifyDoorbellPayload(bytes: ByteArray, expectedSecret: String, pushE2eKeyBase64: String? = null): Boolean {
         if (expectedSecret.length < 16) return false
         if (bytes.isEmpty() || bytes.size > MAX_PAYLOAD_BYTES) return false
         val rawText = runCatching { String(bytes, Charsets.UTF_8) }.getOrNull()?.trim() ?: return false
-        val text = if (!pushE2eKeyBase64.isNullOrBlank() && "\"enc\"" in rawText) {
-            com.houseconsole.core.ha.CoreReliabilityAndRules.PushCrypto.decryptPayload(rawText, pushE2eKeyBase64)?.second ?: return false
+        val text = if (!pushE2eKeyBase64.isNullOrBlank()) {
+            // Once E2E push encryption is configured, refuse plaintext downgrades and replay refs.
+            val (ref, plain) = com.houseconsole.core.ha.CoreReliabilityAndRules.PushCrypto.decryptPayload(rawText, pushE2eKeyBase64) ?: return false
+            synchronized(recentPushRefs) {
+                if (ref.isBlank() || ref in recentPushRefs) return false
+                recentPushRefs[ref] = System.currentTimeMillis()
+            }
+            plain
         } else rawText
         val obj: JsonObject = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return false
         val type = (obj["type"] as? JsonPrimitive)?.content.orEmpty()

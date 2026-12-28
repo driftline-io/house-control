@@ -174,19 +174,33 @@ struct QuickSearchView: View {
             .buttonStyle(.plain)
 
             if controllable {
-                Button {
-                    app.toggleEntity(entity)
-                } label: {
-                    Text(actionLabel(for: entity))
+                let risky = (entity.domain == "lock" && entity.state != "unlocked") ||
+                    (entity.domain == "cover" && entity.state != "open" && ["garage", "gate"].contains(entity.str("device_class") ?? ""))
+                if risky {
+                    Text("Hold to \(actionLabel(for: entity))")
                         .font(WcFont.bodySmSemi)
-                        .foregroundStyle(entity.isOn ? Color(hex: 0x111315) : t.ink)
+                        .foregroundStyle(t.ink)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
-                        .background(Capsule().fill(entity.isOn ? t.amber : t.sunken))
+                        .background(Capsule().fill(t.sunken))
+                        .onLongPressGesture(minimumDuration: 0.7) { app.toggleEntity(entity) }
+                } else {
+                    Button {
+                        app.toggleEntity(entity)
+                    } label: {
+                        Text(actionLabel(for: entity))
+                            .font(WcFont.bodySmSemi)
+                            .foregroundStyle(entity.isOn ? Color(hex: 0x111315) : t.ink)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(Capsule().fill(entity.isOn ? t.amber : t.sunken))
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             } else if let areaId {
                 Button {
                     app.focusedAreaId = areaId

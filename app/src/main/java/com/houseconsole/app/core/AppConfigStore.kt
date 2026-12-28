@@ -86,6 +86,9 @@ class AppConfigStore(context: Context, private val secrets: Secrets) {
             val wiped = cur.copy(
                 entities = EntityConfig(),
                 lastSyncedConfigAt = 0L,
+                musicAssistantEnabled = false,
+                musicAssistantUrl = "",
+                weatherEnsembleEnabled = false,
             )
             persist(wiped)
             _config.value = wiped

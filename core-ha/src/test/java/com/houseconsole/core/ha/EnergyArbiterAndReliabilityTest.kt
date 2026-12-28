@@ -226,4 +226,58 @@ class EnergyArbiterAndReliabilityTest {
         assertNull(PushCrypto.decryptPayload(env, otherKey))
         assertNull(PushCrypto.decryptPayload(env.replace("ref-1", "ref-2"), key))
     }
+
+    @Test
+    fun `hardening covers low shed threshold, expected array equality and clear, stale timer clear and nan liveW`() {
+        val lowShed = LoadSheddingConfig(enabled = true, subscribedPowerW = 10_000.0, shedThresholdPct = 20, restoreThresholdPct = 90, priorityEntityIds = listOf("switch.heater"))
+        val (sh1, sOut1) = CoreEnergyProtection.evaluateLoadShedding(
+            lowShed, 5_100.0, 10_000L, emptyMap(), mapOf("switch.heater" to "on"), emptyMap(), mapOf("switch.heater" to true),
+        )
+        assertTrue("switch.heater" in sh1)
+        assertFalse(sOut1.first.first().restore)
+        val (sh2, _) = CoreEnergyProtection.evaluateLoadShedding(
+            lowShed, 4_700.0, 20_000L, sh1, mapOf("switch.heater" to "off"), emptyMap(), mapOf("switch.heater" to false),
+        )
+        assertTrue("restore capped below 50% (45%)" , "switch.heater" in sh2)
+
+        val clock = 1_000L
+        val exp = ExpectedStatesTracker(holdMs = 20_000L) { clock }
+        val rgb = kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive(255), JsonPrimitive(10), JsonPrimitive(20)))
+        exp.expect("light.strip", mapOf("rgb_color" to rgb))
+        assertEquals(rgb, exp.view("light.strip", mapOf("rgb_color" to rgb))["rgb_color"])
+        exp.expect("light.hall", mapOf("brightness" to JsonPrimitive(200)))
+        exp.clear()
+        assertEquals("50", (exp.view("light.hall", mapOf("brightness" to JsonPrimitive(50)))["brightness"] as JsonPrimitive).content)
+
+        val arbCfg = ArbiterConfig(
+            enabled = true,
+            priorityOrder = listOf("switch.pool"),
+            loads = listOf(ArbiterLoadConfig("switch.pool", "Pool", 1000.0)),
+            engageMarginW = 100.0,
+            engageHoldSec = 60,
+            releaseHoldSec = 60,
+        )
+        val pending = CoreEnergyArbiterAndPvHealth.evaluateSurplusArbiterTick(
+            arbCfg,
+            ArbiterTickInput(
+                nowMs = 10_000L, gridImportW = -1500.0, gridMeasuredAtMs = 10_000L,
+                batteryChargeW = null, hasBattery = false, batteryMeasuredAtMs = 0L,
+                loadOnByEntity = mapOf("switch.pool" to false),
+                loadOnlineByEntity = mapOf("switch.pool" to true),
+            ),
+        )
+        assertNotNull(pending.state.loadStates["switch.pool"]?.engageEligibleSinceMs)
+        val staleNan = CoreEnergyArbiterAndPvHealth.evaluateSurplusArbiterTick(
+            arbCfg,
+            ArbiterTickInput(
+                nowMs = 400_000L, gridImportW = Double.NaN, gridMeasuredAtMs = 400_000L,
+                batteryChargeW = null, hasBattery = false, batteryMeasuredAtMs = 0L,
+                loadOnByEntity = mapOf("switch.pool" to false),
+                loadOnlineByEntity = mapOf("switch.pool" to true),
+            ),
+            prev = pending.state,
+        )
+        assertTrue(staleNan.state.meterStale)
+        assertNull(staleNan.state.loadStates["switch.pool"]?.engageEligibleSinceMs)
+    }
 }

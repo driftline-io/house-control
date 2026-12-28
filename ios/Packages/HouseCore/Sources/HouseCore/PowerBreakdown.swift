@@ -354,7 +354,7 @@ public enum PowerBreakdown {
             ))
         }
 
-        // 2. All other real hardware / Powercalc power sensors in HA
+        // 2. All other real hardware / virtual power sensors in HA
         for e in entities.values {
             if e.domain != "sensor" { continue }
             if excludedIds.contains(e.id) || evPowerIds.contains(e.id) { continue }

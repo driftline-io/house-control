@@ -328,6 +328,7 @@ class MainActivity : ComponentActivity() {
         com.houseconsole.app.ui.WcTheme(tokens, homeZone = homeZone, unitPrefs = unitPrefs, redactHardwareIds = appConfig.redactHardwareIds) { Surface(Modifier.fillMaxSize(), color = tokens.canvas) {
             Box(Modifier.fillMaxSize()) {
                 if (needsSetup) {
+                    com.houseconsole.app.ui.TlsPinHost(app, allowUnauthenticatedPin = true, isHaAdmin = false)
                     var reauthedInWizard by remember(setupOpen.value) { mutableStateOf(false) }
                     val wizardEntities by app.ha.entities.collectAsState()
                     val wizardAreas by app.ha.areas.collectAsState()
@@ -501,7 +502,7 @@ class MainActivity : ComponentActivity() {
         androidx.compose.runtime.LaunchedEffect(haUser?.id, appConfig.haLocalUrl, appConfig.haRemoteUrl) {
             val uid = haUser?.id ?: return@LaunchedEffect
             val haBase = com.houseconsole.app.core.Endpoints.ha(app.http).ifBlank { appConfig.haLocalUrl.ifBlank { appConfig.haRemoteUrl } }
-            if (com.houseconsole.app.core.SignOutSweeper.checkAndSweepOnSwitch(this@MainActivity, haBase, uid)) { app.assistant.clearLocalData(); com.houseconsole.app.ui.clearMediaArtworkCache() }
+            if (com.houseconsole.app.core.SignOutSweeper.checkAndSweepOnSwitch(this@MainActivity, haBase, uid)) { com.houseconsole.app.core.LocalMcpGateway.stop(); app.musicAssistant.disconnect(); app.tlsManager.pinStore.clearInMemory(); app.optimisticOverlay.clear(); com.houseconsole.app.core.WeatherEnsembleClient.clearCache(); app.assistant.clearLocalData(); com.houseconsole.app.ui.clearMediaArtworkCache() }
         }
         // Fail closed while waiting for initial user identity & policy verification on restricted/unverified sessions
         if (!policyReady && haUser == null && app.ha.isRestrictedOrChildSession() && !guestState.active) {
@@ -3052,9 +3053,8 @@ class MainActivity : ComponentActivity() {
                 onClose = { openHomeSwitcher = false },
             )
         }
-        app.tlsManager.pendingReview.collectAsState().value?.let { pendingCert ->
-            com.houseconsole.app.ui.TlsPinReviewDialog(pendingCert, { app.tlsManager.approvePendingPin(); app.ha.reconnect() }, { app.tlsManager.dismissPendingPin() }, app.tlsManager.pinStore.allPins()[pendingCert.hostPort])
-        }
+        com.houseconsole.app.ui.TlsPinHost(app, allowUnauthenticatedPin = false, isHaAdmin = isHaAdmin && !guestState.active)
+        com.houseconsole.app.ui.OrderOutcomeHost(app)
         if (openGuestWelcomePack) {
             com.houseconsole.app.ui.GuestWelcomePackDialog(
                 homeName = homeName,
@@ -3072,12 +3072,13 @@ class MainActivity : ComponentActivity() {
             ambientPreview.value = false
             ambientActive.value = false
         }
+        val ambientMotionLvl = com.houseconsole.app.ui.MotionLevel.resolve(appConfig.motionLevel, com.houseconsole.app.ui.rememberReducedMotion())
+        val ambientStill = ambientMotionLvl == com.houseconsole.app.ui.MotionLevel.STILL
         androidx.compose.animation.AnimatedVisibility(
             visible = ambientActive.value && !guestState.active,
-            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(450)),
-            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(260)),
+            enter = if (ambientStill) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(450)),
+            exit = if (ambientStill) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(260)),
         ) {
-            val ambientMotionLvl = com.houseconsole.app.ui.MotionLevel.resolve(appConfig.motionLevel, com.houseconsole.app.ui.rememberReducedMotion())
             val ambientReduced = ambientMotionLvl != com.houseconsole.app.ui.MotionLevel.FULL
             androidx.compose.runtime.CompositionLocalProvider(
                 com.houseconsole.app.ui.LocalMotionLevel provides ambientMotionLvl,

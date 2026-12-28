@@ -30,7 +30,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 /**
- * Device-side coordinator for Schedule-Studio-inspired lighting (#1–#7):
+ * Device-side coordinator for recurring lighting schedules (#1–#7):
  * - Smooth perceptual gamma ramps (`15s..60m`) with manual override step-aside + LIFX transition-free off
  * - Brightness & Colour Rescue with <5s off-dwell bounce guard + explicit service call cancellation
  * - Smart Skip Next / Move Once / DST fold guard / Shadow Dry-Run log

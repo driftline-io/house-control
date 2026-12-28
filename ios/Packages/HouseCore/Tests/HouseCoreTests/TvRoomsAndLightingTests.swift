@@ -62,5 +62,21 @@ final class TvRoomsAndLightingTests: XCTestCase {
         )
         XCTAssertTrue(UserAccessControl.allowedSubViews(policy: expired, nowMs: 2_000).isEmpty)
         XCTAssertTrue(HouseControlProtocol.expectedCapabilities.contains("tv_rooms"))
+
+        // Additional hardening regressions
+        XCTAssertFalse(Endpoints.isLocalAddress("http://10.0.0.1.evil.com:8123"))
+        XCTAssertTrue(Endpoints.isLocalAddress("http://169.254.169.254/latest/meta-data"))
+        XCTAssertFalse(TvRoomsAndLighting.isStrictPrivateIPv4("169.254.169.254"))
+        XCTAssertFalse(Endpoints.isLocalAddress("http://[::ffff:8.8.8.8]:8123"))
+        let ent = Entity(id: "light.kitchen", state: "on")
+        XCTAssertFalse(UserAccessControl.isEntityAllowed(ent, areaOf: ["light.kitchen": "kitchen"], policy: expired))
+        XCTAssertTrue(UserAccessControl.filterEntities(["light.kitchen": ent], areaOf: ["light.kitchen": "kitchen"], policy: expired).isEmpty)
+        XCTAssertFalse(HouseControlProtocol.isRestrictedHaImagePathAllowed("/api/camera_proxy/camera.front/../../local/secret.png", sameOrigin: true) { _ in true })
+        XCTAssertFalse(HouseControlProtocol.isRestrictedHaImagePathAllowed("/api/camera_proxy/camera.front/%2e%2e/local/secret.png", sameOrigin: true) { _ in true })
+        let living = TvRoomsAndLighting.TvRoomSpec(roomId: "living", areaId: "living", name: "Living Room TV")
+        XCTAssertEqual(TvRoomsAndLighting.resolveTvVoiceCommand(utterance: "unmute living room tv", rooms: [living])?.action, "mute")
+        XCTAssertEqual(TvRoomsAndLighting.resolveTvVoiceCommand(utterance: "unmute living room tv", rooms: [living])?.param, "false")
+        XCTAssertEqual(TvRoomsAndLighting.resolveTvVoiceCommand(utterance: "cancel sleep timer on living room tv", rooms: [living])?.action, "clear_sleep_timer")
+        XCTAssertEqual(TvRoomsAndLighting.resolveTvVoiceCommand(utterance: "turn off living room tv in 30 minutes", rooms: [living])?.action, "sleep_timer")
     }
 }

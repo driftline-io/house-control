@@ -224,13 +224,19 @@ class EnergyReliabilityAndMediaSkinsTest {
     @Test
     fun `power breakdown excludes stale readings and optimistic overlay holds commands`() {
         val nowSec = System.currentTimeMillis() / 1000.0
-        val staleSensor = ent("sensor.old_heater_power", "1500", buildJsonObject {
+        val steadySensor = ent("sensor.old_heater_power", "1500", buildJsonObject {
             put("device_class", "power"); put("unit_of_measurement", "W"); put("friendly_name", "Old Heater Power")
         }, lc = nowSec - 900.0)
-        val res = PowerBreakdown.compute(AppConfig(), mapOf(staleSensor.id to staleSensor), totalHouseWatts = 2000.0)
-        assertTrue(res.consumers.first().stale)
-        assertEquals("Outdated", res.consumers.first().detail)
-        assertEquals(0.0, res.measuredWatts, 0.01)
+        val steadyRes = PowerBreakdown.compute(AppConfig(), mapOf(steadySensor.id to steadySensor), totalHouseWatts = 2000.0)
+        assertFalse(steadyRes.consumers.first().stale)
+        assertEquals("Measured sensor", steadyRes.consumers.first().detail)
+        assertEquals(1500.0, steadyRes.measuredWatts, 0.01)
+
+        val unavailSensor = ent("sensor.dead_heater_power", "unavailable", buildJsonObject {
+            put("device_class", "power"); put("unit_of_measurement", "W"); put("friendly_name", "Dead Heater Power")
+        }, lc = nowSec - 900.0)
+        val unavailRes = PowerBreakdown.compute(AppConfig(), mapOf(unavailSensor.id to unavailSensor), totalHouseWatts = 2000.0)
+        assertEquals(0.0, unavailRes.measuredWatts, 0.01)
 
         val overlay = OptimisticStateOverlay()
         val rawLight = ent("light.porch", "off")

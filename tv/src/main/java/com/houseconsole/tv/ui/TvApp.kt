@@ -134,7 +134,7 @@ fun HouseTvRoot(
             ?.takeIf { it.triggeredAtMs > dismissedPipAtMs }
     }
     val allowedTabKeys = remember(live.activePolicy, live.personRole, live.currentUser, live.policyReady) {
-        TvAccessControl.allowedTabKeys(live.activePolicy, live.personRole, live.isAdmin)
+        TvAccessControl.allowedTabKeys(live.activePolicy, live.personRole, live.isAdmin, policyReady = live.policyReady)
     }
     val visibleNavTabs = remember(allowedTabKeys) {
         TvNavTab.entries.filter { it.name in allowedTabKeys }
@@ -309,11 +309,12 @@ fun HouseTvRoot(
         }
 
         // #4 Cross-Device Choreography: Doorbell & Front-Motion Live Camera PiP Overlay (even over Ambient!)
+        val pipStill = LocalTvMotionLevel.current == TvMotionLevel.STILL
         AnimatedVisibility(
             visible = activeDoorbellPip != null,
             modifier = Modifier.align(Alignment.BottomEnd).padding(24.dp),
-            enter = slideInHorizontally(tween(260)) { it } + fadeIn(tween(220)),
-            exit = slideOutHorizontally(tween(220)) { it } + fadeOut(tween(180)),
+            enter = if (pipStill) fadeIn(tween(0)) else slideInHorizontally(tween(260)) { it } + fadeIn(tween(220)),
+            exit = if (pipStill) fadeOut(tween(0)) else slideOutHorizontally(tween(220)) { it } + fadeOut(tween(180)),
         ) {
             activeDoorbellPip?.let { pip ->
                 TvDoorbellPipCard(
@@ -515,18 +516,19 @@ private fun TvRailItem(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val railAnimMs = if (LocalTvMotionLevel.current == TvMotionLevel.STILL) 0 else 160
     val bg by animateColorAsState(
         targetValue = when {
             focused -> accent.copy(alpha = 0.28f)
             selected -> accent.copy(alpha = 0.14f)
             else -> Color.Transparent
         },
-        animationSpec = tween(160),
+        animationSpec = tween(railAnimMs),
         label = "rail_bg",
     )
     val border by animateColorAsState(
         targetValue = if (focused) accent else Color.Transparent,
-        animationSpec = tween(160),
+        animationSpec = tween(railAnimMs),
         label = "rail_border",
     )
 

@@ -52,6 +52,7 @@ object CameraStreamPool {
         val webView: WebView,
         val scope: CoroutineScope,
         val twoWayAudio: Boolean = false,
+        val sessionEpoch: Long = ha.sessionEpoch,
     ) {
         val live = MutableStateFlow(false)
         val error = MutableStateFlow<String?>(null)
@@ -72,11 +73,11 @@ object CameraStreamPool {
     ): PooledStream {
         val key = if (twoWayAudio) "$entityId#2way" else entityId
         val existing = streams[key]
-        if (!forceFresh && !twoWayAudio && existing != null && !existing.disposed && existing.error.value == null && existing.ha === ha) {
+        if (!forceFresh && !twoWayAudio && existing != null && !existing.disposed && existing.error.value == null && existing.ha === ha && existing.sessionEpoch == ha.sessionEpoch) {
             existing.releaseJob?.cancel()
             existing.releaseJob = null
             existing.attachedCount += 1
-            runCatching { existing.webView.onResume() }
+            runCatching { existing.webView.onResume(); existing.webView.evaluateJavascript("window.resumePlay && window.resumePlay();", null) }
             if (com.houseconsole.app.BuildConfig.DEBUG) android.util.Log.d("CameraWebRTC", "pool HIT ($key, live=${existing.live.value}, attached=${existing.attachedCount})")
             return existing
         }
@@ -222,8 +223,8 @@ object CameraStreamPool {
             stream.webView.evaluateJavascript("window.setMuted && window.setMuted(true); window.setMicMuted && window.setMicMuted(true);", null)
             stream.webView.onPause()
         }
-        // Never hold mic-bearing two-way sessions or broken streams warm in the background
-        if (stream.twoWayAudio || stream.error.value != null) {
+        // Never hold connecting, mic-bearing two-way sessions, or broken streams warm in the background
+        if (!stream.live.value || stream.twoWayAudio || stream.error.value != null) {
             destroyEntry(stream.poolKey)
             return
         }
@@ -321,6 +322,10 @@ internal fun CameraWebRtcSurface(
     val hostHolder = remember(entityId, twoWayAudio) { arrayOfNulls<FrameLayout>(1) }
     val latestMuted by androidx.compose.runtime.rememberUpdatedState(muted)
     val latestMicMuted by androidx.compose.runtime.rememberUpdatedState(micMuted)
+    val latestOnLive by androidx.compose.runtime.rememberUpdatedState(onLive)
+    val latestOnFailed by androidx.compose.runtime.rememberUpdatedState(onFailed)
+    val latestOnTwoWay by androidx.compose.runtime.rememberUpdatedState(onTwoWayStatus)
+    val latestOnError by androidx.compose.runtime.rememberUpdatedState(onErrorMessage)
 
     LaunchedEffect(stream, muted) {
         if (!stream.disposed) {
@@ -336,7 +341,7 @@ internal fun CameraWebRtcSurface(
 
     LaunchedEffect(stream) {
         stream.live.collect { isLive ->
-            onLive(isLive)
+            latestOnLive(isLive)
             if (isLive && !stream.disposed) {
                 stream.webView.evaluateJavascript(
                     "window.setMuted && window.setMuted(${if (latestMuted) "true" else "false"}); window.setMicMuted && window.setMicMuted(${if (latestMicMuted) "true" else "false"});",
@@ -348,15 +353,15 @@ internal fun CameraWebRtcSurface(
 
     LaunchedEffect(stream) {
         stream.twoWayReady.collect { status ->
-            if (status != null) onTwoWayStatus?.invoke(status)
+            if (status != null) latestOnTwoWay?.invoke(status)
         }
     }
 
     LaunchedEffect(stream) {
         stream.error.collect { err ->
             if (err != null) {
-                onErrorMessage?.invoke(err)
-                onFailed()
+                latestOnError?.invoke(err)
+                latestOnFailed()
             }
         }
     }
@@ -465,6 +470,9 @@ window.setMicMuted = (m) => {
     localStream.getAudioTracks().forEach((tr) => { tr.enabled = !muted; });
   }
 };
+window.resumePlay = () => {
+  try { if (v && v.srcObject) v.play().catch(() => {}); } catch (e) {}
+};
 window.stopStream = () => {
   clearConnectTimer();
   try { if (localStream) { localStream.getTracks().forEach((tr) => tr.stop()); localStream = null; } } catch (e) {}
@@ -475,7 +483,7 @@ window.stopStream = () => {
 window.initPeer = async (res, enableTwoWay) => {
   try {
     wantedTwoWay = !!enableTwoWay;
-    const cfg = (res && res.configuration && res.configuration.iceServers)
+    const cfg = (res && res.configuration && Array.isArray(res.configuration.iceServers) && res.configuration.iceServers.length > 0)
       ? res.configuration
       : { iceServers: [{ urls: 'stun:stun.home-assistant.io:3478' }, { urls: 'stun:stun.l.google.com:19302' }] };
     pc = new RTCPeerConnection(cfg);

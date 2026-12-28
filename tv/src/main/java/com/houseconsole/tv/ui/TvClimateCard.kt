@@ -188,7 +188,6 @@ internal fun TvStepPill(
             .background(if (focused) accent.copy(alpha = 0.25f) else TvColors.Surface)
             .border(if (focused) 2.dp else 1.dp, if (focused) accent else TvColors.Border, RoundedCornerShape(10.dp))
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

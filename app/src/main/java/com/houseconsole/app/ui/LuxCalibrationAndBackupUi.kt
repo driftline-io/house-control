@@ -61,7 +61,7 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 
 /**
- * UI components for `ha-latter` #1 (7-day recorder lux auto-calibration),
+ * UI components for 7-day recorder lux auto-calibration,
  * #2 (Native Home Assistant Repairs health audit), and #3 (Portable backup/restore
  * with an inline "Download backup first" safety step).
  */

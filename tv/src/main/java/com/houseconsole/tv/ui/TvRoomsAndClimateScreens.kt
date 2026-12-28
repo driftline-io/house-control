@@ -402,7 +402,7 @@ private fun TvRoomDetailView(
                             }
                             TvStepPill(if (isPlaying) "Pause" else "Play", TvColors.Pink) { scope.launch { ha.callService("media_player", "media_play_pause", mp.id) } }
                             TvStepPill("Vol −", TvColors.Sky) { scope.launch { ha.callService("media_player", "volume_set", mp.id, mapOf("volume_level" to JsonPrimitive(((curVol - 5).coerceIn(0, 75)) / 100.0))) } }
-                            TvStepPill("Vol +", TvColors.Sky) { scope.launch { ha.callService("media_player", "volume_set", mp.id, mapOf("volume_level" to JsonPrimitive(((curVol + 5).coerceIn(0, 75)) / 100.0))) } }
+                            TvStepPill("Vol +", TvColors.Sky) { scope.launch { val nextVol = (curVol + 5).coerceAtMost(maxOf(curVol, 75)); ha.callService("media_player", "volume_set", mp.id, mapOf("volume_level" to JsonPrimitive(nextVol / 100.0))) } }
                             TvStepPill(if (isOn) "Off" else "On", TvColors.Amber) { scope.launch { ha.callService("media_player", if (isOn) "turn_off" else "turn_on", mp.id) } }
                         }
                     }
@@ -423,9 +423,9 @@ fun TvClimateWeatherScreen(
     val weather = remember(live.visibleEntities, live.sharedConfig, live.forecasts) {
         TvDomainResolver.resolveWeather(live.visibleEntities, live.sharedConfig.entities, live.forecasts)
     }
-    val climates = remember(live.visibleEntities) {
+    val climates = remember(live.visibleEntities, live.sharedConfig.entities) {
         live.visibleEntities.values
-            .filter { it.domain == "climate" && "ev_" !in it.id.lowercase() && "model_" !in it.id.lowercase() }
+            .filter { it.domain == "climate" && !com.houseconsole.tv.core.TvAccessControl.isEvEntity(live.sharedConfig.entities, it.id) }
             .sortedBy { it.name.lowercase() }
     }
 
@@ -474,8 +474,9 @@ fun TvClimateWeatherScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
                                 weather.humidityPct?.let { WeatherMetric("HUMIDITY", "$it%") }
                                 weather.windKmh?.let {
+                                    val conv = if (live.isImperialDistance && weather.windUnit == "km/h") it * 0.621371 else it
                                     val wUnit = if (live.isImperialDistance && weather.windUnit == "km/h") "mph" else weather.windUnit
-                                    WeatherMetric("WIND", "${it.roundToInt()} $wUnit")
+                                    WeatherMetric("WIND", "${conv.roundToInt()} $wUnit")
                                 }
                                 weather.uvIndex?.let { WeatherMetric("UV INDEX", "%.1f".format(it)) }
                             }
@@ -527,7 +528,7 @@ fun TvClimateWeatherScreen(
         // Climate Zones Grid
         item {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("CLIMATE ZONES  ·  OK TO CYCLE MODE  ·  −0.5° / +0.5° BELOW", style = TvType.eyebrow, color = TvColors.Sky)
+                Text("CLIMATE ZONES  ·  OK TO CYCLE MODE  ·  − / + BELOW", style = TvType.eyebrow, color = TvColors.Sky)
                 if (climates.isEmpty()) {
                     Text("No climate / AC zones discovered.", style = TvType.body, color = TvColors.InkMuted)
                 } else {

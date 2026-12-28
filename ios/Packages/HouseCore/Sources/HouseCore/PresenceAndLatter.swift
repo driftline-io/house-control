@@ -1,6 +1,6 @@
 import Foundation
 
-/// Clean-room Swift `HouseCore` parity for `ha-latter` capabilities:
+/// Swift `HouseCore` parity for lux calibration, backup, repairs, and presence fusion capabilities:
 /// 7-day lux calibration, portable backup validation, carry-priority arbitration,
 /// BLE advertisement cloud filtering, scanner velocity-gated smoothing, and weighted area fusion.
 public enum BleAdKind: String, Codable, Equatable, Sendable {

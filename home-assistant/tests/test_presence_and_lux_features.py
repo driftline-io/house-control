@@ -1,4 +1,4 @@
-"""Unit tests for House Control ha-latter inspired clean-room features (Items 1-5)."""
+"""Unit tests for House Control lux calibration, backup, repairs & presence fusion (Items 1-5)."""
 
 import asyncio
 import json
@@ -25,7 +25,7 @@ repairs_mod = _load_pkg_module("repairs")
 ws_mod = _load_ws_module()
 
 
-class LatterFeaturesTests(unittest.TestCase):
+class PresenceAndLuxFeaturesTests(unittest.TestCase):
     def test_item1_seven_day_lux_auto_calibration_and_ws(self):
         short = panel_state_mod.calibrate_lux_thresholds([2.0, 5.0, 10.0])
         self.assertFalse(short["ok"])

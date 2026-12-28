@@ -1,4 +1,4 @@
-"""Pure-Python clean-room Lena safety, prompt firewall & automation-respect logic."""
+"""Pure-Python safety interlocks, prompt firewall & automation-respect logic."""
 
 from __future__ import annotations
 

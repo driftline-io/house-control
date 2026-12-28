@@ -117,7 +117,7 @@ object PortableHouseholdBackup {
     fun extractHaBrainRestorePayload(envelope: JsonObject): JsonObject = buildJsonObject {
         put("schema", SCHEMA_V1)
         (envelope["exported_at_ms"])?.let { put("exported_at_ms", it) }
-        for (key in listOf("shared_config", "promises", "thermostats", "light_schedules", "energy_watch", "wall_panels", "presence_config")) {
+        for (key in listOf("shared_config", "promises", "thermostats", "light_schedules", "energy_watch", "wall_panels", "presence_config", "tv_rooms")) {
             envelope[key]?.let { put(key, it) }
         }
     }

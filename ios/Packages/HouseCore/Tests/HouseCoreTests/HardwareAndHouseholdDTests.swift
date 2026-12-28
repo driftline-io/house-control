@@ -50,7 +50,7 @@ final class HardwareAndHouseholdDTests: XCTestCase {
         let svc = HouseholdDFeatures.findNotifyServiceForPerson(
             personId: "person.maya",
             personName: "Maya",
-            notifyServices: ["mobile_app_luke_phone", "mobile_app_maya_iphone"],
+            notifyServices: ["mobile_app_alex_phone", "mobile_app_maya_iphone"],
             entities: entities
         )
         XCTAssertEqual(svc, "mobile_app_maya_iphone")

@@ -1078,14 +1078,14 @@ fun CameraSheet(
         }
     }
 
-    LaunchedEffect(entityId) {
-        val caps = ha?.let { runCatching { it.cameraCapabilities(entityId) }.getOrNull() }.orEmpty()
-        if ("web_rtc" in caps) {
-            useWebRtc = true
-        } else {
-            useWebRtc = false
-            if (streamUrl != null) hls = runCatching { streamUrl(entityId) }.getOrNull()
+    var webRtcFailed by remember(entityId) { mutableStateOf(false) }
+    LaunchedEffect(entityId, webRtcFailed) {
+        if (!webRtcFailed) {
+            val caps = ha?.let { runCatching { it.cameraCapabilities(entityId) }.getOrNull() }.orEmpty()
+            if ("web_rtc" in caps) { useWebRtc = true; return@LaunchedEffect }
         }
+        val resolvedHls = streamUrl?.let { runCatching { it(entityId) }.getOrNull() }
+        useWebRtc = false; hls = resolvedHls; streamFailed = (resolvedHls == null)
     }
     LaunchedEffect(entityId, live, clipState.clipMode) {
         while (!live && !clipState.clipMode) {
@@ -1144,8 +1144,8 @@ fun CameraSheet(
                                 live = false
                                 sentFeedback = "Live 2-way unsupported — switched to speaker voice reply" to false
                             } else {
-                                streamFailed = true
                                 live = false
+                                webRtcFailed = true
                             }
                         },
                         modifier = Modifier.fillMaxWidth().fillMaxHeight(),

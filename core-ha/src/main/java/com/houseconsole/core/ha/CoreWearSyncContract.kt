@@ -63,8 +63,11 @@ data class WearGlanceSnapshot(
     val evName: String? = null,
     val evBatteryPct: Double? = null,
     val evRangeKm: Double? = null,
+    val evRangeUnit: String = "km",
     val evState: String? = null,
     val peopleHomeCount: Int = 0,
     val isRestricted: Boolean = false,
     val pulseCode: Int = 0,
+    val isFahrenheit: Boolean = false,
+    val isImperialDistance: Boolean = false,
 )

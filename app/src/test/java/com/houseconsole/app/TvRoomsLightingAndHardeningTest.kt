@@ -40,7 +40,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneOffset
 
-class CharmAmbilightAppAndHardeningTest {
+class TvRoomsLightingAndHardeningTest {
 
     @Test
     fun appConfigSanitizesWledControllersAndPreservesTvRooms() {
@@ -200,5 +200,50 @@ class CharmAmbilightAppAndHardeningTest {
             runCatching { srv.close() }
             t.join(1_000L)
         }
+    }
+
+    @Test
+    fun hardeningChecksPathTraversalOptimisticOverlayVolumeErrorsAndWeatherModel() {
+        // Traversal & encoded dots blocked on restricted HA image paths
+        listOf(
+            "/api/camera_proxy/camera.front/../../local/secret.png",
+            "/api/camera_proxy/camera.front/%2e%2e/local/secret.png",
+        ).forEach { bad ->
+            assertTrue("Expected rejection for $bad", runCatching {
+                com.houseconsole.app.core.SafetyAndTruthHelpers.checkRestrictedHaImagePath(bad, sameOrigin = true) {}
+            }.isFailure)
+        }
+
+        // OptimisticStateOverlay matches virtual on/hvac_mode, forgets, and clears cleanly
+        val overlay = com.houseconsole.app.ha.OptimisticStateOverlay()
+        val rawLightOff = Entity("light.desk", "off", kotlinx.serialization.json.JsonObject(emptyMap()), 0.0)
+        overlay.recordCommand("light", "turn_on", "light.desk", kotlinx.serialization.json.JsonObject(emptyMap()), rawLightOff)
+        val rawLightOn = Entity("light.desk", "on", kotlinx.serialization.json.JsonObject(emptyMap()), 0.0)
+        assertTrue(overlay.overlayEntity(rawLightOn).on)
+        val rawClim = Entity("climate.den", "heat", kotlinx.serialization.json.JsonObject(emptyMap()), 0.0)
+        overlay.recordCommand("climate", "turn_off", "climate.den", kotlinx.serialization.json.JsonObject(emptyMap()), rawClim)
+        overlay.forgetExpected("climate.den")
+        overlay.clear()
+        assertFalse(overlay.overlayEntity(rawLightOff).on)
+
+        // MediaVolumeCoordinator isolates non-cancellation failures without cancelling siblings
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            var goodCommitted = false
+            val coord = MediaControlEngine.MediaVolumeCoordinator(scope) { id, _ ->
+                if (id == "media_player.bad") error("HA offline") else goodCommitted = true
+            }
+            coord.enqueueVolume("media_player.bad", 0.4f, debounceMs = 0L)
+            coord.enqueueVolume("media_player.good", 0.5f, debounceMs = 0L)
+            runBlocking { delay(120L) }
+            assertTrue(goodCommitted)
+        } finally {
+            scope.cancel()
+        }
+
+        // WeatherEnsembleClient uses global icon_seamless instead of Europe-only icon_eu
+        val (detUrl, ensUrl) = com.houseconsole.app.core.WeatherEnsembleClient.buildUrls(-31.95, 115.86)
+        assertTrue("icon_seamless" in detUrl && "icon_eu" !in detUrl)
+        assertTrue("icon_seamless" in ensUrl && "icon_eu" !in ensUrl)
     }
 }

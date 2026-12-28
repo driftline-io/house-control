@@ -577,8 +577,7 @@ public actor WidgetActionExecutor {
 
     @discardableResult
     public func turnOffAllLights() async throws -> Int {
-        var snap = snapshotStore.load() ?? WidgetSnapshot()
-        if snap.isRestricted { throw WidgetActionError.restricted }
+        guard var snap = snapshotStore.load(), !snap.isRestricted else { throw WidgetActionError.restricted }
         let ids = snap.litLightIds
         if !ids.isEmpty {
             try await callService(domain: "light", service: "turn_off", entityIds: ids)
@@ -595,8 +594,7 @@ public actor WidgetActionExecutor {
 
     @discardableResult
     public func togglePrimaryLock(forceLock: Bool? = nil) async throws -> Bool {
-        var snap = snapshotStore.load() ?? WidgetSnapshot()
-        if snap.isRestricted { throw WidgetActionError.restricted }
+        guard var snap = snapshotStore.load(), !snap.isRestricted else { throw WidgetActionError.restricted }
         guard let lockId = snap.primaryLockId?.nilIfBlank else {
             return true
         }
@@ -627,8 +625,7 @@ public actor WidgetActionExecutor {
     }
 
     public func runGoodnight() async throws {
-        var snap = snapshotStore.load() ?? WidgetSnapshot()
-        if snap.isRestricted { throw WidgetActionError.restricted }
+        guard var snap = snapshotStore.load(), !snap.isRestricted else { throw WidgetActionError.restricted }
         if !snap.litLightIds.isEmpty {
             try await callService(domain: "light", service: "turn_off", entityIds: snap.litLightIds)
         } else if snap.lightsOn > 0 {

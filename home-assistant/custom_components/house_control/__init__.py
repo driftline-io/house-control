@@ -30,6 +30,7 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
 )
+from .energy_arbiter import evaluate_load_shedding, evaluate_surplus_arbiter
 from .ha_runtime import LightScheduleCoordinator
 from .push_hub import HouseControlPushHub
 from .repairs import async_sync_repairs
@@ -75,10 +76,39 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ),
     )
 
+    thermostat_cooldowns: dict[str, float] = {}
+    ha_temp_unit = str(getattr(getattr(getattr(hass, "config", None), "units", None), "temperature_unit", "°C") or "°C")
+
+    def _to_celsius(raw_val: float, unit_hint: str) -> float:
+        return (raw_val - 32.0) * 5.0 / 9.0 if unit_hint.strip() in ("°F", "F", "fahrenheit") else raw_val
+
+    def _power_w(st_obj: dict[str, Any] | None) -> tuple[float | None, int]:
+        if not st_obj or st_obj["state"] in ("unavailable", "unknown", "", None):
+            return None, 0
+        try:
+            val = float(st_obj["state"])
+            if not __import__("math").isfinite(val):
+                return None, 0
+            unit = str((st_obj.get("attributes") or {}).get("unit_of_measurement") or "W").strip()
+            if unit == "kW":
+                val *= 1000.0
+            elif unit == "MW":
+                val *= 1_000_000.0
+            elif unit == "mW":
+                val /= 1000.0
+            return val, int(float(st_obj.get("last_changed") or 0) * 1000)
+        except (TypeError, ValueError):
+            return None, 0
+
     async def _tick(_now: Any) -> None:
+        import math
+        import time as _time
+
         pending_calls: list[tuple[str, str, dict[str, Any]]] = []
         changed_keys: list[str] = []
         due_schedules: list[tuple[dict[str, Any], str]] = []
+        now_sec = _time.time()
+        now_ms = int(now_sec * 1000)
         async with lock:
             if state.prune_expired_claims():
                 changed_keys.append("appliance_claims")
@@ -91,7 +121,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 for st in hass.states.async_all()
             }
 
-            # 1. Virtual Thermostat safety guard
+            # 1. Virtual Thermostat safety guard (°F -> °C conversion + 30m runaway cooldown latch)
             for vt in state.data.get("thermostats") or []:
                 sw_id = str(vt.get("switch_entity_id") or vt.get("switchEntityId") or "")
                 temp_id = str(vt.get("temp_sensor_entity_id") or vt.get("tempSensorEntityId") or "")
@@ -106,13 +136,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 temp_obj = all_states.get(temp_id)
                 temp_val: float | None = None
                 if temp_obj and temp_obj["state"] not in ("unavailable", "unknown"):
-                    raw_t = temp_obj["attributes"].get("current_temperature", temp_obj["state"])
+                    t_attrs = temp_obj.get("attributes") or {}
+                    raw_t = t_attrs.get("current_temperature", temp_obj["state"])
+                    t_unit = str(t_attrs.get("unit_of_measurement") or (ha_temp_unit if "current_temperature" in t_attrs else "°C"))
                     try:
                         parsed_temp = float(raw_t)
-                        temp_val = parsed_temp if __import__("math").isfinite(parsed_temp) else None
+                        temp_val = _to_celsius(parsed_temp, t_unit) if math.isfinite(parsed_temp) else None
                     except (TypeError, ValueError):
                         temp_val = None
-                action = evaluate_thermostat(vt, sw_obj["state"], sw_obj["last_changed"], temp_val)
+                cd_until = thermostat_cooldowns.get(sw_id)
+                if cd_until and now_sec >= cd_until:
+                    thermostat_cooldowns.pop(sw_id, None)
+                    cd_until = None
+                sw_on = (sw_obj["state"] not in ("off", "unavailable", "unknown", "", None)) if domain == "climate" else (sw_obj["state"] == "on")
+                max_run = int(vt.get("max_run_sec") or 10_800)
+                if sw_on and sw_obj["last_changed"] and (now_sec - sw_obj["last_changed"]) >= max_run:
+                    thermostat_cooldowns[sw_id] = now_sec + 1800.0
+                    cd_until = thermostat_cooldowns[sw_id]
+                action = evaluate_thermostat(
+                    vt, sw_obj["state"], sw_obj["last_changed"], temp_val,
+                    now_sec=now_sec, max_run_sec=max_run, cooldown_until_sec=cd_until,
+                )
                 if action:
                     pending_calls.append((domain, action, {"entity_id": sw_id}))
 
@@ -148,9 +192,52 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             due_sleep_rooms = state.pop_due_tv_sleep_timers()
             if due_sleep_rooms:
                 changed_keys.append("tv_sleep_timers")
-            due_timed = state.pop_due_timed_commands()
+            due_timed = state.pop_due_timed_commands(now_ms)
             if due_timed:
                 changed_keys.append("timed_commands")
+            # 3. Always-on Solar Surplus Arbiter & Active Load Shedding when configured & enabled
+            arb = state.data.get("surplus_arbiter") or {}
+            arb_cfg = arb.get("config") or {}
+            grid_eid = str(arb_cfg.get("grid_power_entity_id") or "").strip()
+            bat_eid = str(arb_cfg.get("battery_power_entity_id") or "").strip()
+            if arb_cfg.get("enabled") and arb_cfg.get("loads") and grid_eid:
+                gw, gts = _power_w(all_states.get(grid_eid))
+                bw, bts = _power_w(all_states.get(bat_eid)) if bat_eid else (None, 0)
+                load_on = {str(l["entity_id"]): (all_states.get(str(l["entity_id"])) or {}).get("state") == "on" for l in arb_cfg.get("loads") or [] if l.get("entity_id")}
+                next_arb_st, arb_actions = evaluate_surplus_arbiter(
+                    arb_cfg,
+                    {"now_ms": now_ms, "grid_import_w": gw, "grid_measured_at_ms": gts, "has_battery": bool(bat_eid), "battery_charge_w": bw, "battery_measured_at_ms": bts, "load_on": load_on},
+                    arb.get("state") or {},
+                )
+                state.data["surplus_arbiter"] = {"config": arb_cfg, "state": next_arb_st}
+                if arb_actions:
+                    changed_keys.append("surplus_arbiter")
+                    for act in arb_actions:
+                        eid = str(act.get("entity_id") or "")
+                        if "." in eid:
+                            pending_calls.append((eid.split(".", 1)[0], "turn_on" if act.get("turn_on") else "turn_off", {"entity_id": eid}))
+            shed = state.data.get("load_shedding") or {}
+            shed_cfg = shed.get("config") or {}
+            shed_grid_eid = str(shed_cfg.get("grid_power_entity_id") or grid_eid).strip()
+            if shed_cfg.get("enabled") and shed_cfg.get("priority_entity_ids") and shed_grid_eid:
+                gw, _ = _power_w(all_states.get(shed_grid_eid))
+                active_map = {
+                    eid: {"on": (all_states.get(eid) or {}).get("state") == "on", "mode": (all_states.get(eid) or {}).get("state", ""), "temp_c": ((all_states.get(eid) or {}).get("attributes") or {}).get("temperature")}
+                    for eid in shed_cfg.get("priority_entity_ids") or []
+                }
+                next_holds, shed_cmds = evaluate_load_shedding(shed_cfg, gw, now_ms, shed.get("holds") or {}, active_map)
+                if shed_cmds:
+                    journal = list(shed.get("journal") or [])
+                    for cmd in shed_cmds:
+                        journal.append({"ts_ms": now_ms, "entity_id": cmd["entity_id"], "action": "restore" if cmd["restore"] else "shed", "reason": cmd["reason"]})
+                        eid = str(cmd["entity_id"])
+                        dom = eid.split(".", 1)[0]
+                        if cmd["restore"]:
+                            pending_calls.append((dom, "set_hvac_mode" if dom == "climate" and cmd.get("target_mode") else "turn_on", {"entity_id": eid, **({"hvac_mode": cmd["target_mode"]} if dom == "climate" and cmd.get("target_mode") else {})}))
+                        else:
+                            pending_calls.append((dom, "turn_off", {"entity_id": eid}))
+                    state.data["load_shedding"] = {"config": shed_cfg, "holds": next_holds, "journal": journal[-80:]}
+                    changed_keys.append("load_shedding")
             if changed_keys:
                 await _save()
 
@@ -210,10 +297,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await async_sync_repairs(hass, state.data)
 
     bus_unsubs = [
-        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, lambda ev: hass.async_create_task(_run_repairs_audit(ev))),
         hass.bus.async_listen("entity_registry_updated", lambda ev: hass.async_create_task(_run_repairs_audit(ev))),
         hass.bus.async_listen("area_registry_updated", lambda ev: hass.async_create_task(_run_repairs_audit(ev))),
     ]
+    if not getattr(hass, "is_running", False):
+        bus_unsubs.append(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, lambda ev: hass.async_create_task(_run_repairs_audit(ev))))
     hass.data[DOMAIN]["bus_unsubs"] = bus_unsubs
     if getattr(hass, "is_running", False):
         await async_sync_repairs(hass, state.data)
@@ -224,11 +312,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload House Control config entry."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if not unload_ok:
+        return False
     runtime = hass.data.pop(DOMAIN, None)
+    if runtime and runtime.get("tv_manager"):
+        runtime["tv_manager"].stop()
     if runtime and runtime.get("light_coord"):
         runtime["light_coord"].stop()
     if runtime and runtime.get("unsub"):
         runtime["unsub"]()
     for b_unsub in (runtime or {}).get("bus_unsubs", []):
-        b_unsub()
-    return unload_ok
+        try:
+            b_unsub()
+        except Exception:
+            pass
+    try:
+        from homeassistant.helpers import issue_registry as ir
+        for iid in (runtime or {}).get("repair_issue_ids", set()):
+            ir.async_delete_issue(hass, DOMAIN, iid)
+    except Exception:
+        pass
+    return True

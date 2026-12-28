@@ -310,7 +310,6 @@ object HouseControlProtocol {
 
     fun recordKeptQuietPayload(entry: KeptQuietEntry): JsonObject =
         buildJsonObject {
-            put("id", entry.id)
             put("rule_id", entry.ruleId)
             put("rule_title", entry.ruleTitle)
             put("reason_code", entry.reasonCode)

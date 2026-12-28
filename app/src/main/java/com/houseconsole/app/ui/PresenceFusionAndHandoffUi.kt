@@ -58,7 +58,7 @@ private val THRESHOLD_PCT_OPTIONS = listOf(30, 50, 70, 85)
 private val DWELL_SEC_OPTIONS = listOf(3, 8, 15, 30, 60)
 
 /**
- * UI panel for `ha-latter` #4 & #5:
+ * UI panel for occupancy fusion & follow-me handoff:
  * - Whole-home BLE occupancy fusion (weighted / any_or / ble_only / ble_and_sensor / sensor_only)
  * - Cross-floor 6 dB penalty, per-scanner antenna trim (+/-25 dB), multi-spot area markers (N/6)
  * - Per-person carry-priority arbitration (Unplugged Wearable > Phone > Handheld > Tag > Docked)

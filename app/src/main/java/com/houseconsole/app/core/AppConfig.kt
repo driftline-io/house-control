@@ -304,28 +304,28 @@ data class EntityConfig(
     val upkeepTasks: List<UpkeepTask> = emptyList(),
     /** #2 Chronological front door visits timeline. */
     val frontDoorVisits: List<FrontDoorVisit> = emptyList(),
-    /** kiosk-satellite #3 Alarms & multi-timers. */
+    /** Alarms & multi-timers. */
     val homeAlarms: List<HomeAlarm> = emptyList(),
     val homeTimers: List<HomeTimer> = emptyList(),
-    /** kiosk-satellite #4 Native voice assist presets & acknowledgment cues. */
+    /** Native voice assist presets & acknowledgment cues. */
     val voiceSatellite: com.houseconsole.app.assistant.VoiceSatelliteConfig = com.houseconsole.app.assistant.VoiceSatelliteConfig(),
-    /** PowerCalc-inspired virtual power profiles (dynamic wattage, standby, rollups & cost). */
+    /** Virtual power profiles (dynamic wattage, standby, rollups & cost). */
     val virtualPowerProfiles: List<VirtualPowerProfile> = emptyList(),
-    /** Paddock #3 Automatically hide tabs/modules with zero configured or discovered entities. */
+    /** Automatically hide tabs/modules with zero configured or discovered entities. */
     val autoHideEmptyModules: Boolean = false,
-    /** aura-domu #1 Color-coded waste / bin collection sensors. */
+    /** Color-coded waste / bin collection sensors. */
     val wasteBins: List<WasteBin> = emptyList(),
-    /** aura-domu #2 Low-battery sensor watch alert threshold (%). */
+    /** Low-battery sensor watch alert threshold (%). */
     val lowBatteryThresholdPct: Int = 25,
-    /** ha-security-panel #1–#6 Readiness exclusions, shutter toggle & Alarmo config. */
+    /** Security readiness exclusions, shutter toggle & alarm configuration. */
     val securityPanel: SecurityPanelConfig = SecurityPanelConfig(),
-    /** schedule-studio #1–#7 Recurring lighting schedules with smooth gamma fades & rescue. */
+    /** Recurring lighting schedules with smooth gamma fades & rescue. */
     val lightSchedules: List<com.houseconsole.core.ha.LightScheduleRule> = emptyList(),
-    /** fusewatch #1–#4 Per-phase fuse headroom, dynamic spot pricing, safe meter & gas ledger. */
+    /** Per-phase fuse headroom, dynamic spot pricing, safe meter & gas ledger. */
     val energyWatch: EnergyWatchConfig = EnergyWatchConfig(),
-    /** ha-latter #4–#5 Whole-home BLE occupancy fusion, carry priority & Follow-Me audio handoff. */
+    /** Whole-home BLE occupancy fusion, carry priority & Follow-Me audio handoff. */
     val presenceFusion: PresenceFusionConfig = PresenceFusionConfig(),
-    /** CHaRM #1–#5 & Ambilight #1–#4: TV room bundles, fixture roles, music mood sync & local WLED IPs. */
+    /** TV room bundles, fixture roles, music mood sync & local WLED IPs. */
     val tvRooms: com.houseconsole.core.ha.CoreTvAndMediaControl.TvRoomsState = com.houseconsole.core.ha.CoreTvAndMediaControl.TvRoomsState(),
     val fixtureRoles: Map<String, String> = emptyMap(),
     val musicMoodSyncAreaIds: List<String> = emptyList(),

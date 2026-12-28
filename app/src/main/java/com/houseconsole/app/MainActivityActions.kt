@@ -8,6 +8,16 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 internal suspend fun performHouseSignOut(activity: Activity, house: HouseApp, filesDir: File) {
+    com.houseconsole.app.core.LocalMcpGateway.stop()
+    runCatching { com.houseconsole.app.family.FamilyTrackerService.stop(activity) }
+    runCatching { com.houseconsole.app.doorbell.DoorbellListenerService.stop(activity) }
+    runCatching { com.houseconsole.app.doorbell.DoorbellPushClient.unregister(activity) }
+    runCatching { house.lanPeers.stop() }
+    runCatching { house.musicAssistant.disconnect() }
+    runCatching { house.wled.stopDiscovery() }
+    runCatching { house.tlsManager.pinStore.clearInMemory() }
+    runCatching { house.optimisticOverlay.clear() }
+    com.houseconsole.app.core.WeatherEnsembleClient.clearCache()
     com.houseconsole.app.ui.CameraStreamPool.releaseAll()
     com.houseconsole.app.ui.clearMediaArtworkCache()
     house.assistant.clearLocalData()

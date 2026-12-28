@@ -295,16 +295,28 @@ extension AppState {
             let center = UNUserNotificationCenter.current()
             let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
             guard granted else { return }
+            let idsToClear = [alarmCopy.id] + (1...7).map { "\(alarmCopy.id)_w\($0)" }
+            center.removePendingNotificationRequests(withIdentifiers: idsToClear)
             let content = UNMutableNotificationContent()
             content.title = alarmCopy.label.isEmpty ? "House Control Alarm" : alarmCopy.label
             content.body = String(format: "%02d:%02d", alarmCopy.hour, alarmCopy.minute)
             content.sound = .default
-            var comps = DateComponents()
-            comps.hour = alarmCopy.hour
-            comps.minute = alarmCopy.minute
-            let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: !alarmCopy.weekdays.isEmpty)
-            let req = UNNotificationRequest(identifier: alarmCopy.id, content: content, trigger: trigger)
-            try? await center.add(req)
+            if alarmCopy.weekdays.isEmpty {
+                var comps = DateComponents()
+                comps.hour = alarmCopy.hour
+                comps.minute = alarmCopy.minute
+                let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+                try? await center.add(UNNotificationRequest(identifier: alarmCopy.id, content: content, trigger: trigger))
+            } else {
+                for wd in Set(alarmCopy.weekdays) where (1...7).contains(wd) {
+                    var comps = DateComponents()
+                    comps.hour = alarmCopy.hour
+                    comps.minute = alarmCopy.minute
+                    comps.weekday = wd
+                    let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: true)
+                    try? await center.add(UNNotificationRequest(identifier: "\(alarmCopy.id)_w\(wd)", content: content, trigger: trigger))
+                }
+            }
         }
     }
 
@@ -511,7 +523,7 @@ extension AppState {
 
     func syncToAppleWatch(force: Bool = true) async {
         guard signedIn, config.hasHaUrl else { return }
-        let blocked = forcedKidMode || (!haState.isAdmin && !haState.policyReady)
+        let blocked = isRestrictedSession || forcedKidMode || (!haState.isAdmin && !haState.policyReady)
         if blocked {
             watchBridge.clearWatchCredentials()
             return

@@ -48,13 +48,23 @@ public actor Endpoints {
             || (!host.contains(".") && !host.contains(":")) {
             return true
         }
+        let cleanHost = host.hasPrefix("::ffff:") ? String(host.dropFirst(7)) : host
         if isLocalIPv6Host(host) {
             return true
         }
-        let parts = host.split(separator: ".").compactMap { Int($0) }
-        if parts.count == 4 {
-            let a = parts[0], b = parts[1]
+        let rawParts = cleanHost.split(separator: ".", omittingEmptySubsequences: false)
+        if rawParts.count == 4 {
+            var octets: [Int] = []
+            for part in rawParts {
+                guard !part.isEmpty, part.count <= 3,
+                      !(part.count > 1 && part.hasPrefix("0")),
+                      part.allSatisfy({ $0.isASCII && $0.isNumber }),
+                      let v = Int(part), (0...255).contains(v) else { return false }
+                octets.append(v)
+            }
+            let a = octets[0], b = octets[1]
             if a == 10 || a == 127 { return true }
+            if a == 169 && b == 254 { return true }
             if a == 192 && b == 168 { return true }
             if a == 172 && (16...31).contains(b) { return true }
         }

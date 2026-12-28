@@ -170,7 +170,7 @@ class LightScheduleCoordinator:
                 if task:
                     task.cancel()
 
-        # #1 Rescue off-dwell tracking + off -> on restoration
+        # #1 Rescue off-dwell tracking + off -> on restoration (never mutate shared state outside self._lock)
         lamps = self._state.data.get("rescue_lamps") or {}
         snap = lamps.get(entity_id)
         if not snap:
@@ -178,11 +178,9 @@ class LightScheduleCoordinator:
         if old_st.state == "on" and new_st.state == "off":
             updated = dict(snap)
             updated["off_at_ms"] = now_ms
-            snap["off_at_ms"] = now_ms
             self._hass.async_create_task(self._persist_rescue_snapshot(entity_id, updated))
         elif old_st.state == "off" and new_st.state == "on" and should_apply_rescue(snap, now_ms):
             payload = rescue_restore_payload(snap)
-            lamps.pop(entity_id, None)
             self._hass.async_create_task(self._persist_rescue_snapshot(entity_id, None))
             payload["entity_id"] = entity_id
             self._hass.async_create_task(self._hass.services.async_call("light", "turn_on", payload, blocking=False))
@@ -206,6 +204,7 @@ class LightScheduleCoordinator:
             "detail": f"{'Shadow' if shadow else 'Applied'} {phase} -> {len(eids)} light(s)",
         }
         rescue_updates: list[tuple[str, dict[str, Any]]] = []
+        rescue_on = bool(schedule.get("rescue_enabled", True))
         if not shadow and phase == "off" and rescue_on:
             for cand in targets:
                 eid = cand["entity_id"]
@@ -314,14 +313,16 @@ class LightScheduleCoordinator:
             sid = sched.get("id")
             if not sid:
                 continue
-            start_min, off_min, _ = resolve_daily_window(sched, sunrise_min, sunset_min)
+            start_min, off_min, overnight = resolve_daily_window(sched, sunrise_min, sunset_min)
             ovr = sched.get("override_next_epoch_min")
             on_due = False
+            days = sched.get("days") or list(range(7))
             if ovr is not None:
                 on_due = epoch_min == int(ovr)
-            elif weekday in (sched.get("days") or list(range(7))) and minute_of_day == start_min:
+            elif weekday in days and minute_of_day == start_min:
                 on_due = True
-            off_due = off_min is not None and weekday in (sched.get("days") or list(range(7))) and minute_of_day == off_min
+            off_day = (weekday - 1) % 7 if overnight else weekday
+            off_due = off_min is not None and off_day in days and minute_of_day == off_min
 
             for phase, matched in (("on", on_due), ("off", off_due)):
                 if not matched:

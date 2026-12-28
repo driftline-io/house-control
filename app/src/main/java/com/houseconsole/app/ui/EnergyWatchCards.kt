@@ -70,7 +70,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Clean-room Energy Watch UI cards inspired by `fusewatch-homeassistant` (#1–#4):
+ * Energy Watch UI cards (#1–#4):
  *  - #1 Per-phase amperage headroom bars & 5m staleness guard
  *  - #2 Dynamic wholesale spot pricing (Today + Tomorrow + negative prices + Solar Share + Good Moment pills)
  *  - #3 Gap-safe `Approximate` meter badge + Gas usage row

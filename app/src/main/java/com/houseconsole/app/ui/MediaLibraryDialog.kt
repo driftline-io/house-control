@@ -105,6 +105,9 @@ fun MediaLibraryDialog(
     val maConnected by app.musicAssistant.connected.collectAsState()
     val maLibrary by app.musicAssistant.library.collectAsState()
     val maParty by app.musicAssistant.party.collectAsState()
+    val maError by app.musicAssistant.lastError.collectAsState()
+    val isHaAdmin by app.ha.isAdmin.collectAsState()
+    val canEditMa = isHaAdmin && !app.ha.isRestrictedOrChildSession()
     var showMaConfig by remember { mutableStateOf(false) }
     var showPartyOverlay by remember { mutableStateOf(false) }
     var skinMode by remember(appCfg.mediaDisplaySkin) { mutableStateOf(appCfg.mediaDisplaySkin) }
@@ -218,8 +221,10 @@ fun MediaLibraryDialog(
                             Text(lbl, style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold), color = if (sel) t.onAccent else t.ink, maxLines = 1, softWrap = false)
                         }
                     }
-                    Box(Modifier.clip(RoundedCornerShape(50)).background(if (maConnected) Color(0xFF119B67).copy(alpha = 0.16f) else t.sunken).border(1.dp, if (maConnected) Color(0xFF119B67) else t.border, RoundedCornerShape(50)).clickable { showMaConfig = !showMaConfig }.padding(horizontal = 11.dp, vertical = 5.dp)) {
-                        Text(if (maConnected) "MA Linked" else "Link MA", style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold), color = if (maConnected) Color(0xFF119B67) else t.inkMuted, maxLines = 1, softWrap = false)
+                    if (canEditMa) {
+                        Box(Modifier.clip(RoundedCornerShape(50)).background(if (maConnected) Color(0xFF119B67).copy(alpha = 0.16f) else t.sunken).border(1.dp, if (maConnected) Color(0xFF119B67) else t.border, RoundedCornerShape(50)).clickable { showMaConfig = !showMaConfig }.padding(horizontal = 11.dp, vertical = 5.dp)) {
+                            Text(if (maConnected) "MA Linked" else "Link MA", style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold), color = if (maConnected) Color(0xFF119B67) else t.inkMuted, maxLines = 1, softWrap = false)
+                        }
                     }
                     if (maParty?.active == true && appCfg.partyJukeboxEnabled) {
                         Box(Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFFC15E)).clickable { showPartyOverlay = true }.padding(horizontal = 11.dp, vertical = 5.dp)) {
@@ -227,7 +232,7 @@ fun MediaLibraryDialog(
                         }
                     }
                 }
-                if (showMaConfig) {
+                if (showMaConfig && canEditMa) {
                     MusicAssistantQuickConfigSheet(
                         enabled = appCfg.musicAssistantEnabled,
                         url = appCfg.musicAssistantUrl,
@@ -237,9 +242,16 @@ fun MediaLibraryDialog(
                             app.config.update { it.copy(musicAssistantEnabled = en, musicAssistantUrl = url) }
                             app.musicAssistant.connectIfEnabled(en, url, appCfg.partyJukeboxEnabled)
                             showMaConfig = false
-                            statusToast = if (en) "Connecting to Music Assistant…" else "Direct MA disabled"
+                            statusToast = when {
+                                !en -> "Direct MA disabled"
+                                !com.houseconsole.app.media.MusicAssistantClient.isAllowedMaUrl(url) -> "Invalid MA URL — use HTTPS or local LAN HTTP"
+                                else -> "Connecting to Music Assistant…"
+                            }
                         },
                     )
+                }
+                maError?.let { err ->
+                    Text(err, style = WcType.label, color = t.alert)
                 }
                 statusToast?.let { msg ->
                     Text(msg, style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium), color = Color(0xFF119B67))
@@ -256,7 +268,7 @@ fun MediaLibraryDialog(
                                 library = maLibrary,
                                 connected = maConnected,
                                 playing = entities[selectedPlayerId]?.state == "playing",
-                                selectedPlayerId = selectedPlayerId,
+                                selectedPlayerId = app.musicAssistant.resolveQueueId(selectedPlayerId, entities[selectedPlayerId]?.name) ?: selectedPlayerId,
                                 maClient = app.musicAssistant,
                                 onToast = { statusToast = it },
                             )

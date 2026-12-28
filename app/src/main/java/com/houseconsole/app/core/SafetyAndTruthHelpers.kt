@@ -168,7 +168,12 @@ object SafetyAndTruthHelpers {
     private val RESTRICTED_PATH_MARKERS = listOf("/api/frigate/", "/api/hassio_ingress/", "/api/states", "/api/history", "/api/config")
 
     fun checkRestrictedHaImagePath(cleanPath: String, sameOrigin: Boolean, enforceCam: (String) -> Unit) {
-        val rawPath = runCatching { java.net.URI(cleanPath).path }.getOrNull()?.takeIf { it.isNotBlank() } ?: cleanPath
+        val trimmed = cleanPath.trim()
+        if (trimmed.contains("%2e", ignoreCase = true) || trimmed.contains("..")) {
+            throw SecurityException("Path traversal blocked: $trimmed")
+        }
+        val rawPath = runCatching { java.net.URI(trimmed).normalize().path }.getOrNull()?.takeIf { it.isNotBlank() } ?: trimmed
+        if (rawPath.contains("..")) throw SecurityException("Path traversal blocked: $trimmed")
         val camMatch = CAM_PROXY_REGEX.find(rawPath)
         if (camMatch != null) {
             enforceCam(camMatch.groupValues[1])

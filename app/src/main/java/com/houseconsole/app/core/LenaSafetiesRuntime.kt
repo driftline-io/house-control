@@ -33,7 +33,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Runtime coordinator for clean-room Lena safety, acoustic barge-in, kept-quiet / 14-day undo respect,
+ * Runtime coordinator for safety interlocks, acoustic barge-in, kept-quiet / 14-day undo respect,
  * and ephemeral voice/tone helpers (#1–#4). Kept modular outside monoliths for testability and gate caps.
  */
 object LenaSafetiesRuntime {

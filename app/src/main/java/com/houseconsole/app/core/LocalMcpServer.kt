@@ -119,15 +119,22 @@ object LocalMcpGateway {
                 }
                 ss = ServerSocket(cfg.port, 16, bindAddr)
                 activeSocket = ss
+                val clientGate = kotlinx.coroutines.sync.Semaphore(8)
                 supervisorScope {
                     while (isActive && !ss.isClosed) {
                         val client = runCatching { ss.accept() }.getOrNull() ?: break
+                        if (!clientGate.tryAcquire()) {
+                            runCatching { writeHttp(client, 429, """{"error":"Server busy"}"""); client.close() }
+                            continue
+                        }
                         launch(Dispatchers.IO) {
                             try {
-                                handleClient(client, app, cfg)
+                                handleClient(client, app, loadConfig(app, app.secrets))
                             } catch (ce: CancellationException) {
                                 throw ce
                             } catch (_: Throwable) {
+                            } finally {
+                                clientGate.release()
                             }
                         }
                     }
@@ -249,7 +256,8 @@ object LocalMcpGateway {
                         val dom = entityId.substringBefore('.')
                         if (dom in BLOCKED_WRITE_DOMAINS) return jsonRpcError(idEl, -32003, "Domain blocked")
                         val svc = if (state == "off") "turn_off" else "turn_on"
-                        app.ha.callService("light", svc, entityId)
+                        val callRes = runCatching { app.ha.callService("light", svc, entityId) }
+                        if (callRes.isFailure) return jsonRpcError(idEl, -32000, callRes.exceptionOrNull()?.message ?: "Light call failed")
                         jsonRpcToolText(
                             idEl,
                             buildJsonObject {
@@ -270,7 +278,8 @@ object LocalMcpGateway {
                             recordAudit("BLOCKED activate_scene $entityId")
                             return jsonRpcError(idEl, -32003, "Scenes affecting locks, alarms, or entry covers are blocked over MCP")
                         }
-                        app.ha.callService("scene", "turn_on", entityId)
+                        val sceneRes = runCatching { app.ha.callService("scene", "turn_on", entityId) }
+                        if (sceneRes.isFailure) return jsonRpcError(idEl, -32000, sceneRes.exceptionOrNull()?.message ?: "Scene call failed")
                         recordAudit("OK activate_scene $entityId")
                         jsonRpcToolText(
                             idEl,
@@ -282,7 +291,9 @@ object LocalMcpGateway {
                     }
                     "propose_home_plan" -> {
                         if (!canWrite) return jsonRpcError(idEl, -32001, "Writes disabled or non-admin session")
-                        val rawPlan = (args["proposal_json"] as? JsonPrimitive)?.content ?: args.toString()
+                        val rawPlan = (args["proposal_json"] as? JsonPrimitive)?.content
+                            ?: (args["proposal_json"] as? JsonObject)?.toString()
+                            ?: args.toString()
                         val saved = FloorplanProposalEngine.saveProposal(app.filesDir, rawPlan)
                         if (saved.isFailure) return jsonRpcError(idEl, -32602, saved.exceptionOrNull()?.message ?: "Invalid proposal")
                         recordAudit("OK propose_home_plan draft")
@@ -352,13 +363,16 @@ object LocalMcpGateway {
             var hostHeader = ""
             var originHeader = ""
             var headerCount = 0
-            while (headerCount < MAX_HEADERS) {
+            while (true) {
                 val h = runCatching { readAsciiLine(input) }.getOrElse {
                     writeHttp(s, 400, """{"error":"Header too large"}""")
                     return
                 } ?: break
                 if (h.isEmpty()) break
-                headerCount++
+                if (++headerCount > MAX_HEADERS) {
+                    writeHttp(s, 431, """{"error":"Too many headers"}""")
+                    return
+                }
                 val colon = h.indexOf(':')
                 if (colon > 0) {
                     val k = h.substring(0, colon).trim().lowercase()
@@ -379,7 +393,7 @@ object LocalMcpGateway {
                 }
             }
             // Block browser DNS-rebinding / cross-origin calls against the local MCP socket
-            if (originHeader.isNotEmpty() || (hostHeader.isNotEmpty() && !isAllowedHost(hostHeader, cfg.port))) {
+            if (originHeader.isNotEmpty() || hostHeader.isEmpty() || !isAllowedHost(hostHeader, cfg.port, cfg.allowLan)) {
                 writeHttp(s, 403, """{"error":"Forbidden host or origin"}""")
                 return
             }
@@ -406,20 +420,20 @@ object LocalMcpGateway {
         return tokens.any { it in SENSITIVE_SCENE_KEYWORDS }
     }
 
-    internal fun isAllowedHost(hostHeader: String, port: Int): Boolean {
+    internal fun isAllowedHost(hostHeader: String, port: Int, allowLan: Boolean = false): Boolean {
         val h = hostHeader.trim().lowercase()
         val hostOnly = if (h.startsWith("[")) h.substringBefore("]").removePrefix("[") else h.substringBefore(":")
         if (hostOnly == "localhost" || hostOnly == "127.0.0.1" || hostOnly == "::1") return true
-        if (h.endsWith(":$port")) {
-            val addr = runCatching { InetAddress.getByName(hostOnly) }.getOrNull() ?: return false
-            return addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress
-        }
-        return false
+        if (!allowLan || !h.endsWith(":$port")) return false
+        // Accept numeric IP literals only — never perform DNS lookup on attacker-supplied Host headers.
+        return com.houseconsole.core.ha.CoreWledAndAudioDsp.isStrictPrivateIpv4(hostOnly)
     }
 
     private fun recordAuthFailure(peerIp: String, nowMs: Long) {
         if (authFailures.size >= MAX_AUTH_TRACKED_CLIENTS && !authFailures.containsKey(peerIp)) {
-            authFailures.clear()
+            val expired = authFailures.entries.filter { it.value.second in 1..nowMs }.map { it.key }
+            if (expired.isNotEmpty()) expired.forEach { authFailures.remove(it) }
+            else authFailures.entries.minByOrNull { it.value.second }?.key?.let { authFailures.remove(it) }
         }
         val prev = authFailures[peerIp]?.first ?: 0
         val fails = prev + 1
@@ -447,6 +461,8 @@ object LocalMcpGateway {
             400 -> "Bad Request"
             401 -> "Unauthorized"
             405 -> "Method Not Allowed"
+            429 -> "Too Many Requests"
+            431 -> "Request Header Fields Too Large"
             else -> "Error"
         }
         val payload = jsonBody.toByteArray(Charsets.UTF_8)

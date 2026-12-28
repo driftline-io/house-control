@@ -65,8 +65,8 @@ object WeatherEnsembleClient {
     fun buildUrls(lat: Double, lon: Double): Pair<String, String> {
         val latStr = "%.4f".format(Locale.US, lat)
         val lonStr = "%.4f".format(Locale.US, lon)
-        val detUrl = "https://api.open-meteo.com/v1/forecast?latitude=$latStr&longitude=$lonStr&daily=temperature_2m_max&models=icon_eu,gfs_seamless,ecmwf_ifs025&forecast_days=5&timezone=auto"
-        val ensUrl = "https://ensemble-api.open-meteo.com/v1/ensemble?latitude=$latStr&longitude=$lonStr&daily=temperature_2m_max,precipitation_sum&models=icon_eu&forecast_days=5&timezone=auto"
+        val detUrl = "https://api.open-meteo.com/v1/forecast?latitude=$latStr&longitude=$lonStr&daily=temperature_2m_max&models=icon_seamless,gfs_seamless,ecmwf_ifs025&forecast_days=5&timezone=auto"
+        val ensUrl = "https://ensemble-api.open-meteo.com/v1/ensemble?latitude=$latStr&longitude=$lonStr&daily=temperature_2m_max,precipitation_sum&models=icon_seamless&forecast_days=5&timezone=auto"
         return detUrl to ensUrl
     }
 
@@ -95,7 +95,14 @@ object WeatherEnsembleClient {
         }
     }
 
-    fun cachedConfidence(): List<WeatherDayConfidence> = cachedDays
+    fun cachedConfidence(): List<WeatherDayConfidence> =
+        if (System.currentTimeMillis() - cacheAtMs < CACHE_TTL_MS) cachedDays else emptyList()
+
+    fun clearCache() {
+        cacheKey = ""
+        cacheAtMs = 0L
+        cachedDays = emptyList()
+    }
 
     suspend fun fetchIfEnabled(
         http: OkHttpClient,
@@ -103,7 +110,8 @@ object WeatherEnsembleClient {
         lat: Double?,
         lon: Double?,
     ): List<WeatherDayConfidence> {
-        if (!enabled || lat == null || lon == null || !lat.isFinite() || !lon.isFinite()) return emptyList()
+        if (!enabled) { clearCache(); return emptyList() }
+        if (lat == null || lon == null || !lat.isFinite() || !lon.isFinite()) return emptyList()
         val key = "%.3f,%.3f".format(Locale.US, lat, lon)
         val now = System.currentTimeMillis()
         if (key == cacheKey && now - cacheAtMs < CACHE_TTL_MS && cachedDays.isNotEmpty()) return cachedDays
@@ -129,16 +137,20 @@ fun WeatherEnsembleConfidenceCard(
     http: OkHttpClient,
     onToggleEnabled: (Boolean) -> Unit,
     onConfidenceUpdated: ((WeatherDayConfidence?) -> Unit)? = null,
+    canToggle: Boolean = true,
 ) {
     val t = LocalWc.current
     var days by remember { mutableStateOf(WeatherEnsembleClient.cachedConfidence()) }
     var loading by remember { mutableStateOf(false) }
+    var fetchFailed by remember { mutableStateOf(false) }
 
     LaunchedEffect(enabled, lat, lon) {
-        if (!enabled) { days = emptyList(); onConfidenceUpdated?.invoke(null); return@LaunchedEffect }
+        if (!enabled) { fetchFailed = false; WeatherEnsembleClient.clearCache(); days = emptyList(); onConfidenceUpdated?.invoke(null); return@LaunchedEffect }
+        if (lat == null || lon == null) { fetchFailed = false; days = emptyList(); return@LaunchedEffect }
         loading = true
         val res = WeatherEnsembleClient.fetchIfEnabled(http, true, lat, lon)
         days = res
+        fetchFailed = res.isEmpty()
         onConfidenceUpdated?.invoke(res.firstOrNull())
         loading = false
     }
@@ -150,15 +162,17 @@ fun WeatherEnsembleConfidenceCard(
                 Text(
                     when {
                         !enabled -> "Optional Open-Meteo ensemble spread & real rain odds"
-                        loading -> "Checking ICON-EU, GFS, ECMWF & 40-member ensemble…"
+                        loading -> "Checking ICON, GFS, ECMWF & ensemble spread…"
                         days.isNotEmpty() -> days.first().modelSummary
-                        else -> "Waiting for home coordinates"
+                        lat == null || lon == null -> "Waiting for home coordinates"
+                        fetchFailed -> "Unable to fetch forecast confidence"
+                        else -> "Waiting for forecast data"
                     },
                     style = WcType.bodySm.copy(fontSize = 11.5.sp),
-                    color = t.inkMuted,
+                    color = if (fetchFailed) t.alert else t.inkMuted,
                 )
             }
-            Switch(checked = enabled, onCheckedChange = onToggleEnabled)
+            if (canToggle) Switch(checked = enabled, onCheckedChange = onToggleEnabled)
         }
         if (enabled && days.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))

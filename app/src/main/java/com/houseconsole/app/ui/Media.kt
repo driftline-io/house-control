@@ -277,6 +277,7 @@ fun MediaTab(
     isAdmin: Boolean = false,
     onSaveTvRooms: ((com.houseconsole.core.ha.CoreTvAndMediaControl.TvRoomsState) -> Unit)? = null,
     onTvCommand: ((com.houseconsole.core.ha.CoreTvAndMediaControl.TvRoomSpec, String, JsonPrimitive?) -> Unit)? = null,
+    onOpenParty: (() -> Unit)? = null,
 ) {
     val t = LocalWc.current
     var showThrowRing by remember { mutableStateOf(false) }
@@ -386,6 +387,7 @@ fun MediaTab(
                                 modifier = Modifier.weight(1f),
                             )
                             if (!compactHeader) {
+                                if (onOpenParty != null) { Spacer(Modifier.width(8.dp)); Box(Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFFC15E)).clickable(onClick = onOpenParty).padding(horizontal = 11.dp, vertical = 5.dp)) { Text("Party Jukebox", style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold), color = Color(0xFF1F140A), maxLines = 1, softWrap = false) } }
                                 if (showThrow) { Spacer(Modifier.width(8.dp)); throwChip() }
                                 if (showBrowse) { Spacer(Modifier.width(8.dp)); browseChip() }
                             }
@@ -400,6 +402,7 @@ fun MediaTab(
                         }
                         if (compactHeader) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (onOpenParty != null) Box(Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFFC15E)).clickable(onClick = onOpenParty).padding(horizontal = 11.dp, vertical = 5.dp)) { Text("Party Jukebox", style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold), color = Color(0xFF1F140A), maxLines = 1, softWrap = false) }
                                 if (showThrow) throwChip()
                                 if (showBrowse) browseChip()
                             }

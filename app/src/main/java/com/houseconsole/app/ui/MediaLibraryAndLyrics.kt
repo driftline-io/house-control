@@ -265,8 +265,9 @@ fun LyricsPanel(
         fetched = LyricsRepository.fetch(title, artist, entity?.double("media_duration")?.toInt())
     }
     val result = preloaded ?: fetched
-    LaunchedEffect(entity?.id, entity?.state, result?.synced?.size) {
-        if (result?.synced.isNullOrEmpty() || entity?.state != "playing") return@LaunchedEffect
+    val isStillLyrics = LocalMotionLevel.current == MotionLevel.STILL
+    LaunchedEffect(entity?.id, entity?.state, result?.synced?.size, isStillLyrics) {
+        if (result?.synced.isNullOrEmpty() || entity?.state != "playing" || isStillLyrics) return@LaunchedEffect
         while (true) {
             nowMs = System.currentTimeMillis()
             delay(100)

@@ -107,6 +107,7 @@ object CoreReliabilityAndRules {
 
         fun active(): List<TrackedOrder> = orders.values.toList()
         fun dismiss(id: String) { orders.remove(id) }
+        fun clear() { orders.clear() }
     }
 
     @Serializable
@@ -239,6 +240,7 @@ object CoreReliabilityAndRules {
     class IrAmpStepQueue(private val maxPending: Int = 3) {
         private var pending: Int = 0
 
+        @Synchronized
         fun enqueue(dir: Int) {
             if (dir == 0) return
             val s = if (dir > 0) 1 else -1
@@ -246,6 +248,7 @@ object CoreReliabilityAndRules {
             pending = (pending + s).coerceIn(-maxPending, maxPending)
         }
 
+        @Synchronized
         fun takeNextBatch(supportsStepsCount: Boolean): Pair<Int, Int>? {
             if (pending == 0) return null
             val dir = if (pending > 0) 1 else -1
@@ -254,8 +257,10 @@ object CoreReliabilityAndRules {
             return dir to count
         }
 
+        @Synchronized
         fun letGo() { pending = 0 }
 
+        @Synchronized
         fun pendingCount(): Int = pending
 
         companion object {
@@ -286,6 +291,8 @@ object CoreReliabilityAndRules {
 
         fun forget(entityId: String) { entries.remove(entityId) }
 
+        fun clear() { entries.clear() }
+
         fun view(entityId: String, reported: Map<String, JsonElement>): Map<String, JsonElement> {
             val e = entries[entityId] ?: return reported
             if (nowFn() >= e.untilMs || e.fields.all { (k, v) -> valuesMatch(reported[k], v) }) {
@@ -296,6 +303,9 @@ object CoreReliabilityAndRules {
         }
 
         private fun valuesMatch(read: JsonElement?, asked: JsonElement): Boolean {
+            if (read is kotlinx.serialization.json.JsonArray && asked is kotlinx.serialization.json.JsonArray) {
+                return read.size == asked.size && read.indices.all { i -> valuesMatch(read[i], asked[i]) }
+            }
             val r = read as? JsonPrimitive ?: return false
             val a = asked as? JsonPrimitive ?: return false
             r.booleanOrNull?.let { return it == a.booleanOrNull }
@@ -323,6 +333,8 @@ object CoreReliabilityAndRules {
         }
 
         fun stop(entityId: String) { motions.remove(entityId) }
+
+        fun clear() { motions.clear() }
 
         fun view(entityId: String, reportedPct: Int, reportedState: String): EstimatedCoverView {
             val m = motions[entityId] ?: return EstimatedCoverView(reportedPct.coerceIn(0, 100), 0, false)

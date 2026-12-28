@@ -41,7 +41,7 @@ class PowerBreakdownTest {
             "sensor.server_rack_power" to ent("sensor.server_rack_power", "180", buildJsonObject {
                 put("device_class", "power"); put("unit_of_measurement", "W"); put("friendly_name", "Server Rack Power")
             }),
-            // Measured light via Powercalc (should suppress estimate for light.desk_lamp)
+            // Measured light via virtual power sensor (should suppress estimate for light.desk_lamp)
             "sensor.desk_lamp_power" to ent("sensor.desk_lamp_power", "14", buildJsonObject {
                 put("device_class", "power"); put("unit_of_measurement", "W"); put("friendly_name", "Desk Lamp Power")
             }),

@@ -505,7 +505,10 @@ public enum HouseControlProtocol {
         sameOrigin: Bool,
         isCameraAllowed: (String) -> Bool
     ) -> Bool {
-        let rawPath = URL(string: fullOrPath)?.path ?? fullOrPath
+        let lowerFull = fullOrPath.lowercased()
+        if lowerFull.contains("%2e") || lowerFull.contains("..") { return false }
+        let rawPath = URL(string: fullOrPath)?.standardized.path ?? fullOrPath
+        if rawPath.contains("..") { return false }
         let lowered = rawPath.lowercased()
         if lowered.contains("/api/camera_proxy") {
             let parts = rawPath.split(separator: "/").map(String.init)

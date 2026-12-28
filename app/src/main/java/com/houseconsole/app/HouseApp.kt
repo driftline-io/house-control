@@ -24,7 +24,11 @@ import java.util.concurrent.TimeUnit
 
 /** The app's one of everything: config store, HTTP client, sign-in, Home Assistant socket, updater. */
 class HouseApp : Application() {
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + kotlinx.coroutines.CoroutineExceptionHandler { _, err ->
+            android.util.Log.e("HouseApp", "Uncaught background coroutine error", err)
+        },
+    )
     val secrets by lazy { Secrets(this) }
     val config by lazy { AppConfigStore(this, secrets) }
     val tlsManager by lazy { com.houseconsole.app.core.TofuTlsManager(com.houseconsole.app.core.TlsPinStore(secrets)) }
@@ -36,7 +40,8 @@ class HouseApp : Application() {
             .pingInterval(20, TimeUnit.SECONDS) // (a dead Wi-Fi link is noticed, and the socket reconnects)
             .sslSocketFactory(tlsManager.sslSocketFactory, tlsManager.trustManager)
             .hostnameVerifier(tlsManager.hostnameVerifier)
-            .addInterceptor { chain ->
+            .followSslRedirects(false)
+            .addNetworkInterceptor { chain ->
                 val req = chain.request()
                 if (req.url.scheme.equals("http", ignoreCase = true) && !Endpoints.isLocalAddress(req.url.toString())) {
                     throw java.io.IOException("Blocked cleartext HTTP request to non-local host: ${req.url.host}")

@@ -8,7 +8,7 @@ import kotlin.math.roundToInt
 
 /**
  * Clean-room dynamic energy pricing, per-phase fuse headroom, gap-safe meter ledger,
- * and battery arbitrage plan models inspired by `ainnovatedev/fusewatch-homeassistant` (#1–#4).
+ * and battery arbitrage plan models (#1–#4).
  */
 @Serializable
 enum class PhaseLoadLevel { ROOM, TIGHT, FULL }

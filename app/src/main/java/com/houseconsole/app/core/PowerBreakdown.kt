@@ -186,7 +186,7 @@ data class PowerBreakdownResult(
  *
  * Automatically excludes whole-house, solar, battery, grid, and forecast aggregate sensors
  * to avoid double counting, and skips estimating any device that already has a measured
- * (or Powercalc) power sensor.
+ * power sensor.
  */
 object PowerBreakdown {
 
@@ -270,7 +270,7 @@ object PowerBreakdown {
             }
         }
 
-        // 2. All other real hardware / Powercalc power sensors in HA
+        // 2. All other real hardware / virtual power sensors in HA
         for (e in entities.values) {
             if (e.domain != "sensor") continue
             if (e.id in excludedIds || e.id in evPowerIds || e.id in awayEvPowerIds) continue
@@ -286,7 +286,8 @@ object PowerBreakdown {
 
             val w = powerWatts(e) ?: continue
             if (w < 2.0) continue
-            val isStale = e.lastChanged > 1_000_000_000.0 && com.houseconsole.core.ha.CoreEnergyProtection.isReadingStale((e.lastChanged * 1000.0).toLong(), System.currentTimeMillis(), com.houseconsole.core.ha.CoreEnergyProtection.resolveFreshnessBudgetMs(isDedicatedMeter = true))
+            // Only mark stale when HA reports unavailable/unknown — lastChanged stays constant on steady loads.
+            val isStale = !e.available
             consumers += PowerConsumer("measured:${e.id}", cleanSensorName(e.name), w, PowerSource.Measured, inferCategory(e.id, e.name), if (isStale) "Outdated" else "Measured sensor", e.id, stale = isStale)
         }
 
@@ -391,8 +392,9 @@ object PowerBreakdown {
             if (!e.available || hasMeasuredFor(e.id, label)) return
             if (!dependencyMet("est:app:$stateId", stateId)) return
             val st = e.state.lowercase()
+            val blocked = listOf("not_", "not ", "no_", "un", "done", "complete", "finish", "off", "idle", "standby")
             val running = st in setOf("on", "running", "active", "washing", "drying", "spinning", "heating", "rinse", "rinsing", "brewing") ||
-                "run" in st || "wash" in st || "dry" in st || "heat" in st
+                (blocked.none { it in st } && ("run" in st || "wash" in st || "dry" in st || "heat" in st))
             if (!running) return
             val (watts, cal) = overrideWatts("est:app:$stateId", stateId, estWatts)
             if (watts > 0.0) {
@@ -501,7 +503,7 @@ object PowerBreakdown {
         }
 
         val sorted = consumers.sortedByDescending { it.watts }
-        val measuredW = sorted.filter { it.source == PowerSource.Measured && !it.stale }.sumOf { it.watts }
+        val measuredW = sorted.filter { it.source == PowerSource.Measured }.sumOf { it.watts }
         val estimatedW = sorted.filter { it.source == PowerSource.Estimated }.sumOf { it.watts }
         val untrackedW = totalHouseWatts?.let { (it - measuredW - estimatedW).coerceAtLeast(0.0) } ?: 0.0
 
@@ -547,14 +549,19 @@ object PowerBreakdown {
     private fun isPowerSensor(e: Entity): Boolean {
         val dc = e.str("device_class")?.lowercase()
         val unit = e.str("unit_of_measurement")?.trim()
-        return dc == "power" || unit == "W" || unit == "kW"
+        return dc == "power" || unit == "W" || unit == "kW" || unit == "MW" || unit == "mW"
     }
 
     private fun powerWatts(e: Entity): Double? {
         val raw = e.state.toDoubleOrNull() ?: return null
         if (!raw.isFinite()) return null
-        val unit = e.str("unit_of_measurement")?.trim()
-        val w = if (unit.equals("kW", ignoreCase = true)) raw * 1000.0 else raw
+        val unit = e.str("unit_of_measurement")?.trim().orEmpty()
+        val w = when (unit) {
+            "kW", "kw", "KW" -> raw * 1000.0
+            "MW" -> raw * 1_000_000.0
+            "mW" -> raw / 1000.0
+            else -> raw
+        }
         return abs(w)
     }
 

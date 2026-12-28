@@ -42,12 +42,12 @@ internal object WearHaGlanceBuilder {
         val role = WearAccessControl.resolvePersonRole(selfPersonId, rawLabelsOf, rawEntities)
         val isChild = user?.isAdmin != true && role == WearPersonRole.CHILD
         val nonHidden = rawEntities.filterKeys { it !in rawHidden || it.startsWith("person.") }
-        val visibleEntities = if (user != null && !user.isAdmin && !cur.policyReady) {
+        val visibleEntities = if (user == null || (!user.isAdmin && !cur.policyReady)) {
             emptyMap()
         } else {
             WearAccessControl.filterEntities(nonHidden, rawAreaOf, policy, isRestrictedChild = isChild, config = shared.entities)
         }
-        val visibleAreas = if (user != null && !user.isAdmin && !cur.policyReady) {
+        val visibleAreas = if (user == null || (!user.isAdmin && !cur.policyReady)) {
             emptyList()
         } else {
             WearAccessControl.filterAreas(rawAreas, policy)
@@ -229,9 +229,12 @@ internal object WearHaGlanceBuilder {
             evName = if (!allowEv) null else ev?.name,
             evBatteryPct = if (!allowEv) null else ev?.batteryPct,
             evRangeKm = if (!allowEv) null else ev?.rangeKm,
+            evRangeUnit = if (!allowEv) "km" else (ev?.rangeUnit ?: "km"),
             evState = if (!allowEv) null else ev?.stateLabel,
             peopleHomeCount = fam.count { it.isHome },
             isRestricted = s.isRestricted,
+            isFahrenheit = s.isFahrenheit,
+            isImperialDistance = s.isImperialDistance,
         )
     }
 

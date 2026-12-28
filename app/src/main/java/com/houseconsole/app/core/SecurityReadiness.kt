@@ -3,7 +3,7 @@ package com.houseconsole.app.core
 import kotlinx.serialization.Serializable
 
 /**
- * `ha-security-panel`-inspired Security Readiness & Activity (#1–#6):
+ * Security Readiness & Activity (#1–#6):
  *  - #1 "Is everything closed?" room-by-room readiness + Leaving / Going to Bed checks
  *  - #2 24h & 7d security activity timeline with category filters
  *  - #3 Open-duration badges + smoke/CO/gas/leak/tamper detector grouping

@@ -42,12 +42,18 @@ object MediaControlEngine {
             val clampedPct = CoreTvAndMediaControl.clampVolumePct(rawLevel01.toDouble() * 100.0, limitPct)
             val clamped = (clampedPct / 100f).coerceIn(0f, 1f)
             pending[entityId] = clamped
-            jobs.remove(entityId)?.cancel()
-            jobs[entityId] = scope.launch {
+            val nextJob = scope.launch {
                 if (debounceMs > 0L) delay(debounceMs)
                 val finalLevel = pending[entityId] ?: return@launch
-                onCommit(entityId, (finalLevel * 1000f).roundToInt() / 1000f)
+                try {
+                    onCommit(entityId, (finalLevel * 1000f).roundToInt() / 1000f)
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    // Never crash app scope when HA is offline or rejects a debounced volume command.
+                }
             }
+            jobs.put(entityId, nextJob)?.cancel()
             return clamped
         }
 
@@ -73,13 +79,17 @@ object MediaControlEngine {
             q.enqueue(dir)
             if (pumping.putIfAbsent(entityId, true) != null) return
             scope.launch {
-                try {
-                    while (true) {
-                        val batch = q.takeNextBatch(supportsStepsCount) ?: break
-                        runCatching { onDispatch(entityId, batch.first, batch.second) }
+                var recheck = true
+                while (recheck) {
+                    try {
+                        while (true) {
+                            val batch = q.takeNextBatch(supportsStepsCount) ?: break
+                            runCatching { onDispatch(entityId, batch.first, batch.second) }
+                        }
+                    } finally {
+                        pumping.remove(entityId)
                     }
-                } finally {
-                    pumping.remove(entityId)
+                    recheck = q.pendingCount() != 0 && pumping.putIfAbsent(entityId, true) == null
                 }
             }
         }
@@ -250,7 +260,7 @@ object MediaControlEngine {
         val plan = ChoreographyEngine.buildAudioHandoff(source, target, targetPlatform = targetPlatform)
             ?: error("Handoff unavailable for ${target.name}")
         val pauseCall = plan.calls.lastOrNull { it.domain == "media_player" && it.service == "media_pause" && it.entityId == source.id }
-        val nonPauseCalls = if (pauseCall != null) plan.calls.dropLast(1) else plan.calls
+        val nonPauseCalls = if (pauseCall != null) plan.calls.filterNot { it === pauseCall } else plan.calls
         ha.executeServiceCalls(nonPauseCalls)
         if (pauseCall != null) {
             var verified = false
@@ -286,6 +296,7 @@ object HaTvRoomClient {
         configStore: AppConfigStore,
         next: CoreTvAndMediaControl.TvRoomsState,
     ): Result<Unit> = runCatching {
+        if (!ha.isAdmin.value) throw SecurityException("Admin required to configure TV rooms")
         configStore.update { it.copy(entities = it.entities.copy(tvRooms = next)) }
         if (ha.haBrainActive.value && "tv_rooms" in ha.haBrainCapabilities.value) {
             val payload = buildJsonObject {
@@ -301,6 +312,11 @@ object HaTvRoomClient {
         action: String,
         param: JsonElement? = null,
     ): Result<Unit> = runCatching {
+        val allowedIds = ha.accessibleEntities().keys
+        val targets = listOf(room.tvEntity, room.audioEntity, room.streamerMedia, room.streamerRemote).filter { it.isNotBlank() }
+        if (!ha.isAdmin.value && targets.isNotEmpty() && targets.none { it in allowedIds }) {
+            throw SecurityException("TV room access restricted")
+        }
         val caps = ha.haBrainCapabilities.value
         if (ha.haBrainActive.value && "tv_rooms" in caps) {
             ha.call(CoreTvAndMediaControl.CMD_TV_COMMAND, CoreTvAndMediaControl.tvCommandPayload(room.roomId, action, param))
@@ -316,16 +332,48 @@ object HaTvRoomClient {
             "power_off" -> listOf(room.tvEntity, room.audioEntity, room.streamerMedia).filter { it.isNotBlank() }
                 .forEach { ha.callService("media_player", "turn_off", it) }
             "mute" -> if (audioId.isNotBlank()) {
-                val muted = pStr == "true"
+                val muted = pStr.lowercase() !in setOf("false", "0", "off", "no", "")
                 ha.callService("media_player", "volume_mute", audioId, buildJsonObject { put("is_volume_muted", muted) })
             }
             "volume" -> if (audioId.isNotBlank()) {
                 val pct = CoreTvAndMediaControl.clampVolumePct(pStr.toDoubleOrNull() ?: 25.0, room.volumeLimitPct)
                 ha.callService("media_player", "volume_set", audioId, buildJsonObject { put("volume_level", pct / 100.0) })
             }
+            "volume_step" -> if (audioId.isNotBlank()) {
+                val delta = pStr.toDoubleOrNull() ?: 0.0
+                val curLvl = ha.entities.value[audioId]?.double("volume_level")
+                if (curLvl != null && curLvl.isFinite()) {
+                    val pct = CoreTvAndMediaControl.clampVolumePct(curLvl * 100.0 + delta, room.volumeLimitPct)
+                    ha.callService("media_player", "volume_set", audioId, buildJsonObject { put("volume_level", pct / 100.0) })
+                } else {
+                    ha.callService("media_player", if (delta >= 0) "volume_up" else "volume_down", audioId)
+                }
+            }
             "source" -> if (tvId.isNotBlank() && pStr.isNotBlank()) {
                 ha.callService("media_player", "select_source", tvId, buildJsonObject { put("source", pStr) })
             }
+            "favorite", "bookmark" -> if (mediaId.isNotBlank() && pStr.isNotBlank()) {
+                val bm = room.customFavorites.firstOrNull { it.id == pStr || it.name.equals(pStr, true) || it.number == pStr }
+                if (bm != null) {
+                    val svc = if (bm.kind == "app") "select_source" else "play_media"
+                    val data = if (bm.kind == "app") buildJsonObject { put("source", bm.target) }
+                    else buildJsonObject {
+                        put("media_content_id", if (bm.kind == "youtube") "https://www.youtube.com/watch?v=${bm.target}" else bm.target)
+                        put("media_content_type", if (bm.kind == "youtube") "url" else "channel")
+                    }
+                    ha.callService("media_player", svc, mediaId, data)
+                }
+            }
+            "digits" -> {
+                val digits = pStr.filter { it.isDigit() }.take(8)
+                if (digits.isNotEmpty() && mediaId.isNotBlank()) {
+                    ha.callService("media_player", "play_media", mediaId, buildJsonObject {
+                        put("media_content_id", digits)
+                        put("media_content_type", "channel")
+                    })
+                }
+            }
+            "clear_sleep_timer" -> Unit
             "key" -> {
                 val mapped = when (pStr.lowercase()) {
                     "up" -> if (room.streamerType == "apple_tv") "up" else "DPAD_UP"

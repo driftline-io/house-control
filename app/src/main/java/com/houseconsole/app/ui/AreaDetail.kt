@@ -140,11 +140,6 @@ fun AreaDetail(
     val areaCtx = androidx.compose.ui.platform.LocalContext.current
     val isPhone = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
     val areaScope = androidx.compose.runtime.rememberCoroutineScope()
-    val overlay = areaCtx.house.optimisticOverlay
-    val activeOutcomes by overlay.activeOutcomes.collectAsState()
-    LaunchedEffect(activeOutcomes.isNotEmpty()) {
-        while (activeOutcomes.isNotEmpty()) { kotlinx.coroutines.delay(2_000L); overlay.sweepTimeouts() }
-    }
     val climateNowMs = clockMinute()
 
     val toggleRoomLights: () -> Unit = {
@@ -213,22 +208,26 @@ fun AreaDetail(
         val sw = inspectingPlug!!
         val pw = entities.values.firstOrNull { it.domain == "sensor" && it.str("device_class") == "power" && sw.id.substringAfter('.') in it.id }
         val wattsTxt = pw?.let { e -> "${e.state} ${e.str("unit_of_measurement") ?: "W"}" }
-        val stale = pw != null && pw.lastChanged > 1_000_000_000.0 && com.houseconsole.core.ha.CoreEnergyProtection.isReadingStale((pw.lastChanged * 1000.0).toLong(), System.currentTimeMillis(), com.houseconsole.core.ha.CoreEnergyProtection.resolveFreshnessBudgetMs(isDedicatedMeter = true))
+        val stale = pw != null && !pw.available
         MeteredPlugDetailSheet(sw, wattsTxt, stale, onToggle = { if (sw.available) appliances.toggle(sw.id) }, onTimedAction = { timingEntity = sw }, onDismiss = { inspectingPlug = null })
     }
     if (timingEntity != null) {
         val te = timingEntity!!
         TimedCommandDialog(te, onArm = { durSec ->
-            appliances.toggle(te.id)
             areaScope.launch {
+                runCatching { areaCtx.house.ha.callService(te.domain, "turn_on", te.id) }
+                    .onFailure { android.widget.Toast.makeText(areaCtx, it.message ?: "Failed to start ${te.name}", android.widget.Toast.LENGTH_SHORT).show() }
                 runCatching {
                     areaCtx.house.ha.call(com.houseconsole.core.ha.CoreEnergyArbiterAndPvHealth.CMD_ARM_TIMED_COMMAND, kotlinx.serialization.json.buildJsonObject {
-                        put("id", kotlinx.serialization.json.JsonPrimitive("tc_${System.currentTimeMillis()}"))
-                        put("entity_id", kotlinx.serialization.json.JsonPrimitive(te.id))
-                        put("domain", kotlinx.serialization.json.JsonPrimitive(te.domain))
-                        put("service", kotlinx.serialization.json.JsonPrimitive("turn_off"))
-                        put("due_at_ms", kotlinx.serialization.json.JsonPrimitive(System.currentTimeMillis() + durSec * 1000L))
+                        put("command", kotlinx.serialization.json.buildJsonObject {
+                            put("entity_id", kotlinx.serialization.json.JsonPrimitive(te.id))
+                            put("duration_sec", kotlinx.serialization.json.JsonPrimitive(durSec))
+                            put("action_service", kotlinx.serialization.json.JsonPrimitive("turn_on"))
+                            put("revert_service", kotlinx.serialization.json.JsonPrimitive("turn_off"))
+                        })
                     })
+                }.onFailure {
+                    android.widget.Toast.makeText(areaCtx, "Auto-off timer not armed: ${it.message ?: "HA Brain unavailable"}", android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         }, onDismiss = { timingEntity = null })
@@ -237,7 +236,6 @@ fun AreaDetail(
     val mouldDismissed = roomMouldRisk != null && isMouldRiskDismissed(roomMouldRisk.areaId)
     val vacuums = remember(ids, entities) { ids.filter { it.startsWith("vacuum.") }.mapNotNull { entities[it] }.sortedBy { it.name.lowercase() } }
     TabGrid(400.dp) {
-        if (activeOutcomes.isNotEmpty()) item(key = "order_outcomes", span = FullLine) { OrderOutcomeBanner(activeOutcomes) { overlay.dismissOutcome(it) } }
         if (moodCandidates.isNotEmpty() && onCaptureRoomMood != null && onApplyMood != null) {
             item(span = FullLine) {
                 RoomMoodsSection(

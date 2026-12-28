@@ -84,7 +84,7 @@ class LanPeerIntercomManager(
             callId = callId,
             peerName = "All Stations (${valid.size})",
             peerRoom = "House",
-            peerHost = valid.first().host,
+            peerHost = "",
             peerPort = valid.first().port,
             incoming = false,
             videoRequested = videoRequested,
@@ -107,8 +107,11 @@ class LanPeerIntercomManager(
         }
     }
 
-    private var regListener: NsdManager.RegistrationListener? = null
-    private var discListener: NsdManager.DiscoveryListener? = null
+    @Volatile private var regListener: NsdManager.RegistrationListener? = null
+    @Volatile private var discListener: NsdManager.DiscoveryListener? = null
+    private val resolveLock = Any()
+    private val resolveQueue = ArrayDeque<NsdServiceInfo>()
+    private var resolving = false
     @Volatile private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
     private var frameJob: Job? = null
@@ -230,7 +233,12 @@ class LanPeerIntercomManager(
         }
         val call = ended ?: return
         val type = if (call.incoming && call.status == "ringing") SignalType.DECLINE else SignalType.HANGUP
-        sendSignalAsync(call.peerHost, call.peerPort, type, call.callId, call.videoRequested)
+        if (call.peerHost.isNotBlank()) {
+            sendSignalAsync(call.peerHost, call.peerPort, type, call.callId, call.videoRequested)
+        }
+        if (ringAllTargets.isNotEmpty()) {
+            cancelOtherRingAllPeers(call.callId, answeredHost = call.peerHost.takeIf { it.isNotBlank() && type == SignalType.DECLINE })
+        }
         _remoteFrame.value = null
     }
 
@@ -277,14 +285,25 @@ class LanPeerIntercomManager(
             val method = parts[0]
             val path = parts[1].substringBefore('?')
             val headers = HashMap<String, String>()
-            while (headers.size < MAX_HEADERS) {
-                val line = readAsciiLine(ins) ?: break
+            while (true) {
+                val line = runCatching { readAsciiLine(ins) }.getOrElse {
+                    writeHttp(s, 400, "Bad Request", """{"error":"header_too_large"}""")
+                    return
+                } ?: break
                 if (line.isEmpty()) break
+                if (headers.size >= MAX_HEADERS) {
+                    writeHttp(s, 431, "Request Header Fields Too Large", """{"error":"too_many_headers"}""")
+                    return
+                }
                 val idx = line.indexOf(':')
                 if (idx > 0) headers[line.substring(0, idx).trim().lowercase()] = line.substring(idx + 1).trim()
             }
+            if (!headers["origin"].isNullOrBlank()) {
+                writeHttp(s, 403, "Forbidden", """{"error":"origin_forbidden"}""")
+                return
+            }
             val rawHost = headers["host"]?.substringBefore(':')?.trim().orEmpty()
-            if (rawHost.isNotBlank() && !LanPeerCallProtocol.isAllowedLanAddress(rawHost) && rawHost !in setOf("localhost", "127.0.0.1")) {
+            if (rawHost.isBlank() || (!LanPeerCallProtocol.isAllowedLanAddress(rawHost) && rawHost !in setOf("localhost", "127.0.0.1"))) {
                 writeHttp(s, 403, "Forbidden", """{"error":"invalid_host"}""")
                 return
             }
@@ -299,7 +318,12 @@ class LanPeerIntercomManager(
 
             when {
                 method == "GET" && path == "/peer/info" -> {
-                    val reply = """{"deviceId":"$selfDeviceId","name":"${selfDisplayName().replace('"', ' ')}","room":"${selfRoomName().replace('"', ' ')}","video":$videoCapable}"""
+                    val reply = kotlinx.serialization.json.buildJsonObject {
+                        put("deviceId", kotlinx.serialization.json.JsonPrimitive(selfDeviceId))
+                        put("name", kotlinx.serialization.json.JsonPrimitive(selfDisplayName()))
+                        put("room", kotlinx.serialization.json.JsonPrimitive(selfRoomName()))
+                        put("video", kotlinx.serialization.json.JsonPrimitive(videoCapable))
+                    }.toString()
                     writeHttp(s, 200, "OK", reply)
                 }
                 method == "POST" && path == "/peer/call" -> {
@@ -334,13 +358,16 @@ class LanPeerIntercomManager(
                         }
                         SignalType.ACCEPT -> {
                             var matchedCall = false
+                            val peerPort = ringAllTargets.firstOrNull { it.host == peerIp }?.port ?: _peers.value.firstOrNull { it.host == peerIp }?.port ?: listenPort
                             _activeCall.update { cur ->
-                                if (cur != null && cur.callId == sig.callId && (cur.peerHost.isBlank() || cur.peerHost == peerIp)) {
+                                val ringAllowed = cur != null && cur.peerHost.isBlank() && ringAllTargets.any { it.host == peerIp }
+                                if (cur != null && cur.callId == sig.callId && (cur.peerHost == peerIp || ringAllowed)) {
                                     matchedCall = true
                                     cur.copy(
                                         peerName = sig.fromName.ifBlank { cur.peerName },
                                         peerRoom = sig.fromRoom.ifBlank { cur.peerRoom },
                                         peerHost = peerIp,
+                                        peerPort = peerPort,
                                         status = "active",
                                     )
                                 } else cur
@@ -351,11 +378,18 @@ class LanPeerIntercomManager(
                         }
                         SignalType.DECLINE, SignalType.BUSY, SignalType.HANGUP -> {
                             var cleared = false
-                            _activeCall.update { cur ->
-                                if (cur?.callId == sig.callId && (cur.peerHost.isBlank() || cur.peerHost == peerIp)) {
-                                    cleared = true
-                                    null
-                                } else cur
+                            if (sig.type != SignalType.HANGUP && _activeCall.value?.peerHost.isNullOrBlank() && ringAllTargets.isNotEmpty()) {
+                                ringAllTargets.removeAll { it.host == peerIp }
+                                if (ringAllTargets.isEmpty()) {
+                                    _activeCall.update { cur -> if (cur?.callId == sig.callId) { cleared = true; null } else cur }
+                                }
+                            } else {
+                                _activeCall.update { cur ->
+                                    if (cur?.callId == sig.callId && (cur.peerHost.isBlank() || cur.peerHost == peerIp)) {
+                                        cleared = true
+                                        null
+                                    } else cur
+                                }
                             }
                             if (cleared) {
                                 if (sig.type == SignalType.HANGUP) cancelOtherRingAllPeers(sig.callId, answeredHost = null)
@@ -367,7 +401,8 @@ class LanPeerIntercomManager(
                 }
                 method == "POST" && path == "/peer/frame" -> {
                     val callId = headers["x-call-id"].orEmpty()
-                    if (_activeCall.value?.callId == callId && _activeCall.value?.status == "active" && off > 0) {
+                    val cur = _activeCall.value
+                    if (cur != null && cur.callId == callId && cur.status == "active" && cur.peerHost == peerIp && off > 0) {
                         _remoteFrame.value = body.copyOf(off)
                     }
                     writeHttp(s, 200, "OK", """{"ok":true}""")
@@ -383,7 +418,8 @@ class LanPeerIntercomManager(
             val ch = ins.read()
             if (ch == -1) return if (sb.isEmpty()) null else sb.toString()
             if (ch == '\n'.code) return sb.toString().trimEnd('\r')
-            if (sb.length < 4096) sb.append(ch.toChar())
+            if (sb.length >= 4096) throw IllegalArgumentException("Header line too long")
+            sb.append(ch.toChar())
         }
     }
 
@@ -425,39 +461,59 @@ class LanPeerIntercomManager(
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
                 val nm = serviceInfo.serviceName ?: return
-                _peers.value = _peers.value.filterNot { nm.contains(it.deviceId.take(6)) }
+                _peers.update { prev -> prev.filterNot { nm.contains(it.deviceId.take(6)) } }
             }
             @Suppress("DEPRECATION")
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 if (!serviceInfo.serviceType.contains("_houseconsole", ignoreCase = true)) return
-                runCatching {
-                    mgr.resolveService(
-                        serviceInfo,
-                        object : NsdManager.ResolveListener {
-                            override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {}
-                            override fun onServiceResolved(info: NsdServiceInfo) {
-                                val host = info.host?.hostAddress ?: return
-                                if (!LanPeerCallProtocol.isAllowedLanAddress(host)) return
-                                val id = info.attributes["id"]?.decodeToString() ?: info.serviceName ?: return
-                                if (id == selfDeviceId) return
-                                val peer = LanPeer(
-                                    deviceId = id,
-                                    displayName = info.attributes["name"]?.decodeToString().orEmpty().ifBlank { "Wall Tablet" },
-                                    roomName = info.attributes["room"]?.decodeToString().orEmpty(),
-                                    host = host,
-                                    port = info.port,
-                                    videoCapable = info.attributes["video"]?.decodeToString() == "1",
-                                    lastSeenMs = System.currentTimeMillis(),
-                                )
-                                _peers.value = (_peers.value.filterNot { it.deviceId == id } + peer)
-                            }
-                        },
-                    )
+                val next = synchronized(resolveLock) {
+                    if (resolving) { if (resolveQueue.size < 32) resolveQueue.addLast(serviceInfo); return }
+                    resolving = true; serviceInfo
                 }
+                resolvePeer(mgr, next)
             }
         }
         discListener = dl
         runCatching { mgr.discoverServices(LanPeerCallProtocol.NSD_SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, dl) }
+    }
+
+    private fun finishPeerResolve(mgr: NsdManager) {
+        val next = synchronized(resolveLock) {
+            val item = resolveQueue.removeFirstOrNull()
+            if (item == null) resolving = false
+            item
+        }
+        if (next != null) resolvePeer(mgr, next)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun resolvePeer(mgr: NsdManager, infoIn: NsdServiceInfo) {
+        val ok = runCatching {
+            mgr.resolveService(
+                infoIn,
+                object : NsdManager.ResolveListener {
+                    override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) { finishPeerResolve(mgr) }
+                    override fun onServiceResolved(info: NsdServiceInfo) {
+                        val host = info.host?.hostAddress
+                        val id = info.attributes["id"]?.decodeToString() ?: info.serviceName
+                        if (host != null && id != null && id != selfDeviceId && LanPeerCallProtocol.isAllowedLanAddress(host)) {
+                            val peer = LanPeer(
+                                deviceId = id,
+                                displayName = info.attributes["name"]?.decodeToString().orEmpty().ifBlank { "Wall Tablet" },
+                                roomName = info.attributes["room"]?.decodeToString().orEmpty(),
+                                host = host,
+                                port = info.port,
+                                videoCapable = info.attributes["video"]?.decodeToString() == "1",
+                                lastSeenMs = System.currentTimeMillis(),
+                            )
+                            _peers.update { prev -> prev.filterNot { it.deviceId == id } + peer }
+                        }
+                        finishPeerResolve(mgr)
+                    }
+                },
+            )
+        }.isSuccess
+        if (!ok) finishPeerResolve(mgr)
     }
 
     private fun stopNsd() {

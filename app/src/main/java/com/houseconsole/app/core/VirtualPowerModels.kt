@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import java.util.Locale
 
 /**
- * PowerCalc-inspired virtual power modeling (#1–#5):
+ * Virtual power modeling (#1–#5):
  *  - #1 Dynamic state-based estimation (lights by brightness, fans by speed %, media by volume)
  *  - #2 Standby ("vampire") load tracking
  *  - #3 Room & category rollups

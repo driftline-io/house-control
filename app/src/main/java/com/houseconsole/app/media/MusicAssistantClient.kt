@@ -225,6 +225,25 @@ class MusicAssistantClient(
     private val _library = MutableStateFlow<Map<String, List<MaLibraryItem>>>(emptyMap())
     val library: StateFlow<Map<String, List<MaLibraryItem>>> = _library.asStateFlow()
 
+    @Serializable
+    data class MaPlayerInfo(val queueId: String, val name: String, val available: Boolean = true)
+
+    private val _queues = MutableStateFlow<List<MaPlayerInfo>>(emptyList())
+    val queues: StateFlow<List<MaPlayerInfo>> = _queues.asStateFlow()
+
+    /** Maps an HA `media_player.*` entity ID or friendly name onto the real Music Assistant `queue_id`. */
+    fun resolveQueueId(haEntityId: String, haName: String? = null): String? {
+        val list = _queues.value
+        if (list.isEmpty()) return null
+        val slug = haEntityId.substringAfter('.').lowercase()
+        return list.firstOrNull { it.queueId.equals(haEntityId, true) || it.queueId.equals(slug, true) }?.queueId
+            ?: haName?.takeIf { it.isNotBlank() }?.let { nm ->
+                list.firstOrNull { it.name.equals(nm, true) }?.queueId
+                    ?: list.firstOrNull { it.name.contains(nm, true) || nm.contains(it.name, true) }?.queueId
+            }
+            ?: list.firstOrNull { it.available }?.queueId
+    }
+
     private val _party = MutableStateFlow<MaPartyState?>(null)
     val party: StateFlow<MaPartyState?> = _party.asStateFlow()
 
@@ -257,6 +276,8 @@ class MusicAssistantClient(
         pending.clear()
         _connected.value = false
         _party.value = null
+        _library.value = emptyMap()
+        _queues.value = emptyList()
     }
 
     fun connectIfEnabled(enabled: Boolean, rawUrl: String, partyEnabled: Boolean = true) {
@@ -279,6 +300,7 @@ class MusicAssistantClient(
         val socket = http.newWebSocket(req, object : WebSocketListener() {
             var sawInfo = false
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if (ws !== webSocket) return
                 val obj = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
                 if (!sawInfo) { sawInfo = true; ready.complete(obj); return }
                 if ("event" in obj) { handleEvent(obj); return }
@@ -288,21 +310,36 @@ class MusicAssistantClient(
                 else obj["result"]?.let { def.complete(it) } ?: def.complete(JsonPrimitive(true))
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (ws !== webSocket) return
                 _connected.value = false
                 _lastError.value = t.message
                 if (!ready.isCompleted) ready.completeExceptionally(t)
                 pending.values.forEach { it.completeExceptionally(t) }; pending.clear()
             }
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { _connected.value = false }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (ws !== webSocket) return
+                _connected.value = false
+                val err = IllegalStateException("MA connection closed")
+                if (!ready.isCompleted) ready.completeExceptionally(err)
+                pending.values.forEach { it.completeExceptionally(err) }; pending.clear()
+            }
         })
         ws = socket
-        val info = withTimeout(10_000L) { ready.await() }
-        val schema = info.i("schema_version") ?: 0
-        if (schema >= 28 && token.isNotBlank()) {
-            call("auth", buildJsonObject { put("token", token) })
+        try {
+            val info = withTimeout(10_000L) { ready.await() }
+            val schema = info.i("schema_version") ?: 0
+            if (schema >= 28) {
+                if (token.isBlank()) error("Music Assistant token required (schema v$schema)")
+                call("auth", buildJsonObject { put("token", token) })
+            }
+        } catch (err: Throwable) {
+            socket.cancel()
+            if (ws === socket) ws = null
+            throw err
         }
         _connected.value = true
         _lastError.value = null
+        refreshQueues()
         refreshAllLibraries()
         if (partyEnabled) {
             partyJob = scope.launch(Dispatchers.IO) {
@@ -334,7 +371,16 @@ class MusicAssistantClient(
             put("message_id", id); put("command", command); put("args", args)
         }.toString()
         if (!s.send(frame)) { pending.remove(id); error("Failed to send $command") }
-        return withTimeout(timeoutMs) { def.await() }
+        return try { withTimeout(timeoutMs) { def.await() } } finally { pending.remove(id) }
+    }
+
+    suspend fun refreshQueues() {
+        val arr = runCatching { call("player_queues/all").jsonArray }.getOrNull() ?: return
+        _queues.value = arr.mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val qid = o.s("queue_id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            MaPlayerInfo(qid, o.s("display_name").orEmpty().ifBlank { qid }, (o["available"] as? JsonPrimitive)?.booleanOrNull != false)
+        }
     }
 
     suspend fun refreshAllLibraries() {

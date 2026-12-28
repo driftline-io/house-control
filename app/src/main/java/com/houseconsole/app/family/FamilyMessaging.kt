@@ -121,6 +121,7 @@ object FamilyMessaging {
         thisDeviceId: String,
         isTabletMode: Boolean,
     ): Boolean {
+        if (msg.deleted) return false
         if (thisDeviceId.isNotBlank() && msg.senderDeviceId == thisDeviceId) return false
         if (msg.senderPersonId.equals(selfId, ignoreCase = true) && !isTabletMode) return false
         return when {
@@ -172,7 +173,7 @@ object FamilyMessaging {
                 byId[m.id] = m
                 return
             }
-            // Merge metadata deterministically: tombstones win; latest edit wins; non-blank transcript/media preserved
+            // Merge metadata deterministically: tombstones stay scrubbed; latest edit wins for pin/reactions.
             val winner = when {
                 m.deleted && !cur.deleted -> m
                 cur.deleted && !m.deleted -> cur
@@ -182,19 +183,20 @@ object FamilyMessaging {
                 !cur.pushSent && m.pushSent && (m.audioMediaId.isNotBlank() || cur.audioMediaId.isBlank()) -> m
                 else -> cur
             }
-            val mergedReactions = buildMap<String, List<String>> {
-                val keys = cur.reactions.keys + m.reactions.keys
-                for (k in keys) {
-                    val users = (cur.reactions[k].orEmpty() + m.reactions[k].orEmpty()).distinct()
-                    if (users.isNotEmpty()) put(k, users)
-                }
+            if (winner.deleted) {
+                byId[m.id] = winner.copy(
+                    text = "",
+                    transcript = "",
+                    audioMediaId = "",
+                    pinned = false,
+                    reactions = emptyMap(),
+                )
+            } else {
+                byId[m.id] = winner.copy(
+                    transcript = winner.transcript.ifBlank { m.transcript.ifBlank { cur.transcript } },
+                    audioMediaId = winner.audioMediaId.ifBlank { m.audioMediaId.ifBlank { cur.audioMediaId } },
+                )
             }
-            byId[m.id] = winner.copy(
-                transcript = winner.transcript.ifBlank { m.transcript.ifBlank { cur.transcript } },
-                audioMediaId = winner.audioMediaId.ifBlank { m.audioMediaId.ifBlank { cur.audioMediaId } },
-                pinned = cur.pinned || m.pinned,
-                reactions = mergedReactions,
-            )
         }
         remote.forEach(::offer)
         local.forEach(::offer)
@@ -212,7 +214,7 @@ object FamilyMessaging {
         val updated = if (cleanActor in existing) existing - cleanActor else existing + cleanActor
         val nextMap = msg.reactions.toMutableMap()
         if (updated.isEmpty()) nextMap.remove(cleanEmoji) else nextMap[cleanEmoji] = updated
-        return msg.copy(reactions = nextMap)
+        return msg.copy(reactions = nextMap, editedAt = maxOf(msg.editedAt + 1L, System.currentTimeMillis()))
     }
 
     /** #7 Edits a message's text cleanly and bumps [FamilyMessage.editedAt]. */

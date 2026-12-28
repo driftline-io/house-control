@@ -13,6 +13,109 @@ FROZEN_BATTERY_MS = 3_600_000
 PLAUSIBILITY_CONFIRM_MS = 120_000
 NIGHT_SOLAR_THRESHOLD_W = 50.0
 ALLOWED_TIMED_DOMAINS = frozenset({"light", "switch", "cover", "fan", "climate", "media_player"})
+ALLOWED_TIMED_SERVICES_BY_DOMAIN: dict[str, frozenset[str]] = {
+    "light": frozenset({"turn_on", "turn_off"}),
+    "switch": frozenset({"turn_on", "turn_off"}),
+    "fan": frozenset({"turn_on", "turn_off"}),
+    "cover": frozenset({"open_cover", "close_cover", "stop_cover"}),
+    "climate": frozenset({"turn_on", "turn_off", "set_hvac_mode"}),
+    "media_player": frozenset({"turn_on", "turn_off", "media_play", "media_pause", "media_stop"}),
+}
+
+
+def _pick(raw: dict[str, Any], snake: str, camel: str, default: Any = None) -> Any:
+    if snake in raw and raw[snake] is not None:
+        return raw[snake]
+    if camel in raw and raw[camel] is not None:
+        return raw[camel]
+    return default
+
+
+def normalize_arbiter_config(raw: Any) -> dict[str, Any]:
+    """Accept snake_case or camelCase Surplus Arbiter config and normalize to snake_case."""
+    if not isinstance(raw, dict):
+        return {"enabled": False, "loads": [], "priority_order": [BATTERY_PRIORITY_ID]}
+    raw_loads = _pick(raw, "loads", "loads", []) or []
+    loads: list[dict[str, Any]] = []
+    if isinstance(raw_loads, list):
+        for item in raw_loads[:64]:
+            if not isinstance(item, dict):
+                continue
+            eid = str(_pick(item, "entity_id", "entityId", "")).strip()
+            if not eid or "." not in eid:
+                continue
+            nom = float(_pick(item, "nominal_watts", "nominalWatts", 1000.0))
+            tol = float(_pick(item, "tolerated_import_w", "toleratedImportW", 0.0))
+            loads.append(
+                {
+                    "entity_id": eid,
+                    "name": str(_pick(item, "name", "name", eid)).strip()[:64],
+                    "enabled": bool(_pick(item, "enabled", "enabled", True)),
+                    "nominal_watts": nom if math.isfinite(nom) and nom >= 0 else 1000.0,
+                    "tolerated_import_w": tol if math.isfinite(tol) and tol >= 0 else 0.0,
+                    "min_run_sec": max(0, int(_pick(item, "min_run_sec", "minRunSec", 300))),
+                    "min_rest_sec": max(0, int(_pick(item, "min_rest_sec", "minRestSec", 300))),
+                }
+            )
+    order_raw = _pick(raw, "priority_order", "priorityOrder", []) or []
+    order = [str(x).strip() for x in order_raw if str(x).strip()] if isinstance(order_raw, list) else []
+    if BATTERY_PRIORITY_ID not in order:
+        order.append(BATTERY_PRIORITY_ID)
+    return {
+        "enabled": bool(_pick(raw, "enabled", "enabled", False)),
+        "priority_order": order[:65],
+        "loads": loads,
+        "engage_margin_w": max(0.0, float(_pick(raw, "engage_margin_w", "engageMarginW", 100.0))),
+        "engage_hold_sec": max(0, int(_pick(raw, "engage_hold_sec", "engageHoldSec", 120))),
+        "release_hold_sec": max(0, int(_pick(raw, "release_hold_sec", "releaseHoldSec", 600))),
+        "smoothing_sec": max(10, int(_pick(raw, "smoothing_sec", "smoothingSec", 60))),
+        "meter_stale_sec": max(30, int(_pick(raw, "meter_stale_sec", "meterStaleSec", 300))),
+        "manual_override_sec": max(300, int(_pick(raw, "manual_override_sec", "manualOverrideSec", 7200))),
+        "grid_power_entity_id": str(_pick(raw, "grid_power_entity_id", "gridPowerEntityId", "")).strip()[:128],
+        "battery_power_entity_id": str(_pick(raw, "battery_power_entity_id", "batteryPowerEntityId", "")).strip()[:128],
+    }
+
+
+def normalize_load_shedding_config(raw: Any) -> dict[str, Any]:
+    """Accept snake_case or camelCase Load Shedding config and normalize to snake_case."""
+    if not isinstance(raw, dict):
+        return {"enabled": False, "priority_entity_ids": []}
+    sub_w = float(_pick(raw, "subscribed_power_w", "subscribedPowerW", 12_000.0))
+    shed_pct = max(50, min(100, int(_pick(raw, "shed_threshold_pct", "shedThresholdPct", 90))))
+    restore_pct = max(30, min(shed_pct - 5, int(_pick(raw, "restore_threshold_pct", "restoreThresholdPct", 78))))
+    prio_raw = _pick(raw, "priority_entity_ids", "priorityEntityIds", []) or []
+    prio = [str(e).strip() for e in prio_raw if str(e).strip() and "." in str(e)] if isinstance(prio_raw, list) else []
+    return {
+        "enabled": bool(_pick(raw, "enabled", "enabled", False)),
+        "subscribed_power_w": sub_w if math.isfinite(sub_w) and sub_w >= 1000.0 else 12_000.0,
+        "shed_threshold_pct": shed_pct,
+        "restore_threshold_pct": restore_pct,
+        "priority_entity_ids": prio[:32],
+        "grid_power_entity_id": str(_pick(raw, "grid_power_entity_id", "gridPowerEntityId", "")).strip()[:128],
+    }
+
+
+def normalize_pv_day(raw: Any) -> dict[str, Any]:
+    """Validate and normalize a daily clear-sky PV ratio record."""
+    if not isinstance(raw, dict):
+        raise ValueError("PV day entry must be an object")
+    date_iso = str(_pick(raw, "date_iso", "dateIso", "")).strip()[:10]
+    if len(date_iso) != 10 or date_iso[4] != "-" or date_iso[7] != "-":
+        raise ValueError("Invalid date_iso in PV day entry")
+    ratio_raw = _pick(raw, "ratio", "ratio", None)
+    if isinstance(ratio_raw, bool) or ratio_raw is None:
+        raise ValueError("Missing numeric ratio in PV day entry")
+    ratio = float(ratio_raw)
+    if not math.isfinite(ratio) or ratio < 0.0:
+        raise ValueError("Invalid ratio in PV day entry")
+    q_hrs = max(0, int(_pick(raw, "qualifying_hours", "qualifyingHours", 0)))
+    prod_wh = float(_pick(raw, "total_production_wh", "totalProductionWh", 0.0))
+    return {
+        "date_iso": date_iso,
+        "ratio": ratio,
+        "qualifying_hours": q_hrs,
+        "total_production_wh": prod_wh if math.isfinite(prod_wh) and prod_wh >= 0.0 else 0.0,
+    }
 
 
 def evaluate_battery_plausibility(
@@ -91,13 +194,15 @@ def evaluate_surplus_arbiter(
             eid = str(load.get("entity_id") or "")
             if not eid or not load.get("enabled", True):
                 continue
-            cur = load_states.get(eid, {})
+            cur = dict(load_states.get(eid) or {})
+            cur["engage_eligible_since_ms"] = None
+            cur["release_eligible_since_ms"] = None
             if cur.get("granted"):
                 actions.append({"entity_id": eid, "turn_on": False, "reason": reason})
                 journal.append({"ts_ms": now_ms, "entity_id": eid, "action": "revoke", "reason": reason})
                 cur["granted"] = False
                 cur["revoked_at_ms"] = now_ms
-                load_states[eid] = cur
+            load_states[eid] = cur
         return {**st, "load_states": load_states, "journal": journal[-80:], "meter_stale": True, "status_note": reason}, actions
 
     export_now = -float(grid_w)
@@ -131,7 +236,7 @@ def evaluate_surplus_arbiter(
         if int(rt.get("manual_until_ms") or 0) > now_ms:
             continue
         live_w = watts_map.get(eid)
-        if rt.get("granted") and isinstance(live_w, int | float) and float(live_w) > 20.0:
+        if rt.get("granted") and isinstance(live_w, int | float) and not isinstance(live_w, bool) and math.isfinite(float(live_w)) and float(live_w) > 20.0:
             prev_l = rt.get("learned_watts")
             rt["learned_watts"] = float(live_w) if prev_l is None else (0.75 * float(prev_l) + 0.25 * float(live_w))
             rt["learned_runs"] = min(200, int(rt.get("learned_runs") or 0) + 1)
@@ -160,7 +265,7 @@ def evaluate_surplus_arbiter(
         pool = rem_bal if above_bat else min(rem_bal, rem_exp)
         tol = 0.0 if has_bat else max(0.0, float(load.get("tolerated_import_w") or 0.0))
         min_run = max(0, int(load.get("min_run_sec") or 0)) * 1000
-        deficit = (pool < -tol) or (has_bat and smooth_bal < 0.0)
+        deficit = (pool < -tol) or (has_bat and rem_bal < 0.0)
         if deficit:
             since = int(rt.get("release_eligible_since_ms") or now_ms)
             if (now_ms - int(rt.get("granted_at_ms") or 0) >= min_run) and (now_ms - since >= rel_hold):
@@ -287,15 +392,22 @@ def evaluate_pv_health(
 
 
 def normalize_timed_command(raw: dict[str, Any], now_ms: int, actor: str = "Family") -> dict[str, Any]:
-    eid = str(raw.get("entity_id") or "").strip()
-    if "." not in eid or len(eid) > 128:
+    from .brain import is_valid_entity_id
+
+    if not isinstance(raw, dict):
+        raise ValueError("Timed command must be an object")
+    eid = str(raw.get("entity_id") or "").strip().lower()
+    if not is_valid_entity_id(eid) or len(eid) > 128:
         raise ValueError("Invalid entity_id")
     domain = eid.split(".", 1)[0]
     if domain not in ALLOWED_TIMED_DOMAINS:
         raise ValueError(f"Domain {domain!r} not allowed for timed commands")
+    allowed_svcs = ALLOWED_TIMED_SERVICES_BY_DOMAIN[domain]
     dur = max(10, min(86_400, int(raw.get("duration_sec") or 600)))
-    action = str(raw.get("action_service") or "turn_on").strip()[:48]
-    revert = str(raw.get("revert_service") or "turn_off").strip()[:48]
+    action = str(raw.get("action_service") or "turn_on").strip().lower()[:48]
+    revert = str(raw.get("revert_service") or "turn_off").strip().lower()[:48]
+    if action not in allowed_svcs or revert not in allowed_svcs:
+        raise ValueError(f"Service not allowed for domain {domain!r}")
     return {
         "entity_id": eid,
         "domain": domain,
@@ -321,6 +433,13 @@ def evaluate_timed_commands(entries: dict[str, Any], now_ms: int) -> tuple[dict[
     return keep, due
 
 
+def _is_victim_active(st: dict[str, Any]) -> bool:
+    if bool(st.get("on")):
+        return True
+    mode = str(st.get("mode") or "").strip().lower()
+    return bool(mode) and mode not in ("off", "unavailable", "unknown")
+
+
 def evaluate_load_shedding(
     config: dict[str, Any],
     grid_import_w: float | None,
@@ -339,7 +458,7 @@ def evaluate_load_shedding(
     priority = [str(e) for e in (config.get("priority_entity_ids") or [])]
     cmds: list[dict[str, Any]] = []
     if grid_import_w >= shed_at:
-        victim = next((eid for eid in priority if eid not in next_holds and bool((active_entities.get(eid) or {}).get("on"))), None)
+        victim = next((eid for eid in priority if eid not in next_holds and _is_victim_active(active_entities.get(eid) or {})), None)
         if victim:
             st = active_entities.get(victim) or {}
             next_holds[victim] = {"entity_id": victim, "reason": "shed", "previous_mode": st.get("mode", ""), "previous_temp_c": st.get("temp_c"), "held_since_ms": now_ms}
@@ -361,6 +480,8 @@ def evaluate_open_window_holds(
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     next_holds = {str(k): dict(v) for k, v in (holds or {}).items()}
     cmds: list[dict[str, Any]] = []
+    # Aggregate across all enabled rules per HVAC entity so two rules never oscillate.
+    agg: dict[str, dict[str, Any]] = {}
     for rule in rules or []:
         if not rule.get("enabled", True):
             continue
@@ -368,15 +489,22 @@ def evaluate_open_window_holds(
         contacts = [str(c) for c in (rule.get("contact_entity_ids") or [])]
         open_long = any(cid in open_since_ms and (now_ms - int(open_since_ms[cid])) >= delay_ms for cid in contacts)
         any_open = any(cid in open_since_ms for cid in contacts)
+        label = str(rule.get("area_name") or rule.get("area_id") or "")
         for hvac in [str(h) for h in (rule.get("climate_entity_ids") or [])]:
-            cur = next_holds.get(hvac)
-            if open_long and cur is None:
-                st = hvac_states.get(hvac) or {}
-                mode = str(st.get("mode") or "")
-                if mode and mode != "off":
-                    next_holds[hvac] = {"entity_id": hvac, "reason": "window", "previous_mode": mode, "previous_temp_c": st.get("temp_c"), "held_since_ms": now_ms}
-                    cmds.append({"entity_id": hvac, "restore": False, "reason": f"Window open in {rule.get('area_name') or rule.get('area_id')}"})
-            elif not any_open and cur and cur.get("reason") == "window":
-                next_holds.pop(hvac, None)
-                cmds.append({"entity_id": hvac, "restore": True, "target_mode": cur.get("previous_mode"), "target_temp_c": cur.get("previous_temp_c"), "reason": "Window closed"})
+            rec = agg.setdefault(hvac, {"open_long": False, "any_open": False, "label": label})
+            rec["open_long"] = rec["open_long"] or open_long
+            rec["any_open"] = rec["any_open"] or any_open
+            if open_long and label:
+                rec["label"] = label
+    for hvac, rec in agg.items():
+        cur = next_holds.get(hvac)
+        if rec["open_long"] and cur is None:
+            st = hvac_states.get(hvac) or {}
+            mode = str(st.get("mode") or "")
+            if mode and mode not in ("off", "unavailable", "unknown"):
+                next_holds[hvac] = {"entity_id": hvac, "reason": "window", "previous_mode": mode, "previous_temp_c": st.get("temp_c"), "held_since_ms": now_ms}
+                cmds.append({"entity_id": hvac, "restore": False, "reason": f"Window open in {rec['label']}"})
+        elif not rec["any_open"] and cur and cur.get("reason") == "window":
+            next_holds.pop(hvac, None)
+            cmds.append({"entity_id": hvac, "restore": True, "target_mode": cur.get("previous_mode"), "target_temp_c": cur.get("previous_temp_c"), "reason": "Window closed"})
     return next_holds, cmds

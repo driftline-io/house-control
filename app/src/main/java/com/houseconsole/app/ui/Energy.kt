@@ -816,7 +816,7 @@ fun EnergyTab(
         if (watchState.spotSlots.isNotEmpty() || watchState.goodMoment != null || watchState.batteryArbitrage != null) {
             item(span = FullLine) { DynamicSpotPricingCard(watchState = watchState, currencySymbol = appConfig.entities.tariff.currencySymbol) }
         }
-        item(key = "energy_arbiter_pv_shed", span = FullLine) { EnergyArbiterPvAndShedSection(entities, x.importKw?.times(1000.0) ?: x.exportKw?.times(-1000.0), x.batteryKw?.times(1000.0), x.solarKw?.times(1000.0), ctx.house.ha.isAdmin.collectAsState().value, ctx.house.ha) }
+        item(key = "energy_arbiter_pv_shed", span = FullLine) { EnergyArbiterPvAndShedSection(entities, x.importKw, x.exportKw, x.batteryKw?.times(1000.0), x.solarKw?.times(1000.0), ctx.house.ha.isAdmin.collectAsState().value, ctx.house.ha) }
         x.vehicles.forEachIndexed { idx, ev -> item(key = "ev_summary_$idx") { EvSummaryCard(ev) } }
     }
 }

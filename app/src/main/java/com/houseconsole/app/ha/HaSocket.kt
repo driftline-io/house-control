@@ -69,9 +69,13 @@ class HaSocket(
     private val _entities = MutableStateFlow<Map<String, Entity>>(emptyMap())
     val entities: StateFlow<Map<String, Entity>> = _entities
     private val entityMergeLock = Any()
+    private val rawEntities = HashMap<String, Entity>()
+    private var hasVerifiedSnapshot = false
     private var pendingEntityMap: MutableMap<String, Entity>? = null
     private var entityFlushJob: Job? = null
     @Volatile private var lastEntityEmitMs = 0L
+    @Volatile var sessionEpoch = 0L
+        private set
     private val _areas = MutableStateFlow<List<Area>>(emptyList())
     val areas: StateFlow<List<Area>> = _areas
     private val _areaOf = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -235,6 +239,7 @@ class HaSocket(
     private fun restoreAccessSnapshot() = runCatching {
         val raw = secrets?.get(ACCESS_SNAPSHOT_KEY) ?: return@runCatching
         val obj = Json.parseToJsonElement(raw).obj() ?: return@runCatching
+        hasVerifiedSnapshot = true
         lastVerifiedAdmin = (obj["isAdmin"] as? JsonPrimitive)?.content == "true"
         persistedRestricted = (obj["restricted"] as? JsonPrimitive)?.content == "true"
         activePersonRole = runCatching {
@@ -320,7 +325,7 @@ class HaSocket(
         if (guestModeActive) return true
         if (activePersonRole == com.houseconsole.app.core.PersonRole.CHILD) return true
         if (activeAccessPolicy?.let { com.houseconsole.app.core.UserAccessControl.hasAccessRestrictions(it) } == true) return true
-        if (!_policyReady.value && (persistedRestricted || !lastVerifiedAdmin)) return true
+        if (!_policyReady.value && (persistedRestricted || (!lastVerifiedAdmin && !hasVerifiedSnapshot))) return true
         return false
     }
 
@@ -526,8 +531,9 @@ class HaSocket(
         _familyMessages.value = emptyList()
         _notifyServices.value = emptySet()
         _policyReady.value = false; _haBrainActive.value = false
-        lastVerifiedAdmin = false
-        persistedRestricted = false
+        lastVerifiedAdmin = false; persistedRestricted = false; hasVerifiedSnapshot = false
+        synchronized(entityMergeLock) { rawEntities.clear(); pendingEntityMap = null }
+        optimisticOverlay?.clear()
         activeAccessPolicy = null
         activePersonRole = com.houseconsole.app.core.PersonRole.UNSPECIFIED
         guestModeActive = false
@@ -848,12 +854,8 @@ class HaSocket(
         eventSubs[id] = onEvent
         val done = CompletableDeferred<JsonElement>()
         pending[id] = done
-        ws.send(buildJsonObject {
-            put("id", id)
-            put("type", "camera/webrtc/offer")
-            put("entity_id", entityId)
-            put("offer", offerSdp)
-        }.toString())
+        ws.send(buildJsonObject { put("id", id); put("type", "camera/webrtc/offer"); put("entity_id", entityId); put("offer", offerSdp) }.toString())
+            .also { ok -> if (!ok) { eventSubs.remove(id); pending.remove(id); throw IllegalStateException("WebSocket send failed") } }
         try {
             withTimeout(15_000) { done.await() }
         } catch (e: Throwable) {
@@ -902,10 +904,16 @@ class HaSocket(
                     if (Endpoints.isLocalAddress(cfg.haLocalUrl)) cfg.haLocalUrl else cfg.haRemoteUrl
                 }
                 val next = if (haBase.isNotBlank() && Endpoints.isSameOrigin(req.url.toString(), haBase)) {
-                    val tok = auth.cachedAccessToken().orEmpty()
+                    val tok = auth.cachedAccessToken() ?: kotlinx.coroutines.runBlocking { runCatching { auth.token() }.getOrNull() }.orEmpty()
                     if (tok.isNotBlank()) req.newBuilder().header("Authorization", "Bearer $tok").build() else req
                 } else req
-                chain.proceed(next)
+                val resp = chain.proceed(next)
+                if (resp.code == 401 && haBase.isNotBlank() && Endpoints.isSameOrigin(req.url.toString(), haBase) && !auth.hasLongLivedToken()) {
+                    resp.close(); auth.invalidate()
+                    val fresh = kotlinx.coroutines.runBlocking { runCatching { auth.token() }.getOrNull() }.orEmpty()
+                    if (fresh.isNotBlank()) return@addInterceptor chain.proceed(req.newBuilder().header("Authorization", "Bearer $fresh").build())
+                }
+                resp
             }
             .build()
     }
@@ -948,24 +956,29 @@ class HaSocket(
             b.header("Authorization", "Bearer ${auth.token()}")
         }
         val client = if (sameOrigin) noRedirectHttp else http
-        client.newCall(b.build()).execute().use { resp ->
+        fun runOnce(tok: String?): ByteArray = client.newCall(if (tok != null) b.build().newBuilder().header("Authorization", "Bearer $tok").build() else b.build()).execute().use { resp ->
+            if (sameOrigin && resp.code == 401 && !auth.hasLongLivedToken()) return@use ByteArray(0)
             if (!resp.isSuccessful) error("HTTP ${resp.code}")
+            if (!sameOrigin && resp.request.url.host != b.build().url.host && Endpoints.isLocalAddress(resp.request.url.toString())) error("Blocked redirect to local host")
             val contentLength = resp.body.contentLength()
             if (contentLength > MAX_PROXY_IMAGE_BYTES) error("Image too large")
             val out = java.io.ByteArrayOutputStream()
-            val buf = ByteArray(16 * 1024)
-            var total = 0L
+            val buf = ByteArray(16 * 1024); var total = 0L
             resp.body.byteStream().use { input ->
                 while (true) {
-                    val n = input.read(buf)
-                    if (n <= 0) break
-                    total += n
-                    if (total > MAX_PROXY_IMAGE_BYTES) error("Image exceeds size limit")
+                    val n = input.read(buf); if (n <= 0) break
+                    total += n; if (total > MAX_PROXY_IMAGE_BYTES) error("Image exceeds size limit")
                     out.write(buf, 0, n)
                 }
             }
             out.toByteArray()
         }
+        val firstTok = if (sameOrigin) auth.token() else null
+        val bytes = runOnce(firstTok)
+        if (sameOrigin && bytes.isEmpty() && !auth.hasLongLivedToken()) {
+            auth.invalidate(); val retry = runOnce(auth.token()); if (retry.isNotEmpty()) return@withContext retry; error("HTTP 401")
+        }
+        bytes
     }
 
     /** A file HA serves openly under /local (the console's thermal.json). */
@@ -1022,30 +1035,42 @@ class HaSocket(
     suspend fun callService(domain: String, service: String, entityIds: List<String>, data: JsonObject = JsonObject(emptyMap()), recordHabit: Boolean = true, timeoutMs: Long = 15_000L) {
         enforceServiceAllowed(domain, service, entityIds)
         val pre = if (recordHabit && entityIds.isNotEmpty()) entityIds.associateWith { _entities.value[it] } else emptyMap()
-        entityIds.forEach { optimisticOverlay?.recordCommand(domain, service, it, data, _entities.value[it]) }
         optimisticOverlay?.let { ov ->
-            _entities.value = _entities.value.toMutableMap().apply { entityIds.forEach { id -> this[id]?.let { this[id] = ov.overlayEntity(it) } } }
+            synchronized(entityMergeLock) {
+                entityIds.forEach { id -> ov.recordCommand(domain, service, id, data, rawEntities[id]) }
+                _entities.value = rawEntities.mapValues { ov.overlayEntity(it.value) }
+            }
         }
-        call("call_service", buildJsonObject {
-            put("domain", domain); put("service", service)
-            put("service_data", data)
-            put("target", buildJsonObject { put("entity_id", kotlinx.serialization.json.JsonArray(entityIds.map { JsonPrimitive(it) })) })
-        }, timeoutMs = timeoutMs)
+        try {
+            call("call_service", buildJsonObject {
+                put("domain", domain); put("service", service); put("service_data", data)
+                put("target", buildJsonObject { put("entity_id", kotlinx.serialization.json.JsonArray(entityIds.map { JsonPrimitive(it) })) })
+            }, timeoutMs = timeoutMs)
+        } catch (err: Throwable) {
+            optimisticOverlay?.let { ov -> synchronized(entityMergeLock) { entityIds.forEach { ov.forgetExpected(it) }; _entities.value = rawEntities.mapValues { ov.overlayEntity(it.value) } } }
+            throw err
+        }
         if (recordHabit) emitCall(domain, service, entityIds, data, pre)
     }
 
     suspend fun callService(domain: String, service: String, entityId: String, data: JsonObject = JsonObject(emptyMap()), recordHabit: Boolean = true, timeoutMs: Long = 15_000L) {
         enforceServiceAllowed(domain, service, listOf(entityId))
         val pre = if (recordHabit) mapOf(entityId to _entities.value[entityId]) else emptyMap()
-        optimisticOverlay?.recordCommand(domain, service, entityId, data, _entities.value[entityId])
         optimisticOverlay?.let { ov ->
-            _entities.value[entityId]?.let { cur -> _entities.value = _entities.value + (entityId to ov.overlayEntity(cur)) }
+            synchronized(entityMergeLock) {
+                ov.recordCommand(domain, service, entityId, data, rawEntities[entityId])
+                _entities.value = rawEntities.mapValues { ov.overlayEntity(it.value) }
+            }
         }
-        call("call_service", buildJsonObject {
-            put("domain", domain); put("service", service)
-            put("service_data", data)
-            put("target", buildJsonObject { put("entity_id", entityId) })
-        }, timeoutMs = timeoutMs)
+        try {
+            call("call_service", buildJsonObject {
+                put("domain", domain); put("service", service); put("service_data", data)
+                put("target", buildJsonObject { put("entity_id", entityId) })
+            }, timeoutMs = timeoutMs)
+        } catch (err: Throwable) {
+            optimisticOverlay?.let { ov -> synchronized(entityMergeLock) { ov.forgetExpected(entityId); _entities.value = rawEntities.mapValues { ov.overlayEntity(it.value) } } }
+            throw err
+        }
         if (recordHabit) emitCall(domain, service, listOf(entityId), data, pre)
     }
 
@@ -1311,7 +1336,7 @@ class HaSocket(
     }
 
     /** Uploads an audio clip to HA's local media source (`/api/media_source/local_source/upload`). */
-    suspend fun uploadLocalMedia(fileName: String, bytes: ByteArray, mimeType: String = "audio/mp4"): String = withContext(Dispatchers.IO) {
+    suspend fun uploadLocalMedia(fileName: String, bytes: ByteArray, mimeType: String = "audio/mp4"): String = withContext<String>(Dispatchers.IO) {
         check(!guestModeActive) { "Uploads are disabled in Guest Mode" }
         val base = Endpoints.ha(http)
         val body = MultipartBody.Builder()
@@ -1319,17 +1344,21 @@ class HaSocket(
             .addFormDataPart("media_content_id", "media-source://media_source/local/.")
             .addFormDataPart("file", fileName, bytes.toRequestBody(mimeType.toMediaType()))
             .build()
-        val req = Request.Builder()
-            .url("$base/api/media_source/local_source/upload")
-            .header("Authorization", "Bearer ${auth.token()}")
-            .post(body)
-            .build()
-        noRedirectHttp.newCall(req).execute().use { resp ->
-            val raw = resp.body.string()
-            if (!resp.isSuccessful) error("Media upload HTTP ${resp.code}: ${raw.take(120)}")
-            val parsed = runCatching { Json.parseToJsonElement(raw).obj()?.s("media_content_id") }.getOrNull()
-            parsed?.takeIf { it.isNotBlank() } ?: "media-source://media_source/local/$fileName"
+        var retried = false
+        while (true) {
+            val req = Request.Builder().url("$base/api/media_source/local_source/upload").header("Authorization", "Bearer ${auth.token()}").post(body).build()
+            val out = noRedirectHttp.newCall(req).execute().use { resp ->
+                if (resp.code == 401 && !retried && !auth.hasLongLivedToken()) null
+                else {
+                    val raw = resp.body.string()
+                    if (!resp.isSuccessful) error("Media upload HTTP ${resp.code}: ${raw.take(120)}")
+                    runCatching { Json.parseToJsonElement(raw).obj()?.s("media_content_id") }.getOrNull()?.takeIf { it.isNotBlank() } ?: "media-source://media_source/local/$fileName"
+                }
+            }
+            if (out != null) return@withContext out
+            retried = true; auth.invalidate()
         }
+        error("Media upload failed")
     }
 
     /** Resolves an HA media_source URI into a signed playable URL on the HA origin. */
@@ -1491,6 +1520,7 @@ class HaSocket(
         val inbox = Channel<String>(Channel.UNLIMITED)
         val ws = http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) { inbox.trySend(text) }
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { inbox.close() }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { inbox.close(t) }
         })
@@ -1514,12 +1544,16 @@ class HaSocket(
     private suspend fun handle(ws: WebSocket, m: JsonObject) {
         when (m.s("type")) {
             "auth_required" -> ws.send(buildJsonObject { put("type", "auth"); put("access_token", auth.token()) }.toString())
-            "auth_invalid" -> { auth.invalidate(); ws.close(1000, null) }
+            "auth_invalid" -> {
+                if (auth.hasLongLivedToken()) { auth.error.value = "Access token was rejected by Home Assistant"; ws.close(1000, null); throw Auth.SignedOut() }
+                auth.invalidate(); ws.close(1000, null)
+            }
             "auth_ok" -> {
-                socket = ws
-                _link.value = Link.Online
+                socket = ws; sessionEpoch += 1L
                 setupJob?.cancel()
-                setupJob = scope.launch { runCatching { setup() }.onFailure { Log.w(TAG, "setup: ${it.message}") } }
+                setupJob = sessionScope?.launch {
+                    runCatching { setup() }.onSuccess { if (socket === ws) _link.value = Link.Online }.onFailure { Log.w(TAG, "setup: ${it.message}"); ws.cancel() }
+                }
             }
             "result" -> {
                 val id = m["id"]?.jsonPrimitive?.intOrNull ?: return
@@ -1545,21 +1579,19 @@ class HaSocket(
         val nowMs = System.currentTimeMillis()
         var needDelayedFlush = false
         synchronized(entityMergeLock) {
-            val base: MutableMap<String, Entity> = if (replaceEntitiesOnNext) {
-                replaceEntitiesOnNext = false
-                HashMap()
-            } else {
-                pendingEntityMap ?: HashMap(_entities.value)
+            if (replaceEntitiesOnNext) { replaceEntitiesOnNext = false; rawEntities.clear() }
+            val changedIds = buildSet {
+                ev["a"].obj()?.keys?.let { addAll(it) }
+                ev["c"].obj()?.keys?.let { addAll(it) }
             }
-            val merged = Compressed.apply(base, ev)
-            optimisticOverlay?.let { ov ->
-                if (!isInitialSnapshot) merged.forEach { (id, e) -> ov.onEntityStateChanged(id, e.state) }
-            }
+            val merged = Compressed.apply(rawEntities, ev)
+            rawEntities.clear(); rawEntities.putAll(merged)
+            optimisticOverlay?.let { ov -> if (!isInitialSnapshot) changedIds.forEach { id -> rawEntities[id]?.let { ov.onEntityStateChanged(id, it.state) } } }
             if (isInitialSnapshot || (nowMs - lastEntityEmitMs) >= 120L) {
                 pendingEntityMap = null; entityFlushJob?.cancel(); entityFlushJob = null; lastEntityEmitMs = nowMs
-                _entities.value = optimisticOverlay?.let { ov -> merged.mapValues { ov.overlayEntity(it.value) } } ?: merged
+                _entities.value = optimisticOverlay?.let { ov -> rawEntities.mapValues { ov.overlayEntity(it.value) } } ?: HashMap(rawEntities)
             } else {
-                pendingEntityMap = if (merged is MutableMap<String, Entity>) merged else HashMap(merged)
+                pendingEntityMap = HashMap(rawEntities)
                 if (entityFlushJob?.isActive != true) needDelayedFlush = true
             }
         }

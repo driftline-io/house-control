@@ -501,6 +501,13 @@ object FamilyLocatorCore {
                 val pSlug = p.id.substringAfter('.').lowercase()
                 claimedTrackerIds += allIds
                 claimedSlugs += slugsForPerson
+                allNativeSensors.forEach { ns ->
+                    val linked = ns.str("person_id")
+                    val nsSlug = cleanSlug(ns.id.removePrefix("sensor.house_console_").removeSuffix("_location"))
+                    if (linked.equals(p.id, ignoreCase = true) || (linked.isNullOrBlank() && pSlug.length >= 2 && (nsSlug == pSlug || nsSlug.startsWith("${pSlug}_")))) {
+                        claimedSensorIds += ns.id; claimedSlugs += nsSlug; claimedTrackerIds += "device_tracker.house_console_$nsSlug"
+                    }
+                }
                 if (pSlug.length >= 2) {
                     allNativeTrackers.forEach { nt ->
                         val hcSlug = cleanSlug(nt.id.removePrefix("device_tracker.house_console_"))
@@ -661,6 +668,7 @@ object FamilyLocatorCore {
             if (
                 slug in claimedSlugs ||
                 "device_tracker.house_console_$slug" in claimedTrackerIds ||
+                (!includeHidden && linkedPerson != null && linkedPerson in hidden) ||
                 (linkedPerson != null && out.any { it.personId == linkedPerson }) ||
                 (linkedPerson == null && claimedSlugs.any { cs -> sameModelOrDupSlug(cs, slug) })
             ) continue
@@ -910,8 +918,10 @@ object FamilyLocatorCore {
 
             val velKmh = (attrs["velocity"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it >= 0.0 }
                 ?: (attrs["vel"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it >= 0.0 }
-            val speedMs = (attrs["speed"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it >= 0.0 }
-            val speedKmh = velKmh ?: speedMs?.let { it * 3.6 }
+            val rawSpeed = (attrs["speed"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it >= 0.0 }
+            val speedUnit = (attrs["speed_unit"] as? JsonPrimitive)?.content?.trim()?.lowercase().orEmpty()
+            val speedFromAttr = rawSpeed?.let { when (speedUnit) { "km/h", "kmh", "kph" -> it; "mph" -> it * 1.60934; else -> it * 3.6 } }
+            val speedKmh = velKmh ?: speedFromAttr
             val batt = (attrs["battery_level"] as? JsonPrimitive)?.intOrNull
                 ?: (attrs["battery"] as? JsonPrimitive)?.intOrNull
             val alt = (attrs["altitude"] as? JsonPrimitive)?.doubleOrNull

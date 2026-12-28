@@ -5,7 +5,7 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 /**
- * `aura-domu` #1 Bin / Waste Collection Card (compatible with HA Waste Collection Schedule).
+ * Bin / Waste Collection Card (compatible with HA Waste Collection Schedule).
  */
 @Serializable
 data class WasteBin(
@@ -56,7 +56,7 @@ object WasteCollectionPolicy {
 }
 
 /**
- * `aura-domu` #2 Low-Battery Sensor Watch.
+ * Low-Battery Sensor Watch.
  * Scans battery entities and bubbles critical/low sensors to the top.
  */
 data class BatteryWatchEntry(

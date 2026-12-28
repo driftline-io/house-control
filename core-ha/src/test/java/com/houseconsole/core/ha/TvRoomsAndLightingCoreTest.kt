@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.sin
 
-class CharmAndAmbilightCoreTest {
+class TvRoomsAndLightingCoreTest {
 
     @Test
     fun `tv power truth detects awake streamer while physical TV is off`() {
@@ -125,5 +125,10 @@ class CharmAndAmbilightCoreTest {
         repeat(20) { silentFrame = dsp.analyzeStereo(silence) }
         assertEquals(frozenRef, dsp.reference, 1e-9)
         assertEquals(0, silentFrame.rms)
+
+        // Empty PCM returns a safe zeroed frame and non-ASCII digits are rejected for private IPv4
+        val emptyFrame = dsp.analyzeStereo(ShortArray(0))
+        assertEquals(0, emptyFrame.rms)
+        assertFalse(CoreWledAndAudioDsp.isStrictPrivateIpv4("١٩٢.١٦٨.١.١"))
     }
 }

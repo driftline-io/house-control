@@ -200,6 +200,33 @@ public enum FamilyLocatorEngine {
         let places = collectPlaces(entities: entities, config: fl)
         let home = places.first(where: { $0.id == "zone.home" })
 
+        var sensorPauseByKey: [String: Int64] = [:]
+        let nowMsAll = Int64(nowSec * 1000)
+        var allNativeSensors: [Entity] = []
+        var allNativeTrackers: [Entity] = []
+        for e in entities.values {
+            if e.domain == "sensor" && e.id.hasPrefix("sensor.house_console_") && e.id.hasSuffix("_location") {
+                let pu = e.double("paused_until_ms").map { Int64($0) } ?? 0
+                let isPaused = pu > nowMsAll
+                if isPaused {
+                    let sSlug = String(e.id.dropFirst("sensor.house_console_".count).dropLast("_location".count))
+                    sensorPauseByKey[e.id] = max(sensorPauseByKey[e.id] ?? 0, pu)
+                    sensorPauseByKey["device_tracker.house_console_\(sSlug)"] = max(sensorPauseByKey["device_tracker.house_console_\(sSlug)"] ?? 0, pu)
+                    if let pid = e.str("person_id")?.nilIfBlank {
+                        sensorPauseByKey[pid] = max(sensorPauseByKey[pid] ?? 0, pu)
+                    }
+                }
+                if isPaused || (e.double("latitude") != nil && e.double("longitude") != nil) {
+                    allNativeSensors.append(e)
+                }
+            } else if e.domain == "device_tracker" && e.id.hasPrefix("device_tracker.house_console_"),
+                      e.double("latitude") != nil && e.double("longitude") != nil {
+                allNativeTrackers.append(e)
+            }
+        }
+        allNativeSensors.sort { $0.name.lowercased() < $1.name.lowercased() }
+        allNativeTrackers.sort { $0.name.lowercased() < $1.name.lowercased() }
+
         let allPersons = entities.values
             .filter { $0.domain == "person" && !$0.name.isEmpty }
             .sorted { $0.name.lowercased() < $1.name.lowercased() }
@@ -208,7 +235,8 @@ public enum FamilyLocatorEngine {
                 let src = p.str("source")?.nilIfBlank
                 let trackers = p.strings("device_trackers")
                 let hasCoords = p.double("latitude") != nil && p.double("longitude") != nil
-                return src != nil || !trackers.isEmpty || hasCoords
+                let hasNative = allNativeSensors.contains { ($0.str("person_id") ?? "").caseInsensitiveCompare(p.id) == .orderedSame }
+                return src != nil || !trackers.isEmpty || hasCoords || hasNative
             }
         } else {
             allPersons
@@ -222,30 +250,6 @@ public enum FamilyLocatorEngine {
             let chars = parts.compactMap { $0.first.map { String($0).uppercased() } }.joined()
             return chars.isEmpty ? "?" : chars
         }
-
-        var sensorPauseByKey: [String: Int64] = [:]
-        let nowMsAll = Int64(nowSec * 1000)
-        var allNativeSensors: [Entity] = []
-        var allNativeTrackers: [Entity] = []
-        for e in entities.values {
-            if e.domain == "sensor" && e.id.hasPrefix("sensor.house_console_") && e.id.hasSuffix("_location") {
-                let pu = e.double("paused_until_ms").map { Int64($0) } ?? 0
-                if pu > nowMsAll {
-                    sensorPauseByKey[e.id] = max(sensorPauseByKey[e.id] ?? 0, pu)
-                    if let pid = e.str("person_id")?.nilIfBlank {
-                        sensorPauseByKey[pid] = max(sensorPauseByKey[pid] ?? 0, pu)
-                    }
-                }
-                if e.double("latitude") != nil && e.double("longitude") != nil {
-                    allNativeSensors.append(e)
-                }
-            } else if e.domain == "device_tracker" && e.id.hasPrefix("device_tracker.house_console_"),
-                      e.double("latitude") != nil && e.double("longitude") != nil {
-                allNativeTrackers.append(e)
-            }
-        }
-        allNativeSensors.sort { $0.name.lowercased() < $1.name.lowercased() }
-        allNativeTrackers.sort { $0.name.lowercased() < $1.name.lowercased() }
 
         func cleanHcSlug(_ id: String, prefix: String, suffix: String = "") -> String {
             var s = id.lowercased()
@@ -329,6 +333,7 @@ public enum FamilyLocatorEngine {
             let battResolved = resolveBatteryPct(person: person, tracker: tracker ?? bestNative, entities: entities)
             let nativeBatt = bestNative?.int("battery_level") ?? bestNative?.int("battery")
             let batt = preferNative ? (nativeBatt ?? battResolved) : (battResolved ?? nativeBatt)
+            let isCharging = resolveIsCharging(person: person, tracker: tracker, native: bestNative, entities: entities)
 
             if pauseUntil > nowMsAll {
                 out.append(FamilyMemberStatus(
@@ -347,7 +352,7 @@ public enum FamilyLocatorEngine {
                     speedKmh: nil,
                     bearingDeg: nil,
                     batteryPct: batt,
-                    isCharging: false,
+                    isCharging: isCharging,
                     lastUpdatedSec: lastUpd,
                     straightDistanceHomeKm: nil,
                     healthIssue: nil,
@@ -362,7 +367,7 @@ public enum FamilyLocatorEngine {
                 lastUpdatedSec: lastUpd,
                 nowSec: nowSec,
                 batteryPct: batt,
-                isCharging: false,
+                isCharging: isCharging,
                 accuracyM: acc,
                 speedKmh: speedKmh,
                 inHomeZone: inHome
@@ -396,7 +401,7 @@ public enum FamilyLocatorEngine {
                 speedKmh: speedKmh,
                 bearingDeg: bearing,
                 batteryPct: batt,
-                isCharging: false,
+                isCharging: isCharging,
                 lastUpdatedSec: lastUpd,
                 straightDistanceHomeKm: straightKm,
                 healthIssue: issue,
@@ -459,18 +464,36 @@ public enum FamilyLocatorEngine {
         return nil
     }
 
+    private static func resolveIsCharging(person: Entity, tracker: Entity?, native: Entity?, entities: [String: Entity]) -> Bool {
+        if native?.attrs["is_charging"]?.boolValue == true || tracker?.attrs["is_charging"]?.boolValue == true { return true }
+        let bs = (native?.str("battery_state") ?? tracker?.str("battery_state") ?? "").lowercased()
+        if bs == "charging" || bs == "full" { return true }
+        let slug = tracker?.slug.lowercased() ?? person.slug.lowercased()
+        return entities.values.contains { e in
+            guard e.domain == "sensor", e.available else { return false }
+            let idLow = e.id.lowercased()
+            guard idLow.contains("battery_state"), !idLow.contains("_ev_"), !idLow.contains("tesla"), !idLow.contains("vacuum") else { return false }
+            guard !slug.isEmpty && idLow.contains(slug) else { return false }
+            let st = e.state.lowercased()
+            return st == "charging" || st == "full"
+        }
+    }
+
     private static func resolveBatteryPct(person: Entity, tracker: Entity?, entities: [String: Entity]) -> Int? {
         if let pct = tracker?.int("battery_level") ?? tracker?.int("battery") { return pct }
         let slug = tracker?.slug.lowercased() ?? person.slug.lowercased()
         let first = person.name.split(separator: " ").first.map { $0.lowercased() } ?? ""
+        let excluded = ["_ev_", "tesla", "rivian", "polestar", "vacuum", "robot", "mower", "tablet", "ipad", "watch", "car"]
+        let phoneHint = ["phone", "pixel", "iphone", "galaxy", "mobile", "battery_level"]
         return entities.values.first(where: { e in
             guard e.domain == "sensor", e.available,
                   e.str("device_class") == "battery" || e.id.lowercased().contains("battery_level") else {
                 return false
             }
             let idLow = e.id.lowercased()
-            guard !idLow.contains("_ev_") && !idLow.contains("tesla") else { return false }
-            return (!slug.isEmpty && idLow.contains(slug)) || (first.count >= 3 && idLow.contains(first))
+            guard !excluded.contains(where: { idLow.contains($0) }) else { return false }
+            if !slug.isEmpty && idLow.contains(slug) { return true }
+            return first.count >= 3 && idLow.contains(first) && phoneHint.contains(where: { idLow.contains($0) })
         }).flatMap { Double($0.state) }.map { min(max(Int($0.rounded()), 0), 100) }
     }
 }

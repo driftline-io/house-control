@@ -48,13 +48,14 @@ class LocalMcpServerTest {
         assertTrue(LocalMcpGateway.isAllowedHost("localhost:8765", 8765))
         assertTrue(LocalMcpGateway.isAllowedHost("127.0.0.1:8765", 8765))
         assertTrue(LocalMcpGateway.isAllowedHost("[::1]:8765", 8765))
-        assertTrue(LocalMcpGateway.isAllowedHost("192.168.1.40:8765", 8765))
-        assertTrue(LocalMcpGateway.isAllowedHost("10.0.0.12:8765", 8765))
+        assertFalse(LocalMcpGateway.isAllowedHost("192.168.1.40:8765", 8765, allowLan = false))
+        assertTrue(LocalMcpGateway.isAllowedHost("192.168.1.40:8765", 8765, allowLan = true))
+        assertTrue(LocalMcpGateway.isAllowedHost("10.0.0.12:8765", 8765, allowLan = true))
 
-        assertFalse(LocalMcpGateway.isAllowedHost("evil.example.com:8765", 8765))
-        assertFalse(LocalMcpGateway.isAllowedHost("8.8.8.8:8765", 8765))
-        assertFalse(LocalMcpGateway.isAllowedHost("192.168.1.40:9999", 8765))
-        assertFalse(LocalMcpGateway.isAllowedHost("192.168.1.40", 8765))
+        assertFalse(LocalMcpGateway.isAllowedHost("evil.example.com:8765", 8765, allowLan = true))
+        assertFalse(LocalMcpGateway.isAllowedHost("8.8.8.8:8765", 8765, allowLan = true))
+        assertFalse(LocalMcpGateway.isAllowedHost("192.168.1.40:9999", 8765, allowLan = true))
+        assertFalse(LocalMcpGateway.isAllowedHost("192.168.1.40", 8765, allowLan = true))
     }
 
     @Test

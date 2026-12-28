@@ -69,6 +69,7 @@ MAX_LIGHT_SCHEDULES_COUNT = 128
 MAX_PANELS_COUNT = 32
 MAX_PRESENCE_AREAS = 64
 MAX_PRESENCE_DEVICES = 64
+MAX_TIMED_COMMANDS_COUNT = 128
 MAX_BACKUP_BYTES = 524_288
 PORTABLE_BACKUP_SCHEMA = "house_control.backup.v1"
 
@@ -223,7 +224,13 @@ def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, A
 def sanitize_delta_for_user(delta: dict[str, Any], is_admin: bool) -> dict[str, Any] | None:
     """Scope push delta events so non-admins never receive admin-only sections."""
     if is_admin:
-        return dict(delta)
+        out_admin = dict(delta)
+        if "shared_config" in out_admin and isinstance(out_admin["shared_config"], dict):
+            out_admin["shared_config"] = {
+                k: v for k, v in out_admin["shared_config"].items()
+                if k in ALLOWED_SHARED_CONFIG_KEYS and not _contains_sensitive_key(v)
+            }
+        return out_admin
     allowed_changed = [
         k for k in (delta.get("changed") or [])
         if k in ("batons", "appliance_claims", "shared_config", "energy_watch", "presence_state", "tv_rooms", "tv_sleep_timers", "surplus_arbiter", "pv_health", "timed_commands", "load_shedding", "comfort_profiles")
@@ -660,36 +667,63 @@ class HouseControlState:
             raise ValueError("Sensitive credentials or secret keys cannot appear inside portable backups")
 
         ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        staged: dict[str, Any] = {}
         changed: list[str] = []
 
         if "shared_config" in envelope and isinstance(envelope["shared_config"], dict):
-            validated_cfg = validate_shared_config_patch(envelope["shared_config"])
-            self.data["shared_config"] = validated_cfg
+            staged["shared_config"] = validate_shared_config_patch(envelope["shared_config"])
             changed.append("shared_config")
 
         if "promises" in envelope:
             raw_p = envelope["promises"]
             if not isinstance(raw_p, list) or len(raw_p) > MAX_PROMISES_COUNT:
                 raise ValueError("Invalid or oversized promises list in backup")
-            self.sync_promises([validate_promise(p) for p in raw_p], now_ms=ts)
+            staged["promises"] = [validate_promise(p) for p in raw_p]
             changed.append("promises")
 
         if "thermostats" in envelope:
             raw_t = envelope["thermostats"]
             if not isinstance(raw_t, list) or len(raw_t) > MAX_THERMOSTATS_COUNT:
                 raise ValueError("Invalid or oversized thermostats list in backup")
-            self.sync_thermostats([normalize_thermostat(vt) for vt in raw_t], now_ms=ts)
+            staged["thermostats"] = [normalize_thermostat(vt) for vt in raw_t]
             changed.append("thermostats")
 
         if "light_schedules" in envelope:
             raw_ls = envelope["light_schedules"]
             if not isinstance(raw_ls, list) or len(raw_ls) > MAX_LIGHT_SCHEDULES_COUNT:
                 raise ValueError("Invalid or oversized light_schedules list in backup")
-            self.sync_light_schedules([normalize_light_schedule(s) for s in raw_ls], now_ms=ts)
+            staged["light_schedules"] = [normalize_light_schedule(s) for s in raw_ls]
             changed.append("light_schedules")
 
         if "energy_watch" in envelope and isinstance(envelope["energy_watch"], dict):
-            self.data["energy_watch"] = dict(envelope["energy_watch"])
+            import math
+            from .brain import is_valid_entity_id
+            ew_in = envelope["energy_watch"]
+            safe_ew: dict[str, Any] = {}
+            for k in ("fuse_amps", "limit_amps", "cheap_threshold", "car_threshold", "gas_price"):
+                if k in ew_in and ew_in[k] is not None:
+                    v = ew_in[k]
+                    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)):
+                        raise ValueError(f"Invalid numeric energy_watch field {k!r}")
+                    safe_ew[k] = float(v)
+            for k in ("gas_sensor", "spot_sensor"):
+                if k in ew_in and ew_in[k] is not None:
+                    s = str(ew_in[k]).strip()[:160]
+                    if s and not is_valid_entity_id(s):
+                        raise ValueError(f"Invalid entity_id for energy_watch {k!r}")
+                    safe_ew[k] = s
+            if "phase_entities" in ew_in and ew_in["phase_entities"] is not None:
+                if not isinstance(ew_in["phase_entities"], list) or len(ew_in["phase_entities"]) > 6:
+                    raise ValueError("Invalid energy_watch phase_entities")
+                clean_p = []
+                for item in ew_in["phase_entities"]:
+                    s = str(item).strip()[:160]
+                    if s and not is_valid_entity_id(s):
+                        raise ValueError(f"Invalid phase entity_id: {s!r}")
+                    if s:
+                        clean_p.append(s)
+                safe_ew["phase_entities"] = clean_p
+            staged["energy_watch"] = safe_ew
             changed.append("energy_watch")
 
         if "wall_panels" in envelope and isinstance(envelope["wall_panels"], dict):
@@ -698,22 +732,33 @@ class HouseControlState:
                 if isinstance(v, dict):
                     entry = normalize_panel_report(v, now_ms=ts, existing=panels_out.get(k))
                     panels_out[entry["slug"]] = entry
-            self.data["wall_panels"] = panels_out
+            staged["wall_panels"] = panels_out
             changed.append("wall_panels")
 
         if "presence_config" in envelope:
-            self.data["presence_config"] = normalize_presence_config(envelope["presence_config"])
-            self.data["presence_runtime"] = {}
+            staged["presence_config"] = normalize_presence_config(envelope["presence_config"])
+            staged["presence_runtime"] = {}
             changed.append("presence_state")
 
         if "tv_rooms" in envelope:
             from .tv_rooms import normalize_tv_rooms_config
 
-            self.data["tv_rooms"] = normalize_tv_rooms_config(envelope["tv_rooms"])
+            staged["tv_rooms"] = normalize_tv_rooms_config(envelope["tv_rooms"])
             changed.append("tv_rooms")
 
-        if not changed:
-            self._bump(ts)
+        # Commit atomically only after every section passes validation.
+        if "shared_config" in staged:
+            self.data["shared_config"] = staged["shared_config"]
+        if "promises" in staged:
+            self.sync_promises(staged["promises"], now_ms=ts)
+        if "thermostats" in staged:
+            self.sync_thermostats(staged["thermostats"], now_ms=ts)
+        if "light_schedules" in staged:
+            self.sync_light_schedules(staged["light_schedules"], now_ms=ts)
+        for key in ("energy_watch", "wall_panels", "presence_config", "presence_runtime", "tv_rooms"):
+            if key in staged:
+                self.data[key] = staged[key]
+        self._bump(ts)
         return sorted(dict.fromkeys(changed))
 
     def configure_presence(self, raw_cfg: Any, now_ms: int | None = None) -> dict[str, Any]:
@@ -829,19 +874,21 @@ class HouseControlState:
         return due
 
     def configure_surplus_arbiter(self, raw_cfg: dict[str, Any], now_ms: int | None = None) -> dict[str, Any]:
+        from .energy_arbiter import normalize_arbiter_config
         ts = now_ms if now_ms is not None else int(time.time() * 1000)
         cur = dict(self.data.get("surplus_arbiter") or {"config": {}, "state": {}})
-        cur["config"] = dict(raw_cfg or {})
+        cur["config"] = normalize_arbiter_config(raw_cfg)
         self.data["surplus_arbiter"] = cur
         self._bump(ts)
         return cur
 
     def record_pv_day(self, day_entry: dict[str, Any], now_ms: int | None = None) -> dict[str, Any]:
-        from .energy_arbiter import evaluate_pv_health
+        from .energy_arbiter import evaluate_pv_health, normalize_pv_day
         ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        normalized = normalize_pv_day(day_entry)
         cur = dict(self.data.get("pv_health") or {"daily_ratios": [], "state": {}})
-        ratios = [r for r in (cur.get("daily_ratios") or []) if r.get("date_iso") != day_entry.get("date_iso")]
-        ratios.append(dict(day_entry))
+        ratios = [r for r in (cur.get("daily_ratios") or []) if r.get("date_iso") != normalized["date_iso"]]
+        ratios.append(normalized)
         ratios = sorted(ratios, key=lambda d: str(d.get("date_iso", "")))[-500:]
         prev_st = dict(cur.get("state") or {})
         next_st = evaluate_pv_health(ratios, prev_st.get("capacity_reset_date"), prev_st)
@@ -866,6 +913,8 @@ class HouseControlState:
         ts = now_ms if now_ms is not None else int(time.time() * 1000)
         entry = normalize_timed_command(raw_cmd, ts, actor=actor)
         cmds = dict(self.data.get("timed_commands") or {})
+        if entry["entity_id"] not in cmds and len(cmds) >= MAX_TIMED_COMMANDS_COUNT:
+            raise ValueError(f"Timed command limit exceeded ({MAX_TIMED_COMMANDS_COUNT})")
         cmds[entry["entity_id"]] = entry
         self.data["timed_commands"] = cmds
         self._bump(ts)
@@ -873,10 +922,11 @@ class HouseControlState:
 
     def cancel_timed_command(self, entity_id: str, now_ms: int | None = None) -> bool:
         ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        clean_eid = str(entity_id or "").strip().lower()
         cmds = dict(self.data.get("timed_commands") or {})
-        if entity_id not in cmds:
+        if clean_eid not in cmds:
             return False
-        cmds.pop(entity_id, None)
+        cmds.pop(clean_eid, None)
         self.data["timed_commands"] = cmds
         self._bump(ts)
         return True
@@ -891,9 +941,10 @@ class HouseControlState:
         return due
 
     def configure_load_shedding(self, raw_cfg: dict[str, Any], now_ms: int | None = None) -> dict[str, Any]:
+        from .energy_arbiter import normalize_load_shedding_config
         ts = now_ms if now_ms is not None else int(time.time() * 1000)
         cur = dict(self.data.get("load_shedding") or {"config": {}, "holds": {}, "journal": []})
-        cur["config"] = dict(raw_cfg or {})
+        cur["config"] = normalize_load_shedding_config(raw_cfg)
         self.data["load_shedding"] = cur
         self._bump(ts)
         return cur

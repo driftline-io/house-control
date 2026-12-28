@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import com.houseconsole.app.house
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -46,7 +49,11 @@ fun FloorplanProposalReviewBar(
     onApplyPins: (List<com.houseconsole.app.core.FloorplanLayoutEngine.FloorplanPin>) -> Unit,
 ) {
     val t = LocalWc.current
-    var proposal by remember(filesDir) { mutableStateOf(FloorplanProposalEngine.loadProposal(filesDir)) }
+    val ha = LocalContext.current.house.ha
+    val isAdmin by ha.isAdmin.collectAsState()
+    if (!isAdmin || ha.isRestrictedOrChildSession()) return
+    val rev by FloorplanProposalEngine.revision.collectAsState()
+    var proposal by remember(filesDir, rev) { mutableStateOf(FloorplanProposalEngine.loadProposal(filesDir)) }
     var open by remember { mutableStateOf(false) }
     val p = proposal ?: return
     Row(
@@ -123,6 +130,41 @@ fun FloorplanProposalSheet(
     )
 }
 
+/** Top-level TOFU TLS certificate review host (works during Setup Wizard and gates non-admins). */
+@Composable
+fun TlsPinHost(
+    app: com.houseconsole.app.HouseApp,
+    allowUnauthenticatedPin: Boolean,
+    isHaAdmin: Boolean,
+) {
+    val pendingCert by app.tlsManager.pendingReview.collectAsState()
+    val pins by app.tlsManager.pinStore.pins.collectAsState()
+    val cert = pendingCert ?: return
+    val canPin = allowUnauthenticatedPin || isHaAdmin
+    if (!canPin) {
+        AlertDialog(
+            onDismissRequest = { app.tlsManager.dismissPendingPin() },
+            title = { Text("Untrusted Server Certificate", style = WcType.headlineSm) },
+            text = { Text("Ask a household admin to verify the certificate for ${cert.hostPort}.", style = WcType.bodySm) },
+            confirmButton = { TextButton(onClick = { app.tlsManager.dismissPendingPin() }) { Text("Dismiss") } },
+        )
+        return
+    }
+    TlsPinReviewDialog(
+        cert = cert,
+        onTrustPin = {
+            app.tlsManager.approvePendingPin(cert)
+            app.ha.reconnect()
+            val cfg = app.config.current
+            if (cfg.musicAssistantEnabled && cfg.musicAssistantUrl.isNotBlank()) {
+                app.musicAssistant.connectIfEnabled(true, cfg.musicAssistantUrl, cfg.partyJukeboxEnabled)
+            }
+        },
+        onReject = { app.tlsManager.dismissPendingPin() },
+        existingPin = pins[cert.hostPort],
+    )
+}
+
 /** Explicit TOFU TLS certificate review & pinning dialog for self-signed/local HTTPS servers. */
 @Composable
 fun TlsPinReviewDialog(
@@ -143,7 +185,7 @@ fun TlsPinReviewDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (changed) Text("WARNING: A different certificate was previously pinned for ${cert.hostPort}. Only re-pin if you intentionally renewed it.", style = WcType.label.copy(fontWeight = FontWeight.Bold), color = t.alert)
                 Text("Host: ${cert.hostPort}", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
                 if (cert.subjectCn.isNotBlank()) Text("CN: ${cert.subjectCn}", style = WcType.bodySm, color = t.inkMuted)

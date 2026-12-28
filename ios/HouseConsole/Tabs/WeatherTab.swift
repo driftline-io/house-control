@@ -232,7 +232,8 @@ struct WeatherTab: View {
                     if slice.contains(where: { $0.temp != nil }) {
                         Chart(slice) { h in
                             let dt = Date(timeIntervalSince1970: Double(h.timeMs) / 1000.0)
-                            if let temp = h.temp {
+                            if let rawTemp = h.temp {
+                                let temp = HouseUnits.entityTempToDisplay(rawTemp, unitPrefs: app.unitPrefs, entity: weatherEntity)
                                 AreaMark(
                                     x: .value("Hour", dt),
                                     y: .value("Temp", temp)
@@ -542,7 +543,13 @@ private struct RainRadarWebView: UIViewRepresentable {
         return wv
     }
 
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        let key = "\((lat * 100).rounded())_\((lon * 100).rounded())_\(isDark)"
+        if uiView.accessibilityIdentifier != key {
+            uiView.accessibilityIdentifier = key
+            loadRadar(into: uiView)
+        }
+    }
 
     private func loadRadar(into wv: WKWebView) {
         let themeParam = isDark ? "2" : "1"

@@ -1,7 +1,7 @@
 import Foundation
 
-/// Clean-room Swift 6 parity for CHaRM #1–#5 TV Room models/truth/bookmarks/voice
-/// and Ambilight #1–#4 Fixture Roles, WLED strict LAN safety, Night Min Glow, and Audio DSP.
+/// Swift 6 parity for TV Room models/truth/bookmarks/voice
+/// and Fixture Roles, WLED strict LAN safety, Night Min Glow, and Audio DSP.
 public enum TvRoomsAndLighting {
     public static let maxWledDiscoveredDevices = 64
 
@@ -143,10 +143,17 @@ public enum TvRoomsAndLighting {
         switch room.favoritesMode {
         case "custom": return Array(room.customFavorites.prefix(100))
         case "extend":
-            var map: [String: TvFavoriteBookmark] = [:]
-            for b in household { map[b.id] = b }
-            for b in room.customFavorites { map[b.id] = b }
-            return Array(map.values.prefix(100))
+            var order: [String] = []
+            var byId: [String: TvFavoriteBookmark] = [:]
+            for b in household {
+                if byId[b.id] == nil { order.append(b.id) }
+                byId[b.id] = b
+            }
+            for b in room.customFavorites {
+                if byId[b.id] == nil { order.append(b.id) }
+                byId[b.id] = b
+            }
+            return Array(order.compactMap { byId[$0] }.prefix(100))
         default:
             return Array(household.prefix(100))
         }
@@ -173,11 +180,35 @@ public enum TvRoomsAndLighting {
             else if rooms.count == 1 { picked = rooms[0] }
             else { return TvVoiceResolution(ok: false, roomId: "", action: "", param: "", speech: "Say the room name.") }
         }
+        if let sleepMatch = low.range(of: #"in\s+(\d+)\s*(?:min|minute|minutes)"#, options: .regularExpression) {
+            let digits = low[sleepMatch].filter(\.isNumber)
+            if let mins = Int(digits), mins > 0 {
+                return TvVoiceResolution(ok: true, roomId: picked.roomId, action: "sleep_timer", param: String(min(mins, 240)), speech: "Setting \(picked.name) sleep timer for \(min(mins, 240)) minutes.")
+            }
+        }
+        if low.contains("cancel sleep timer") || low.contains("clear sleep timer") {
+            return TvVoiceResolution(ok: true, roomId: picked.roomId, action: "clear_sleep_timer", param: "", speech: "Cleared \(picked.name) sleep timer.")
+        }
         if low.contains("turn off") || low.contains("tv off") {
             return TvVoiceResolution(ok: true, roomId: picked.roomId, action: "power_off", param: "", speech: "Turning off \(picked.name).")
         }
+        if low.contains("turn on") || low.contains("tv on") {
+            return TvVoiceResolution(ok: true, roomId: picked.roomId, action: "power_on", param: "", speech: "Turning on \(picked.name).")
+        }
         if low.contains("pause") {
             return TvVoiceResolution(ok: true, roomId: picked.roomId, action: "key", param: "pause", speech: "Paused \(picked.name).")
+        }
+        if low.contains("resume") || low.contains("play") {
+            return TvVoiceResolution(ok: true, roomId: picked.roomId, action: "key", param: "play", speech: "Resumed \(picked.name).")
+        }
+        if low.contains("unmute") {
+            return TvVoiceResolution(ok: true, roomId: picked.roomId, action: "mute", param: "false", speech: "Unmuted \(picked.name).")
+        }
+        if low.contains("mute") {
+            return TvVoiceResolution(ok: true, roomId: picked.roomId, action: "mute", param: "true", speech: "Muted \(picked.name).")
+        }
+        if low.contains("guide") {
+            return TvVoiceResolution(ok: true, roomId: picked.roomId, action: "key", param: "guide", speech: "Opening Guide on \(picked.name).")
         }
         return nil
     }
@@ -189,7 +220,10 @@ public enum TvRoomsAndLighting {
         guard parts.count == 4 else { return false }
         var octets: [Int] = []
         for p in parts {
-            guard !p.isEmpty, p.count <= 3, !(p.count > 1 && p.hasPrefix("0")), let v = Int(p), (0...255).contains(v) else { return false }
+            guard !p.isEmpty, p.count <= 3,
+                  !(p.count > 1 && p.hasPrefix("0")),
+                  p.allSatisfy({ $0.isASCII && $0.isNumber }),
+                  let v = Int(p), (0...255).contains(v) else { return false }
             octets.append(v)
         }
         return octets[0] == 10 || (octets[0] == 172 && (16...31).contains(octets[1])) || (octets[0] == 192 && octets[1] == 168)
@@ -216,9 +250,10 @@ public enum TvRoomsAndLighting {
     }
 
     public static func computeNightMinStep(currentPct: Int, deltaPct: Int, minFloorPct: Int = 3) -> Int {
+        let floor = min(max(minFloorPct, 1), 20)
         let raw = currentPct + deltaPct
-        if deltaPct < 0 && currentPct > minFloorPct && raw <= 0 {
-            return min(max(minFloorPct, 1), 20)
+        if deltaPct < 0 && currentPct > floor && raw < floor {
+            return floor
         }
         return min(max(raw, 0), 100)
     }

@@ -178,7 +178,7 @@ fun ScheduleTimelineCard(
         }
 
         Spacer(Modifier.height(10.dp))
-        val crossConflicts = remember(schedules) { com.houseconsole.core.ha.CoreReliabilityAndRules.detectRuleConflicts(schedules.map { s -> com.houseconsole.core.ha.CoreReliabilityAndRules.AutomationRuleSpec(s.id, s.name, s.enabled, listOf(com.houseconsole.core.ha.CoreReliabilityAndRules.RuleTriggerSpec(s.start.kind.name, "${s.start.hour}:${s.start.minute}", s.days.toSet(), s.start.sunOffsetMin)), emptyList(), true, s.entityIds.map { com.houseconsole.core.ha.CoreReliabilityAndRules.RuleActionSpec(it, if (s.brightnessPct > 0) "turn_on" else "turn_off", s.brightnessPct.toString()) }) }) }
+        val crossConflicts = remember(schedules, conflicts) { if (conflicts.isNotEmpty()) emptyList() else com.houseconsole.core.ha.CoreReliabilityAndRules.detectRuleConflicts(schedules.map { s -> com.houseconsole.core.ha.CoreReliabilityAndRules.AutomationRuleSpec(s.id, s.name, s.enabled, listOf(com.houseconsole.core.ha.CoreReliabilityAndRules.RuleTriggerSpec(s.start.kind.name, if (s.start.kind.name == "FIXED_TIME") "${s.start.hour}:${s.start.minute}" else s.start.kind.name, s.days.toSet(), s.start.sunOffsetMin)), emptyList(), true, s.entityIds.map { com.houseconsole.core.ha.CoreReliabilityAndRules.RuleActionSpec(it, if (s.brightnessPct > 0) "turn_on" else "turn_off", s.brightnessPct.toString()) }) }) }
         RuleConflictBanner(crossConflicts)
         // Day of week selector strip
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

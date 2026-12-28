@@ -114,7 +114,7 @@ def find_repair_issues(
         if not isinstance(sched, dict) or not sched.get("enabled", True):
             continue
         name = str(sched.get("name") or sched.get("id") or "Light Schedule")
-        for eid in sched.get("target_entities") or sched.get("targetEntities") or []:
+        for eid in sched.get("entity_ids") or sched.get("target_entities") or sched.get("targetEntities") or []:
             clean = str(eid or "").strip()
             if clean and clean not in entity_ids:
                 _add_issue(
@@ -128,7 +128,7 @@ def find_repair_issues(
     # 4. Energy Watch configured meters
     ew = state_data.get("energy_watch") or {}
     if isinstance(ew, dict):
-        for key in ("price_entity_id", "gas_sensor_entity_id", "total_power_entity_id", "export_price_entity_id"):
+        for key in ("spot_sensor", "gas_sensor", "price_entity_id", "gas_sensor_entity_id", "total_power_entity_id", "export_price_entity_id"):
             eid = str(ew.get(key) or "").strip()
             if eid and eid not in entity_ids:
                 _add_issue(
@@ -137,6 +137,16 @@ def find_repair_issues(
                     "warning",
                     {"feature": "Energy Watch", "entity_id": eid},
                     f"Energy Watch slot {key} references missing entity {eid}",
+                )
+        for eid in ew.get("phase_entities") or []:
+            clean = str(eid or "").strip()
+            if clean and clean not in entity_ids:
+                _add_issue(
+                    f"missing_energy_phase_{clean}",
+                    "missing_entity_ref",
+                    "warning",
+                    {"feature": "Energy Watch", "entity_id": clean},
+                    f"Energy Watch phase sensor references missing entity {clean}",
                 )
 
     # 5. Presence fusion area configs & tracked BLE sensors

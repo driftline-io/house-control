@@ -1,4 +1,4 @@
-"""Tests for clean-room CHaRM #1-#5 features inside House Control HA integration."""
+"""Tests for TV room bundles & playback truth features inside House Control HA integration."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def _load_hc_modules():
 tv_rooms, hc_store, hc_repairs = _load_hc_modules()
 
 
-class CharmFeaturesHaTests(unittest.TestCase):
+class TvRoomsFeaturesHaTests(unittest.TestCase):
     def test_power_truth_detects_streamer_awake_while_tv_off(self):
         room = {
             "room_id": "living",
@@ -135,6 +135,24 @@ class CharmFeaturesHaTests(unittest.TestCase):
         self.assertEqual(calls[-1][2]["volume_level"], 0.55)
         self.assertEqual(tv_rooms.translate_tv_key("apple_tv", "select_hold"), ("select", 1200))
         self.assertEqual(tv_rooms.translate_tv_key("android_tv", "back"), ("BACK", 0))
+
+    def test_bookmark_id_priority_nan_volume_and_manager_stop(self):
+        items = [
+            {"id": "news", "label": "Sports", "kind": "channel", "target": "50"},
+            {"id": "sports", "label": "News", "kind": "channel", "target": "7"},
+        ]
+        self.assertEqual(tv_rooms.resolve_bookmark_by_query("sports", items)["target"], "7")
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            with self.assertRaises(ValueError):
+                tv_rooms.clamp_volume_pct(bad, 60)
+
+        async def _fake_call(d, s, data):
+            return None
+
+        mgr = tv_rooms.TvRoomManager(_fake_call, lambda _: {"state": "on"})
+        mgr.stop()
+        # Repeated stop is safe and idempotent
+        mgr.stop()
 
 
 if __name__ == "__main__":

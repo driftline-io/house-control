@@ -378,6 +378,13 @@ class TvDomainAndPairingTest {
             )
             assertTrue(com.houseconsole.tv.core.TvAccessControl.isExpiredPolicy(expiredPass, nowMs = 5_000L))
             assertTrue(com.houseconsole.tv.core.TvAccessControl.allowedTabKeys(expiredPass, isAdmin = false).isEmpty())
+            assertTrue(com.houseconsole.tv.core.TvAccessControl.allowedTabKeys(policy = null, isAdmin = false, policyReady = false).isEmpty())
+            val weatherOnly = com.houseconsole.tv.core.TvUserAccessPolicy(
+                userId = "u_weather",
+                displayName = "Weather",
+                allowedSubViews = listOf(com.houseconsole.core.ha.SpaceMigration.SUBVIEW_WEATHER),
+            )
+            assertTrue("Climate" in com.houseconsole.tv.core.TvAccessControl.allowedTabKeys(weatherOnly, isAdmin = false, policyReady = true))
             assertFalse(TvUrlPolicy.isLocalAddress("http://100.64.10.20:8123"))
 
             // Security & Lighting parity checks

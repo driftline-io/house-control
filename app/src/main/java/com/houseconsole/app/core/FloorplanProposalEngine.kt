@@ -16,6 +16,8 @@ object FloorplanProposalEngine {
     const val MAX_LINKS = 256
     private const val FILE_NAME = "floorplan-proposal.json"
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val _revision = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val revision: kotlinx.coroutines.flow.StateFlow<Long> = _revision
 
     @Serializable
     data class ProposedRoom(
@@ -77,7 +79,13 @@ object FloorplanProposalEngine {
     fun saveProposal(filesDir: File, rawJson: String): Result<FloorplanProposal> =
         validateProposalJson(rawJson).mapCatching { p ->
             val target = File(filesDir, FILE_NAME)
-            target.writeText(json.encodeToString(p))
+            val tmp = File(filesDir, "$FILE_NAME.tmp")
+            tmp.writeText(json.encodeToString(p))
+            if (!tmp.renameTo(target)) {
+                target.writeText(json.encodeToString(p))
+                tmp.delete()
+            }
+            _revision.value += 1L
             p
         }
 
@@ -89,6 +97,7 @@ object FloorplanProposalEngine {
 
     fun clearProposal(filesDir: File) {
         runCatching { File(filesDir, FILE_NAME).delete() }
+        _revision.value += 1L
     }
 
     fun proposalToPins(proposal: FloorplanProposal): List<FloorplanLayoutEngine.FloorplanPin> =

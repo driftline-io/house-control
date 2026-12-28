@@ -372,5 +372,26 @@ class WearSyncAndDomainEdgeTest {
         assertTrue("light.secret" in reg.hidden)
         assertTrue(reg.labelsLoadedOk)
         assertEquals(setOf("adult"), reg.labelsOf["person.alex"])
+
+        // Pre-auth fail-closed: null currentUser hides all entities and areas
+        val preAuthSnap = WearHaGlanceBuilder.computeLiveSnapshot(
+            cur = WearLiveState(currentUser = null, policyReady = false),
+            rawEntities = rawEntities,
+            rawAreas = listOf(WearArea("kitchen", "Kitchen")),
+            rawAreaOf = mapOf("light.kitchen" to "kitchen"),
+            rawHidden = emptySet(),
+            rawLabelsOf = emptyMap(),
+        )
+        assertTrue(preAuthSnap.visibleEntities.isEmpty())
+        assertTrue(preAuthSnap.visibleAreas.isEmpty())
+
+        val richSnap = WearGlanceSnapshot(
+            homeName = "Oakridge",
+            isFahrenheit = true,
+            isImperialDistance = true,
+            evRangeUnit = "km",
+            isRestricted = true,
+        )
+        assertEquals(richSnap, json.decodeFromString<WearGlanceSnapshot>(json.encodeToString(richSnap)))
     }
 }

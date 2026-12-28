@@ -179,8 +179,9 @@ public enum UserAccessControl {
     }
 
     public static func isTabNameAllowed(_ tabName: String, policy: UserAccessPolicy?) -> Bool {
-        guard let policy, !policy.allowedTabs.isEmpty || !policy.allowedSubViews.isEmpty else { return true }
+        guard let policy else { return true }
         if isExpiredPolicy(policy) { return false }
+        guard !policy.allowedTabs.isEmpty || !policy.allowedSubViews.isEmpty else { return true }
         let subViews = allowedSubViews(policy: policy)
         let wanted = tabName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch wanted {
@@ -216,12 +217,16 @@ public enum UserAccessControl {
     }
 
     public static func isAreaAllowed(_ areaId: String, policy: UserAccessPolicy?) -> Bool {
-        guard let policy, !policy.allowedAreaIds.isEmpty else { return true }
+        guard let policy else { return true }
+        if isExpiredPolicy(policy) { return false }
+        guard !policy.allowedAreaIds.isEmpty else { return true }
         return policy.allowedAreaIds.contains(areaId)
     }
 
     public static func filterAreas(_ areas: [Area], policy: UserAccessPolicy?) -> [Area] {
-        guard let policy, !policy.allowedAreaIds.isEmpty else { return areas }
+        guard let policy else { return areas }
+        if isExpiredPolicy(policy) { return [] }
+        guard !policy.allowedAreaIds.isEmpty else { return areas }
         let allowed = Set(policy.allowedAreaIds)
         return areas.filter { allowed.contains($0.id) }
     }
@@ -251,6 +256,7 @@ public enum UserAccessControl {
         config: AppConfig = AppConfig()
     ) -> Bool {
         guard let policy else { return true }
+        if isExpiredPolicy(policy) { return false }
         let hasAreaRules = !policy.allowedAreaIds.isEmpty
         let hasEntityRules = policy.allowedEntitiesByArea.values.contains { !$0.isEmpty }
         let hasTabRules = !policy.allowedTabs.isEmpty || !policy.allowedSubViews.isEmpty
@@ -352,6 +358,7 @@ public enum UserAccessControl {
         config: AppConfig = AppConfig()
     ) -> [String: Entity] {
         guard let policy else { return entities }
+        if isExpiredPolicy(policy) { return [:] }
         let hasAreaRules = !policy.allowedAreaIds.isEmpty
         let hasEntityRules = policy.allowedEntitiesByArea.values.contains { !$0.isEmpty }
         let hasTabRules = !policy.allowedTabs.isEmpty || !policy.allowedSubViews.isEmpty

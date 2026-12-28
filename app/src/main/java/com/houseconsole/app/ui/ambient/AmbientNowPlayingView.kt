@@ -321,9 +321,11 @@ private fun NowPlayingCore(
 ) {
     val isPlaying = player.state == "playing"
     val durSec = player.double("media_duration")?.takeIf { it > 0.0 }
+    val isStill = LocalMotionLevel.current == MotionLevel.STILL
+    val reduced = LocalReducedMotion.current || isStill
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(player.id, isPlaying, durSec) {
-        if (durSec == null || !isPlaying) return@LaunchedEffect
+    LaunchedEffect(player.id, isPlaying, durSec, isStill) {
+        if (durSec == null || !isPlaying || isStill) return@LaunchedEffect
         while (true) {
             nowMs = System.currentTimeMillis()
             delay(250)
@@ -331,8 +333,6 @@ private fun NowPlayingCore(
     }
 
     // Living cover art breathe + play/pause lift — gated strictly on isPlaying & !reduced
-    val isStill = LocalMotionLevel.current == MotionLevel.STILL
-    val reduced = LocalReducedMotion.current || isStill
     val breatheScaleState: State<Float>?
     val floatYState: State<Float>?
     val haloScaleState: State<Float>?

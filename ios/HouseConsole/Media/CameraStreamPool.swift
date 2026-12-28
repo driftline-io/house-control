@@ -169,7 +169,7 @@ final class CameraStreamPool {
     }
 
     func releaseAllDetached() {
-        let detachedIds = streams.values.filter { $0.attachedCount == 0 || $0.twoWayAudio }.map(\.poolKey)
+        let detachedIds = streams.values.filter { $0.attachedCount == 0 }.map(\.poolKey)
         for id in detachedIds {
             destroyEntry(id)
         }
@@ -323,28 +323,31 @@ final class CameraStreamPool {
       try { window.webkit.messageHandlers.haBridge.postMessage(obj); } catch (e) {}
     };
     let pc = null, sessionId = null, remoteReady = false, localStream = null, wantedTwoWay = false, connectTimer = null;
+    let desiredMuted = true, desiredMicMuted = true;
     const localQueue = [], remoteQueue = [];
     const remoteStream = new MediaStream();
     const v = document.getElementById('v');
     v.srcObject = remoteStream;
     const clearConnectTimer = () => { if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; } };
-    const markLive = () => { clearConnectTimer(); v.classList.add('ready'); post({ type: 'live' }); };
+    const applyDesiredMute = () => {
+      v.muted = desiredMuted;
+      v.volume = desiredMuted ? 0.0 : 1.0;
+      remoteStream.getAudioTracks().forEach((tr) => { tr.enabled = !desiredMuted; });
+      if (localStream) { localStream.getAudioTracks().forEach((tr) => { tr.enabled = !desiredMicMuted; }); }
+    };
+    const markLive = () => { clearConnectTimer(); applyDesiredMute(); v.classList.add('ready'); post({ type: 'live' }); };
     v.addEventListener('playing', markLive);
     v.addEventListener('loadeddata', markLive);
     v.addEventListener('canplay', markLive);
 
     window.setMuted = (m) => {
-      const muted = !!m;
-      v.muted = muted;
-      v.volume = muted ? 0.0 : 1.0;
-      remoteStream.getAudioTracks().forEach((tr) => { tr.enabled = !muted; });
-      if (!muted) { v.play().catch(() => {}); }
+      desiredMuted = !!m;
+      applyDesiredMute();
+      if (!desiredMuted) { v.play().catch(() => {}); }
     };
     window.setMicMuted = (m) => {
-      const muted = !!m;
-      if (localStream) {
-        localStream.getAudioTracks().forEach((tr) => { tr.enabled = !muted; });
-      }
+      desiredMicMuted = !!m;
+      applyDesiredMute();
     };
     window.stopStream = () => {
       clearConnectTimer();
@@ -356,7 +359,7 @@ final class CameraStreamPool {
     window.initPeer = async (res, enableTwoWay) => {
       try {
         wantedTwoWay = !!enableTwoWay;
-        const cfg = (res && res.configuration && res.configuration.iceServers)
+        const cfg = (res && res.configuration && Array.isArray(res.configuration.iceServers) && res.configuration.iceServers.length > 0)
           ? res.configuration
           : { iceServers: [{ urls: 'stun:stun.home-assistant.io:3478' }, { urls: 'stun:stun.l.google.com:19302' }] };
         pc = new RTCPeerConnection(cfg);
@@ -371,6 +374,7 @@ final class CameraStreamPool {
             });
             const micTracks = localStream.getAudioTracks();
             if (micTracks.length > 0) {
+              micTracks.forEach((tr) => { tr.enabled = !desiredMicMuted; });
               pc.addTransceiver(micTracks[0], { direction: 'sendrecv', streams: [localStream] });
               addedMic = true;
             }
@@ -388,6 +392,7 @@ final class CameraStreamPool {
           if (ev.track && !remoteStream.getTracks().some((t) => t.id === ev.track.id)) {
             remoteStream.addTrack(ev.track);
           }
+          applyDesiredMute();
           if (v.srcObject !== remoteStream) v.srcObject = remoteStream;
           v.play().catch(() => {});
         };
@@ -702,7 +707,12 @@ private struct HlsPlayerView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: PlayerContainerView, context: Context) {
-        uiView.playerLayer.player?.isMuted = muted
+        guard let player = uiView.playerLayer.player else { return }
+        if (player.currentItem?.asset as? AVURLAsset)?.url != url {
+            player.replaceCurrentItem(with: AVPlayerItem(url: url))
+            player.play()
+        }
+        player.isMuted = muted
     }
 
     static func dismantleUIView(_ uiView: PlayerContainerView, coordinator: ()) {

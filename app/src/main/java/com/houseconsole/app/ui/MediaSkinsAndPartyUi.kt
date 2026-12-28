@@ -119,6 +119,14 @@ fun RetroMediaSkinContainer(
     var presetIndex by remember { mutableIntStateOf(0) }
     val items = library[activeKind].orEmpty()
 
+    androidx.compose.runtime.LaunchedEffect(activeKind, items.firstOrNull()?.key) {
+        if (activeKind in setOf("playlist", "podcast", "audiobook") && selectedItem == null) {
+            val first = items.firstOrNull() ?: return@LaunchedEffect
+            selectedItem = first
+            children = maClient.fetchChildren(first)
+        }
+    }
+
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (!connected) {
             WcCard(padding = 14.dp) {
@@ -499,16 +507,18 @@ fun PartyJukeboxOverlay(
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.06f)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Join the Party Queue", style = WcType.body.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
                     Text(party.partyUrl, style = WcType.bodySm, color = Color(0xFF93C5FD), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    var copied by remember { mutableStateOf(false) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
                             Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF588DFF)).clickable {
                                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.setPrimaryClip(ClipData.newPlainText("Party URL", party.partyUrl))
+                                copied = true
                             }.padding(horizontal = 14.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(Icons.Filled.ContentCopy, null, tint = Color.White, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
-                            Text("Copy link", style = WcType.bodySm, color = Color.White)
+                            Text(if (copied) "Copied!" else "Copy link", style = WcType.bodySm, color = Color.White)
                         }
                         Row(
                             Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.14f)).clickable {
@@ -557,7 +567,14 @@ fun MusicAssistantQuickConfigSheet(
             Switch(checked = on, onCheckedChange = { on = it })
         }
         OutlinedTextField(value = addr, onValueChange = { addr = it }, label = { Text("MA URL (https or local LAN http)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = tok, onValueChange = { tok = it }, label = { Text(if (hasToken) "Token saved (leave blank to keep)" else "Long-lived MA token") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(
+            value = tok,
+            onValueChange = { tok = it },
+            label = { Text(if (hasToken) "Token saved (leave blank to keep)" else "Long-lived MA token") },
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
         Box(Modifier.clip(RoundedCornerShape(50)).background(t.accent).clickable { onSave(on, addr.trim(), tok.trim()) }.padding(horizontal = 14.dp, vertical = 7.dp)) {
             Text("Save & Connect", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.onAccent)
         }

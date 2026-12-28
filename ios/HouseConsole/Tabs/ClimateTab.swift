@@ -148,8 +148,8 @@ struct ClimateEntityCard: View {
     }
 
     var body: some View {
-        let minT = entity.double("min_temp") ?? 16.0
-        let maxT = max(entity.double("max_temp") ?? 30.0, minT + 1.0)
+        let minT = entity.double("min_temp") ?? climUnit.min
+        let maxT = max(entity.double("max_temp") ?? climUnit.max, minT + 1.0)
         let currentTemp = entity.double("current_temperature")
         let targetTemp = entity.double("temperature") ?? 22.0
         let humidity = entity.double("current_humidity")

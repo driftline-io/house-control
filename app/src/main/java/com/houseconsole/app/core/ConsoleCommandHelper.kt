@@ -316,12 +316,12 @@ class ConsoleCommandHelper(
                         onActionInfo(step.speech)
                     } else {
                         runHa("TV ${room.name}: ${step.action}") {
-                            HaTvRoomClient.dispatchTvCommand(
-                                app.ha,
-                                room,
-                                step.action,
-                                step.param.takeIf { it.isNotBlank() }?.let(::JsonPrimitive),
-                            ).getOrThrow()
+                            val paramEl: kotlinx.serialization.json.JsonElement? = when {
+                                step.param.isBlank() -> null
+                                step.action == "mute" -> JsonPrimitive(step.param.equals("true", ignoreCase = true))
+                                else -> JsonPrimitive(step.param)
+                            }
+                            HaTvRoomClient.dispatchTvCommand(app.ha, room, step.action, paramEl).getOrThrow()
                         }
                     }
                 }

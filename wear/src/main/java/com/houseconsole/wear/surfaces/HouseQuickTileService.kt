@@ -51,7 +51,8 @@ class HouseQuickTileService : TileService() {
 
     private suspend fun executeTileAction(app: WearHouseApp, actionId: String): String {
         val live = app.ha.state.value
-        if (live.isLockedDown) return "Restricted mode"
+        val snap = app.store.currentGlance
+        if (live.isLockedDown || snap.isRestricted) return "Restricted mode"
         if (!app.store.hasCredentials()) return "Open watch app"
 
         val rooms = WearDomainResolver.rooms(live.visibleAreas, live.visibleEntities, live.areaOf, live.sharedConfig.entities)
@@ -151,7 +152,7 @@ class HouseQuickTileService : TileService() {
                 actionPill(
                     label = "Lights Off",
                     accentArgb = 0xFFF2B84B.toInt(),
-                    clickable = if (live.isLockedDown) routeClickable("open_home_restricted", null) else actionClickable(ACT_LIGHTS_OFF),
+                    clickable = if (live.isLockedDown || snap.isRestricted) routeClickable("open_home_restricted", null) else actionClickable(ACT_LIGHTS_OFF),
                 ),
             )
             .addContent(
@@ -163,7 +164,7 @@ class HouseQuickTileService : TileService() {
                 actionPill(
                     label = "Bedtime",
                     accentArgb = 0xFF818CF8.toInt(),
-                    clickable = if (live.isLockedDown) routeClickable("open_home_restricted_2", null) else actionClickable(ACT_BEDTIME),
+                    clickable = if (live.isLockedDown || snap.isRestricted) routeClickable("open_home_restricted_2", null) else actionClickable(ACT_BEDTIME),
                 ),
             )
             .build()

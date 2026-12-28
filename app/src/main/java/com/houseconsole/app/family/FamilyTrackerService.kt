@@ -130,10 +130,12 @@ class FamilyTrackerService : Service() {
                 val now = System.currentTimeMillis()
                 val pauseUntil = mgr.trackerStatus.value.pausedUntilMs
                 if (pauseUntil > 0L && now >= pauseUntil) {
-                    // Auto-resume when temporary pause expires
+                    // Auto-resume when temporary pause expires (dispatch LocationManager calls on Main)
                     mgr.setLocalPauseUntil(0L)
-                    switchMode(AdaptiveMode.STATIONARY, force = true)
-                    requestImmediateFix()
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        switchMode(AdaptiveMode.STATIONARY, force = true)
+                        requestImmediateFix()
+                    }
                     continue
                 }
                 if (mgr.isLocallyPaused(now)) {
@@ -144,9 +146,9 @@ class FamilyTrackerService : Service() {
                 }
                 val boosted = mgr.isLiveBoostActive(now)
                 if (!boosted && currentMode != AdaptiveMode.STATIONARY && now - lastMovingMs > 180_000L) {
-                    switchMode(AdaptiveMode.STATIONARY)
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { switchMode(AdaptiveMode.STATIONARY) }
                 } else if (boosted && currentMode != AdaptiveMode.DRIVING) {
-                    switchMode(AdaptiveMode.DRIVING)
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { switchMode(AdaptiveMode.DRIVING) }
                 }
                 mgr.flushBufferedFixes()
             }

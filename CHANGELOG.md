@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.26.1] - 2026-12-29
+
+### Fixed & Hardened
+- **Full-Codebase Bug, Security, Reliability & Lint Hardening**: Fixed HA `house_control` schedule `rescue_on`/overnight handling, arbiter `meter_stale`/finite-watt/battery-discharge cascade, open-window per-HVAC aggregation, timed-command entity/service allowlists, `presence.py` scanner penalties & per-area streaks, atomic backup restores, and clean unload lifecycle; hardened Kotlin `:core-ha`, `:app`, Swift `HouseCore`, `:tv`, and `:wear` (fail-closed `policyReady` & `currentUser == null`, strict IPv4/origin/`Host`/traversal checks, cleartext redirect blocking, `LocalMcpGateway` `allowLan = false`, E2E push fail-closed, `SignOutSweeper` retained-key sweep, `PowerBreakdown` availability-only staleness, global `icon_seamless` ensemble model, WebRTC→HLS fallback, `ExoPlayer` `AndroidView` updates, imperial Wear/TV conversions, `MotionLevel.STILL` gating, and `collectAsState()` fixing all 4 Play Store lint errors); added `tools/check_secrets.py` to `export-public.sh`, scrubbed comments/fixtures, and added targeted regression tests across every platform (`35` HA, `140` Swift 6, `43` `:core-ha`, `19` `:tv`, `13` `:wear`, `3` `:launcher`, `451` `:app` across all 3 flavors).
+- **Refreshed `v0.26` Media (`docs/screenshots/`, `README.md`)**: Re-captured synthetic *Oakridge House* light/dark phone and tablet stills (`climate`, `weather`, `energy`, `media`) plus `demo-phone.mp4/.gif` (`558 KB`) and `demo-tablet.mp4/.gif` (`461 KB`).
+
 ## [0.26.0] - 2026-12-29
 
 ### Added

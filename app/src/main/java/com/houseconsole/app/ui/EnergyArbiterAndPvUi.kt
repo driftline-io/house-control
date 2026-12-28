@@ -32,6 +32,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -135,16 +136,18 @@ fun SurplusArbiterCard(
 
         Spacer(Modifier.height(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            var loadRank = 0
             order.forEachIndexed { idx, id ->
                 val isBat = id == CoreEnergyArbiterAndPvHealth.BATTERY_PRIORITY_ID
                 val load = loadsById[id]
                 if (!isBat && load == null) return@forEachIndexed
+                val displayRank = if (isBat) 0 else ++loadRank
                 val rt = runtime.loadStates[id]
                 val status = runCatching { ArbiterLoadStatus.valueOf(rt?.status ?: "WAITING") }.getOrDefault(ArbiterLoadStatus.WAITING)
                 val badgeCol = when (status) {
                     ArbiterLoadStatus.GRANTED -> Color(0xFF16A34A)
-                    ArbiterLoadStatus.GRANTED_IDLE -> Color(0xFF84CC16)
-                    ArbiterLoadStatus.MANUAL_OVERRIDE -> Color(0xFFF59E0B)
+                    ArbiterLoadStatus.GRANTED_IDLE -> Color(0xFF65A30D)
+                    ArbiterLoadStatus.MANUAL_OVERRIDE -> if (t.dark) Color(0xFFF59E0B) else Color(0xFFB45309)
                     ArbiterLoadStatus.OFFLINE -> t.alert
                     else -> t.inkMuted
                 }
@@ -152,11 +155,11 @@ fun SurplusArbiterCard(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                         .background(if (isBat) t.accent.copy(alpha = if (t.dark) 0.16f else 0.08f) else t.sunken)
                         .border(1.dp, if (isBat) t.accent.copy(alpha = 0.35f) else t.border, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (isBat) Icon(Icons.Filled.BatteryChargingFull, null, tint = t.accent, modifier = Modifier.size(17.dp))
-                    else Text("${idx + 1}", style = WcType.label.copy(fontWeight = FontWeight.Bold), color = t.inkDim, modifier = Modifier.width(18.dp))
+                    else Text("$displayRank", style = WcType.label.copy(fontWeight = FontWeight.Bold), color = t.inkDim, modifier = Modifier.width(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Column(Modifier.weight(1f)) {
                         Text(if (isBat) "Home Battery (priority divider)" else load!!.name, style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -171,9 +174,12 @@ fun SurplusArbiterCard(
                         Text(status.label, style = WcType.label.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold), color = badgeCol, modifier = Modifier.clip(RoundedCornerShape(50)).background(badgeCol.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 3.dp))
                     }
                     if (isAdmin) {
-                        Spacer(Modifier.width(4.dp))
-                        Icon(Icons.Filled.ArrowUpward, "Move up", tint = if (idx > 0) t.inkMuted else t.inkDim.copy(alpha = 0.3f), modifier = Modifier.size(18.dp).clickable(enabled = idx > 0) { move(idx, -1) })
-                        Icon(Icons.Filled.ArrowDownward, "Move down", tint = if (idx < order.lastIndex) t.inkMuted else t.inkDim.copy(alpha = 0.3f), modifier = Modifier.size(18.dp).clickable(enabled = idx < order.lastIndex) { move(idx, 1) })
+                        Box(Modifier.size(40.dp).clip(CircleShape).clickable(enabled = idx > 0) { move(idx, -1) }, contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.ArrowUpward, "Move up", tint = if (idx > 0) t.inkMuted else t.inkDim.copy(alpha = 0.3f), modifier = Modifier.size(18.dp))
+                        }
+                        Box(Modifier.size(40.dp).clip(CircleShape).clickable(enabled = idx < order.lastIndex) { move(idx, 1) }, contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.ArrowDownward, "Move down", tint = if (idx < order.lastIndex) t.inkMuted else t.inkDim.copy(alpha = 0.3f), modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
             }
@@ -295,11 +301,12 @@ fun LoadSheddingCard(
             Box(Modifier.fillMaxWidth(loadFrac).height(8.dp).clip(RoundedCornerShape(50)).background(barCol))
         }
         if (holds.isNotEmpty()) {
+            val amber = if (t.dark) Color(0xFFF59E0B) else Color(0xFFB45309)
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 holds.values.forEach { h ->
                     val label = if (h.reason == "window") "Window hold: ${h.entityId.substringAfter('.')}" else "Shed: ${h.entityId.substringAfter('.')}"
-                    Text(label, style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold), color = Color(0xFFF59E0B), modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFF59E0B).copy(alpha = 0.14f)).padding(horizontal = 9.dp, vertical = 4.dp))
+                    Text(label, style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold), color = amber, modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFF59E0B).copy(alpha = 0.14f)).padding(horizontal = 9.dp, vertical = 4.dp))
                 }
             }
         }
@@ -316,12 +323,14 @@ fun LoadSheddingCard(
 @Composable
 fun EnergyArbiterPvAndShedSection(
     entities: Map<String, Entity>,
-    gridImportW: Double?,
+    importKw: Double?,
+    exportKw: Double?,
     batteryW: Double?,
     solarW: Double?,
     isAdmin: Boolean,
     ha: HaSocket,
 ) {
+    val gridImportW = if (importKw != null || exportKw != null) ((importKw ?: 0.0) - (exportKw ?: 0.0)) * 1000.0 else null
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember(ctx) { ctx.getSharedPreferences("energy_arbiter_prefs", Context.MODE_PRIVATE) }
@@ -333,15 +342,32 @@ fun EnergyArbiterPvAndShedSection(
     var runtime by remember { mutableStateOf(ArbiterRuntimeState()) }
     var holds by remember { mutableStateOf<Map<String, ShedHold>>(emptyMap()) }
     var journal by remember { mutableStateOf<List<ShedJournalEntry>>(emptyList()) }
+    var batPlausState by remember { mutableStateOf(CoreEnergyArbiterAndPvHealth.BatteryPlausibilityState()) }
+    var syncError by remember { mutableStateOf<String?>(null) }
 
-    val nowMs = System.currentTimeMillis()
-    val batPlaus = remember(batteryW, gridImportW, solarW, nowMs) {
-        CoreEnergyArbiterAndPvHealth.evaluateBatteryPlausibility(batteryW ?: 0.0, gridImportW ?: 0.0, solarW, 0.0, null, nowMs, nowMs, nowMs)
+    val brainActive by ha.haBrainActive.collectAsState()
+    LaunchedEffect(brainActive) {
+        if (!brainActive) return@LaunchedEffect
+        val raw = runCatching { ha.call(com.houseconsole.core.ha.HouseControlProtocol.CMD_GET_STATE) }.getOrNull() as? kotlinx.serialization.json.JsonObject ?: return@LaunchedEffect
+        CoreEnergyProtection.parseArbiterConfigFromHa(raw["surplus_arbiter"])?.let { arbiterCfg = it }
+        val (ratios, resetIso) = CoreEnergyProtection.parsePvHealthFromHa(raw["pv_health"])
+        if (ratios.isNotEmpty()) dailyRatios = ratios
+        if (resetIso != null) pvResetDate = resetIso
+        val (sCfg, sHolds, sJournal) = CoreEnergyProtection.parseLoadSheddingFromHa(raw["load_shedding"])
+        if (sCfg != null) shedCfg = sCfg
+        if (sHolds.isNotEmpty()) holds = sHolds
+        if (sJournal.isNotEmpty()) journal = sJournal
     }
-    LaunchedEffect(entities, arbiterCfg, shedCfg, gridImportW, batteryW) {
+
+    val nowMs = clockMinute()
+    LaunchedEffect(nowMs, entities, arbiterCfg, shedCfg, gridImportW, batteryW, solarW) {
+        val nextPlaus = CoreEnergyArbiterAndPvHealth.evaluateBatteryPlausibility(
+            batteryW ?: 0.0, gridImportW ?: 0.0, solarW, 0.0, null, nowMs, nowMs, nowMs, batPlausState,
+        )
+        batPlausState = nextPlaus
         val tick = CoreEnergyArbiterAndPvHealth.evaluateSurplusArbiterTick(
             arbiterCfg,
-            ArbiterTickInput(nowMs, gridImportW, nowMs, batteryW, hasBattery = batteryW != null, batteryRefused = batPlaus.refused, batteryMeasuredAtMs = nowMs,
+            ArbiterTickInput(nowMs, gridImportW, nowMs, batteryW, hasBattery = batteryW != null, batteryRefused = nextPlaus.refused, batteryMeasuredAtMs = nowMs,
                 loadOnByEntity = arbiterCfg.loads.associate { it.entityId to (entities[it.entityId]?.on == true) },
                 loadOnlineByEntity = arbiterCfg.loads.associate { it.entityId to (entities[it.entityId]?.available != false) }),
             runtime,
@@ -357,20 +383,33 @@ fun EnergyArbiterPvAndShedSection(
     val pvHealth = remember(dailyRatios, pvResetDate) { CoreEnergyArbiterAndPvHealth.evaluatePvHealth(dailyRatios, pvResetDate) }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SurplusArbiterCard(arbiterCfg, runtime, batPlaus.refused, isAdmin) { next ->
+        syncError?.let { msg -> Text(msg, style = WcType.label, color = LocalWc.current.alert) }
+        SurplusArbiterCard(arbiterCfg, runtime, batPlausState.refused, isAdmin) { next ->
             arbiterCfg = next
             prefs.edit().putString("arbiter_cfg", json.encodeToString(next)).apply()
-            scope.launch { runCatching { ha.call(CoreEnergyArbiterAndPvHealth.CMD_CONFIGURE_SURPLUS_ARBITER, buildJsonObject { put("config", json.encodeToJsonElement(next)) }) } }
+            syncError = null
+            scope.launch {
+                runCatching { ha.call(CoreEnergyArbiterAndPvHealth.CMD_CONFIGURE_SURPLUS_ARBITER, buildJsonObject { put("config", CoreEnergyProtection.arbiterConfigToHaJson(next)) }) }
+                    .onFailure { syncError = "Arbiter sync failed: ${it.message}" }
+            }
         }
         PvPanelHealthCard(pvHealth, dailyRatios, isAdmin) {
             val today = LocalDate.now().toString()
             pvResetDate = today
-            scope.launch { runCatching { ha.call(CoreEnergyArbiterAndPvHealth.CMD_RESET_PV_BASELINE, buildJsonObject { put("capacity_reset_date", JsonPrimitive(today)) }) } }
+            syncError = null
+            scope.launch {
+                runCatching { ha.call(CoreEnergyArbiterAndPvHealth.CMD_RESET_PV_BASELINE, buildJsonObject { put("reset_date_iso", JsonPrimitive(today)) }) }
+                    .onFailure { syncError = "PV baseline reset failed: ${it.message}" }
+            }
         }
         LoadSheddingCard(shedCfg, gridImportW, holds, journal, isAdmin) { next ->
             shedCfg = next
             prefs.edit().putString("shed_cfg", json.encodeToString(next)).apply()
-            scope.launch { runCatching { ha.call(CoreEnergyArbiterAndPvHealth.CMD_CONFIGURE_LOAD_SHEDDING, buildJsonObject { put("config", json.encodeToJsonElement(next)) }) } }
+            syncError = null
+            scope.launch {
+                runCatching { ha.call(CoreEnergyArbiterAndPvHealth.CMD_CONFIGURE_LOAD_SHEDDING, buildJsonObject { put("config", CoreEnergyProtection.loadSheddingConfigToHaJson(next)) }) }
+                    .onFailure { syncError = "Load shedding sync failed: ${it.message}" }
+            }
         }
     }
 }

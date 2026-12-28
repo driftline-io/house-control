@@ -576,6 +576,17 @@ class HouseControlBrainTests(unittest.TestCase):
 
         asyncio.run(_run_sentinel())
 
+    def test_promise_created_at_and_thermostat_cooldown_and_climate_sw_on(self):
+        self.assertFalse(
+            brain_mod.is_promise_due({"trigger_kind": "sunset", "createdAt": 100_000}, {"sun.sun": {"state": "below_horizon"}}, now_ms=120_000)
+        )
+        self.assertTrue(
+            brain_mod.is_promise_due({"trigger_kind": "sunset", "created_at": 100_000}, {"sun.sun": {"state": "below_horizon"}}, now_ms=170_000)
+        )
+        cfg = {"enabled": True, "switch_entity_id": "climate.den", "target_temp_c": 21.0, "hysteresis_c": 0.5, "mode": "heat"}
+        self.assertIsNone(brain_mod.evaluate_thermostat(cfg, "off", None, 18.0, now_sec=1_500.0, cooldown_until_sec=2_000.0))
+        self.assertEqual(brain_mod.evaluate_thermostat(cfg, "cool", 1000.0, None, now_sec=2_500.0, cooldown_until_sec=2_000.0), "turn_off")
+
 
 if __name__ == "__main__":
     unittest.main()

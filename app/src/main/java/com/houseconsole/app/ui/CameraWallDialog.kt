@@ -85,8 +85,9 @@ fun CameraWallDialog(
     still: suspend (String) -> ByteArray,
     onClose: () -> Unit,
 ) {
-    var focusedCam by remember { mutableStateOf<Entity?>(null) }
-    var focusedMuted by remember(focusedCam?.id) { mutableStateOf(false) }
+    var focusedCamId by remember { mutableStateOf<String?>(null) }
+    val focusedCam = focusedCamId?.let { id -> cameras.firstOrNull { it.id == id } }
+    var focusedMuted by remember(focusedCamId) { mutableStateOf(false) }
     var showEvents by remember { mutableStateOf(false) }
     var camEvents by remember { mutableStateOf<List<HaSocket.LogbookEntry>>(emptyList()) }
     var loadingEvents by remember { mutableStateOf(false) }
@@ -115,7 +116,7 @@ fun CameraWallDialog(
     }
 
     Dialog(
-        onDismissRequest = { if (focusedCam != null) focusedCam = null else onClose() },
+        onDismissRequest = { if (focusedCamId != null) focusedCamId = null else onClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         val activeFocus = focusedCam
@@ -125,6 +126,9 @@ fun CameraWallDialog(
             var focusRetry by remember(activeFocus.id) { mutableStateOf(0) }
             var focusFrame by remember(activeFocus.id) { mutableStateOf<ImageBitmap?>(null) }
             val monitoringOff = activeFocus.state.equals("off", ignoreCase = true)
+            val supportsWebRtc by androidx.compose.runtime.produceState<Boolean?>(null, activeFocus.id) {
+                value = "web_rtc" in runCatching { ha.cameraCapabilities(activeFocus.id) }.getOrDefault(emptySet())
+            }
             LaunchedEffect(activeFocus.id, live, monitoringOff) {
                 if (live || monitoringOff) return@LaunchedEffect
                 while (true) {
@@ -139,7 +143,7 @@ fun CameraWallDialog(
                 }
             }
             Box(Modifier.fillMaxSize().background(Color.Black)) {
-                if (!failed && !monitoringOff) {
+                if (!failed && !monitoringOff && supportsWebRtc == true) {
                     androidx.compose.runtime.key(activeFocus.id, focusRetry) {
                         CameraWebRtcSurface(
                             entityId = activeFocus.id,
@@ -172,7 +176,7 @@ fun CameraWallDialog(
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (!failed && !monitoringOff) {
+                            if (!failed && !monitoringOff && supportsWebRtc == true) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
                                 Spacer(Modifier.width(10.dp))
                             }
@@ -207,7 +211,7 @@ fun CameraWallDialog(
                         Spacer(Modifier.width(8.dp))
                     }
                     Box(
-                        Modifier.size(38.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).clickable { focusedCam = null },
+                        Modifier.size(38.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).clickable { focusedCamId = null },
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Filled.FullscreenExit, "Back to grid", tint = Color.White, modifier = Modifier.size(22.dp)) }
                     Spacer(Modifier.width(8.dp))
@@ -304,7 +308,7 @@ fun CameraWallDialog(
                                         .clickable(enabled = matchCam != null) {
                                             matchCam?.let {
                                                 showEvents = false
-                                                focusedCam = it
+                                                focusedCamId = it.id
                                             }
                                         }
                                         .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -347,7 +351,7 @@ fun CameraWallDialog(
                     ) {
                         itemsIndexed(cameras, key = { _, c -> c.id }) { idx, cam ->
                             CameraWallTile(cam = cam, ha = ha, still = still, startDelayMs = idx * 700L) {
-                                focusedCam = cam
+                                focusedCamId = cam.id
                             }
                         }
                     }
@@ -377,10 +381,16 @@ internal fun CameraWallTile(
 ) {
     var live by remember(cam.id) { mutableStateOf(false) }
     var failed by remember(cam.id) { mutableStateOf(false) }
+    var supportsWebRtc by remember(cam.id) { mutableStateOf<Boolean?>(null) }
     var attempt by remember(cam.id) { mutableStateOf(0) }
     var lastError by remember(cam.id) { mutableStateOf<String?>(null) }
     var frame by remember(cam.id) { mutableStateOf(CameraWallPreviewCache.get(cam.id)) }
     val monitoringOff = cam.state.equals("off", ignoreCase = true)
+
+    LaunchedEffect(cam.id) {
+        val caps = runCatching { ha.cameraCapabilities(cam.id) }.getOrNull().orEmpty()
+        supportsWebRtc = caps.isEmpty() || "web_rtc" in caps
+    }
 
     val maxAutoRetries = 3
     val isRateLimited = remember(lastError) {
@@ -389,7 +399,8 @@ internal fun CameraWallTile(
     }
 
     // Automatic exponential backoff retries (4s, 10s, 20s) for Nest SDM rate-limit windows
-    LaunchedEffect(cam.id, failed, attempt) {
+    LaunchedEffect(cam.id, failed, attempt, supportsWebRtc) {
+        if (supportsWebRtc == false) return@LaunchedEffect
         if (failed && attempt < maxAutoRetries) {
             val backoffMs = when (attempt) {
                 0 -> 4_000L
@@ -438,7 +449,7 @@ internal fun CameraWallTile(
             .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
             .clickable(onClick = tileClick),
     ) {
-        if (!failed && !monitoringOff) {
+        if (!failed && !monitoringOff && supportsWebRtc == true) {
             androidx.compose.runtime.key(cam.id, attempt) {
                 CameraWebRtcSurface(
                     entityId = cam.id,
@@ -457,7 +468,7 @@ internal fun CameraWallTile(
             val img = frame
             val exhausted = failed && attempt >= maxAutoRetries
             Box(Modifier.fillMaxSize().background(Color(0xFF0B0F17)), contentAlignment = Alignment.Center) {
-                if (img != null) {
+                if (img != null && !(monitoringOff && android.os.Build.VERSION.SDK_INT < 31)) {
                     Image(bitmap = img, contentDescription = cam.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().then(if (monitoringOff) Modifier.blur(16.dp) else Modifier))
                 }
                 Row(

@@ -711,15 +711,7 @@ fun SettingsPage(
                                         pushCopied = false
                                     }
                                 }
-                                Chip("shield-lock", "Copy E2E Key") {
-                                    runWithAdminPinIfSet {
-                                        val k = com.houseconsole.app.core.TofuTlsManager.getOrCreatePushKey(pushApp.secrets)
-                                        dCtx.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Push E2E Key", k))
-                                    }
-                                }
-                                Chip("shield-check", "Clear TLS Pins (${pushApp.tlsManager.pinStore.allPins().size})") {
-                                    runWithAdminPinIfSet { pushApp.tlsManager.pinStore.allPins().keys.toList().forEach { pushApp.tlsManager.pinStore.unpin(it) } }
-                                }
+                                com.houseconsole.app.ui.SecurityTlsAndPushKeyChips(pushApp, isHaAdmin, showPushE2e = true, runWithPin = ::runWithAdminPinIfSet)
                             } else {
                                 distributors.forEach { dist ->
                                     Chip("bell-ring-outline", "Connect ${dist.label}") {
@@ -740,6 +732,7 @@ fun SettingsPage(
                                 }
                             }
                         }
+                        if (!pushSnap.enabled) com.houseconsole.app.ui.SecurityTlsAndPushKeyChips(pushApp, isHaAdmin, showPushE2e = false, runWithPin = ::runWithAdminPinIfSet)
                     }
                 }
             }
@@ -885,6 +878,7 @@ fun SettingsPage(
                                 onCheckedChange = { wr ->
                                     runWithAdminPinIfSet {
                                         com.houseconsole.app.core.LocalMcpGateway.saveConfig(mcpCtx, mcpCfg.enabled, mcpCfg.allowLan, wr, mcpCfg.port)
+                                        com.houseconsole.app.core.LocalMcpGateway.syncRuntime(mcpApp, mcpApp.scope)
                                         mcpCfg = com.houseconsole.app.core.LocalMcpGateway.loadConfig(mcpCtx, mcpApp.secrets)
                                     }
                                 },

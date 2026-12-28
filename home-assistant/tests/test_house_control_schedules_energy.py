@@ -1,4 +1,4 @@
-"""Unit tests for House Control light schedules (#1-7) & fusewatch energy insights (#1-4)."""
+"""Unit tests for House Control light schedules (#1-7) & energy insights (#1-4)."""
 
 from datetime import datetime
 import pathlib
@@ -77,7 +77,7 @@ class LightSchedulesAndEnergyWatchTests(unittest.TestCase):
         self.assertTrue(ls.should_apply_rescue(snap, 9000))
         self.assertTrue(ls.should_cancel_rescue_for_call({"brightness_pct": 40}))
 
-    def test_vacation_jitter_and_fusewatch_modules(self) -> None:
+    def test_vacation_jitter_and_energy_watch_modules(self) -> None:
         a = ls.apply_paired_vacation_jitter(18 * 60, 22 * 60, 45, "porch", "2026-12-28")
         b = ls.apply_paired_vacation_jitter(18 * 60, 22 * 60, 45, "porch", "2026-12-28")
         self.assertEqual(a, b)

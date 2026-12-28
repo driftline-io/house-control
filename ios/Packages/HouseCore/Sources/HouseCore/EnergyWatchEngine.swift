@@ -1,7 +1,7 @@
 import Foundation
 
 /// Cross-platform dynamic pricing, per-phase headroom, gap-safe meter ledger,
-/// and battery arbitrage plan helpers mirroring Kotlin `:core-ha` (`fusewatch #1–#4`).
+/// and battery arbitrage plan helpers mirroring Kotlin `:core-ha` (#1–#4).
 public enum PhaseLoadLevel: String, Codable, Equatable, Sendable {
     case room = "ROOM"
     case tight = "TIGHT"

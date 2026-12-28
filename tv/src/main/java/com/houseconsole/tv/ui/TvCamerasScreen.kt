@@ -296,11 +296,11 @@ private fun TvCameraTheater(
                 val native = ev.nativeKeyEvent
                 if (native.action == KeyEvent.ACTION_DOWN) {
                     when (native.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> {
                             idx = (idx + 1) % cameras.size
                             return@onPreviewKeyEvent true
                         }
-                        KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
                             idx = (idx - 1 + cameras.size) % cameras.size
                             return@onPreviewKeyEvent true
                         }
@@ -344,6 +344,7 @@ private fun TvCameraTheater(
                         this.player = clipPlayer
                     }
                 },
+                update = { view -> if (view.player !== clipPlayer) view.player = clipPlayer },
                 modifier = Modifier.fillMaxSize(),
             )
         } else if (clipMode && clipThumb != null) {
@@ -381,6 +382,7 @@ private fun TvCameraTheater(
                         this.player = player
                     }
                 },
+                update = { view -> if (view.player !== player) view.player = player },
                 modifier = Modifier.fillMaxSize(),
             )
         } else if (snapshot != null) {

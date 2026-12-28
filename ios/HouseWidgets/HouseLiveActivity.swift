@@ -43,7 +43,7 @@ struct HouseLiveActivityWidget: Widget {
                 }
             }
             .padding(14)
-            .widgetURL(URL(string: "houseconsole://console/\(context.attributes.deepLinkRoute)"))
+            .widgetURL(URL(string: "housecontrol://console/\(context.attributes.deepLinkRoute)"))
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -96,7 +96,7 @@ struct HouseLiveActivityWidget: Widget {
                 Image(systemName: symbolForKind(context.attributes.kind))
                     .foregroundStyle(tintForKind(context.attributes.kind))
             }
-            .widgetURL(URL(string: "houseconsole://console/\(context.attributes.deepLinkRoute)"))
+            .widgetURL(URL(string: "housecontrol://console/\(context.attributes.deepLinkRoute)"))
         }
     }
 

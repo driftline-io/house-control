@@ -180,8 +180,9 @@ internal fun WearEvScreen(
                         softWrap = false,
                     )
                     ev.rangeKm?.let {
+                        val rConv = if (live.isImperialDistance && ev.rangeUnit == "km") it * 0.621371 else it
                         val rUnit = if (live.isImperialDistance && ev.rangeUnit == "km") "mi" else ev.rangeUnit
-                        Text("${it.roundToInt()} $rUnit", color = WearColors.InkMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${rConv.roundToInt()} $rUnit", color = WearColors.InkMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     val detail = when {
                         ev.stateLabel == "Driving" && ev.speedKmh != null -> {

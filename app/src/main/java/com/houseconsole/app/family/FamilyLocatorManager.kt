@@ -13,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -195,17 +196,17 @@ class FamilyLocatorManager(private val app: HouseApp) {
     }
 
     internal fun onTrackerServiceStopped() {
-        _trackerStatus.value = _trackerStatus.value.copy(running = false, modeLabel = if (_trackerStatus.value.enabled) "Paused" else "Off")
+        _trackerStatus.update { it.copy(running = false, modeLabel = if (it.enabled) "Paused" else "Off") }
     }
 
     internal fun reportTrackerPermissionMissing() {
-        _trackerStatus.value = _trackerStatus.value.copy(running = false, permissionMissing = true, modeLabel = "Permission needed")
+        _trackerStatus.update { it.copy(running = false, permissionMissing = true, modeLabel = "Permission needed") }
     }
 
     internal fun updatePermissionSnapshot(fine: Boolean, background: Boolean) {
-        val cur = _trackerStatus.value
-        if (cur.hasFineLocation != fine || cur.hasBackgroundLocation != background) {
-            _trackerStatus.value = cur.copy(hasFineLocation = fine, hasBackgroundLocation = background)
+        _trackerStatus.update { cur ->
+            if (cur.hasFineLocation == fine && cur.hasBackgroundLocation == background) cur
+            else cur.copy(hasFineLocation = fine, hasBackgroundLocation = background)
         }
     }
 
@@ -215,12 +216,13 @@ class FamilyLocatorManager(private val app: HouseApp) {
             while (buffer.size > 1500) buffer.removeFirst()
             buffer.size
         }
-        val cur = _trackerStatus.value
-        _trackerStatus.value = cur.copy(
-            lastFix = fix,
-            bufferedCount = count,
-            passiveFixesCount = if (fromPassive) cur.passiveFixesCount + 1 else cur.passiveFixesCount,
-        )
+        _trackerStatus.update { cur ->
+            cur.copy(
+                lastFix = fix,
+                bufferedCount = count,
+                passiveFixesCount = if (fromPassive) cur.passiveFixesCount + 1 else cur.passiveFixesCount,
+            )
+        }
 
         app.scope.launch {
             persistBufferAsync()
@@ -385,6 +387,7 @@ class FamilyLocatorManager(private val app: HouseApp) {
     }
 
     private suspend fun evaluateAlertsOnce() {
+        if (!app.ha.isAdmin.value || app.ha.isRestrictedOrChildSession()) return
         val cfg = app.config.current
         val fl = cfg.entities.familyLocator
         if (fl.alerts.isEmpty()) return

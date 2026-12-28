@@ -183,7 +183,7 @@ final class WatchAppModel: NSObject {
             hiddenIds: haState.hiddenIds,
             excludedIds: Set(config.entities.excludedEntities)
         )
-        return UserAccessControl.filterEntities(base, areaOf: haState.areaOf, policy: activeAccessPolicy)
+        return UserAccessControl.filterEntities(base, areaOf: haState.areaOf, policy: activeAccessPolicy, config: config)
     }
 
     func isTabAllowed(_ name: String) -> Bool {

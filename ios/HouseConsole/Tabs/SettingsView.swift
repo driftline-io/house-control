@@ -76,7 +76,7 @@ struct SettingsView: View {
                         if showCatItem("household", "user access permissions child kid guest account") && app.haState.isAdmin && !app.forcedKidMode {
                             userAccessCard
                         }
-                        if showCatItem("household", "apple watch companion sync complications") && app.watchBridge.isSupported && !app.forcedKidMode {
+                        if showCatItem("household", "apple watch companion sync complications") && app.watchBridge.isSupported && !app.isRestrictedSession && !app.forcedKidMode {
                             appleWatchSection
                         }
                         if showCatItem("advanced", "household config sync entities auto detect json redact privacy") {

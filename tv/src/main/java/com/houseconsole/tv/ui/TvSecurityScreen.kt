@@ -131,6 +131,21 @@ fun TvFamilySecurityScreen(
                                         }
                                     }
                                 }
+                            } else if (isLocked) {
+                                TvFocusCard(
+                                    onClick = {},
+                                    accent = TvColors.Emerald,
+                                    active = true,
+                                    modifier = Modifier.weight(1f).height(118.dp),
+                                ) {
+                                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                                        Icon(Icons.Filled.Lock, null, tint = TvColors.Emerald, modifier = Modifier.size(26.dp))
+                                        Column {
+                                            Text(lock.name, style = TvType.h3, color = TvColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("Locked · Restricted", style = TvType.bodySm, color = TvColors.InkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
                             } else {
                                 TvFocusCard(
                                     onClick = { scope.launch { ha.callService("lock", "lock", lock.id) } },
@@ -161,6 +176,21 @@ fun TvFamilySecurityScreen(
                                         Column {
                                             Text(cover.name, style = TvType.h3, color = TvColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(if (holding) "Keep holding OK…" else "Closed · Hold OK to open", style = TvType.bodySm, color = TvColors.Amber, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            } else if (!isOpen) {
+                                TvFocusCard(
+                                    onClick = {},
+                                    accent = TvColors.Sky,
+                                    active = true,
+                                    modifier = Modifier.weight(1f).height(118.dp),
+                                ) {
+                                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                                        Icon(Icons.Filled.Blinds, null, tint = TvColors.Sky, modifier = Modifier.size(26.dp))
+                                        Column {
+                                            Text(cover.name, style = TvType.h3, color = TvColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("Closed · Restricted", style = TvType.bodySm, color = TvColors.InkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }

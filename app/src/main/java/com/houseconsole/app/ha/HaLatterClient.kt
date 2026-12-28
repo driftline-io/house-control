@@ -17,7 +17,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 /**
- * Extension client wrapper for `ha-latter` capabilities on top of [HaSocket]:
+ * Extension client wrapper for lux calibration, backup, repairs, and presence fusion on top of [HaSocket]:
  * 7-day lux auto-calibration, portable backup/restore, HA Repairs audit, and BLE fusion sync.
  * Kept in its own file so `HaSocket.kt` stays well beneath its ratcheted baseline cap.
  */

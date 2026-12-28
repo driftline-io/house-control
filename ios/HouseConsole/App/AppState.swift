@@ -562,7 +562,7 @@ final class AppState {
             hiddenIds: haState.hiddenIds,
             excludedIds: Set(config.entities.excludedEntities)
         )
-        let visible = UserAccessControl.filterEntities(baseVisible, areaOf: haState.areaOf, policy: policy)
+        let visible = UserAccessControl.filterEntities(baseVisible, areaOf: haState.areaOf, policy: policy, config: config)
         if visibleEntities != visible { visibleEntities = visible }
 
         let nextAreaSummaries = DomainHelpers.areaSummaries(

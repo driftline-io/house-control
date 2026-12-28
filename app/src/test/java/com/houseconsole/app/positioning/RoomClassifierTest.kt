@@ -8,7 +8,7 @@ import java.io.File
 
 class RoomClassifierTest {
 
-    private fun ap(bssid: String, rssi: Int, freq: Int = 5180, ssid: String = "homeui") =
+    private fun ap(bssid: String, rssi: Int, freq: Int = 5180, ssid: String = "HomeWifi") =
         ApReading(bssid = bssid.lowercase(), ssid = ssid, rssi = rssi, frequencyMhz = freq)
 
     private fun room(name: String, vararg aps: Pair<String, ApStats>, samples: List<Map<String, Int>> = emptyList()) =
@@ -18,8 +18,8 @@ class RoomClassifierTest {
     fun `weighted euclidean and kNN classifies matching room with high confidence`() {
         val kitchen = room(
             "Kitchen",
-            "aa:bb:cc:00:00:01" to ApStats(-48.0, 1.5, 5180, "homeui", 5),
-            "aa:bb:cc:00:00:02" to ApStats(-72.0, 2.0, 5240, "homeui", 5),
+            "aa:bb:cc:00:00:01" to ApStats(-48.0, 1.5, 5180, "HomeWifi", 5),
+            "aa:bb:cc:00:00:02" to ApStats(-72.0, 2.0, 5240, "HomeWifi", 5),
             samples = listOf(
                 mapOf("aa:bb:cc:00:00:01" to -47, "aa:bb:cc:00:00:02" to -71),
                 mapOf("aa:bb:cc:00:00:01" to -49, "aa:bb:cc:00:00:02" to -73),
@@ -28,8 +28,8 @@ class RoomClassifierTest {
         )
         val office = room(
             "Office",
-            "aa:bb:cc:00:00:01" to ApStats(-74.0, 2.0, 5180, "homeui", 5),
-            "aa:bb:cc:00:00:02" to ApStats(-46.0, 1.5, 5240, "homeui", 5),
+            "aa:bb:cc:00:00:01" to ApStats(-74.0, 2.0, 5180, "HomeWifi", 5),
+            "aa:bb:cc:00:00:02" to ApStats(-46.0, 1.5, 5240, "HomeWifi", 5),
             samples = listOf(
                 mapOf("aa:bb:cc:00:00:01" to -73, "aa:bb:cc:00:00:02" to -45),
                 mapOf("aa:bb:cc:00:00:01" to -75, "aa:bb:cc:00:00:02" to -47),
@@ -153,14 +153,14 @@ class RoomClassifierTest {
             ),
         )
         clf1.upsertRoom(profile)
-        clf1.updateFilters(listOf("homeui"), listOf("74:83:c2"))
+        clf1.updateFilters(listOf("HomeWifi"), listOf("74:83:c2"))
 
         val clf2 = RoomClassifier(storageFile = tmp)
         assertEquals(1, clf2.profile.value.rooms.size)
         assertEquals("Office", clf2.profile.value.rooms[0].roomName)
         assertEquals(-52.0, clf2.profile.value.rooms[0].aps["cc:00:00:00:00:01"]!!.meanRssi, 0.01)
         assertEquals(2.0, clf2.profile.value.rooms[0].aps["cc:00:00:00:00:01"]!!.stdDev, 0.01)
-        assertEquals(listOf("homeui"), clf2.profile.value.ssidFilter)
+        assertEquals(listOf("HomeWifi"), clf2.profile.value.ssidFilter)
         assertEquals(listOf("74:83:c2"), clf2.profile.value.bssidPrefixes)
     }
 }

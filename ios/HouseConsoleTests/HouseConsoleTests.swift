@@ -11,8 +11,8 @@ final class HouseConsoleTests: XCTestCase {
     }
 
     func testMotionLevelAndThemeTokensResolveWithoutCrash() {
-        XCTAssertEqual(MotionLevel.resolve("still", systemReduceMotion: false), .still)
-        XCTAssertEqual(MotionLevel.resolve("full", systemReduceMotion: true), .reduced)
+        XCTAssertEqual(MotionLevel.resolve(pref: "still", osReduced: false), .still)
+        XCTAssertEqual(MotionLevel.resolve(pref: "full", osReduced: true), .reduced)
         let dark = WcTokens.dark
         let light = WcTokens.light
         XCTAssertNotEqual(dark.canvas, light.canvas)
@@ -24,7 +24,7 @@ final class HouseConsoleTests: XCTestCase {
             config: AppConfig(),
             hour: 22
         )
-        XCTAssertTrue(resolved.dark)
+        XCTAssertTrue(resolved.isDark)
     }
 
     func testBleProximityTrackerAndRedactorAndFleetParity() {

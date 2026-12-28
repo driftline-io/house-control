@@ -485,7 +485,13 @@ class TvHaClient(
     }
 
     private fun refreshCalendars(baseUrl: String, token: String) {
-        val calIds = rawEntities.values.filter { it.domain == "calendar" }.map { it.id }.take(3)
+        val st = _state.value
+        val allowCal = st.isAdmin || (st.policyReady && !st.forcedKidMode && (st.activePolicy == null || com.houseconsole.core.ha.SpaceMigration.SUBVIEW_CALENDAR in com.houseconsole.core.ha.RoleAccessControl.allowedSubViews(st.activePolicy.toCore())))
+        if (!allowCal) {
+            if (st.calendarEvents.isNotEmpty()) _state.value = st.copy(calendarEvents = emptyList())
+            return
+        }
+        val calIds = st.visibleEntities.values.filter { it.domain == "calendar" }.map { it.id }.take(3)
         if (calIds.isEmpty()) return
         val events = TvHaDataFetchers.fetchCalendars(calIds, baseUrl, token, _state.value.homeZone, noRedirectHttp, json)
         if (events.isNotEmpty()) {

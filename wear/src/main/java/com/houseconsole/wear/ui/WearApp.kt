@@ -146,7 +146,7 @@ fun WearHouseRoot(
 
     LaunchedEffect(initialRoute, signedIn, live.policyReady, live.isRestricted, live.activePolicy) {
         if (!initialRoute.isNullOrBlank() && signedIn) {
-            if (!live.isAdmin && live.currentUser != null && !live.policyReady) return@LaunchedEffect
+            if (!live.isAdmin && !live.policyReady) return@LaunchedEffect
             val route = initialRoute
             onConsumeInitialRoute()
             val policy = live.activePolicy
@@ -437,8 +437,8 @@ private fun WearHomeScreen(
             it.domain == "switch" && it.available && ("coffee" in it.id.lowercase() || "espresso" in it.id.lowercase())
         }
     }
-    val wearPredictedAction: Triple<String, String, () -> Unit>? = remember(wearHour, wearVacationActive, lightsOn, coffeeEnt, live.visibleEntities) {
-        if (wearVacationActive) return@remember null
+    val wearPredictedAction: Triple<String, String, () -> Unit>? = remember(wearHour, wearVacationActive, lightsOn, coffeeEnt, live.isLockedDown, live.isRestricted) {
+        if (wearVacationActive || live.isLockedDown || live.isRestricted) return@remember null
         when {
             wearHour in 5..10 && coffeeEnt != null && coffeeEnt.available && !coffeeEnt.isOn ->
                 Triple("${coffeeEnt.name} On", "Right Now · Morning") {
@@ -616,14 +616,8 @@ private fun WearHomeScreen(
         }
 
         // Core Navigation Hubs
-        item {
-            WearNavChip(
-                label = "Rooms & Lights",
-                secondary = if (lightsOn > 0) "$lightsOn lit · ${rooms.size} rooms" else "${rooms.size} rooms",
-                icon = Icons.Filled.MeetingRoom,
-                tint = if (lightsOn > 0) WearColors.Gold else WearColors.Accent,
-                onClick = { onNavigate("rooms") },
-            )
+        if (WearAccessControl.isTabAllowed("Areas", policy) || WearAccessControl.isTabAllowed("Lights", policy)) {
+            item { WearNavChip("Rooms & Lights", if (lightsOn > 0) "$lightsOn lit · ${rooms.size} rooms" else "${rooms.size} rooms", Icons.Filled.MeetingRoom, if (lightsOn > 0) WearColors.Gold else WearColors.Accent) { onNavigate("rooms") } }
         }
         if (climates.isNotEmpty() && WearAccessControl.isTabAllowed("Climate", policy)) {
             item {
@@ -642,7 +636,7 @@ private fun WearHomeScreen(
                 val ev = vehicles.first()
                 val sub = listOfNotNull(
                     ev.batteryPct?.let { "${it.roundToInt()}%" },
-                    ev.rangeKm?.let { "${it.roundToInt()} ${if (live.isImperialDistance && ev.rangeUnit == "km") "mi" else ev.rangeUnit}" },
+                    ev.rangeKm?.let { val u = if (live.isImperialDistance && ev.rangeUnit == "km") "mi" else ev.rangeUnit; "${(if (u == "mi" && ev.rangeUnit == "km") it * 0.621371 else it).roundToInt()} $u" },
                     ev.stateLabel,
                 ).joinToString(" · ")
                 WearNavChip(

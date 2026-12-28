@@ -14,7 +14,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /**
- * Companion protocol contracts for `ha-latter` capabilities in `house_control`:
+ * Companion protocol contracts for lux calibration, backup, repairs, and presence fusion in `house_control`:
  * 7-day lux calibration, native Repairs health audit, portable backup/restore,
  * and whole-home BLE occupancy fusion + carry arbitration.
  */

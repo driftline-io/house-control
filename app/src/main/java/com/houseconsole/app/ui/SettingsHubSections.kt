@@ -18,6 +18,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -183,16 +186,83 @@ fun MotionAndScheduleSection(appConfig: AppConfig, configStore: AppConfigStore) 
             onCheckedChange = { on -> configStore.update { it.copy(themeScheduleEnabled = on) } },
         )
     }
-    Spacer(Modifier.height(8.dp))
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Show developer tools", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
-            Text("Reveal local MCP gateway and developer diagnostics (admin only)", style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted)
+    val hubCtx = androidx.compose.ui.platform.LocalContext.current
+    val hubHa = (hubCtx.applicationContext as com.houseconsole.app.HouseApp).ha
+    val hubIsAdmin by hubHa.isAdmin.collectAsState()
+    if (hubIsAdmin && !hubHa.isRestrictedOrChildSession()) {
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Show developer tools", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
+                Text("Reveal local MCP gateway and developer diagnostics (admin only)", style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted)
+            }
+            Switch(
+                checked = appConfig.showDeveloperTools,
+                onCheckedChange = { on -> configStore.update { it.copy(showDeveloperTools = on) } },
+            )
         }
-        Switch(
-            checked = appConfig.showDeveloperTools,
-            onCheckedChange = { on -> configStore.update { it.copy(showDeveloperTools = on) } },
-        )
+    }
+}
+
+/** Reactive TLS Certificate Pins & Push E2E Key controls (admin-gated, independent of UnifiedPush). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SecurityTlsAndPushKeyChips(
+    app: com.houseconsole.app.HouseApp,
+    isAdmin: Boolean,
+    showPushE2e: Boolean,
+    runWithPin: (() -> Unit) -> Unit,
+) {
+    if (!isAdmin) return
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val pins by app.tlsManager.pinStore.pins.collectAsState()
+    var statusMsg by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val t = LocalWc.current
+    if (showPushE2e || pins.isNotEmpty()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (showPushE2e) {
+                SecurityActionPill("shield-lock", "Copy E2E Key") {
+                    runWithPin {
+                        val k = com.houseconsole.app.core.TofuTlsManager.getOrCreatePushKey(app.secrets)
+                        ctx.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Push E2E Key", k))
+                        statusMsg = "E2E key copied"
+                    }
+                }
+                SecurityActionPill("key-change", "Rotate E2E Key") {
+                    runWithPin {
+                        com.houseconsole.app.core.TofuTlsManager.rotatePushKey(app.secrets)
+                        statusMsg = "E2E key rotated — update HA push sender"
+                    }
+                }
+            }
+            if (pins.isNotEmpty()) {
+                SecurityActionPill("shield-check", "Clear TLS Pins (${pins.size})") {
+                    runWithPin {
+                        pins.keys.toList().forEach { app.tlsManager.pinStore.unpin(it) }
+                        statusMsg = "Cleared all pinned certificates"
+                    }
+                }
+            }
+        }
+        statusMsg?.let { Text(it, style = WcType.label, color = t.accent) }
+    }
+}
+
+@Composable
+private fun SecurityActionPill(icon: String, label: String, onClick: () -> Unit) {
+    val t = LocalWc.current
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(t.surface)
+            .border(1.dp, t.border, RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        MdiIcon(icon, tint = t.accent, modifier = Modifier.size(14.dp))
+        Text(label, style = WcType.label, color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

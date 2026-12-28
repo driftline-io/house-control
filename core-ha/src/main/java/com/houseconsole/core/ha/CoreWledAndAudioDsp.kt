@@ -65,7 +65,7 @@ object CoreWledAndAudioDsp {
         val parts = clean.split('.')
         if (parts.size != 4) return false
         val octets = parts.map { p ->
-            if (p.isEmpty() || p.length > 3 || (p.length > 1 && p.startsWith('0'))) return false
+            if (p.isEmpty() || p.length > 3 || (p.length > 1 && p.startsWith('0')) || !p.all { it in '0'..'9' }) return false
             p.toIntOrNull() ?: return false
         }
         val a = octets[0]
@@ -141,9 +141,10 @@ object CoreWledAndAudioDsp {
 
     /** Clamps step-down dimming at [minFloorPct] so a 10% hallway nightlight steps to 3% instead of going pitch-black. */
     fun computeNightMinStep(currentPct: Int, deltaPct: Int, minFloorPct: Int = 3): Int {
+        val floor = minFloorPct.coerceIn(1, 20)
         val raw = currentPct + deltaPct
-        return if (deltaPct < 0 && currentPct > minFloorPct && raw <= 0) {
-            minFloorPct.coerceIn(1, 20)
+        return if (deltaPct < 0 && currentPct > floor && raw < floor) {
+            floor
         } else {
             raw.coerceIn(0, 100)
         }
@@ -171,10 +172,11 @@ object CoreWledAndAudioDsp {
         sampleRateHz: Int = 48000,
         private val frameSamples: Int = 480,
     ) {
-        private val dt = frameSamples.toDouble() / sampleRateHz.coerceAtLeast(8000)
-        private val subCoeff = 1.0 - exp(-2.0 * PI * 22.0 / sampleRateHz)
-        private val lowCoeff = 1.0 - exp(-2.0 * PI * 115.0 / sampleRateHz)
-        private val highCoeff = 1.0 - exp(-2.0 * PI * 2000.0 / sampleRateHz)
+        private val safeRate = sampleRateHz.coerceAtLeast(8000)
+        private val dt = frameSamples.toDouble() / safeRate
+        private val subCoeff = 1.0 - exp(-2.0 * PI * 22.0 / safeRate)
+        private val lowCoeff = 1.0 - exp(-2.0 * PI * 115.0 / safeRate)
+        private val highCoeff = 1.0 - exp(-2.0 * PI * 2000.0 / safeRate)
 
         private var dcL = 0.0; private var low1L = 0.0; private var low2L = 0.0; private var midL = 0.0
         private var dcR = 0.0; private var low1R = 0.0; private var low2R = 0.0; private var midR = 0.0
@@ -213,8 +215,9 @@ object CoreWledAndAudioDsp {
         private fun display(rms: Double, scale: Double) = 1.0 - exp(-8.0 * rms * scale)
 
         fun analyzeStereo(pcmInterleaved: ShortArray, sensitivityPct: Int = 100, smoothingMs: Int = 80): DspFrame {
+            if (pcmInterleaved.size < 2) return DspFrame(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0, 0)
             var total = 0.0; var bassSum = 0.0; var midSum = 0.0; var trebleSum = 0.0; var sideEnergy = 0.0; var peak = 0.0
-            val pairs = (pcmInterleaved.size / 2).coerceAtLeast(1)
+            val pairs = pcmInterleaved.size / 2
             for (i in 0 until pairs * 2 step 2) {
                 var l = pcmInterleaved[i] / 32768.0
                 var r = pcmInterleaved[i + 1] / 32768.0

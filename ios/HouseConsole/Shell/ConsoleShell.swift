@@ -8,6 +8,8 @@ import HouseCore
 struct ConsoleShell<Content: View>: View {
     @Environment(AppState.self) private var app
     @Environment(\.wcTokens) private var t
+    @Environment(\.houseMotionLevel) private var motionLevel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let content: () -> Content
 
@@ -40,8 +42,9 @@ struct ConsoleShell<Content: View>: View {
     var body: some View {
         GeometryReader { geo in
             let wide = geo.size.width >= 840 && geo.size.height >= 600
-            let shiftX: CGFloat = (wide && app.keepScreenAwake) ? oledShiftX : 0
-            let shiftY: CGFloat = (wide && app.keepScreenAwake) ? oledShiftY : 0
+            let canShift = wide && app.keepScreenAwake && motionLevel != .still && !reduceMotion
+            let shiftX: CGFloat = canShift ? oledShiftX : 0
+            let shiftY: CGFloat = canShift ? oledShiftY : 0
             ZStack(alignment: .leading) {
                 t.canvas.ignoresSafeArea()
 
@@ -126,8 +129,8 @@ struct ConsoleShell<Content: View>: View {
                     app.resetAmbientIdleTimer()
                 }
             )
-            .task(id: app.keepScreenAwake) {
-                guard app.keepScreenAwake else {
+            .task(id: "\(app.keepScreenAwake)-\(motionLevel.rawValue)-\(reduceMotion)") {
+                guard app.keepScreenAwake, motionLevel != .still, !reduceMotion else {
                     oledShiftX = 0
                     oledShiftY = 0
                     return
@@ -627,6 +630,8 @@ struct ConsoleShell<Content: View>: View {
 private struct ConsoleTopBar: View {
     @Environment(AppState.self) private var app
     @Environment(\.wcTokens) private var t
+    @Environment(\.houseMotionLevel) private var motionLevel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let wide: Bool
 
@@ -797,12 +802,15 @@ private struct ConsoleTopBar: View {
 
 private struct HousePulseEdgeAuraView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.houseMotionLevel) private var motionLevel
     let pulse: HousePulseState
     @State private var breatheHigh = false
 
+    private var canBreathe: Bool { !reduceMotion && motionLevel == .full }
+
     var body: some View {
         let base = Color(hex: pulse.hexRGB)
-        let alpha: Double = reduceMotion
+        let alpha: Double = !canBreathe
             ? (pulse == .calm ? 0.18 : 0.42)
             : (pulse == .calm ? (breatheHigh ? 0.30 : 0.12) : (breatheHigh ? 0.68 : 0.18))
         let height: CGFloat = pulse == .calm ? 3 : 4
@@ -813,20 +821,20 @@ private struct HousePulseEdgeAuraView: View {
         }
         .ignoresSafeArea()
         .onAppear {
-            guard !reduceMotion else { breatheHigh = false; return }
+            guard canBreathe else { breatheHigh = false; return }
             withAnimation(HouseMotion.easeBreath(duration: pulse.breathDurationSec).repeatForever(autoreverses: true)) {
                 breatheHigh = true
             }
         }
         .onChange(of: pulse) { _, next in
             breatheHigh = false
-            guard !reduceMotion else { return }
+            guard canBreathe else { return }
             withAnimation(HouseMotion.easeBreath(duration: next.breathDurationSec).repeatForever(autoreverses: true)) {
                 breatheHigh = true
             }
         }
-        .onChange(of: reduceMotion) { _, reduced in
-            if reduced {
+        .onChange(of: canBreathe) { _, allowed in
+            if !allowed {
                 breatheHigh = false
             } else {
                 withAnimation(HouseMotion.easeBreath(duration: pulse.breathDurationSec).repeatForever(autoreverses: true)) {

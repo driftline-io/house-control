@@ -59,6 +59,7 @@ object ChoreographyEngine {
         private var pendingCount: Int = 0
         private var movieDimActive: Boolean = false
         private var activeMovieAreaId: String? = null
+        private var trackedTvId: String? = null
         private var pausePathwayActive: Boolean = false
         private var preMovieLights: List<CapturedEntityState> = emptyList()
         private var prePausePathwayLights: List<CapturedEntityState> = emptyList()
@@ -71,6 +72,7 @@ object ChoreographyEngine {
             pendingCount = 0
             movieDimActive = false
             activeMovieAreaId = null
+            trackedTvId = null
             pausePathwayActive = false
             preMovieLights = emptyList()
             prePausePathwayLights = emptyList()
@@ -90,7 +92,14 @@ object ChoreographyEngine {
                 reset()
                 return null
             }
-            val tv = resolveMoviePlayer(ch, entities, areas, areaOf) ?: return null
+            val tv = resolveMoviePlayer(ch, entities, areas, areaOf) ?: run {
+                val prevId = trackedTvId
+                val prevTv = prevId?.let { entities[it] }
+                if ((movieDimActive || pausePathwayActive) && prevTv != null && prevTv.state.lowercase() == "unavailable") {
+                    prevTv
+                } else return null
+            }
+            trackedTvId = tv.id
             val state = tv.state.lowercase()
             if (state in setOf("buffering", "unknown")) return null
             if (lastMediaState == null) {

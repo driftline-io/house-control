@@ -421,7 +421,7 @@ extension AppState {
                         case "at_time": return p.triggerAtMs > 0 && p.triggerAtMs <= nowMs
                         case "sunset": return self.haState.entities["sun.sun"]?.state.lowercased() == "below_horizon"
                         case "everyone_away":
-                            let people = EntityResolver.people(in: self.haState.entities)
+                            let people = EntityResolver.people(entities: self.haState.entities)
                             return !people.isEmpty && people.allSatisfy { $0.state.lowercased() != "home" }
                         case "entity_state":
                             guard !p.triggerConditionEntity.isEmpty else { return false }
