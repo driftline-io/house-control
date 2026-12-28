@@ -7,7 +7,7 @@ public enum SpaceMigration {
     public static let spaceRooms = "Areas"
     public static let spaceFamily = "Family"
     public static let spaceSecurity = "Security"
-    public static let spaceClimate = "Climate"
+    public static let spaceWeather = "Weather"
     public static let spaceEnergy = "Energy"
     public static let spaceManage = "Devices"
 
@@ -16,7 +16,7 @@ public enum SpaceMigration {
         spaceRooms,
         spaceFamily,
         spaceSecurity,
-        spaceClimate,
+        spaceWeather,
         spaceEnergy,
         spaceManage,
     ]
@@ -40,10 +40,10 @@ public enum SpaceMigration {
 
     public static let subViewsBySpace: [String: [String]] = [
         spaceHome: [subviewOverview],
-        spaceRooms: [subviewRooms, subviewLights, subviewCovers],
+        spaceRooms: [subviewRooms, subviewLights, subviewCovers, subviewClimate],
         spaceFamily: [subviewFamily, subviewCalendar],
         spaceSecurity: [subviewSecurity, subviewHomeToday, subviewNetwork],
-        spaceClimate: [subviewClimate, subviewWeather],
+        spaceWeather: [subviewWeather],
         spaceEnergy: [subviewEnergy, subviewCars],
         spaceManage: [subviewDevices, subviewMedia, subviewFlows],
     ]
@@ -62,8 +62,8 @@ public enum SpaceMigration {
         "cameras": spaceSecurity,
         "home_today": spaceSecurity,
         "network": spaceSecurity,
-        "climate": spaceClimate,
-        "weather": spaceClimate,
+        "climate": spaceRooms,
+        "weather": spaceWeather,
         "energy": spaceEnergy,
         "cars": spaceEnergy,
         "vehicles": spaceEnergy,
@@ -77,10 +77,10 @@ public enum SpaceMigration {
 
     private static let defaultSpaceGrantSubViews: [String: Set<String>] = [
         spaceHome: [subviewOverview],
-        spaceRooms: [subviewRooms, subviewLights, subviewCovers],
+        spaceRooms: [subviewRooms, subviewLights, subviewCovers, subviewClimate],
         spaceFamily: [subviewFamily, subviewCalendar],
         spaceSecurity: [subviewSecurity, subviewHomeToday],
-        spaceClimate: [subviewClimate, subviewWeather],
+        spaceWeather: [subviewWeather],
         spaceEnergy: [subviewEnergy, subviewCars],
         spaceManage: [subviewDevices, subviewMedia, subviewFlows],
     ]
@@ -170,14 +170,19 @@ public enum SpaceMigration {
 
         if !cleanSubViews.isEmpty {
             if validSpaces.isEmpty { return cleanSubViews }
+            var effectiveValidSpaces = validSpaces
+            if allowedTabs.contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "climate" }) &&
+                cleanSubViews.contains(subviewWeather) {
+                effectiveValidSpaces.insert(spaceWeather)
+            }
             return cleanSubViews.filter { sv in
                 guard let owner = subViewsBySpace.first(where: { $0.value.contains(sv) })?.key else { return false }
-                return validSpaces.contains(owner)
+                return effectiveValidSpaces.contains(owner)
             }
         }
 
         var out: Set<String> = []
-        let spaceTokens: Set<String> = ["family", "security", "energy", "devices", "climate", "areas"]
+        let spaceTokens: Set<String> = ["family", "security", "energy", "devices", "weather", "areas"]
         for raw in allowedTabs {
             let low = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             if schemaVersion >= 2, spaceTokens.contains(low), let space = migrateTabKey(low) {

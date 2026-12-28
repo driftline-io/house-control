@@ -53,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import com.houseconsole.app.house
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -316,17 +317,11 @@ fun ClimateTab(
             }
         }
         item(key = "climate_summary", span = FullLine) {
-            ClimateSummaryCard(
-                summary = summary,
-                onAllOff = {
-                    if (onAllOff != null) {
-                        onAllOff()
-                    } else {
-                        all.filter { it.available && it.state != "off" }.forEach { act.setMode(it.id, "off") }
-                    }
-                },
-                onSelectZone = onOpen,
-            )
+            ClimateSummaryCard(summary, { if (onAllOff != null) onAllOff() else all.filter { it.available && it.state != "off" }.forEach { act.setMode(it.id, "off") } }, onOpen)
+        }
+        item(key = "climate_profiles_window", span = FullLine) {
+            val h = androidx.compose.ui.platform.LocalContext.current.house.ha
+            ClimateProfilesAndWindowSection(entities, h.areaOf.collectAsState().value, h.areas.collectAsState().value) { c, m, tc -> act.setMode(c.id, m); if (m != "off") act.setTemp(c.id, tc) }
         }
         if (hasIntelRow) {
             item(key = "climate_intel_row", span = FullLine) {

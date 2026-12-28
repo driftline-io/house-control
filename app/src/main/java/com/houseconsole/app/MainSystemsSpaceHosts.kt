@@ -1,23 +1,30 @@
 package com.houseconsole.app
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.houseconsole.app.core.ClimateIntelligence
-import com.houseconsole.app.core.HousingModesEngine
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import com.houseconsole.app.core.LightDynamics
 import com.houseconsole.app.core.RoomHold
 import com.houseconsole.app.ui.ApplianceActions
 import com.houseconsole.app.ui.CarsTab
-import com.houseconsole.app.ui.ClimateActions
-import com.houseconsole.app.ui.ClimateRules
-import com.houseconsole.app.ui.ClimateTab
 import com.houseconsole.app.ui.DevicesTab
 import com.houseconsole.app.ui.EnergyTab
 import com.houseconsole.app.ui.EntityRecencyStore
@@ -27,109 +34,24 @@ import com.houseconsole.app.ui.MediaTab
 import com.houseconsole.app.ui.SpaceSubViewBar
 import com.houseconsole.app.ui.WeatherFacts
 import com.houseconsole.app.ui.WeatherTab
-import com.houseconsole.app.ui.clockMinute
 import com.houseconsole.app.ui.mediaDevices
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
 @Composable
-internal fun ClimateSpaceHost(
+internal fun WeatherSpaceHost(
     env: MainConsoleEnv,
-    allowedSubViews: Set<String>,
-    climateSubView: String,
-    onSelectSubView: (String) -> Unit,
     weatherFacts: WeatherFacts?,
     weatherId: String?,
-    climate: ClimateActions,
-    climateError: String? = null,
-    onClearClimateError: (() -> Unit)? = null,
 ) {
-    val entities = env.entities
-    val appConfig = env.appConfig
-    val climOptions = listOf("climate" to "Climate", "weather" to "Weather")
-        .filter { it.first in allowedSubViews }
-    val activeClimSub = climateSubView.takeIf { key -> climOptions.any { it.first == key } }
-        ?: climOptions.firstOrNull()?.first
-        ?: "climate"
-    Column(Modifier.fillMaxSize()) {
-        SpaceSubViewBar(climOptions, activeClimSub) { onSelectSubView(it) }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (activeClimSub) {
-                "weather" -> WeatherTab(
-                    entities,
-                    env.online,
-                    weatherFacts,
-                    { calls -> env.runHa("weather action") { calls.forEach { (d, sv, data) -> env.app.ha.service(d, sv, data) } } },
-                ) { type -> weatherId?.let { env.app.ha.forecast(it, type) } ?: emptyList() }
-                else -> {
-                    val climateNow = clockMinute()
-                    val mouldRisks = remember(appConfig, entities, env.areas, env.areaOf, env.unitPrefs) {
-                        ClimateIntelligence.assessRoomMouldRisks(appConfig, entities, env.areas, env.areaOf, unitPrefs = env.unitPrefs)
-                    }
-                    val tariffAdvice = remember(appConfig, entities, env.homeZone, env.unitPrefs, climateNow / 60_000L) {
-                        ClimateIntelligence.evaluateTariffClimateAdvice(
-                            config = appConfig,
-                            entities = entities,
-                            overrides = appConfig.entities.climateOverrides,
-                            nowMs = climateNow,
-                            zone = env.homeZone,
-                            unitPrefs = env.unitPrefs,
-                        )
-                    }
-                    val virtualThermostats = remember(appConfig.entities.renter.virtualThermostats, entities) {
-                        HousingModesEngine.evaluateVirtualThermostats(appConfig.entities.renter.virtualThermostats, entities)
-                    }
-                    ClimateTab(
-                        entities = entities,
-                        act = climate,
-                        onAllOff = {
-                            val activeZones = entities.values.filter {
-                                it.domain == "climate" && !ClimateRules.isVehicle(it.id) && it.available && it.state != "off"
-                            }
-                            if (activeZones.isNotEmpty()) {
-                                val zoneIds = activeZones.map { it.id }.toSet()
-                                if (appConfig.entities.climateOverrides.any { it.entityId in zoneIds }) {
-                                    env.saveAndSyncEntityConfig(
-                                        appConfig.entities.copy(climateOverrides = appConfig.entities.climateOverrides.filterNot { it.entityId in zoneIds }),
-                                    )
-                                }
-                                env.recordUndo("Turned off ${activeZones.size} climate zone${if (activeZones.size == 1) "" else "s"}", activeZones)
-                                env.runHa("all climate off") { env.app.ha.callService("climate", "turn_off", activeZones.map { it.id }) }
-                            }
-                        },
-                        onOpen = env.onOpenClimate,
-                        activeOverrides = appConfig.entities.climateOverrides,
-                        mouldRisks = mouldRisks,
-                        tariffAdvice = tariffAdvice,
-                        tariffClimateConfig = appConfig.entities.tariffClimate,
-                        onCancelOverride = { cid -> env.cmd.cancelClimateOverride(cid) },
-                        onApplyTariffAdvice = { adv -> env.cmd.applyClimateOverridePlans(adv.plans, adv.title) },
-                        onRevertTariffAdvice = { adv -> env.cmd.revertTariffClimateAdvice(adv) },
-                        onUpdateTariffClimateConfig = if (env.activeAccessPolicy == null && !env.forcedKidMode) ({ nextTc ->
-                            env.saveAndSyncEntityConfig(appConfig.entities.copy(tariffClimate = nextTc))
-                        }) else null,
-                        onMitigateMould = { risk, preferDry -> env.cmd.mitigateMouldRisk(risk, preferDry) },
-                        onOpenArea = env.onNavigateToArea,
-                        virtualThermostats = virtualThermostats,
-                        onToggleVirtualThermostat = { vtId ->
-                            val nextList = appConfig.entities.renter.virtualThermostats.map {
-                                if (it.id == vtId) it.copy(enabled = !it.enabled) else it
-                            }
-                            env.saveAndSyncEntityConfig(appConfig.entities.copy(renter = appConfig.entities.renter.copy(virtualThermostats = nextList)))
-                        },
-                        onSetVirtualThermostatTarget = { vtId, targetC ->
-                            val nextList = appConfig.entities.renter.virtualThermostats.map {
-                                if (it.id == vtId) it.copy(targetTempC = targetC) else it
-                            }
-                            env.saveAndSyncEntityConfig(appConfig.entities.copy(renter = appConfig.entities.renter.copy(virtualThermostats = nextList)))
-                        },
-                        climateError = climateError,
-                        onClearError = onClearClimateError,
-                    )
-                }
-            }
-        }
+    Box(Modifier.fillMaxSize()) {
+        WeatherTab(
+            env.entities,
+            env.online,
+            weatherFacts,
+            { calls -> env.runHa("weather action") { calls.forEach { (d, sv, data) -> env.app.ha.service(d, sv, data) } } },
+        ) { type -> weatherId?.let { env.app.ha.forecast(it, type) } ?: emptyList() }
     }
 }
 
@@ -212,9 +134,12 @@ internal fun DevicesSpaceHost(
                 "media" -> {
                     val detRoom by env.app.positioning.detectedRoom.collectAsState()
                     val brainState by env.app.ha.haBrainState.collectAsState()
+                    val maParty by env.app.musicAssistant.party.collectAsState()
+                    var showPartyOverlay by remember { mutableStateOf(false) }
                     val scope = androidx.compose.runtime.rememberCoroutineScope()
                     val effectiveTvRooms = com.houseconsole.app.core.HaTvRoomClient.effectiveTvRooms(env.appConfig, env.app.ha)
                     val tvTimers = brainState?.tvSleepTimers.orEmpty()
+                    Box(Modifier.fillMaxSize()) {
                     MediaTab(
                         entities,
                         remember(entities.keys, env.deviceOf) { mediaDevices(entities, env.deviceOf) },
@@ -258,6 +183,18 @@ internal fun DevicesSpaceHost(
                             }
                         },
                     )
+                    if (maParty?.active == true && env.appConfig.partyJukeboxEnabled) {
+                        Box(
+                            Modifier.align(Alignment.TopEnd).padding(top = 60.dp, end = 16.dp)
+                                .clip(RoundedCornerShape(50)).background(Color(0xFFFFC15E))
+                                .clickable { showPartyOverlay = true }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) { Text("Party Jukebox", style = com.houseconsole.app.ui.WcType.label.copy(fontWeight = FontWeight.Bold), color = Color(0xFF1F140A)) }
+                    }
+                    if (showPartyOverlay && maParty != null) {
+                        com.houseconsole.app.ui.PartyJukeboxOverlay(party = maParty!!, onDismiss = { showPartyOverlay = false })
+                    }
+                    }
                 }
                 "flows" -> FlowsTab(
                     entities = entities,

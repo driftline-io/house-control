@@ -357,6 +357,25 @@ class UserAccessControlTest {
             assertFalse("switch.boiler" in filteredRooms)
             assertFalse("lock.front" in filteredRooms)
             assertFalse("lock.tesla_door" in filteredRooms)
+
+            val climateOnly = UserAccessPolicy(
+                userId = "u_climate",
+                enabled = true,
+                allowedTabs = listOf("Climate"),
+            )
+            assertEquals(setOf(Tab.Areas), UserAccessControl.allowedTabs(climateOnly))
+            assertEquals(setOf("climate"), UserAccessControl.allowedSubViews(climateOnly))
+            assertFalse(UserAccessControl.isSubViewAllowed("lights", climateOnly))
+            assertFalse(UserAccessControl.isSubViewAllowed("covers", climateOnly))
+            assertFalse(UserAccessControl.isSubViewAllowed("weather", climateOnly))
+
+            val weatherOnly = UserAccessPolicy(
+                userId = "u_weather",
+                enabled = true,
+                allowedTabs = listOf("Weather"),
+            )
+            assertEquals(setOf(Tab.Weather), UserAccessControl.allowedTabs(weatherOnly))
+            assertEquals(setOf("weather"), UserAccessControl.allowedSubViews(weatherOnly))
         } finally {
             Endpoints.setTestConfig(null)
         }

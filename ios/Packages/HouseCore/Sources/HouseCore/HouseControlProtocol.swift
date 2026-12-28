@@ -54,6 +54,11 @@ public enum HouseControlProtocol {
         "presence_state",
         "tv_rooms",
         "tv_sleep_timers",
+        "surplus_arbiter",
+        "pv_health",
+        "timed_commands",
+        "load_shedding",
+        "comfort_profiles",
     ]
     public static let expectedCapabilities: Set<String> = [
         "promises",
@@ -74,6 +79,11 @@ public enum HouseControlProtocol {
         "tv_rooms",
         "tv_sleep_timers",
         "mood_sync",
+        "surplus_arbiter",
+        "pv_health",
+        "timed_commands",
+        "load_shedding",
+        "comfort_profiles",
     ]
 
     public struct BatonEntry: Codable, Equatable, Hashable, Sendable {

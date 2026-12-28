@@ -129,7 +129,12 @@
       "lux_calibration",
       "tv_rooms",
       "tv_sleep_timers",
-      "mood_sync"
+      "mood_sync",
+      "surplus_arbiter",
+      "pv_health",
+      "timed_commands",
+      "load_shedding",
+      "comfort_profiles"
     ],
     "trackedSections": [
       "shared_config",
@@ -146,7 +151,12 @@
       "sentinel_incidents",
       "presence_state",
       "tv_rooms",
-      "tv_sleep_timers"
+      "tv_sleep_timers",
+      "surplus_arbiter",
+      "pv_health",
+      "timed_commands",
+      "load_shedding",
+      "comfort_profiles"
     ],
     "allowedPromiseDomains": [
       "light",
@@ -267,8 +277,15 @@
         ]
       },
       {
+        "input": "Climate",
+        "expectedSpace": "Areas",
+        "expectedSubViews": [
+          "climate"
+        ]
+      },
+      {
         "input": "Weather",
-        "expectedSpace": "Climate",
+        "expectedSpace": "Weather",
         "expectedSubViews": [
           "weather"
         ]

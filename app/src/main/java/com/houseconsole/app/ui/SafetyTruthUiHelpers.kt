@@ -208,7 +208,7 @@ fun buildBedtimeCheckRows(
             else add(BedtimeCheckRow("warn", "lightbulb-on", "${lit.size} light${if (lit.size == 1) "" else "s"} on: ${lit.take(3).joinToString(", ") { it.name }}${if (lit.size > 3) " +${lit.size - 3} more" else ""}", Tab.Areas, "lights"))
         }
         entities.values.filter { it.domain == "media_player" && it.state == "playing" && !EntityResolver.isEvEntity(cfg, it.id) }.map { it.name }.distinct().takeIf { it.isNotEmpty() }?.let { add(BedtimeCheckRow("warn", "television-play", "${it.joinToString(", ")} playing", Tab.Devices, "media")) }
-        entities.values.count { it.domain == "climate" && it.state !in bad && it.state != "off" }.takeIf { it > 0 }?.let { add(BedtimeCheckRow("info", "air-conditioner", "$it heating/cooling running", Tab.Climate, "climate")) }
+        entities.values.count { it.domain == "climate" && it.state !in bad && it.state != "off" }.takeIf { it > 0 }?.let { add(BedtimeCheckRow("info", "air-conditioner", "$it heating/cooling running", Tab.Areas, "climate")) }
         entities.values.count { it.domain == "cover" && it.state in setOf("open", "opening") }.takeIf { it > 0 }?.let { add(BedtimeCheckRow("info", "blinds-open", "$it blind${if (it == 1) "" else "s"} open", Tab.Areas, "covers")) }
     }
 }

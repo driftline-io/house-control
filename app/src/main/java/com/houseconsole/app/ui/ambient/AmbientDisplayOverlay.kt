@@ -46,6 +46,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -345,6 +350,22 @@ fun AmbientDisplayOverlay(
                     soc = x.soc, locked = locked, lightsOn = lightsOn, playingTitle = playingTitle, upcomingEvents = upcomingEvents,
                 )
             }
+        }
+
+        if (!isPreview && settings.swallowWakeTouch && displayMode != "now_playing") {
+            // Positioned above AnimatedContent and below mode switcher pills so wake touches never bleed through.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(settings.swallowWakeTouch, isPreview) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            down.consume()
+                            waitForUpOrCancellation(pass = PointerEventPass.Initial)?.consume()
+                            onWake()
+                        }
+                    },
+            )
         }
 
         if (transitionVeil.value > 0.005f) {

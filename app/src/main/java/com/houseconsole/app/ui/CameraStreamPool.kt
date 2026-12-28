@@ -144,7 +144,10 @@ object CameraStreamPool {
                 streamScope.launch {
                     if (startDelayMs > 0L) delay(startDelayMs)
                     if (entry.disposed) return@launch
-                    val cfg = ha.cameraWebRtcClientConfig(entityId)
+                    val cfg = runCatching { ha.cameraWebRtcClientConfig(entityId) }.getOrElse { err ->
+                        if (!entry.disposed) { entry.live.value = false; entry.error.value = err.message ?: "config_failed" }
+                        return@launch
+                    }
                     if (!entry.disposed) wv.evaluateJavascript("window.initPeer($cfg, ${if (twoWayAudio) "true" else "false"});", null)
                 }
             },
@@ -423,7 +426,7 @@ class CameraWebRtcBridge(
     @JavascriptInterface fun onTwoWay(supported: Boolean) = onTwoWayState(supported)
 }
 
-private val WEBRTC_PLAYER_HTML = """
+internal val WEBRTC_PLAYER_HTML = """
 <!doctype html>
 <html>
 <head>
@@ -438,12 +441,13 @@ private val WEBRTC_PLAYER_HTML = """
 <body>
 <video id="v" autoplay playsinline muted></video>
 <script>
-let pc = null, sessionId = null, remoteReady = false, localStream = null, wantedTwoWay = false;
+let pc = null, sessionId = null, remoteReady = false, localStream = null, wantedTwoWay = false, connectTimer = null;
 const localQueue = [], remoteQueue = [];
 const remoteStream = new MediaStream();
 const v = document.getElementById('v');
 v.srcObject = remoteStream;
-const markLive = () => { v.classList.add('ready'); try { HaBridge.onLive(); } catch (e) {} };
+const clearConnectTimer = () => { if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; } };
+const markLive = () => { clearConnectTimer(); v.classList.add('ready'); try { HaBridge.onLive(); } catch (e) {} };
 v.addEventListener('playing', () => { console.log('video playing', v.videoWidth, v.videoHeight); markLive(); });
 v.addEventListener('loadeddata', () => { console.log('video loadeddata', v.videoWidth, v.videoHeight); markLive(); });
 v.addEventListener('canplay', () => { console.log('video canplay', v.videoWidth, v.videoHeight); markLive(); });
@@ -462,6 +466,7 @@ window.setMicMuted = (m) => {
   }
 };
 window.stopStream = () => {
+  clearConnectTimer();
   try { if (localStream) { localStream.getTracks().forEach((tr) => tr.stop()); localStream = null; } } catch (e) {}
   try { if (pc) { pc.close(); pc = null; } } catch (e) {}
   try { remoteStream.getTracks().forEach((tr) => remoteStream.removeTrack(tr)); v.srcObject = null; } catch (e) {}
@@ -474,9 +479,8 @@ window.initPeer = async (res, enableTwoWay) => {
       ? res.configuration
       : { iceServers: [{ urls: 'stun:stun.home-assistant.io:3478' }, { urls: 'stun:stun.l.google.com:19302' }] };
     pc = new RTCPeerConnection(cfg);
-    if (res && res.dataChannel) {
-      pc.createDataChannel(res.dataChannel);
-    }
+    clearConnectTimer();
+    connectTimer = setTimeout(() => { if (!v.classList.contains('ready')) { try { HaBridge.onError('connect_timeout'); } catch (_) {} } }, 18000);
     let addedMic = false;
     if (wantedTwoWay && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       try {
@@ -499,6 +503,7 @@ window.initPeer = async (res, enableTwoWay) => {
       if (wantedTwoWay) { try { HaBridge.onTwoWay(false); } catch (_) {} }
     }
     pc.addTransceiver('video', { direction: 'recvonly' });
+    if (res && res.dataChannel) { pc.createDataChannel(res.dataChannel); }
     pc.ontrack = (ev) => {
       console.log('ontrack', ev.track && ev.track.kind, 'streams=', ev.streams ? ev.streams.length : 0);
       if (ev.track && !remoteStream.getTracks().some((t) => t.id === ev.track.id)) {
@@ -512,6 +517,11 @@ window.initPeer = async (res, enableTwoWay) => {
       const c = JSON.stringify(ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate);
       if (sessionId) HaBridge.sendCandidate(sessionId, c);
       else localQueue.push(c);
+    };
+    pc.oniceconnectionstatechange = () => {
+      if (pc && (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed')) {
+        try { HaBridge.onError('ice:' + pc.iceConnectionState); } catch (e) {}
+      }
     };
     pc.onconnectionstatechange = () => {
       console.log('connState', pc && pc.connectionState);

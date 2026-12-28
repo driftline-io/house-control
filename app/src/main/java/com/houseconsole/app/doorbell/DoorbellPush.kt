@@ -68,12 +68,16 @@ object UnifiedPushContract {
 
     /**
      * Parses and authenticates an incoming UnifiedPush doorbell payload JSON.
-     * Expected format: `{"type":"doorbell_ring","secret":"<device_payload_secret>"}`
+     * Supports plaintext `{"type":"doorbell_ring","secret":"..."}` and optional AES-256-GCM E2E
+     * encrypted envelopes `{"v":1,"ref":"...","enc":"..."}` when [pushE2eKeyBase64] is configured.
      */
-    fun verifyDoorbellPayload(bytes: ByteArray, expectedSecret: String): Boolean {
+    fun verifyDoorbellPayload(bytes: ByteArray, expectedSecret: String, pushE2eKeyBase64: String? = null): Boolean {
         if (expectedSecret.length < 16) return false
         if (bytes.isEmpty() || bytes.size > MAX_PAYLOAD_BYTES) return false
-        val text = runCatching { String(bytes, Charsets.UTF_8) }.getOrNull()?.trim() ?: return false
+        val rawText = runCatching { String(bytes, Charsets.UTF_8) }.getOrNull()?.trim() ?: return false
+        val text = if (!pushE2eKeyBase64.isNullOrBlank() && "\"enc\"" in rawText) {
+            com.houseconsole.core.ha.CoreReliabilityAndRules.PushCrypto.decryptPayload(rawText, pushE2eKeyBase64)?.second ?: return false
+        } else rawText
         val obj: JsonObject = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return false
         val type = (obj["type"] as? JsonPrimitive)?.content.orEmpty()
         val secret = (obj["secret"] as? JsonPrimitive)?.content.orEmpty()
@@ -323,7 +327,8 @@ class DoorbellPushReceiver : BroadcastReceiver() {
                 val bytes = intent.getByteArrayExtra(UnifiedPushContract.EXTRA_BYTES_MESSAGE)
                     ?: intent.getStringExtra(UnifiedPushContract.EXTRA_MESSAGE)?.toByteArray(Charsets.UTF_8)
                     ?: return
-                if (!UnifiedPushContract.verifyDoorbellPayload(bytes, snap.payloadSecret)) return
+                val e2eKey = com.houseconsole.app.core.TofuTlsManager.getPushKey(app.secrets)
+                if (!UnifiedPushContract.verifyDoorbellPayload(bytes, snap.payloadSecret, e2eKey)) return
 
                 val cfg = app.config.current
                 val entities = app.ha.entities.value

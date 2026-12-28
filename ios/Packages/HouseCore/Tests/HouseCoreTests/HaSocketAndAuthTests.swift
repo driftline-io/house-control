@@ -345,6 +345,26 @@ final class HaSocketAndAuthTests: XCTestCase {
         XCTAssertFalse(UserAccessControl.isTabNameAllowed("Energy", policy: v2LightsOnly))
         XCTAssertNil(UserAccessControl.filterEntities(homeEnts, areaOf: ["light.hall": "hall", "switch.boiler": "hall"], policy: v2LightsOnly)["switch.boiler"])
         XCTAssertNotNil(UserAccessControl.filterEntities(homeEnts, areaOf: ["light.hall": "hall", "switch.boiler": "hall"], policy: v2LightsOnly)["light.hall"])
+
+        let climateOnly = UserAccessPolicy(userId: "u_clim", allowedTabs: ["Climate"])
+        XCTAssertEqual(UserAccessControl.allowedSpaces(policy: climateOnly), [SpaceMigration.spaceRooms])
+        XCTAssertEqual(UserAccessControl.allowedSubViews(policy: climateOnly), [SpaceMigration.subviewClimate])
+        XCTAssertTrue(UserAccessControl.isTabNameAllowed("Areas", policy: climateOnly))
+        XCTAssertFalse(UserAccessControl.isSubViewAllowed(SpaceMigration.subviewLights, policy: climateOnly))
+        XCTAssertFalse(UserAccessControl.isSubViewAllowed(SpaceMigration.subviewCovers, policy: climateOnly))
+        XCTAssertFalse(UserAccessControl.isSubViewAllowed(SpaceMigration.subviewWeather, policy: climateOnly))
+
+        let weatherOnly = UserAccessPolicy(userId: "u_wx", allowedTabs: ["Weather"])
+        XCTAssertEqual(UserAccessControl.allowedSpaces(policy: weatherOnly), [SpaceMigration.spaceWeather])
+        XCTAssertEqual(UserAccessControl.allowedSubViews(policy: weatherOnly), [SpaceMigration.subviewWeather])
+
+        let preUpgradeBoth = UserAccessPolicy(userId: "u_v2_both", allowedTabs: ["Climate"], schemaVersion: 2, allowedSubViews: ["climate", "weather"])
+        XCTAssertEqual(UserAccessControl.allowedSubViews(policy: preUpgradeBoth), [SpaceMigration.subviewClimate, SpaceMigration.subviewWeather])
+        XCTAssertEqual(UserAccessControl.allowedSpaces(policy: preUpgradeBoth), [SpaceMigration.spaceRooms, SpaceMigration.spaceWeather])
+
+        let preUpgradeWx = UserAccessPolicy(userId: "u_v2_wx", allowedTabs: ["Climate"], schemaVersion: 2, allowedSubViews: ["weather"])
+        XCTAssertEqual(UserAccessControl.allowedSubViews(policy: preUpgradeWx), [SpaceMigration.subviewWeather])
+        XCTAssertEqual(UserAccessControl.allowedSpaces(policy: preUpgradeWx), [SpaceMigration.spaceWeather])
     }
 
     func testHouseControlProtocolPayloadsAndDeltaMerge() throws {

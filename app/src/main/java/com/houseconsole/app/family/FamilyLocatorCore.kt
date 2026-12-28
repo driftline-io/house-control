@@ -477,16 +477,16 @@ object FamilyLocatorCore {
             return false
         }
 
-        val allNativeSensors = entities.values
-            .filter {
-                val hasCoords = it.double("latitude") != null && it.double("longitude") != null
-                val isSensorPaused = (it.double("paused_until_ms")?.toLong() ?: 0L) > nowMsAll
-                it.domain == "sensor" &&
-                    it.id.startsWith("sensor.house_console_") &&
-                    it.id.endsWith("_location") &&
-                    (hasCoords || isSensorPaused)
-            }
-            .sortedBy { it.name.lowercase() }
+        val allNativeSensors = entities.values.filter {
+            val isPaused = (it.double("paused_until_ms")?.toLong() ?: 0L) > nowMsAll
+            it.domain == "sensor" && it.id.startsWith("sensor.house_console_") && it.id.endsWith("_location") &&
+                ((it.double("latitude") != null && it.double("longitude") != null) || isPaused)
+        }.sortedBy { it.name.lowercase() }
+        val allNativeTrackers = entities.values.filter {
+            it.domain == "device_tracker" && it.id.startsWith("device_tracker.house_console_") &&
+                it.double("latitude") != null && it.double("longitude") != null
+        }.sortedBy { it.name.lowercase() }
+        val trackedPersonSlugs = trackedPersons.map { it.id.substringAfter('.').lowercase() }.filter { it.length >= 2 }.toSet()
 
         // Pre-claim trackers owned by hidden persons so hiding a person never leaks their raw tracker.
         val personTrackerSlugsById = HashMap<String, Set<String>>()
@@ -498,8 +498,15 @@ object FamilyLocatorCore {
             val slugsForPerson = allIds.map { cleanSlug(it.substringAfter('.')) }.filter { it.isNotBlank() }.toSet()
             personTrackerSlugsById[p.id] = slugsForPerson
             if (!includeHidden && p.id in hidden) {
+                val pSlug = p.id.substringAfter('.').lowercase()
                 claimedTrackerIds += allIds
                 claimedSlugs += slugsForPerson
+                if (pSlug.length >= 2) {
+                    allNativeTrackers.forEach { nt ->
+                        val hcSlug = cleanSlug(nt.id.removePrefix("device_tracker.house_console_"))
+                        if (hcSlug == pSlug || hcSlug.startsWith("${pSlug}_")) { claimedTrackerIds += nt.id; claimedSlugs += hcSlug }
+                    }
+                }
             }
         }
         val sensorPauseByKey = HashMap<String, Long>().apply {
@@ -510,9 +517,7 @@ object FamilyLocatorCore {
                         put(e.id, maxOf(this[e.id] ?: 0L, pu))
                         val slug = e.id.removePrefix("sensor.house_console_").removeSuffix("_location")
                         put("device_tracker.house_console_$slug", maxOf(this["device_tracker.house_console_$slug"] ?: 0L, pu))
-                        e.str("person_id")?.takeIf { it.isNotBlank() }?.let { pid ->
-                            put(pid, maxOf(this[pid] ?: 0L, pu))
-                        }
+                        e.str("person_id")?.takeIf { it.isNotBlank() }?.let { pid -> put(pid, maxOf(this[pid] ?: 0L, pu)) }
                     }
                 }
             }
@@ -523,100 +528,45 @@ object FamilyLocatorCore {
             }
         }
 
-        fun makeInitials(name: String): String = name.trim()
-            .split(Regex("\\s+"))
-            .take(2)
-            .mapNotNull { it.firstOrNull()?.uppercaseChar() }
-            .joinToString("")
-            .ifBlank { "?" }
+        fun makeInitials(name: String): String = name.trim().split(Regex("\\s+")).take(2)
+            .mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("").ifBlank { "?" }
 
         fun buildStatus(
-            id: String,
-            trackerId: String?,
-            displayName: String,
-            picturePath: String?,
-            rawState: String,
-            lat: Double?,
-            lon: Double?,
-            acc: Double?,
-            speedKmh: Double?,
-            bearing: Double?,
-            lastUpd: Double,
-            batt: Int?,
-            charging: Boolean,
+            id: String, trackerId: String?, displayName: String, picturePath: String?, rawState: String,
+            lat: Double?, lon: Double?, acc: Double?, speedKmh: Double?, bearing: Double?,
+            lastUpd: Double, batt: Int?, charging: Boolean,
         ): FamilyMemberStatus {
             val nowMs = (nowSec * 1000.0).toLong()
             val pauseUntil = listOfNotNull(
-                fl.pausedMembers[id],
-                trackerId?.let { fl.pausedMembers[it] },
-                sensorPauseByKey[id],
-                trackerId?.let { sensorPauseByKey[it] },
+                fl.pausedMembers[id], trackerId?.let { fl.pausedMembers[it] },
+                sensorPauseByKey[id], trackerId?.let { sensorPauseByKey[it] },
             ).maxOrNull() ?: 0L
             if (pauseUntil > nowMs) {
                 return FamilyMemberStatus(
-                    personId = id,
-                    trackerId = trackerId,
-                    name = displayName,
-                    initials = makeInitials(displayName),
-                    accentHex = accentHexFor(id),
-                    picturePath = picturePath,
-                    lat = null,
-                    lon = null,
-                    accuracyM = null,
-                    placeName = null,
-                    inHomeZone = false,
-                    motionState = MotionState.PAUSED,
-                    speedKmh = null,
-                    bearingDeg = null,
-                    batteryPct = batt,
-                    isCharging = charging,
-                    lastUpdatedSec = lastUpd,
-                    straightDistanceHomeKm = null,
-                    healthIssue = null,
-                    pausedUntilMs = pauseUntil,
+                    personId = id, trackerId = trackerId, name = displayName, initials = makeInitials(displayName),
+                    accentHex = accentHexFor(id), picturePath = picturePath, lat = null, lon = null, accuracyM = null,
+                    placeName = null, inHomeZone = false, motionState = MotionState.PAUSED, speedKmh = null,
+                    bearingDeg = null, batteryPct = batt, isCharging = charging, lastUpdatedSec = lastUpd,
+                    straightDistanceHomeKm = null, healthIssue = null, pausedUntilMs = pauseUntil,
                 )
             }
-
             val matchedPlace = if (lat != null && lon != null) resolvePlaceName(lat, lon, places) else null
             val inHome = rawState.equals("home", ignoreCase = true) || matchedPlace?.id == "zone.home"
             val (motion, issue) = classifyMotionAndHealth(lastUpd, nowSec, batt, charging, acc, speedKmh, inHomeZone = inHome)
             val placeLabel = when {
                 inHome -> "Home"
                 matchedPlace != null -> matchedPlace.name
-                !rawState.equals("not_home", ignoreCase = true) &&
-                    !rawState.equals("unknown", ignoreCase = true) &&
-                    !rawState.equals("unavailable", ignoreCase = true) &&
-                    !rawState.equals("stationary", ignoreCase = true) &&
-                    !rawState.equals("walking", ignoreCase = true) &&
-                    !rawState.equals("driving", ignoreCase = true) &&
-                    rawState.isNotBlank() ->
+                rawState.isNotBlank() && rawState.lowercase() !in setOf("not_home", "unknown", "unavailable", "stationary", "walking", "driving") ->
                     rawState.replace('_', ' ').replaceFirstChar(Char::uppercase)
                 else -> null
             }
-            val straightKm = if (lat != null && lon != null && home != null) {
-                haversineMeters(lat, lon, home.lat, home.lon) / 1000.0
-            } else null
-
+            val straightKm = if (lat != null && lon != null && home != null) haversineMeters(lat, lon, home.lat, home.lon) / 1000.0 else null
             return FamilyMemberStatus(
-                personId = id,
-                trackerId = trackerId,
-                name = displayName,
-                initials = makeInitials(displayName),
-                accentHex = accentHexFor(id),
-                picturePath = picturePath,
-                lat = lat,
-                lon = lon,
-                accuracyM = acc,
-                placeName = placeLabel,
-                inHomeZone = inHome,
-                motionState = motion,
-                speedKmh = speedKmh,
-                bearingDeg = bearing,
-                batteryPct = batt,
-                isCharging = charging,
-                lastUpdatedSec = lastUpd,
-                straightDistanceHomeKm = straightKm,
-                healthIssue = issue,
+                personId = id, trackerId = trackerId, name = displayName, initials = makeInitials(displayName),
+                accentHex = accentHexFor(id), picturePath = picturePath, lat = lat, lon = lon, accuracyM = acc,
+                placeName = placeLabel, inHomeZone = inHome, motionState = motion, speedKmh = speedKmh,
+                bearingDeg = bearing, batteryPct = batt, isCharging = charging, lastUpdatedSec = lastUpd,
+                straightDistanceHomeKm = straightKm, healthIssue = issue,
             )
         }
 
@@ -631,86 +581,75 @@ object FamilyLocatorCore {
                 ?: person.strings("device_trackers").firstOrNull()
             personTrackers.forEach { tid ->
                 claimedTrackerIds += tid
-                val rawSlug = cleanSlug(tid.substringAfter('.'))
-                if (rawSlug.isNotBlank()) claimedSlugs += rawSlug
+                cleanSlug(tid.substringAfter('.')).takeIf { it.isNotBlank() }?.let { claimedSlugs += it }
             }
-
             val tracker = srcId?.let { entities[it] }
             val personSlug = person.id.substringAfter('.').lowercase()
             val trackerSlugs = personTrackerSlugsById[person.id].orEmpty()
-
-            // Match this person's native House Console sensor (if any) in strict priority order:
-            // (a) explicit person_id attribute, (b) person-prefixed slug, (c) exact tracker slug,
-            // (d) unambiguous model-slug match (only when a single tracked person has a matching model slug, or localTracker belongs to this person)
+            fun matchUnambiguousModel(slug: String): Boolean {
+                val isLocalOwner = localTracker?.linkedPersonId.equals(person.id, ignoreCase = true) && cleanSlug(localTracker?.deviceSlug.orEmpty()) == slug
+                val matchingPeopleCount = personTrackerSlugsById.values.count { ps -> ps.any { sameModelOrDupSlug(it, slug) } }
+                return isLocalOwner || (trackerSlugs.any { sameModelOrDupSlug(it, slug) } && matchingPeopleCount == 1)
+            }
+            // Match native House Console sensor (person_id -> person-prefixed slug -> exact tracker slug -> unambiguous model slug)
             val nativeCompanion = allNativeSensors.firstOrNull { s ->
                 s.id !in claimedSensorIds && s.str("person_id").equals(person.id, ignoreCase = true)
             } ?: allNativeSensors.firstOrNull { s ->
                 val slug = cleanSlug(s.id.removePrefix("sensor.house_console_").removeSuffix("_location"))
-                s.id !in claimedSensorIds &&
-                    s.str("person_id").isNullOrBlank() &&
-                    personSlug.length >= 2 &&
-                    (slug == personSlug || slug.startsWith("${personSlug}_"))
+                s.id !in claimedSensorIds && s.str("person_id").isNullOrBlank() && personSlug.length >= 2 && (slug == personSlug || slug.startsWith("${personSlug}_"))
             } ?: allNativeSensors.firstOrNull { s ->
                 val slug = cleanSlug(s.id.removePrefix("sensor.house_console_").removeSuffix("_location"))
                 s.id !in claimedSensorIds && s.str("person_id").isNullOrBlank() && slug in trackerSlugs
             } ?: allNativeSensors.firstOrNull { s ->
                 val slug = cleanSlug(s.id.removePrefix("sensor.house_console_").removeSuffix("_location"))
-                val isLocalOwner = localTracker?.linkedPersonId.equals(person.id, ignoreCase = true) &&
-                    cleanSlug(localTracker?.deviceSlug.orEmpty()) == slug
-                val matchingPeopleCount = personTrackerSlugsById.values.count { pSlugs ->
-                    pSlugs.any { ps -> sameModelOrDupSlug(ps, slug) }
-                }
-                val matchesThisPerson = trackerSlugs.any { ts -> sameModelOrDupSlug(ts, slug) }
-                s.id !in claimedSensorIds &&
-                    s.str("person_id").isNullOrBlank() &&
-                    (isLocalOwner || (matchesThisPerson && matchingPeopleCount == 1))
+                s.id !in claimedSensorIds && s.str("person_id").isNullOrBlank() && matchUnambiguousModel(slug)
             }
-
-            if (nativeCompanion != null) {
-                val nSlug = cleanSlug(nativeCompanion.id.removePrefix("sensor.house_console_").removeSuffix("_location"))
-                claimedSensorIds += nativeCompanion.id
-                claimedSlugs += nSlug
-                claimedTrackerIds += "device_tracker.house_console_$nSlug"
+            val companionSlug = nativeCompanion?.let { cleanSlug(it.id.removePrefix("sensor.house_console_").removeSuffix("_location")) }
+            if (nativeCompanion != null && companionSlug != null) {
+                claimedSensorIds += nativeCompanion.id; claimedSlugs += companionSlug; claimedTrackerIds += "device_tracker.house_console_$companionSlug"
             }
-
-            val nativeTs = nativeCompanion?.let { maxOf(it.double("updated_epoch") ?: 0.0, it.lastChanged) } ?: 0.0
+            // Match native House Console device_tracker.* (even when non-admin user has no companion sensor)
+            val nativeTracker = allNativeTrackers.firstOrNull { nt ->
+                companionSlug != null && cleanSlug(nt.id.removePrefix("device_tracker.house_console_")) == companionSlug
+            } ?: allNativeTrackers.firstOrNull { nt ->
+                val slug = cleanSlug(nt.id.removePrefix("device_tracker.house_console_"))
+                nt.id !in claimedTrackerIds && personSlug.length >= 2 && (slug == personSlug || slug.startsWith("${personSlug}_"))
+            } ?: allNativeTrackers.firstOrNull { nt ->
+                val slug = cleanSlug(nt.id.removePrefix("device_tracker.house_console_"))
+                nt.id !in claimedTrackerIds && slug in trackerSlugs
+            } ?: allNativeTrackers.firstOrNull { nt ->
+                val slug = cleanSlug(nt.id.removePrefix("device_tracker.house_console_"))
+                nt.id !in claimedTrackerIds && matchUnambiguousModel(slug)
+            }
+            if (nativeTracker != null) {
+                val ntSlug = cleanSlug(nativeTracker.id.removePrefix("device_tracker.house_console_"))
+                claimedTrackerIds += nativeTracker.id; claimedSlugs += ntSlug
+            }
+            fun entityTs(e: Entity?): Double = e?.let { maxOf(it.double("updated_epoch") ?: 0.0, it.lastChanged) } ?: 0.0
+            val bestNative = listOfNotNull(nativeCompanion, nativeTracker)
+                .filter { it.double("latitude") != null && it.double("longitude") != null }
+                .maxByOrNull { entityTs(it) } ?: nativeCompanion ?: nativeTracker
+            val nativeTs = entityTs(bestNative)
             val trackerTs = maxOf(tracker?.lastChanged ?: 0.0, person.lastChanged)
-            val preferNative = nativeCompanion != null &&
-                nativeCompanion.double("latitude") != null &&
-                nativeCompanion.double("longitude") != null &&
-                (tracker?.double("latitude") == null || nativeTs >= trackerTs)
+            val preferNative = bestNative != null && bestNative.double("latitude") != null &&
+                bestNative.double("longitude") != null && (tracker?.double("latitude") == null || nativeTs >= trackerTs)
 
-            val lat = if (preferNative) nativeCompanion.double("latitude") else (tracker?.double("latitude") ?: person.double("latitude") ?: nativeCompanion?.double("latitude"))
-            val lon = if (preferNative) nativeCompanion.double("longitude") else (tracker?.double("longitude") ?: person.double("longitude") ?: nativeCompanion?.double("longitude"))
-            val acc = if (preferNative) nativeCompanion.double("gps_accuracy") else (tracker?.double("gps_accuracy") ?: person.double("gps_accuracy") ?: nativeCompanion?.double("gps_accuracy"))
-            val speedKmh = if (preferNative) {
-                extractLiveSpeedKmh(nativeCompanion) ?: extractLiveSpeedKmh(tracker ?: person)
-            } else {
-                extractLiveSpeedKmh(tracker ?: person) ?: extractLiveSpeedKmh(nativeCompanion)
-            }
-            val bearing = if (preferNative) {
-                nativeCompanion.double("course") ?: tracker?.double("course") ?: tracker?.double("bearing")
-            } else {
-                tracker?.double("course") ?: tracker?.double("bearing") ?: nativeCompanion?.double("course")
-            }
+            val lat = if (preferNative) bestNative.double("latitude") else (tracker?.double("latitude") ?: person.double("latitude") ?: bestNative?.double("latitude"))
+            val lon = if (preferNative) bestNative.double("longitude") else (tracker?.double("longitude") ?: person.double("longitude") ?: bestNative?.double("longitude"))
+            val acc = if (preferNative) bestNative.double("gps_accuracy") else (tracker?.double("gps_accuracy") ?: person.double("gps_accuracy") ?: bestNative?.double("gps_accuracy"))
+            val speedKmh = if (preferNative) extractLiveSpeedKmh(bestNative) ?: extractLiveSpeedKmh(tracker ?: person) else extractLiveSpeedKmh(tracker ?: person) ?: extractLiveSpeedKmh(bestNative)
+            val bearing = if (preferNative) bestNative.double("course") ?: bestNative.double("bearing") ?: tracker?.double("course") ?: tracker?.double("bearing")
+                else tracker?.double("course") ?: tracker?.double("bearing") ?: bestNative?.double("course") ?: bestNative?.double("bearing")
             val lastUpd = maxOf(nativeTs, trackerTs)
-            val (battResolved, charging) = resolveBatteryAndCharging(person, tracker ?: nativeCompanion, entities, partitionedBatterySensors)
-            val batt = if (preferNative) (nativeCompanion.int("battery_level") ?: battResolved) else (battResolved ?: nativeCompanion?.int("battery_level"))
+            val (battResolved, charging) = resolveBatteryAndCharging(person, tracker ?: bestNative, entities, partitionedBatterySensors)
+            val nativeBatt = bestNative?.int("battery_level") ?: bestNative?.int("battery")
+            val batt = if (preferNative) (nativeBatt ?: battResolved) else (battResolved ?: nativeBatt)
 
             out += buildStatus(
-                id = person.id,
-                trackerId = tracker?.id ?: nativeCompanion?.id,
-                displayName = person.name,
-                picturePath = person.str("entity_picture"),
-                rawState = person.state,
-                lat = lat,
-                lon = lon,
-                acc = acc,
-                speedKmh = speedKmh,
-                bearing = bearing,
-                lastUpd = lastUpd,
-                batt = batt,
-                charging = charging,
+                id = person.id, trackerId = tracker?.id ?: nativeCompanion?.id ?: nativeTracker?.id,
+                displayName = person.name, picturePath = person.str("entity_picture"), rawState = person.state,
+                lat = lat, lon = lon, acc = acc, speedKmh = speedKmh, bearing = bearing,
+                lastUpd = lastUpd, batt = batt, charging = charging,
             )
         }
 
@@ -752,7 +691,10 @@ object FamilyLocatorCore {
             .filter { dt ->
                 val isHcTracker = dt.id.startsWith("device_tracker.house_console_")
                 val hcSlug = if (isHcTracker) cleanSlug(dt.id.removePrefix("device_tracker.house_console_")) else ""
-                val hcClaimed = isHcTracker && claimedSlugs.any { cs -> sameModelOrDupSlug(cs, hcSlug) }
+                val hcClaimed = isHcTracker && (
+                    claimedSlugs.any { cs -> sameModelOrDupSlug(cs, hcSlug) } ||
+                        trackedPersonSlugs.any { pSlug -> hcSlug == pSlug || hcSlug.startsWith("${pSlug}_") }
+                    )
                 dt.domain == "device_tracker" &&
                     dt.id !in claimedTrackerIds &&
                     !hcClaimed &&

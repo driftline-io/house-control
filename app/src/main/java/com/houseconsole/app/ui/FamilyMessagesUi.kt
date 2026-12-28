@@ -25,9 +25,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -72,6 +75,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -279,8 +283,9 @@ internal fun FamilyMessagesPanel(
                 )
             }
 
-            // 3. Individual family members (excluding self)
-            val peopleThreads = members
+            // 3. Individual family members (excluding self; prefer person.* entries over standalone trackers)
+            val dmMembers = if (members.any { it.personId.startsWith("person.") }) members.filter { it.personId.startsWith("person.") } else members
+            val peopleThreads = dmMembers
                 .filterNot { it.personId.equals(selfPersonId, ignoreCase = true) }
                 .map { m ->
                     val dmMsgs = FamilyMessaging.messagesForThread(messages, selfPersonId, m.personId)
@@ -288,31 +293,18 @@ internal fun FamilyMessagesPanel(
                     val eta = roadEtas[m.personId]
                     val locSub = when {
                         m.isPaused -> "Location paused"
-                        m.motionState == MotionState.DRIVING ->
-                            eta?.let { "Driving · ${it.durationMin}m home" } ?: "Driving"
+                        m.motionState == MotionState.DRIVING -> eta?.let { "Driving · ${it.durationMin}m home" } ?: "Driving"
                         m.inHomeZone -> "Home"
                         !m.placeName.isNullOrBlank() -> m.placeName
                         else -> eta?.let { "Away · ${it.durationMin}m home" } ?: "Away"
                     }
-                    val pushReady = FamilyMessaging.resolveNotifyServices(
-                        m.personId, selfPersonId, entities, notifyServices,
-                    ).isNotEmpty()
+                    val pushReady = FamilyMessaging.resolveNotifyServices(m.personId, selfPersonId, entities, notifyServices).isNotEmpty()
                     val accent = runCatching { Color(android.graphics.Color.parseColor(m.accentHex)) }.getOrDefault(blue)
                     ChatThreadSummary(
-                        peerId = m.personId,
-                        title = m.name,
-                        subtitle = locSub,
-                        initials = m.initials,
-                        icon = null,
-                        accent = accent,
+                        peerId = m.personId, title = m.name, subtitle = locSub, initials = m.initials, icon = null, accent = accent,
                         lastMessage = dmMsgs.lastOrNull(),
-                        unreadCount = FamilyMessaging.unreadCountForPeer(
-                            messages, selfPersonId, m.personId,
-                            lastReadByThread[dmKey] ?: 0L, thisDeviceId, isTabletMode,
-                        ),
-                        pushReady = pushReady,
-                        isAway = !m.inHomeZone,
-                        isDriving = m.motionState == MotionState.DRIVING,
+                        unreadCount = FamilyMessaging.unreadCountForPeer(messages, selfPersonId, m.personId, lastReadByThread[dmKey] ?: 0L, thisDeviceId, isTabletMode),
+                        pushReady = pushReady, isAway = !m.inHomeZone, isDriving = m.motionState == MotionState.DRIVING,
                     )
                 }
                 .sortedWith(compareByDescending<ChatThreadSummary> { it.unreadCount > 0 }.thenByDescending { it.lastMessage?.ts ?: 0L }.thenBy { it.title.lowercase() })
@@ -619,7 +611,9 @@ internal fun FamilyMessagesPanel(
             FamilyMessaging.quickMessagesFor(activeThread.peerId, activeThread.isAway, activeThread.isDriving)
         }
 
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        val dockClear = if (!imeOpen) Modifier.navigationBarsPadding().padding(bottom = LocalBottomDockClearance.current) else Modifier.padding(bottom = 6.dp)
+        Column(Modifier.fillMaxSize().then(dockClear), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // Thread header
             WcCard(padding = 12.dp) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

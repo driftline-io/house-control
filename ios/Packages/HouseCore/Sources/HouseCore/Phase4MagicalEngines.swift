@@ -510,9 +510,11 @@ public enum GuestPassEngine {
                 .filter { areaOf[$0.id] == aid && allowedDomains.contains($0.domain) && !sensitiveDomains.contains($0.domain) }
                 .map(\.id)
         }
-        var tabs = ["Areas"]
-        if allowLights { tabs.append("Lights") }
-        if allowClimate { tabs.append("Climate") }
+        let tabs = [SpaceMigration.spaceRooms]
+        var subViews = [SpaceMigration.subviewRooms]
+        if allowLights { subViews.append(SpaceMigration.subviewLights) }
+        if allowClimate { subViews.append(SpaceMigration.subviewClimate) }
+        if allowCovers { subViews.append(SpaceMigration.subviewCovers) }
         let hrs = min(max(durationHours, 1), 336)
         return UserAccessPolicy(
             userId: userId.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -523,7 +525,9 @@ public enum GuestPassEngine {
             allowedEntitiesByArea: allowMap,
             uiMode: AppConfig.uiModeSimple,
             hideExactGps: true,
-            expiresAtMs: nowMs + Int64(hrs) * 3_600_000
+            expiresAtMs: nowMs + Int64(hrs) * 3_600_000,
+            schemaVersion: 2,
+            allowedSubViews: subViews
         )
     }
 }

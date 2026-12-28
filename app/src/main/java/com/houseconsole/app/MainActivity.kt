@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
     /** True while previewing Ambient from Settings — suppresses camera motion/face auto-wake. */
     private val ambientPreview = mutableStateOf(false)
     @Volatile private var ambientEnteredAtMs: Long = 0L
+    @Volatile private var wakeSwallowUntilMs: Long = 0L
     /** The console's Settings view shown (from the cog), and its settings on this device */
     private val settingsOpen = mutableStateOf(false)
     /** Active sub-category inside Settings ("hub" = top-level category picker). */
@@ -100,6 +101,7 @@ class MainActivity : ComponentActivity() {
     private val lastTouchMs = mutableStateOf(System.currentTimeMillis())
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
+        if (ev != null && !ambientActive.value && System.currentTimeMillis() < wakeSwallowUntilMs) return true
         lastTouchMs.value = System.currentTimeMillis()
         return super.dispatchTouchEvent(ev)
     }
@@ -555,7 +557,6 @@ class MainActivity : ComponentActivity() {
         var roomsSubView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("rooms") }
         var familySubView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("family") }
         var securitySubView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("security") }
-        var climateSubView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("climate") }
         var energySubView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("energy") }
         var manageSubView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("devices") }
         var openSeniorChat by remember { mutableStateOf(false) }
@@ -563,10 +564,9 @@ class MainActivity : ComponentActivity() {
         var openIntercomDialog by remember { mutableStateOf(false) }
         fun applySubViewForKey(rawKey: String) {
             when (com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)) {
-                "rooms", "lights", "covers" -> roomsSubView = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)!!
+                "rooms", "lights", "covers", "climate" -> roomsSubView = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)!!
                 "family", "calendar" -> familySubView = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)!!
                 "security", "home_today", "network" -> securitySubView = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)!!
-                "climate", "weather" -> climateSubView = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)!!
                 "energy", "cars" -> energySubView = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)!!
                 "devices", "media", "flows" -> manageSubView = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)!!
             }
@@ -1629,6 +1629,17 @@ class MainActivity : ComponentActivity() {
         }
 
         // Keep MotionWakeService & HA tablet sensor publisher synced with Ambient state and live presence events
+        val anyMusicPlaying = remember(entities) { entities.values.any { it.domain == "media_player" && it.state == "playing" } }
+        var prevMusicPlaying by remember { mutableStateOf(false) }
+        androidx.compose.runtime.LaunchedEffect(appConfig.musicAssistantEnabled, appConfig.musicAssistantUrl, appConfig.partyJukeboxEnabled) {
+            app.musicAssistant.connectIfEnabled(appConfig.musicAssistantEnabled, appConfig.musicAssistantUrl, appConfig.partyJukeboxEnabled)
+        }
+        androidx.compose.runtime.LaunchedEffect(anyMusicPlaying, ambientCfg.wakeOnMusicStart) {
+            if (anyMusicPlaying && !prevMusicPlaying && ambientCfg.wakeOnMusicStart && ambientActive.value && !ambientPreview.value) {
+                lastTouchMs.value = System.currentTimeMillis(); ambientActive.value = false
+            }
+            prevMusicPlaying = anyMusicPlaying
+        }
         androidx.compose.runtime.LaunchedEffect(entities) {
             redrawWatchdog.markDataReloaded(ambientActive.value)
         }
@@ -1809,7 +1820,7 @@ class MainActivity : ComponentActivity() {
                 val hasAnyAmbient = ambientCfg.enabled && (ambientCfg.enabledModes.isNotEmpty() || ambientCfg.autoNowPlaying)
                 val ambientAllowedNow = isTabletMode && ambientMode.value && hasAnyAmbient &&
                     (wallMode.value || kioskActiveForAmbient || curMode == com.houseconsole.core.ha.CoreWallPanelPolicy.MODE_NIGHT)
-                val leaveAlone = full3d || openCamera != null || guestState.active || setupOpen.value ||
+                val leaveAlone = full3d || openCamera != null || guestState.active || setupOpen.value || (ambientCfg.stayAwakeOnMusic && anyMusicPlaying) ||
                     (ambientCfg.leaveAloneOnSensitiveViews && (tab == com.houseconsole.app.ui.Tab.Security || openCameraWall || settingsOpen.value || openAdmin || openAlarm))
                 when (com.houseconsole.core.ha.CoreWallPanelPolicy.evaluateIdleAction(
                     panelMode = curMode, wasNightMode = wasNight,
@@ -2097,10 +2108,15 @@ class MainActivity : ComponentActivity() {
             com.houseconsole.app.ui.LocalMotionLevel provides motionLvl,
             com.houseconsole.app.ui.LocalReducedMotion provides reducedMotion,
         ) {
+        val activeClimatesBadge = remember(entities, appConfig) {
+            entities.values.count {
+                it.domain == "climate" && !com.houseconsole.app.core.EntityResolver.isEvEntity(appConfig, it.id) && it.available && it.state != "off"
+            }
+        }
         com.houseconsole.app.ui.ConsoleShell(
             activeShellTab,
             { navigateTo(it) },
-            mapOf(com.houseconsole.app.ui.Tab.Areas to (summaries.sumOf { it.lightsOn } + summaries.sumOf { it.coversOpen })),
+            mapOf(com.houseconsole.app.ui.Tab.Areas to (summaries.sumOf { it.lightsOn } + summaries.sumOf { it.coversOpen } + activeClimatesBadge)),
             tabOrder = navTabOrder,
             hiddenTabs = effectiveHiddenTabs,
             allowHideOverview = allowHideOverview,
@@ -2365,7 +2381,8 @@ class MainActivity : ComponentActivity() {
                     com.houseconsole.app.ui.Tab.Areas -> AreasSpaceHost(
                         env = env.copy(wide = wide),
                         allowedSubViews = allowedSubViews, roomsSubView = roomsSubView, onSelectSubView = { roomsSubView = it },
-                        covers = covers, positioningProfile = positioningProfile, detectedRoom = detectedRoom,
+                        covers = covers, climate = climate, climateError = climateError, onClearClimateError = { climateError = null },
+                        positioningProfile = positioningProfile, detectedRoom = detectedRoom,
                     )
                     com.houseconsole.app.ui.Tab.Family -> FamilySpaceHost(
                         env = env.copy(wide = wide),
@@ -2382,11 +2399,9 @@ class MainActivity : ComponentActivity() {
                         scrapbook = scrapbook, scrapbookEntries = scrapbookEntries,
                         onOpenVacationSchedule = { openVacationSchedule = true }, onOpenHealth = { openHealth = true },
                     )
-                    com.houseconsole.app.ui.Tab.Climate -> ClimateSpaceHost(
+                    com.houseconsole.app.ui.Tab.Weather -> WeatherSpaceHost(
                         env = env.copy(wide = wide),
-                        allowedSubViews = allowedSubViews, climateSubView = climateSubView, onSelectSubView = { climateSubView = it },
-                        weatherFacts = weatherFacts, weatherId = weatherId, climate = climate,
-                        climateError = climateError, onClearClimateError = { climateError = null },
+                        weatherFacts = weatherFacts, weatherId = weatherId,
                     )
                     com.houseconsole.app.ui.Tab.Energy -> EnergySpaceHost(
                         env = env.copy(wide = wide),
@@ -3037,6 +3052,9 @@ class MainActivity : ComponentActivity() {
                 onClose = { openHomeSwitcher = false },
             )
         }
+        app.tlsManager.pendingReview.collectAsState().value?.let { pendingCert ->
+            com.houseconsole.app.ui.TlsPinReviewDialog(pendingCert, { app.tlsManager.approvePendingPin(); app.ha.reconnect() }, { app.tlsManager.dismissPendingPin() }, app.tlsManager.pinStore.allPins()[pendingCert.hostPort])
+        }
         if (openGuestWelcomePack) {
             com.houseconsole.app.ui.GuestWelcomePackDialog(
                 homeName = homeName,
@@ -3072,6 +3090,7 @@ class MainActivity : ComponentActivity() {
                 online = online,
                 onWake = {
                     lastTouchMs.value = System.currentTimeMillis()
+                    if (ambientCfg.swallowWakeTouch) wakeSwallowUntilMs = System.currentTimeMillis() + 350L
                     ambientPreview.value = false
                     ambientActive.value = false
                 },

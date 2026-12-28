@@ -196,6 +196,57 @@ final class NorthAmericaAndParityTests: XCTestCase {
         XCTAssertNil(alex?.lat, "Paused member coordinates must be scrubbed")
     }
 
+    func testFamilyLocatorMergesHouseConsoleTrackerIntoPerson() {
+        let nowSec: Double = 1_800_000_000
+        let entities: [String: Entity] = [
+            "person.jordan": Entity(
+                id: "person.jordan",
+                state: "home",
+                attrs: [
+                    "friendly_name": .string("Jordan"),
+                    "source": .string("device_tracker.pixel_10_2"),
+                    "device_trackers": .array([.string("device_tracker.pixel_10_2")]),
+                    "latitude": .double(-33.868),
+                    "longitude": .double(151.209),
+                ],
+                lastChanged: nowSec - 600
+            ),
+            "device_tracker.pixel_10_2": Entity(
+                id: "device_tracker.pixel_10_2",
+                state: "home",
+                attrs: [
+                    "friendly_name": .string("Pixel 10"),
+                    "source_type": .string("gps"),
+                    "latitude": .double(-33.868),
+                    "longitude": .double(151.209),
+                    "battery_level": .int(52),
+                ],
+                lastChanged: nowSec - 600
+            ),
+            "device_tracker.house_console_jordan_pixel_10": Entity(
+                id: "device_tracker.house_console_jordan_pixel_10",
+                state: "not_home",
+                attrs: [
+                    "friendly_name": .string("Jordan Pixel 10"),
+                    "source_type": .string("gps"),
+                    "latitude": .double(-33.872),
+                    "longitude": .double(151.215),
+                    "battery_level": .int(64),
+                    "updated_epoch": .double(nowSec - 30),
+                ],
+                lastChanged: nowSec - 30
+            ),
+        ]
+        let members = FamilyLocatorEngine.buildFamilyMembers(config: AppConfig(), entities: entities, nowSec: nowSec)
+        XCTAssertEqual(members.count, 1)
+        let jordan = members[0]
+        XCTAssertEqual(jordan.personId, "person.jordan")
+        XCTAssertEqual(jordan.trackerId, "device_tracker.pixel_10_2")
+        XCTAssertEqual(jordan.lat ?? 0, -33.872, accuracy: 0.0001)
+        XCTAssertEqual(jordan.lon ?? 0, 151.215, accuracy: 0.0001)
+        XCTAssertEqual(jordan.batteryPct, 64)
+    }
+
     func testNetworkDiscoveryDetectsTopologyTemperaturesInCelsiusAndSsidClients() {
         let entities: [String: Entity] = [
             "sensor.udm_pro_state": Entity(id: "sensor.udm_pro_state", state: "connected", attrs: ["friendly_name": .string("UDM Pro State")]),

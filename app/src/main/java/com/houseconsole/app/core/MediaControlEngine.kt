@@ -58,6 +58,51 @@ object MediaControlEngine {
         }
     }
 
+    /** Single-flight IR amplifier volume ramp queue (drops unsent steps immediately on button release). */
+    class IrAmpVolumeController(
+        private val scope: CoroutineScope,
+        private val supportsStepsCount: Boolean = false,
+        private val onDispatch: suspend (entityId: String, dir: Int, steps: Int) -> Unit,
+    ) {
+        private val queues = ConcurrentHashMap<String, com.houseconsole.core.ha.CoreReliabilityAndRules.IrAmpStepQueue>()
+        private val pumping = ConcurrentHashMap<String, Boolean>()
+        private val rampJobs = ConcurrentHashMap<String, Job>()
+
+        fun step(entityId: String, dir: Int) {
+            val q = queues.getOrPut(entityId) { com.houseconsole.core.ha.CoreReliabilityAndRules.IrAmpStepQueue(maxPending = 3) }
+            q.enqueue(dir)
+            if (pumping.putIfAbsent(entityId, true) != null) return
+            scope.launch {
+                try {
+                    while (true) {
+                        val batch = q.takeNextBatch(supportsStepsCount) ?: break
+                        runCatching { onDispatch(entityId, batch.first, batch.second) }
+                    }
+                } finally {
+                    pumping.remove(entityId)
+                }
+            }
+        }
+
+        fun startRamp(entityId: String, dir: Int): () -> Unit {
+            stopRamp(entityId)
+            rampJobs[entityId] = scope.launch {
+                step(entityId, dir)
+                var idx = 0
+                while (true) {
+                    delay(com.houseconsole.core.ha.CoreReliabilityAndRules.IrAmpStepQueue.rampDelayMs(idx++))
+                    step(entityId, dir)
+                }
+            }
+            return { stopRamp(entityId) }
+        }
+
+        fun stopRamp(entityId: String) {
+            rampJobs.remove(entityId)?.cancel()
+            queues[entityId]?.letGo()
+        }
+    }
+
     /** Role-aware room mood painting (keeps Overhead low when Bias/Strip fixtures are present). */
     fun buildRoleAwareRoomPaintCalls(
         palette: MoodPainterEngine.MoodPalette,

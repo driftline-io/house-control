@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -19,7 +20,6 @@ import androidx.compose.material.icons.filled.BeachAccess
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -33,6 +33,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -666,6 +668,7 @@ fun AreaSheet(s: AreaSummary?, entities: Map<String, Entity>, onToggle: (Entity)
 /* IN-PLACE OVERVIEW EDIT MODE TOOLBAR, CARD CHROME & + ADD CARD SHEET        */
 /* -------------------------------------------------------------------------- */
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OverviewEditBar(
     contextLabel: String?,
@@ -679,9 +682,7 @@ fun OverviewEditBar(
 ) {
     val t = LocalWc.current
     Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
             .background(t.accent.copy(alpha = if (t.dark) 0.16f else 0.08f))
             .border(1.dp, t.accent.copy(alpha = 0.42f), RoundedCornerShape(20.dp))
             .padding(horizontal = 14.dp, vertical = 11.dp),
@@ -689,76 +690,45 @@ fun OverviewEditBar(
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(
-                    "EDITING OVERVIEW",
-                    style = WcType.label.copy(fontSize = 10.5.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold),
-                    color = t.accent,
-                )
-                Text(
-                    "Reorder, resize (1x / Wide), or hide cards inline",
-                    style = WcType.bodySm.copy(fontSize = 12.sp),
-                    color = t.inkMuted,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
+                Text("EDITING OVERVIEW", style = WcType.label.copy(fontSize = 10.5.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold), color = t.accent)
+                Text("Reorder, resize (1x / Wide), or hide cards inline", style = WcType.bodySm.copy(fontSize = 12.sp), color = t.inkMuted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             Row(
-                Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(t.accent)
-                    .clickable(onClick = onDone)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).background(t.accent).clickable(onClick = onDone).padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Check, null, tint = t.onAccent, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Done", style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = t.onAccent)
+                Icon(Icons.Filled.Check, null, tint = t.onAccent, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(4.dp))
+                Text("Done", style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = t.onAccent, maxLines = 1, softWrap = false)
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(t.surface)
-                    .border(1.dp, t.border, RoundedCornerShape(50))
-                    .clickable(onClick = onAddCard)
-                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                Modifier.clip(RoundedCornerShape(50)).background(t.surface).border(1.dp, t.border, RoundedCornerShape(50)).clickable(onClick = onAddCard).padding(horizontal = 11.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Add, null, tint = t.accent, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    if (hiddenCount > 0) "Add Card ($hiddenCount)" else "Manage Cards",
-                    style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
-                    color = t.ink,
-                    maxLines = 1,
-                )
+                Icon(Icons.Filled.Add, null, tint = t.accent, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp))
+                Text(if (hiddenCount > 0) "Add Card ($hiddenCount)" else "Manage Cards", style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold), color = t.ink, maxLines = 1, softWrap = false)
             }
             Row(
-                Modifier
-                    .clip(RoundedCornerShape(50))
+                Modifier.clip(RoundedCornerShape(50))
                     .background(if (autoContextEnabled) t.accent2.copy(alpha = 0.16f) else t.surface)
                     .border(1.dp, if (autoContextEnabled) t.accent2.copy(alpha = 0.4f) else t.border, RoundedCornerShape(50))
-                    .clickable(onClick = onToggleAutoContext)
-                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                    .clickable(onClick = onToggleAutoContext).padding(horizontal = 11.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     if (autoContextEnabled) "Smart Order${contextLabel?.let { " · $it" }.orEmpty()}" else "Manual Order",
                     style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
-                    color = if (autoContextEnabled) t.accent2 else t.inkMuted,
-                    maxLines = 1,
+                    color = if (autoContextEnabled) t.accent2 else t.inkMuted, maxLines = 1, softWrap = false,
                 )
             }
             if (onApplyCalmPreset != null) {
-                Text("Calm", style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold), color = t.accent,
+                Text("Calm", style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold), color = t.accent, maxLines = 1, softWrap = false,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(t.surface).border(1.dp, t.accent.copy(alpha = 0.4f), RoundedCornerShape(50)).clickable(onClick = onApplyCalmPreset).padding(horizontal = 10.dp, vertical = 6.dp))
             }
-            Spacer(Modifier.weight(1f))
             Row(Modifier.clip(RoundedCornerShape(50)).background(t.surface).border(1.dp, t.border, RoundedCornerShape(50)).clickable(onClick = onOpenListEditor).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.FormatListBulleted, null, tint = t.inkMuted, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp))
-                Text("List", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
+                Icon(Icons.AutoMirrored.Filled.FormatListBulleted, null, tint = t.inkMuted, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp))
+                Text("List", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted, maxLines = 1, softWrap = false)
             }
         }
     }

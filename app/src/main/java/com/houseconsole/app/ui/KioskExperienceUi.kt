@@ -599,6 +599,22 @@ fun AmbientSettingsCard(
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
+                Text("Swallow wake touch", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
+                Text("First tap only wakes the screen (no stray presses)", style = WcType.label, color = t.inkMuted)
+            }
+            Switch(checked = ambient.swallowWakeTouch, onCheckedChange = { prefs.setAmbient(ambient.copy(swallowWakeTouch = it)) })
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Stay awake while music plays", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
+                Text("Also wakes automatically when playback starts", style = WcType.label, color = t.inkMuted)
+            }
+            Switch(checked = ambient.stayAwakeOnMusic, onCheckedChange = { prefs.setAmbient(ambient.copy(stayAwakeOnMusic = it, wakeOnMusicStart = it)) })
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
                 Text("Auto full-screen Now Playing", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
                 Text("Take over idle screen with album art & controls while music plays", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
             }

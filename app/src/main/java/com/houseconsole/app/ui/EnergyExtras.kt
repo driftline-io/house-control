@@ -859,11 +859,7 @@ private fun PowerConsumerRow(
                             .padding(horizontal = 5.dp, vertical = 1.dp),
                     ) {
                         Text(
-                            when {
-                                isMeasured -> "LIVE"
-                                item.calibrated -> "CAL"
-                                else -> "EST"
-                            },
+                            when { item.stale -> "OUTDATED"; isMeasured -> "LIVE"; item.calibrated -> "CAL"; else -> "EST" },
                             style = WcType.label.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
                             color = accent,
                             maxLines = 1,

@@ -90,10 +90,10 @@
 
 | Surface | Highlights |
 | --- | --- |
-| **Android Phone & Tablet** | Native Kotlin / Jetpack Compose console across **7 unified Spaces** (*Home*, *Rooms*, *Family*, *Security*, *Climate*, *Energy*, *Manage*) with phone bottom dock, tablet nav rail, **Setup Doctor**, Home Screen widgets, Android Auto (`HouseCarAppService`), and Play-Protect-safe sideload or store builds. |
+| **Android Phone & Tablet** | Native Kotlin / Jetpack Compose console across **7 unified Spaces** (*Home*, *Rooms*, *Family*, *Security*, *Weather*, *Energy*, *Manage*) with phone bottom dock, tablet nav rail, **Setup Doctor**, Home Screen widgets, Android Auto (`HouseCarAppService`), and Play-Protect-safe sideload or store builds. |
 | **Google TV / Android TV** (`tv/`) | 10-foot D-pad hub with LAN QR phone pairing, live 2×2/3×2 camera theater, animated energy conduits, dimming/climate controls, and native `DreamService` screensavers with live lyrics. |
 | **Wear OS** (`wear/`) | Lean true-black OLED watch app with automatic phone sync, direct Wi-Fi/LTE HA connection, rotary dimmer & thermostat dial, EV/Energy/Security/Family, voice assist, Tile & Complications. |
-| **iOS, iPadOS & watchOS** (`ios/`) | Native Swift 6 / SwiftUI apps sharing the same household config — **7 unified Spaces** (*Home*, *Rooms*, *Family*, *Security*, *Climate*, *Energy*, *Manage*), MapKit Family Locator, foreground **BLE Proximity Radar**, Frigate clip timeline, Live Activities, CarPlay, Apple Watch app, and Smart Stack widgets. |
+| **iOS, iPadOS & watchOS** (`ios/`) | Native Swift 6 / SwiftUI apps sharing the same household config — **7 unified Spaces** (*Home*, *Rooms*, *Family*, *Security*, *Weather*, *Energy*, *Manage*), MapKit Family Locator, foreground **BLE Proximity Radar**, Frigate clip timeline, Live Activities, CarPlay, Apple Watch app, and Smart Stack widgets. |
 
 <p align="center"><img src="docs/brand/divider.svg" width="100%" height="6" alt="" /></p>
 

@@ -346,16 +346,10 @@ fun SpatialFloorplanView(
                 }
             }
             if (config.entities.horizonSunArcEnabled) {
-                HorizonSunArcControl(
-                    hourFloat = effectiveHourFloat,
-                    onScrubHour = { h -> horizonHourOverride = h },
-                    onCommitHour = { h ->
-                        horizonHourOverride = null
-                        onApplyHorizonHour?.invoke(h)
-                    },
-                )
+                HorizonSunArcControl(effectiveHourFloat, { h -> horizonHourOverride = h }, { h -> horizonHourOverride = null; onApplyHorizonHour?.invoke(h) })
             }
         }
+        FloorplanProposalReviewBar(ctx.filesDir) { pins -> pins.forEach { p -> FloorplanUploadStore.setPin(ctx, p.areaId, p.x, p.y) } }
 
         // Floorplan Grid (2 columns on wide screens, stacked on phone)
         BoxWithConstraints(Modifier.fillMaxWidth()) {

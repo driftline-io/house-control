@@ -1,15 +1,18 @@
 package com.houseconsole.app
 
 import android.app.Application
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import com.houseconsole.app.core.AppConfig
 import com.houseconsole.app.core.HouseholdBaton
 import com.houseconsole.app.core.HouseholdDFeatures
@@ -43,6 +46,7 @@ import com.houseconsole.app.ui.IntercomQuickDialog
 import com.houseconsole.app.ui.LocalMotionLevel
 import com.houseconsole.app.ui.LocalReducedMotion
 import com.houseconsole.app.ui.MotionLevel
+import com.houseconsole.app.ui.OverviewEditBar
 import com.houseconsole.app.ui.ScreensAndConsolesFleetCard
 import com.houseconsole.app.ui.SecurityCard
 import com.houseconsole.app.ui.SeniorFamilyChatDialog
@@ -50,6 +54,7 @@ import com.houseconsole.app.ui.SeniorScheduleDialog
 import com.houseconsole.app.ui.SpaceSubViewBar
 import com.houseconsole.app.ui.SweepReceiptDialog
 import com.houseconsole.app.ui.Tab
+import com.houseconsole.app.ui.WEBRTC_PLAYER_HTML
 import com.houseconsole.app.ui.WallMomentStrip
 import com.houseconsole.app.ui.WcTheme
 import com.houseconsole.app.ui.WcTokens
@@ -712,5 +717,43 @@ class ConsoleUiComponentsTest {
             assertEquals(true, resolvedReduced)
         }
         rule.onNodeWithText("Static Shell Body").assertIsDisplayed()
+    }
+
+    @Test
+    fun webrtcPlayerHtmlOrdersAudioVideoBeforeDataChannelAndAddsWatchdogs() {
+        val html = WEBRTC_PLAYER_HTML
+        val audioIdx = html.indexOf("pc.addTransceiver('audio'")
+        val videoIdx = html.indexOf("pc.addTransceiver('video'")
+        val dcIdx = html.indexOf("pc.createDataChannel(res.dataChannel)")
+        assertTrue("audio transceiver missing", audioIdx >= 0)
+        assertTrue("video transceiver missing", videoIdx > audioIdx)
+        assertTrue("data channel must follow audio+video transceivers for Nest SDM", dcIdx > videoIdx)
+        assertTrue("ICE state failure handler missing", "pc.oniceconnectionstatechange" in html)
+        assertTrue("connect timeout watchdog missing", "connect_timeout" in html)
+    }
+
+    @Test
+    fun overviewEditBarRendersAllActionsOnNarrowPhoneWidth() {
+        rule.setContent {
+            WcTheme(WcTokens.Light) {
+                androidx.compose.foundation.layout.Box(Modifier.width(360.dp)) {
+                    OverviewEditBar(
+                        contextLabel = "Evening",
+                        autoContextEnabled = true,
+                        hiddenCount = 2,
+                        onToggleAutoContext = {},
+                        onAddCard = {},
+                        onOpenListEditor = {},
+                        onApplyCalmPreset = {},
+                        onDone = {},
+                    )
+                }
+            }
+        }
+        rule.onNodeWithText("Done").assertIsDisplayed()
+        rule.onNodeWithText("Add Card (2)").assertIsDisplayed()
+        rule.onNodeWithText("Smart Order · Evening").assertIsDisplayed()
+        rule.onNodeWithText("Calm").assertIsDisplayed()
+        rule.onNodeWithText("List").assertIsDisplayed()
     }
 }

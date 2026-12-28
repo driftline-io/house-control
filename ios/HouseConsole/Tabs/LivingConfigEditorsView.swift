@@ -678,7 +678,10 @@ private struct SingleUserAccessEditorSheet: View {
                 }
 
                 let selectedSubs = ConsoleTab.allCases
-                    .filter { t in draft.allowedTabs.contains(where: { SpaceMigration.migrateTabKey($0) == t.rawValue }) }
+                    .filter { t in
+                        draft.allowedTabs.contains(where: { SpaceMigration.migrateTabKey($0) == t.rawValue }) &&
+                            (SpaceMigration.subViewsBySpace[t.rawValue]?.count ?? 0) > 1
+                    }
                     .flatMap { SpaceMigration.subViewsBySpace[$0.rawValue] ?? [] }
                     .filter { $0 != SpaceMigration.subviewOverview }
                 if !selectedSubs.isEmpty {

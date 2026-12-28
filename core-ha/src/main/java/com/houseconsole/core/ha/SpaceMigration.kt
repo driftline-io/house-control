@@ -12,7 +12,7 @@ object SpaceMigration {
     const val SPACE_ROOMS = "Areas"
     const val SPACE_FAMILY = "Family"
     const val SPACE_SECURITY = "Security"
-    const val SPACE_CLIMATE = "Climate"
+    const val SPACE_WEATHER = "Weather"
     const val SPACE_ENERGY = "Energy"
     const val SPACE_MANAGE = "Devices"
 
@@ -21,7 +21,7 @@ object SpaceMigration {
         SPACE_ROOMS,
         SPACE_FAMILY,
         SPACE_SECURITY,
-        SPACE_CLIMATE,
+        SPACE_WEATHER,
         SPACE_ENERGY,
         SPACE_MANAGE,
     )
@@ -48,10 +48,10 @@ object SpaceMigration {
 
     val SUBVIEWS_BY_SPACE: Map<String, List<String>> = mapOf(
         SPACE_HOME to listOf(SUBVIEW_OVERVIEW),
-        SPACE_ROOMS to listOf(SUBVIEW_ROOMS, SUBVIEW_LIGHTS, SUBVIEW_COVERS),
+        SPACE_ROOMS to listOf(SUBVIEW_ROOMS, SUBVIEW_LIGHTS, SUBVIEW_COVERS, SUBVIEW_CLIMATE),
         SPACE_FAMILY to listOf(SUBVIEW_FAMILY, SUBVIEW_CALENDAR),
         SPACE_SECURITY to listOf(SUBVIEW_SECURITY, SUBVIEW_HOME_TODAY, SUBVIEW_NETWORK),
-        SPACE_CLIMATE to listOf(SUBVIEW_CLIMATE, SUBVIEW_WEATHER),
+        SPACE_WEATHER to listOf(SUBVIEW_WEATHER),
         SPACE_ENERGY to listOf(SUBVIEW_ENERGY, SUBVIEW_CARS),
         SPACE_MANAGE to listOf(SUBVIEW_DEVICES, SUBVIEW_MEDIA, SUBVIEW_FLOWS),
     )
@@ -70,8 +70,8 @@ object SpaceMigration {
         "cameras" to SPACE_SECURITY,
         "home_today" to SPACE_SECURITY,
         "network" to SPACE_SECURITY,
-        "climate" to SPACE_CLIMATE,
-        "weather" to SPACE_CLIMATE,
+        "climate" to SPACE_ROOMS,
+        "weather" to SPACE_WEATHER,
         "energy" to SPACE_ENERGY,
         "cars" to SPACE_ENERGY,
         "vehicles" to SPACE_ENERGY,
@@ -86,10 +86,10 @@ object SpaceMigration {
     /** Safe default sub-views when an admin grants an entire v2 Space directly. */
     private val DEFAULT_SPACE_GRANT_SUBVIEWS: Map<String, Set<String>> = mapOf(
         SPACE_HOME to setOf(SUBVIEW_OVERVIEW),
-        SPACE_ROOMS to setOf(SUBVIEW_ROOMS, SUBVIEW_LIGHTS, SUBVIEW_COVERS),
+        SPACE_ROOMS to setOf(SUBVIEW_ROOMS, SUBVIEW_LIGHTS, SUBVIEW_COVERS, SUBVIEW_CLIMATE),
         SPACE_FAMILY to setOf(SUBVIEW_FAMILY, SUBVIEW_CALENDAR),
         SPACE_SECURITY to setOf(SUBVIEW_SECURITY, SUBVIEW_HOME_TODAY), // Network stays opt-in!
-        SPACE_CLIMATE to setOf(SUBVIEW_CLIMATE, SUBVIEW_WEATHER),
+        SPACE_WEATHER to setOf(SUBVIEW_WEATHER),
         SPACE_ENERGY to setOf(SUBVIEW_ENERGY, SUBVIEW_CARS),
         SPACE_MANAGE to setOf(SUBVIEW_DEVICES, SUBVIEW_MEDIA, SUBVIEW_FLOWS),
     )
@@ -194,9 +194,13 @@ object SpaceMigration {
             return if (validSpacesFromTabs.isEmpty()) {
                 cleanSubViews
             } else {
+                val effectiveValidSpaces = validSpacesFromTabs.toMutableSet()
+                if (allowedTabs.any { it.trim().equals("climate", ignoreCase = true) } && SUBVIEW_WEATHER in cleanSubViews) {
+                    effectiveValidSpaces += SPACE_WEATHER
+                }
                 cleanSubViews.filterTo(LinkedHashSet()) { sv ->
                     val ownerSpace = SUBVIEWS_BY_SPACE.entries.firstOrNull { sv in it.value }?.key
-                    ownerSpace != null && ownerSpace in validSpacesFromTabs
+                    ownerSpace != null && ownerSpace in effectiveValidSpaces
                 }
             }
         }
@@ -204,7 +208,7 @@ object SpaceMigration {
         val out = LinkedHashSet<String>()
         for (raw in allowedTabs) {
             val low = raw.trim().lowercase()
-            val mapped = if (schemaVersion >= 2 && low in setOf("family", "security", "energy", "devices", "climate", "areas")) {
+            val mapped = if (schemaVersion >= 2 && low in setOf("family", "security", "energy", "devices", "weather", "areas")) {
                 migrateTabKey(low)?.let { DEFAULT_SPACE_GRANT_SUBVIEWS[it] }.orEmpty()
             } else {
                 STRICT_LEGACY_SUBVIEWS[low].orEmpty()
@@ -229,10 +233,10 @@ object SpaceMigration {
     fun migrateHidden(rawHidden: List<String>): Set<String> {
         val low = rawHidden.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
         val out = LinkedHashSet<String>()
-        if ("areas" in low || "rooms" in low || ("lights" in low && "covers" in low)) out += SPACE_ROOMS
+        if ("areas" in low || "rooms" in low || ("lights" in low && "covers" in low && "climate" in low)) out += SPACE_ROOMS
         if ("family" in low && ("calendar" in low || "family" in low && rawHidden.none { it.equals("calendar", true) })) out += SPACE_FAMILY
         if ("security" in low) out += SPACE_SECURITY
-        if ("climate" in low) out += SPACE_CLIMATE
+        if ("weather" in low) out += SPACE_WEATHER
         if ("energy" in low) out += SPACE_ENERGY
         if ("devices" in low || "manage" in low) out += SPACE_MANAGE
         out.remove(SPACE_HOME) // Home/Overview cannot be user-hidden

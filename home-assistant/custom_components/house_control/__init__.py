@@ -148,11 +148,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             due_sleep_rooms = state.pop_due_tv_sleep_timers()
             if due_sleep_rooms:
                 changed_keys.append("tv_sleep_timers")
+            due_timed = state.pop_due_timed_commands()
+            if due_timed:
+                changed_keys.append("timed_commands")
             if changed_keys:
                 await _save()
 
         if changed_keys:
             _notify(changed_keys)
+
+        for tc in due_timed:
+            try:
+                await hass.services.async_call(tc["domain"], tc["revert_service"], {"entity_id": tc["entity_id"]}, blocking=False)
+            except Exception as err:
+                _LOGGER.warning("Timed command revert failed for %s: %s", tc.get("entity_id"), err)
 
         for rid in due_sleep_rooms:
             room_obj = next((r for r in (state.data.get("tv_rooms") or {}).get("rooms") or [] if r.get("room_id") == rid), None)

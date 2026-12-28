@@ -57,6 +57,7 @@ class HaSocket(
     private val auth: Auth,
     private val cacheFile: File? = null,
     private val secrets: com.houseconsole.app.core.Secrets? = null,
+    val optimisticOverlay: OptimisticStateOverlay? = null,
 ) {
     private val noRedirectHttp: OkHttpClient by lazy {
         http.newBuilder().followRedirects(false).followSslRedirects(false).build()
@@ -672,28 +673,17 @@ class HaSocket(
     /** A camera's still picture now (camera_proxy), as bytes. */
     suspend fun cameraStill(entityId: String): ByteArray = withContext(Dispatchers.IO) {
         enforceCameraAllowed(entityId)
-        val req = Request.Builder().url("${Endpoints.ha(http)}/api/camera_proxy/$entityId").header("Authorization", "Bearer ${auth.token()}").build()
-        noRedirectHttp.newCall(req).execute().use { if (!it.isSuccessful) error("HTTP ${it.code}"); it.body.bytes() }
+        HaSocketHelpers.executeAuthenticatedBytes(noRedirectHttp, auth, "${Endpoints.ha(http)}/api/camera_proxy/$entityId")
     }
 
     /** Fires a Home Assistant event via REST API (POST /api/events/<eventType>). */
-    suspend fun fireEvent(eventType: String, data: JsonObject) = withContext(Dispatchers.IO) {
+    suspend fun fireEvent(eventType: String, data: JsonObject) {
         if (guestModeActive) throw SecurityException("Events are disabled in Guest Mode")
-        if (isRestrictedOrChildSession() &&
-            eventType != "house_console_location" &&
-            eventType != com.houseconsole.app.core.AppConfig.HA_INTERCOM_EVENT_TYPE
-        ) {
+        if (isRestrictedOrChildSession() && eventType != "house_console_location" && eventType != com.houseconsole.app.core.AppConfig.HA_INTERCOM_EVENT_TYPE) {
             throw SecurityException("Event $eventType is blocked under this access policy")
         }
         val body = data.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
-        val req = Request.Builder()
-            .url("${Endpoints.ha(http)}/api/events/$eventType")
-            .header("Authorization", "Bearer ${auth.token()}")
-            .post(body)
-            .build()
-        noRedirectHttp.newCall(req).execute().use {
-            if (!it.isSuccessful) error("HTTP ${it.code}: ${it.body.string().take(180)}")
-        }
+        executeAuthenticatedRest("POST", "${Endpoints.ha(http)}/api/events/$eventType", body)
     }
 
     /**
@@ -1032,6 +1022,10 @@ class HaSocket(
     suspend fun callService(domain: String, service: String, entityIds: List<String>, data: JsonObject = JsonObject(emptyMap()), recordHabit: Boolean = true, timeoutMs: Long = 15_000L) {
         enforceServiceAllowed(domain, service, entityIds)
         val pre = if (recordHabit && entityIds.isNotEmpty()) entityIds.associateWith { _entities.value[it] } else emptyMap()
+        entityIds.forEach { optimisticOverlay?.recordCommand(domain, service, it, data, _entities.value[it]) }
+        optimisticOverlay?.let { ov ->
+            _entities.value = _entities.value.toMutableMap().apply { entityIds.forEach { id -> this[id]?.let { this[id] = ov.overlayEntity(it) } } }
+        }
         call("call_service", buildJsonObject {
             put("domain", domain); put("service", service)
             put("service_data", data)
@@ -1043,6 +1037,10 @@ class HaSocket(
     suspend fun callService(domain: String, service: String, entityId: String, data: JsonObject = JsonObject(emptyMap()), recordHabit: Boolean = true, timeoutMs: Long = 15_000L) {
         enforceServiceAllowed(domain, service, listOf(entityId))
         val pre = if (recordHabit) mapOf(entityId to _entities.value[entityId]) else emptyMap()
+        optimisticOverlay?.recordCommand(domain, service, entityId, data, _entities.value[entityId])
+        optimisticOverlay?.let { ov ->
+            _entities.value[entityId]?.let { cur -> _entities.value = _entities.value + (entityId to ov.overlayEntity(cur)) }
+        }
         call("call_service", buildJsonObject {
             put("domain", domain); put("service", service)
             put("service_data", data)
@@ -1554,12 +1552,12 @@ class HaSocket(
                 pendingEntityMap ?: HashMap(_entities.value)
             }
             val merged = Compressed.apply(base, ev)
+            optimisticOverlay?.let { ov ->
+                if (!isInitialSnapshot) merged.forEach { (id, e) -> ov.onEntityStateChanged(id, e.state) }
+            }
             if (isInitialSnapshot || (nowMs - lastEntityEmitMs) >= 120L) {
-                pendingEntityMap = null
-                entityFlushJob?.cancel()
-                entityFlushJob = null
-                lastEntityEmitMs = nowMs
-                _entities.value = merged
+                pendingEntityMap = null; entityFlushJob?.cancel(); entityFlushJob = null; lastEntityEmitMs = nowMs
+                _entities.value = optimisticOverlay?.let { ov -> merged.mapValues { ov.overlayEntity(it.value) } } ?: merged
             } else {
                 pendingEntityMap = if (merged is MutableMap<String, Entity>) merged else HashMap(merged)
                 if (entityFlushJob?.isActive != true) needDelayedFlush = true
@@ -1574,7 +1572,7 @@ class HaSocket(
                     entityFlushJob = null
                     if (m != null) {
                         lastEntityEmitMs = System.currentTimeMillis()
-                        _entities.value = HashMap(m)
+                        _entities.value = optimisticOverlay?.let { ov -> m.mapValues { ov.overlayEntity(it.value) } } ?: HashMap(m)
                     }
                 }
             }
@@ -1753,11 +1751,12 @@ class HaSocket(
                     subScope.launch { com.houseconsole.core.ha.suspendRunCatching { loadFamilyMessages() } }
             }
         }
+        // Subscribe to persistent notification updates for all users (admin ingests relays, non-admin refreshes pending relays)
+        subHa("persistent_notifications_updated") { _ ->
+            subScope.launch { com.houseconsole.core.ha.suspendRunCatching { if (_isAdmin.value) ingestRelayedFamilyMessages() else loadFamilyMessages() } }
+        }
         // Subscribe to device-to-device intercom events (HA restricts custom event subscriptions to admins)
         if (_isAdmin.value) {
-            subHa("persistent_notifications_updated") { _ ->
-                subScope.launch { com.houseconsole.core.ha.suspendRunCatching { ingestRelayedFamilyMessages() } }
-            }
             subHa(com.houseconsole.app.core.AppConfig.HA_INTERCOM_EVENT_TYPE, timeoutMs = 6_000L) { ev ->
                 parseIntercomEvent(ev)?.let { _intercomEvents.tryEmit(it) }
             }
@@ -1929,16 +1928,16 @@ class HaSocket(
     suspend fun loadFamilyMessages(): List<com.houseconsole.app.family.FamilyMessage> {
         if (guestModeActive) return emptyList()
         val entries = runCatching {
-            val doc = call(
-                "lovelace/config",
-                buildJsonObject { put("url_path", com.houseconsole.app.family.FamilyMessaging.HA_STORAGE_URL_PATH) },
-            ).obj()
+            val doc = call("lovelace/config", buildJsonObject { put("url_path", com.houseconsole.app.family.FamilyMessaging.HA_STORAGE_URL_PATH) }).obj()
             doc?.let { com.houseconsole.app.family.FamilyMessaging.parseFromLovelaceDoc(it) }
         }.getOrNull()
-        if (entries != null) {
+        val pendingRelays = runCatching {
+            HaSocketHelpers.parseRelayedFamilyMessages(call("persistent_notification/get").arr().orEmpty(), _entities.value).map { it.second }
+        }.getOrNull().orEmpty()
+        if (entries != null || pendingRelays.isNotEmpty()) {
             _familyMessages.value = com.houseconsole.app.family.FamilyMessaging.mergeMessages(
                 local = _familyMessages.value,
-                remote = entries,
+                remote = entries.orEmpty() + pendingRelays,
             )
         }
         return _familyMessages.value
@@ -2007,31 +2006,17 @@ class HaSocket(
     suspend fun ingestRelayedFamilyMessages() {
         if (!_isAdmin.value || _link.value != Link.Online) return
         val raw = runCatching { call("persistent_notification/get").arr().orEmpty() }.getOrNull().orEmpty()
-        val relayed = mutableListOf<Pair<String, com.houseconsole.app.family.FamilyMessage>>()
-        val pauseUpdates = mutableListOf<Triple<String, String, Long>>()
         val entitiesSnap = _entities.value
-
-        for (el in raw) {
-            val o = el.obj() ?: continue
-            val nid = o.s("notification_id") ?: continue
-            val body = o.s("message").orEmpty()
+        val relayed = HaSocketHelpers.parseRelayedFamilyMessages(raw, entitiesSnap)
+        val pauseUpdates = raw.mapNotNull { el ->
+            val o = el.obj() ?: return@mapNotNull null
+            val nid = o.s("notification_id")?.takeIf { it.startsWith(PAUSE_RELAY_PREFIX) } ?: return@mapNotNull null
+            val pobj = runCatching { Json.parseToJsonElement(o.s("message").orEmpty().trim()).jsonObject }.getOrNull() ?: return@mapNotNull null
+            val pid = pobj.s("personId") ?: return@mapNotNull null
+            val until = (pobj["untilMs"] as? JsonPrimitive)?.longOrNull ?: return@mapNotNull null
             val creatorUserId = o["context"].obj()?.s("user_id")
-            if (nid.startsWith(PAUSE_RELAY_PREFIX)) {
-                val pobj = runCatching { Json.parseToJsonElement(body.trim()).jsonObject }.getOrNull() ?: continue
-                val pid = pobj.s("personId") ?: continue
-                val until = (pobj["untilMs"] as? JsonPrimitive)?.longOrNull ?: continue
-                val pUser = entitiesSnap[pid]?.str("user_id")
-                if (!creatorUserId.isNullOrBlank() && !pUser.isNullOrBlank() && creatorUserId != pUser) continue
-                pauseUpdates += Triple(nid, pid, until)
-                continue
-            }
-            val msg = com.houseconsole.app.family.FamilyMessaging.parseRelayEnvelope(nid, body) ?: continue
-            val senderEnt = entitiesSnap[msg.senderPersonId] ?: continue
-            val senderUserId = senderEnt.str("user_id")
-            if (!creatorUserId.isNullOrBlank() && !senderUserId.isNullOrBlank() && creatorUserId != senderUserId) {
-                continue
-            }
-            relayed += nid to msg
+            val pUser = entitiesSnap[pid]?.str("user_id")
+            if (!creatorUserId.isNullOrBlank() && !pUser.isNullOrBlank() && creatorUserId != pUser) null else Triple(nid, pid, until)
         }
 
         if (pauseUpdates.isNotEmpty()) {
@@ -2188,28 +2173,20 @@ class HaSocket(
             remote = emptyList(),
         )
 
-        if (_isAdmin.value) {
-            runCatching { persistFamilyMessagesAdmin(listOf(message)) }
-                .onFailure { Log.w(TAG, "persistFamilyMessagesAdmin failed: ${it.message}") }
-        } else {
-            // Relay via ephemeral notification so the always-on House Brain / any admin persists & broadcasts it
-            runCatching {
-                call(
-                    "call_service",
-                    buildJsonObject {
-                        put("domain", "persistent_notification")
-                        put("service", "create")
-                        put(
-                            "service_data",
-                            buildJsonObject {
-                                put("notification_id", "${com.houseconsole.app.family.FamilyMessaging.RELAY_NOTIF_PREFIX}$msgId")
-                                put("title", "Family Message Relay")
-                                put("message", com.houseconsole.app.family.FamilyMessaging.encodeRelayEnvelope(message))
-                            },
-                        )
-                    },
-                )
-            }.onFailure { Log.w(TAG, "family message relay failed: ${it.message}") }
+        try {
+            if (_isAdmin.value) persistFamilyMessagesAdmin(listOf(message))
+            else call("call_service", buildJsonObject {
+                put("domain", "persistent_notification"); put("service", "create")
+                put("service_data", buildJsonObject {
+                    put("notification_id", "${com.houseconsole.app.family.FamilyMessaging.RELAY_NOTIF_PREFIX}$msgId")
+                    put("title", "Family Message Relay")
+                    put("message", com.houseconsole.app.family.FamilyMessaging.encodeRelayEnvelope(message))
+                })
+            })
+        } catch (err: Throwable) {
+            _familyMessages.value = _familyMessages.value.filterNot { it.id == msgId }
+            Log.w(TAG, "family message persistence/relay failed: ${err.message}")
+            throw err
         }
         return message
     }
@@ -2311,27 +2288,20 @@ class HaSocket(
             remote = emptyList(),
         )
 
-        if (_isAdmin.value) {
-            runCatching { persistFamilyMessagesAdmin(listOf(message)) }
-                .onFailure { Log.w(TAG, "persistFamilyMessagesAdmin(voice) failed: ${it.message}") }
-        } else {
-            runCatching {
-                call(
-                    "call_service",
-                    buildJsonObject {
-                        put("domain", "persistent_notification")
-                        put("service", "create")
-                        put(
-                            "service_data",
-                            buildJsonObject {
-                                put("notification_id", "${com.houseconsole.app.family.FamilyMessaging.RELAY_NOTIF_PREFIX}$msgId")
-                                put("title", "Family Message Relay")
-                                put("message", com.houseconsole.app.family.FamilyMessaging.encodeRelayEnvelope(message))
-                            },
-                        )
-                    },
-                )
-            }.onFailure { Log.w(TAG, "family voice message relay failed: ${it.message}") }
+        try {
+            if (_isAdmin.value) persistFamilyMessagesAdmin(listOf(message))
+            else call("call_service", buildJsonObject {
+                put("domain", "persistent_notification"); put("service", "create")
+                put("service_data", buildJsonObject {
+                    put("notification_id", "${com.houseconsole.app.family.FamilyMessaging.RELAY_NOTIF_PREFIX}$msgId")
+                    put("title", "Family Message Relay")
+                    put("message", com.houseconsole.app.family.FamilyMessaging.encodeRelayEnvelope(message))
+                })
+            })
+        } catch (err: Throwable) {
+            _familyMessages.value = _familyMessages.value.filterNot { it.id == msgId }
+            Log.w(TAG, "family voice message persistence/relay failed: ${err.message}")
+            throw err
         }
         return message
     }

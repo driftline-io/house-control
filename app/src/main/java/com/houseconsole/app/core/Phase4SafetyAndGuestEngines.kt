@@ -250,10 +250,12 @@ object GuestPassEngine {
                 .map { it.id }
             allowMap[aid] = ids
         }
-        val tabs = buildList {
-            add("Areas")
-            if (allowLights) add("Lights")
-            if (allowClimate) add("Climate")
+        val tabs = listOf(com.houseconsole.core.ha.SpaceMigration.SPACE_ROOMS)
+        val subViews = buildList {
+            add(com.houseconsole.core.ha.SpaceMigration.SUBVIEW_ROOMS)
+            if (allowLights) add(com.houseconsole.core.ha.SpaceMigration.SUBVIEW_LIGHTS)
+            if (allowClimate) add(com.houseconsole.core.ha.SpaceMigration.SUBVIEW_CLIMATE)
+            if (allowCovers) add(com.houseconsole.core.ha.SpaceMigration.SUBVIEW_COVERS)
         }
         val hrs = durationHours.coerceIn(1, 336)
         return UserAccessPolicy(
@@ -266,6 +268,8 @@ object GuestPassEngine {
             uiMode = AppConfig.UI_MODE_SIMPLE,
             hideExactGps = true,
             expiresAtMs = nowMs + hrs * 3_600_000L,
+            schemaVersion = 2,
+            allowedSubViews = subViews,
         )
     }
 

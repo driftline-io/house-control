@@ -26,8 +26,10 @@ object SignOutScopeManifest {
         PrefsEntry("app_config", Scope.DEVICE_UI, retainKeys = setOf("config_json")),
         PrefsEntry("assistant", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("bedroom_sleep_coach", Scope.SESSION_OR_HOUSEHOLD),
+        PrefsEntry("comfort_profiles_prefs", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("doorbell_lock_screen", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("doorbell_unifiedpush", Scope.SESSION_OR_HOUSEHOLD),
+        PrefsEntry("energy_arbiter_prefs", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("energy_savings_prefs", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("energy_savings_ticker", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("entity_recency", Scope.SESSION_OR_HOUSEHOLD),
@@ -71,6 +73,7 @@ object SignOutScopeManifest {
         "home_tz.txt",
         "home_units.json",
         "family-gps-buffer.json",
+        "floorplan-proposal.json",
         "ha-cache.json",
         "ha-cache.json.tmp",
     )
@@ -132,6 +135,7 @@ object SignOutSweeper {
                 if (f.exists()) f.delete()
             }
         }
+        runCatching { com.houseconsole.app.ui.CameraWallPreviewCache.clear() }
         if (wipeWebStorage) {
             runCatching {
                 CookieManager.getInstance().removeAllCookies(null)

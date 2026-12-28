@@ -55,6 +55,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -121,28 +122,61 @@ fun CameraWallDialog(
         if (activeFocus != null) {
             var live by remember(activeFocus.id) { mutableStateOf(false) }
             var failed by remember(activeFocus.id) { mutableStateOf(false) }
+            var focusRetry by remember(activeFocus.id) { mutableStateOf(0) }
+            var focusFrame by remember(activeFocus.id) { mutableStateOf<ImageBitmap?>(null) }
+            val monitoringOff = activeFocus.state.equals("off", ignoreCase = true)
+            LaunchedEffect(activeFocus.id, live, monitoringOff) {
+                if (live || monitoringOff) return@LaunchedEffect
+                while (true) {
+                    val bmp = runCatching {
+                        val bytes = still(activeFocus.id)
+                        withContext(Dispatchers.Default) {
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                        }
+                    }.getOrNull()
+                    if (bmp != null) focusFrame = bmp
+                    delay(5_000)
+                }
+            }
             Box(Modifier.fillMaxSize().background(Color.Black)) {
-                if (!failed) {
-                    CameraWebRtcSurface(
-                        entityId = activeFocus.id,
-                        ha = ha,
-                        muted = focusedMuted,
-                        onLive = { live = it },
-                        onFailed = { failed = true },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                if (!failed && !monitoringOff) {
+                    androidx.compose.runtime.key(activeFocus.id, focusRetry) {
+                        CameraWebRtcSurface(
+                            entityId = activeFocus.id,
+                            ha = ha,
+                            muted = focusedMuted,
+                            onLive = { live = it },
+                            onFailed = { failed = true },
+                            forceFresh = focusRetry > 0,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
                 if (!live) {
                     Box(Modifier.fillMaxSize().background(Color(0xFF0B0F17)), contentAlignment = Alignment.Center) {
+                        focusFrame?.let { img ->
+                            Image(bitmap = img, contentDescription = activeFocus.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                        }
                         Row(
-                            Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF141A26)).border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 10.dp),
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xD9141A26))
+                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
+                                .then(
+                                    if (failed) Modifier.clickable {
+                                        CameraStreamPool.invalidate(activeFocus.id)
+                                        focusRetry += 1
+                                        failed = false
+                                    } else Modifier
+                                )
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (!failed) {
+                            if (!failed && !monitoringOff) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
                                 Spacer(Modifier.width(10.dp))
                             }
-                            Text(if (failed) "Stream unavailable" else "Connecting live stream…", style = WcType.bodySm, color = Color.White)
+                            Text(when { monitoringOff -> "Monitoring off"; failed -> "Stream unavailable · Tap to retry"; else -> "Connecting live stream…" }, style = WcType.bodySm, color = Color.White)
                         }
                     }
                 }
@@ -312,7 +346,7 @@ fun CameraWallDialog(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     ) {
                         itemsIndexed(cameras, key = { _, c -> c.id }) { idx, cam ->
-                            CameraWallTile(cam = cam, ha = ha, still = still, startDelayMs = idx * 450L) {
+                            CameraWallTile(cam = cam, ha = ha, still = still, startDelayMs = idx * 700L) {
                                 focusedCam = cam
                             }
                         }
@@ -321,6 +355,16 @@ fun CameraWallDialog(
             }
         }
     }
+}
+
+/** Bounded in-memory camera preview LRU cleared on sign-out/account switch. */
+internal object CameraWallPreviewCache {
+    private val cache = object : LinkedHashMap<String, ImageBitmap>(24, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean = size > 24
+    }
+    @Synchronized fun get(entityId: String): ImageBitmap? = cache[entityId]
+    @Synchronized fun put(entityId: String, bmp: ImageBitmap) { cache[entityId] = bmp }
+    @Synchronized fun clear() { cache.clear() }
 }
 
 @Composable
@@ -335,7 +379,8 @@ internal fun CameraWallTile(
     var failed by remember(cam.id) { mutableStateOf(false) }
     var attempt by remember(cam.id) { mutableStateOf(0) }
     var lastError by remember(cam.id) { mutableStateOf<String?>(null) }
-    var frame by remember(cam.id) { mutableStateOf<ImageBitmap?>(null) }
+    var frame by remember(cam.id) { mutableStateOf(CameraWallPreviewCache.get(cam.id)) }
+    val monitoringOff = cam.state.equals("off", ignoreCase = true)
 
     val maxAutoRetries = 3
     val isRateLimited = remember(lastError) {
@@ -358,8 +403,8 @@ internal fun CameraWallTile(
         }
     }
 
-    LaunchedEffect(cam.id, failed, attempt) {
-        if (!failed || attempt < maxAutoRetries) return@LaunchedEffect
+    LaunchedEffect(cam.id, live, monitoringOff) {
+        if (live || monitoringOff) return@LaunchedEffect
         while (true) {
             val bmp = runCatching {
                 val bytes = still(cam.id)
@@ -367,7 +412,7 @@ internal fun CameraWallTile(
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
                 }
             }.getOrNull()
-            if (bmp != null) frame = bmp
+            if (bmp != null) { frame = bmp; CameraWallPreviewCache.put(cam.id, bmp) }
             delay(5_000)
         }
     }
@@ -393,7 +438,7 @@ internal fun CameraWallTile(
             .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
             .clickable(onClick = tileClick),
     ) {
-        if (!failed) {
+        if (!failed && !monitoringOff) {
             androidx.compose.runtime.key(cam.id, attempt) {
                 CameraWebRtcSurface(
                     entityId = cam.id,
@@ -411,26 +456,26 @@ internal fun CameraWallTile(
         if (!live) {
             val img = frame
             val exhausted = failed && attempt >= maxAutoRetries
-            if (img != null && exhausted) {
-                Image(bitmap = img, contentDescription = cam.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            } else {
-                Box(Modifier.fillMaxSize().background(Color(0xFF0B0F17)), contentAlignment = Alignment.Center) {
-                    Row(
-                        Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF141A26)).border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (!exhausted) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color.White.copy(alpha = 0.85f))
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        val statusText = when {
-                            exhausted -> "Tap to retry"
-                            failed && isRateLimited -> "Rate limited · retrying…"
-                            failed -> "Retrying…"
-                            else -> "Connecting…"
-                        }
-                        Text(statusText, style = WcType.bodySm.copy(fontSize = 12.sp), color = Color.White.copy(alpha = 0.85f))
+            Box(Modifier.fillMaxSize().background(Color(0xFF0B0F17)), contentAlignment = Alignment.Center) {
+                if (img != null) {
+                    Image(bitmap = img, contentDescription = cam.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().then(if (monitoringOff) Modifier.blur(16.dp) else Modifier))
+                }
+                Row(
+                    Modifier.clip(RoundedCornerShape(50)).background(Color(0xD9141A26)).border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (!exhausted && !monitoringOff) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color.White.copy(alpha = 0.85f))
+                        Spacer(Modifier.width(8.dp))
                     }
+                    val statusText = when {
+                        monitoringOff -> "Monitoring off"
+                        exhausted -> "Tap to retry"
+                        failed && isRateLimited -> "Rate limited · retrying…"
+                        failed -> "Retrying…"
+                        else -> "Connecting…"
+                    }
+                    Text(statusText, style = WcType.bodySm.copy(fontSize = 12.sp), color = Color.White.copy(alpha = 0.9f))
                 }
             }
         }

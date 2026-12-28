@@ -19,6 +19,44 @@ internal object HaSocketHelpers {
         return (bytes[0].toInt() and 0xFF) == 0xFF && (bytes[1].toInt() and 0xF0) == 0xF0
     }
 
+    suspend fun executeAuthenticatedBytes(
+        noRedirectHttp: okhttp3.OkHttpClient,
+        auth: Auth,
+        url: String,
+    ): ByteArray {
+        fun attempt(tok: String): okhttp3.Response =
+            noRedirectHttp.newCall(okhttp3.Request.Builder().url(url).header("Authorization", "Bearer $tok").build()).execute()
+        return attempt(auth.token()).use { first ->
+            if (first.code == 401 && !auth.hasLongLivedToken()) {
+                auth.invalidate()
+                attempt(auth.token()).use { retry ->
+                    if (!retry.isSuccessful) error("HTTP ${retry.code}")
+                    retry.body.bytes()
+                }
+            } else {
+                if (!first.isSuccessful) error("HTTP ${first.code}")
+                first.body.bytes()
+            }
+        }
+    }
+
+    fun parseRelayedFamilyMessages(
+        rawNotifications: List<kotlinx.serialization.json.JsonElement>,
+        entities: Map<String, Entity>,
+    ): List<Pair<String, com.houseconsole.app.family.FamilyMessage>> = buildList {
+        for (el in rawNotifications) {
+            val o = el as? JsonObject ?: continue
+            val nid = (o["notification_id"] as? JsonPrimitive)?.content?.takeIf { it != "null" } ?: continue
+            val body = (o["message"] as? JsonPrimitive)?.content?.takeIf { it != "null" }.orEmpty()
+            val msg = com.houseconsole.app.family.FamilyMessaging.parseRelayEnvelope(nid, body) ?: continue
+            val senderEnt = entities[msg.senderPersonId] ?: continue
+            val creatorUserId = (o["context"] as? JsonObject)?.get("user_id")?.let { (it as? JsonPrimitive)?.content?.takeIf { s -> s != "null" } }
+            val senderUserId = senderEnt.str("user_id")
+            if (!creatorUserId.isNullOrBlank() && !senderUserId.isNullOrBlank() && creatorUserId != senderUserId) continue
+            add(nid to msg)
+        }
+    }
+
     fun extractHaImageId(urlOrId: String): String? {
         val clean = urlOrId.trim()
         if (clean.isEmpty()) return null

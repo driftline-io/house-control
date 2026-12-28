@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.houseconsole.app.core.ClimateIntelligence
 import com.houseconsole.app.core.EntityResolver
 import com.houseconsole.app.core.HouseholdDFeatures
+import com.houseconsole.app.core.HousingModesEngine
 import com.houseconsole.app.core.LightDynamics
 import com.houseconsole.app.core.ScrapbookEntry
 import com.houseconsole.app.core.SnapshotScrapbook
@@ -19,6 +22,9 @@ import com.houseconsole.app.positioning.CalibrationProfile
 import com.houseconsole.app.positioning.DetectedRoom
 import com.houseconsole.app.ui.AreasGrid
 import com.houseconsole.app.ui.CalendarTab
+import com.houseconsole.app.ui.ClimateActions
+import com.houseconsole.app.ui.ClimateRules
+import com.houseconsole.app.ui.ClimateTab
 import com.houseconsole.app.ui.CohesiveLightsTab
 import com.houseconsole.app.ui.CoverActions
 import com.houseconsole.app.ui.CoversTab
@@ -28,6 +34,7 @@ import com.houseconsole.app.ui.HomeTodaySecuritySubPane
 import com.houseconsole.app.ui.NetworkTab
 import com.houseconsole.app.ui.SecurityTab
 import com.houseconsole.app.ui.SpaceSubViewBar
+import com.houseconsole.app.ui.clockMinute
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -40,12 +47,15 @@ internal fun AreasSpaceHost(
     roomsSubView: String,
     onSelectSubView: (String) -> Unit,
     covers: CoverActions,
+    climate: ClimateActions,
+    climateError: String? = null,
+    onClearClimateError: (() -> Unit)? = null,
     positioningProfile: CalibrationProfile,
     detectedRoom: DetectedRoom?,
 ) {
     val entities = env.entities
     val appConfig = env.appConfig
-    val roomOptions = listOf("rooms" to "Rooms", "lights" to "Lights", "covers" to "Blinds")
+    val roomOptions = listOf("rooms" to "Rooms", "lights" to "Lights", "covers" to "Blinds", "climate" to "Climate")
         .filter { it.first in allowedSubViews }
     val activeRoomSub = roomsSubView.takeIf { key -> roomOptions.any { it.first == key } }
         ?: roomOptions.firstOrNull()?.first
@@ -125,6 +135,72 @@ internal fun AreasSpaceHost(
                     },
                     onOpen = env.onOpenCover,
                 )
+                "climate" -> {
+                    val climateNow = clockMinute()
+                    val mouldRisks = remember(appConfig, entities, env.areas, env.areaOf, env.unitPrefs) {
+                        ClimateIntelligence.assessRoomMouldRisks(appConfig, entities, env.areas, env.areaOf, unitPrefs = env.unitPrefs)
+                    }
+                    val tariffAdvice = remember(appConfig, entities, env.homeZone, env.unitPrefs, climateNow / 60_000L) {
+                        ClimateIntelligence.evaluateTariffClimateAdvice(
+                            config = appConfig,
+                            entities = entities,
+                            overrides = appConfig.entities.climateOverrides,
+                            nowMs = climateNow,
+                            zone = env.homeZone,
+                            unitPrefs = env.unitPrefs,
+                        )
+                    }
+                    val virtualThermostats = remember(appConfig.entities.renter.virtualThermostats, entities) {
+                        HousingModesEngine.evaluateVirtualThermostats(appConfig.entities.renter.virtualThermostats, entities)
+                    }
+                    ClimateTab(
+                        entities = entities,
+                        act = climate,
+                        onAllOff = {
+                            val activeZones = entities.values.filter {
+                                it.domain == "climate" && !ClimateRules.isVehicle(it.id) && it.available && it.state != "off"
+                            }
+                            if (activeZones.isNotEmpty()) {
+                                val zoneIds = activeZones.map { it.id }.toSet()
+                                if (appConfig.entities.climateOverrides.any { it.entityId in zoneIds }) {
+                                    env.saveAndSyncEntityConfig(
+                                        appConfig.entities.copy(climateOverrides = appConfig.entities.climateOverrides.filterNot { it.entityId in zoneIds }),
+                                    )
+                                }
+                                env.recordUndo("Turned off ${activeZones.size} climate zone${if (activeZones.size == 1) "" else "s"}", activeZones)
+                                env.runHa("all climate off") { env.app.ha.callService("climate", "turn_off", activeZones.map { it.id }) }
+                            }
+                        },
+                        onOpen = env.onOpenClimate,
+                        activeOverrides = appConfig.entities.climateOverrides,
+                        mouldRisks = mouldRisks,
+                        tariffAdvice = tariffAdvice,
+                        tariffClimateConfig = appConfig.entities.tariffClimate,
+                        onCancelOverride = { cid -> env.cmd.cancelClimateOverride(cid) },
+                        onApplyTariffAdvice = { adv -> env.cmd.applyClimateOverridePlans(adv.plans, adv.title) },
+                        onRevertTariffAdvice = { adv -> env.cmd.revertTariffClimateAdvice(adv) },
+                        onUpdateTariffClimateConfig = if (env.activeAccessPolicy == null && !env.forcedKidMode) ({ nextTc ->
+                            env.saveAndSyncEntityConfig(appConfig.entities.copy(tariffClimate = nextTc))
+                        }) else null,
+                        onMitigateMould = { risk, preferDry -> env.cmd.mitigateMouldRisk(risk, preferDry) },
+                        onOpenArea = env.onNavigateToArea,
+                        virtualThermostats = virtualThermostats,
+                        onToggleVirtualThermostat = { vtId ->
+                            val nextList = appConfig.entities.renter.virtualThermostats.map {
+                                if (it.id == vtId) it.copy(enabled = !it.enabled) else it
+                            }
+                            env.saveAndSyncEntityConfig(appConfig.entities.copy(renter = appConfig.entities.renter.copy(virtualThermostats = nextList)))
+                        },
+                        onSetVirtualThermostatTarget = { vtId, targetC ->
+                            val nextList = appConfig.entities.renter.virtualThermostats.map {
+                                if (it.id == vtId) it.copy(targetTempC = targetC) else it
+                            }
+                            env.saveAndSyncEntityConfig(appConfig.entities.copy(renter = appConfig.entities.renter.copy(virtualThermostats = nextList)))
+                        },
+                        climateError = climateError,
+                        onClearError = onClearClimateError,
+                    )
+                }
                 else -> AreasGrid(
                     summaries = env.summaries,
                     wide = env.wide,

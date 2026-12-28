@@ -956,18 +956,9 @@ object ClimateIntelligence {
 
             val outsideNote = outsideTempC?.let { "${HouseUnits.formatCanonicalTempC(it, unitPrefs, decimals = 0, includeUnit = false)} outside · " }.orEmpty()
             val peakNote = if (peakSoon) "before Peak at $endClock" else "until $endClock"
-            return TariffClimateAdvice(
-                kind = kind,
-                windowKey = "$dateKey:${kind.name}:$endClock",
-                badge = sourceBadge,
-                title = "$verb ${plans.size} ${if (plans.size == 1) "zone" else "zones"} to $wantTempDisp $peakNote",
-                detail = "${outsideNote}Use cheap clean power now and coast through Peak. Auto-reverts at $endClock.",
-                actionLabel = "$verb $wantTempDisp",
-                durationMinutes = durationMin,
-                plans = plans,
-                alreadyApplied = false,
-                revertAtClock = endClock,
-            )
+            val lowConf = com.houseconsole.core.ha.CoreReliabilityAndRules.shouldSoftenAutomation(WeatherEnsembleClient.cachedConfidence().firstOrNull())
+            val detailTxt = if (lowConf) "${outsideNote}Low forecast confidence today — consider waiting before pre-conditioning." else "${outsideNote}Use cheap clean power now and coast through Peak. Auto-reverts at $endClock."
+            return TariffClimateAdvice(kind, "$dateKey:${kind.name}:$endClock", if (lowConf) "LOW CONFIDENCE · $sourceBadge" else sourceBadge, "$verb ${plans.size} ${if (plans.size == 1) "zone" else "zones"} to $wantTempDisp $peakNote", detailTxt, if (lowConf) "Apply anyway" else "$verb $wantTempDisp", durationMin, plans, false, endClock)
         }
 
         return null

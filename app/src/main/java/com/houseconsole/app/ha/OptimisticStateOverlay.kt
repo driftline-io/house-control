@@ -1,0 +1,138 @@
+package com.houseconsole.app.ha
+
+import com.houseconsole.core.ha.CoreReliabilityAndRules
+import com.houseconsole.core.ha.CoreReliabilityAndRules.CoverMotionEstimator
+import com.houseconsole.core.ha.CoreReliabilityAndRules.ExpectedStatesTracker
+import com.houseconsole.core.ha.CoreReliabilityAndRules.OrderOutcomeTracker
+import com.houseconsole.core.ha.CoreReliabilityAndRules.TrackedOrder
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Runtime overlay tracking:
+ * - Optimistic [ExpectedStatesTracker] holds (prevents Zigbee/cloud bounce-back for ~20s)
+ * - [CoverMotionEstimator] smooth blind/shutter travel estimation
+ * - [OrderOutcomeTracker] critical gate/lock/cover confirmation watchdogs (never re-dispatches pulses)
+ */
+class OptimisticStateOverlay {
+    private val expected = ExpectedStatesTracker(holdMs = 20_000L)
+    private val covers = CoverMotionEstimator(msPerPercent = 250L, graceMs = 20_000L)
+    private val outcomes = OrderOutcomeTracker()
+    private val seq = AtomicLong(1L)
+
+    private val _activeOutcomes = MutableStateFlow<List<TrackedOrder>>(emptyList())
+    val activeOutcomes: StateFlow<List<TrackedOrder>> = _activeOutcomes.asStateFlow()
+
+    @Synchronized
+    fun recordCommand(
+        domain: String,
+        service: String,
+        entityId: String,
+        data: JsonObject,
+        currentEntity: Entity?,
+    ) {
+        val attrs = HashMap<String, JsonElement>()
+        when (domain) {
+            "light" -> when (service) {
+                "turn_on" -> {
+                    attrs["on"] = JsonPrimitive(true)
+                    data["brightness"]?.let { attrs["brightness"] = it }
+                    data["brightness_pct"]?.let { (it as? JsonPrimitive)?.doubleOrNull?.let { pct -> attrs["brightness"] = JsonPrimitive(((pct / 100.0) * 255.0).coerceIn(0.0, 255.0)) } }
+                    data["color_temp_kelvin"]?.let { attrs["color_temp_kelvin"] = it }
+                    data["rgb_color"]?.let { attrs["rgb_color"] = it }
+                }
+                "turn_off" -> attrs["on"] = JsonPrimitive(false)
+            }
+            "switch", "fan" -> when (service) {
+                "turn_on" -> attrs["on"] = JsonPrimitive(true)
+                "turn_off" -> attrs["on"] = JsonPrimitive(false)
+            }
+            "climate" -> {
+                data["hvac_mode"]?.let { attrs["hvac_mode"] = it }
+                data["temperature"]?.let { attrs["temperature"] = it }
+                if (service == "turn_off") attrs["hvac_mode"] = JsonPrimitive("off")
+            }
+            "cover" -> {
+                val curPct = currentEntity?.int("current_position") ?: if (currentEntity?.state == "closed") 0 else 100
+                when (service) {
+                    "open_cover" -> covers.start(entityId, curPct, 100)
+                    "close_cover" -> covers.start(entityId, curPct, 0)
+                    "stop_cover" -> covers.stop(entityId)
+                    "set_cover_position" -> (data["position"] as? JsonPrimitive)?.intOrNull?.let { covers.start(entityId, curPct, it) }
+                }
+                val isPulse = service == "toggle"
+                if (service in setOf("open_cover", "close_cover", "toggle")) {
+                    outcomes.startTracking("ord_${seq.getAndIncrement()}", entityId, domain, service, currentEntity?.state, isPulse = isPulse)
+                    _activeOutcomes.value = outcomes.active()
+                }
+            }
+            "lock" -> {
+                if (service in setOf("lock", "unlock")) {
+                    outcomes.startTracking("ord_${seq.getAndIncrement()}", entityId, domain, service, currentEntity?.state, isPulse = false)
+                    _activeOutcomes.value = outcomes.active()
+                }
+            }
+        }
+        if (attrs.isNotEmpty()) expected.expect(entityId, attrs)
+    }
+
+    @Synchronized
+    fun onEntityStateChanged(entityId: String, state: String) {
+        val hit = outcomes.onEntityState(entityId, state)
+        if (hit.isNotEmpty()) _activeOutcomes.value = outcomes.active()
+    }
+
+    @Synchronized
+    fun sweepTimeouts(): List<TrackedOrder> {
+        val timedOut = outcomes.sweepTimeouts()
+        if (timedOut.isNotEmpty()) _activeOutcomes.value = outcomes.active()
+        return timedOut
+    }
+
+    @Synchronized
+    fun dismissOutcome(id: String) {
+        outcomes.dismiss(id)
+        _activeOutcomes.value = outcomes.active()
+    }
+
+    /** Applies optimistic held attributes and cover motion estimation to a raw HA [Entity]. */
+    @Synchronized
+    fun overlayEntity(entity: Entity): Entity {
+        val mergedAttrs = expected.view(entity.id, entity.attrs)
+        var nextState = entity.state
+        var finalAttrs = if (mergedAttrs === entity.attrs) entity.attrs else JsonObject(mergedAttrs)
+        if (entity.domain == "light" || entity.domain == "switch" || entity.domain == "fan") {
+            (mergedAttrs["on"] as? JsonPrimitive)?.content?.let {
+                nextState = if (it == "true") "on" else "off"
+            }
+        } else if (entity.domain == "climate") {
+            (mergedAttrs["hvac_mode"] as? JsonPrimitive)?.content?.let { nextState = it }
+        } else if (entity.domain == "cover") {
+            val rawPct = entity.int("current_position") ?: if (entity.state == "closed") 0 else 100
+            val est = covers.view(entity.id, rawPct, entity.state)
+            if (est.isEstimated) {
+                val map = finalAttrs.toMutableMap()
+                map["current_position"] = JsonPrimitive(est.positionPct)
+                finalAttrs = JsonObject(map)
+                nextState = when {
+                    est.movingDirection > 0 -> "opening"
+                    est.movingDirection < 0 -> "closing"
+                    else -> entity.state
+                }
+            }
+        }
+        return if (nextState == entity.state && finalAttrs === entity.attrs) entity else entity.copy(state = nextState, attrs = finalAttrs)
+    }
+
+    @Synchronized
+    fun clear() {
+        _activeOutcomes.value = emptyList()
+    }
+}

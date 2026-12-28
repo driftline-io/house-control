@@ -616,4 +616,62 @@ class FamilyLocatorCoreTest {
         // Ensure HA entity-registry dashboard hiding does not strip person.* entities
         assertFalse("person" in com.houseconsole.app.ha.HaSocket.HIDDEN_DISPLAY_DOMAINS)
     }
+
+    @Test
+    fun buildFamilyMembersMergesNonAdminHouseConsoleTrackerWithoutSensorIntoPerson() {
+        val nowSec = 1_800_000_000.0
+        val entities = mapOf(
+            "person.jordan" to entity(
+                "person.jordan",
+                "home",
+                mapOf(
+                    "friendly_name" to JsonPrimitive("Jordan"),
+                    "user_id" to JsonPrimitive("u_jordan"),
+                    "source" to JsonPrimitive("device_tracker.pixel_10_2"),
+                    "device_trackers" to JsonArray(listOf(JsonPrimitive("device_tracker.pixel_10_2"))),
+                    "latitude" to JsonPrimitive(-33.868),
+                    "longitude" to JsonPrimitive(151.209),
+                ),
+                lastChanged = nowSec - 600.0,
+            ),
+            "device_tracker.pixel_10_2" to entity(
+                "device_tracker.pixel_10_2",
+                "home",
+                mapOf(
+                    "friendly_name" to JsonPrimitive("Pixel 10"),
+                    "source_type" to JsonPrimitive("gps"),
+                    "latitude" to JsonPrimitive(-33.868),
+                    "longitude" to JsonPrimitive(151.209),
+                    "battery_level" to JsonPrimitive(52),
+                ),
+                lastChanged = nowSec - 600.0,
+            ),
+            // Non-admin phone created device_tracker.house_console_jordan_pixel_10 with no companion sensor.*
+            "device_tracker.house_console_jordan_pixel_10" to entity(
+                "device_tracker.house_console_jordan_pixel_10",
+                "not_home",
+                mapOf(
+                    "friendly_name" to JsonPrimitive("Jordan Pixel 10"),
+                    "source_type" to JsonPrimitive("gps"),
+                    "latitude" to JsonPrimitive(-33.872),
+                    "longitude" to JsonPrimitive(151.215),
+                    "battery_level" to JsonPrimitive(64),
+                    "updated_epoch" to JsonPrimitive(nowSec - 30.0),
+                ),
+                lastChanged = nowSec - 30.0,
+            ),
+        )
+        val members = FamilyLocatorCore.buildFamilyMembers(
+            config = AppConfig(),
+            entities = entities,
+            nowSec = nowSec,
+        )
+        assertEquals(1, members.size)
+        val jordan = members.single()
+        assertEquals("person.jordan", jordan.personId)
+        assertEquals("device_tracker.pixel_10_2", jordan.trackerId)
+        assertEquals(-33.872, jordan.lat!!, 0.0001)
+        assertEquals(151.215, jordan.lon!!, 0.0001)
+        assertEquals(64, jordan.batteryPct)
+    }
 }

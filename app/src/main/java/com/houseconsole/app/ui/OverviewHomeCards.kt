@@ -310,6 +310,7 @@ fun BedtimeCard(
     onSweep: (() -> Unit)? = null,
     onTuckIn: (() -> Unit)? = null,
     onGo: (Tab) -> Unit,
+    onGoSpaceKey: ((String) -> Unit)? = null,
 ) {
     val t = LocalWc.current
     if (!isBedtimeNow()) return
@@ -324,7 +325,7 @@ fun BedtimeCard(
             Text(if (warn == 0) "Ready for bed" else "$warn to check", style = WcType.body.copy(fontWeight = FontWeight.Medium), color = if (warn == 0) Color(0xFF0E8256) else Color(0xFFC8740A), maxLines = 1, softWrap = false)
         }
         items.forEach { i ->
-            Row(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(t.sunken).clickable(enabled = i.tab != null) { i.tab?.let(onGo) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(t.sunken).clickable(enabled = i.tab != null || i.subView != null) { if (i.subView != null && onGoSpaceKey != null) onGoSpaceKey(i.subView) else i.tab?.let(onGo) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 MdiIcon(i.icon, t.ink, Modifier.size(22.dp)); Spacer(Modifier.width(12.dp)); Text(i.text, style = WcType.body, color = t.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
                 MdiIcon(when (i.status) { "ok" -> "check-circle"; "warn" -> "alert-circle"; else -> "information" }, when (i.status) { "ok" -> Color(0xFF13A46D); "warn" -> Color(0xFFDF840C); else -> Color(0xFF1684C4) }, Modifier.size(22.dp))

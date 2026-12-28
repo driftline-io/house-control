@@ -39,6 +39,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import com.houseconsole.app.house
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -359,18 +361,14 @@ fun WeatherTab(
     val rawPressure = pressureEnt?.state?.toDoubleOrNull() ?: fc?.double("pressure")
     val pressureUnitAttr = pressureEnt?.str("unit_of_measurement") ?: fc?.str("pressure_unit")
     val pressureHpa = rawPressure?.let { com.houseconsole.app.core.HouseUnits.pressureToHpa(it, pressureUnitAttr) }
-
+    val wApp = androidx.compose.ui.platform.LocalContext.current.house; val wCfg by wApp.config.config.collectAsState()
+    val wZone = entities["zone.home"] ?: entities.values.firstOrNull { it.domain == "zone" && it.double("latitude") != null }
     TabGrid(480.dp) {
+        item(key = "weather_ensemble_conf", span = FullLine) { com.houseconsole.app.core.WeatherEnsembleConfidenceCard(wCfg.weatherEnsembleEnabled, wZone?.double("latitude"), wZone?.double("longitude"), wApp.http, { en -> wApp.config.update { it.copy(weatherEnsembleEnabled = en) } }) }
         // 1. Atmospheric Sky Hero Card
         item(span = FullLine) {
             val (skyTop, skyBot) = skyPalette(cond)
-            Box(
-                Modifier
-                    .rise()
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(Brush.verticalGradient(listOf(skyTop, skyBot))),
-            ) {
+            Box(Modifier.rise().fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Brush.verticalGradient(listOf(skyTop, skyBot)))) {
                 // Soft atmospheric sun/moon halo glow in top-right (matching Pixel Weather)
                 Canvas(Modifier.matchParentSize()) {
                     val orbCenter = Offset(size.width * 0.88f, size.height * 0.18f)

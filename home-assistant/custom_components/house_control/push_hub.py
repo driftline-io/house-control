@@ -22,6 +22,11 @@ TRACKED_SECTIONS = (
     "presence_state",
     "tv_rooms",
     "tv_sleep_timers",
+    "surplus_arbiter",
+    "pv_health",
+    "timed_commands",
+    "load_shedding",
+    "comfort_profiles",
 )
 
 

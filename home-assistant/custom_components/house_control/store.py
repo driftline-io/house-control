@@ -180,6 +180,11 @@ def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, A
             "presence_state": sanitize_presence_state(data.get("presence_state"), True),
             "tv_rooms": dict(data.get("tv_rooms") or {"rooms": [], "household_favorites": []}),
             "tv_sleep_timers": dict(data.get("tv_sleep_timers") or {}),
+            "surplus_arbiter": dict(data.get("surplus_arbiter") or {"config": {"enabled": False}, "state": {}}),
+            "pv_health": dict(data.get("pv_health") or {"daily_ratios": [], "state": {}}),
+            "timed_commands": dict(data.get("timed_commands") or {}),
+            "load_shedding": dict(data.get("load_shedding") or {"config": {"enabled": False}, "holds": {}, "journal": []}),
+            "comfort_profiles": list(data.get("comfort_profiles") or []),
         }
     non_admin_cfg = {
         k: v for k, v in raw_cfg.items()
@@ -207,6 +212,11 @@ def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, A
         "presence_state": sanitize_presence_state(data.get("presence_state"), False),
         "tv_rooms": dict(data.get("tv_rooms") or {"rooms": [], "household_favorites": []}),
         "tv_sleep_timers": dict(data.get("tv_sleep_timers") or {}),
+        "surplus_arbiter": {"config": dict(((data.get("surplus_arbiter") or {}).get("config")) or {"enabled": False}), "state": dict(((data.get("surplus_arbiter") or {}).get("state")) or {})},
+        "pv_health": {"daily_ratios": [], "state": dict(((data.get("pv_health") or {}).get("state")) or {})},
+        "timed_commands": dict(data.get("timed_commands") or {}),
+        "load_shedding": {"config": {"enabled": bool(((data.get("load_shedding") or {}).get("config") or {}).get("enabled"))}, "holds": dict(((data.get("load_shedding") or {}).get("holds")) or {}), "journal": []},
+        "comfort_profiles": list(data.get("comfort_profiles") or []),
     }
 
 
@@ -216,7 +226,7 @@ def sanitize_delta_for_user(delta: dict[str, Any], is_admin: bool) -> dict[str, 
         return dict(delta)
     allowed_changed = [
         k for k in (delta.get("changed") or [])
-        if k in ("batons", "appliance_claims", "shared_config", "energy_watch", "presence_state", "tv_rooms", "tv_sleep_timers")
+        if k in ("batons", "appliance_claims", "shared_config", "energy_watch", "presence_state", "tv_rooms", "tv_sleep_timers", "surplus_arbiter", "pv_health", "timed_commands", "load_shedding", "comfort_profiles")
     ]
     if not allowed_changed:
         return None
@@ -239,6 +249,18 @@ def sanitize_delta_for_user(delta: dict[str, Any], is_admin: bool) -> dict[str, 
         out["tv_rooms"] = dict(delta.get("tv_rooms") or {"rooms": [], "household_favorites": []})
     if "tv_sleep_timers" in delta:
         out["tv_sleep_timers"] = dict(delta.get("tv_sleep_timers") or {})
+    if "surplus_arbiter" in delta:
+        sa = delta.get("surplus_arbiter") or {}
+        out["surplus_arbiter"] = {"config": dict(sa.get("config") or {"enabled": False}), "state": dict(sa.get("state") or {})}
+    if "pv_health" in delta:
+        out["pv_health"] = {"daily_ratios": [], "state": dict(((delta.get("pv_health") or {}).get("state")) or {})}
+    if "timed_commands" in delta:
+        out["timed_commands"] = dict(delta.get("timed_commands") or {})
+    if "load_shedding" in delta:
+        ls = delta.get("load_shedding") or {}
+        out["load_shedding"] = {"config": {"enabled": bool((ls.get("config") or {}).get("enabled"))}, "holds": dict(ls.get("holds") or {}), "journal": []}
+    if "comfort_profiles" in delta:
+        out["comfort_profiles"] = list(delta.get("comfort_profiles") or [])
     if "shared_config" in delta:
         raw_cfg = delta.get("shared_config") or {}
         out["shared_config"] = {
@@ -273,6 +295,11 @@ def default_state() -> dict[str, Any]:
         "presence_runtime": {},
         "tv_rooms": {"rooms": [], "household_favorites": []},
         "tv_sleep_timers": {},
+        "surplus_arbiter": {"config": {"enabled": False}, "state": {}},
+        "pv_health": {"daily_ratios": [], "state": {}},
+        "timed_commands": {},
+        "load_shedding": {"config": {"enabled": False}, "holds": {}, "journal": []},
+        "comfort_profiles": [],
     }
 
 
@@ -800,3 +827,80 @@ class HouseControlState:
             self.data["tv_sleep_timers"] = timers
             self._bump(ts)
         return due
+
+    def configure_surplus_arbiter(self, raw_cfg: dict[str, Any], now_ms: int | None = None) -> dict[str, Any]:
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        cur = dict(self.data.get("surplus_arbiter") or {"config": {}, "state": {}})
+        cur["config"] = dict(raw_cfg or {})
+        self.data["surplus_arbiter"] = cur
+        self._bump(ts)
+        return cur
+
+    def record_pv_day(self, day_entry: dict[str, Any], now_ms: int | None = None) -> dict[str, Any]:
+        from .energy_arbiter import evaluate_pv_health
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        cur = dict(self.data.get("pv_health") or {"daily_ratios": [], "state": {}})
+        ratios = [r for r in (cur.get("daily_ratios") or []) if r.get("date_iso") != day_entry.get("date_iso")]
+        ratios.append(dict(day_entry))
+        ratios = sorted(ratios, key=lambda d: str(d.get("date_iso", "")))[-500:]
+        prev_st = dict(cur.get("state") or {})
+        next_st = evaluate_pv_health(ratios, prev_st.get("capacity_reset_date"), prev_st)
+        cur = {"daily_ratios": ratios, "state": next_st}
+        self.data["pv_health"] = cur
+        self._bump(ts)
+        return cur
+
+    def reset_pv_baseline(self, reset_date_iso: str, now_ms: int | None = None) -> dict[str, Any]:
+        from .energy_arbiter import evaluate_pv_health
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        cur = dict(self.data.get("pv_health") or {"daily_ratios": [], "state": {}})
+        ratios = list(cur.get("daily_ratios") or [])
+        next_st = evaluate_pv_health(ratios, str(reset_date_iso)[:10], dict(cur.get("state") or {}))
+        cur["state"] = next_st
+        self.data["pv_health"] = cur
+        self._bump(ts)
+        return cur
+
+    def arm_timed_command(self, raw_cmd: dict[str, Any], actor: str = "Family", now_ms: int | None = None) -> dict[str, Any]:
+        from .energy_arbiter import normalize_timed_command
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        entry = normalize_timed_command(raw_cmd, ts, actor=actor)
+        cmds = dict(self.data.get("timed_commands") or {})
+        cmds[entry["entity_id"]] = entry
+        self.data["timed_commands"] = cmds
+        self._bump(ts)
+        return entry
+
+    def cancel_timed_command(self, entity_id: str, now_ms: int | None = None) -> bool:
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        cmds = dict(self.data.get("timed_commands") or {})
+        if entity_id not in cmds:
+            return False
+        cmds.pop(entity_id, None)
+        self.data["timed_commands"] = cmds
+        self._bump(ts)
+        return True
+
+    def pop_due_timed_commands(self, now_ms: int | None = None) -> list[dict[str, Any]]:
+        from .energy_arbiter import evaluate_timed_commands
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        keep, due = evaluate_timed_commands(self.data.get("timed_commands") or {}, ts)
+        if due:
+            self.data["timed_commands"] = keep
+            self._bump(ts)
+        return due
+
+    def configure_load_shedding(self, raw_cfg: dict[str, Any], now_ms: int | None = None) -> dict[str, Any]:
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        cur = dict(self.data.get("load_shedding") or {"config": {}, "holds": {}, "journal": []})
+        cur["config"] = dict(raw_cfg or {})
+        self.data["load_shedding"] = cur
+        self._bump(ts)
+        return cur
+
+    def configure_comfort_profiles(self, raw_profiles: list[dict[str, Any]], now_ms: int | None = None) -> list[dict[str, Any]]:
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        cleaned = [dict(p) for p in (raw_profiles or [])[:16] if isinstance(p, dict) and p.get("id")]
+        self.data["comfort_profiles"] = cleaned
+        self._bump(ts)
+        return cleaned

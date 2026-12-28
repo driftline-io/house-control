@@ -104,7 +104,7 @@ fun visibleTabsFor(order: List<Tab>, hidden: Set<Tab>, allowHideOverview: Boolea
 
 /** Default 4-slot phone dock prioritizes family essentials: Home · Rooms · Family · Security. */
 val DEFAULT_FAMILY_DOCK_ORDER: List<Tab> = normalizeTabOrder(
-    listOf(Tab.Overview, Tab.Areas, Tab.Family, Tab.Security, Tab.Climate, Tab.Energy, Tab.Devices),
+    listOf(Tab.Overview, Tab.Areas, Tab.Family, Tab.Security, Tab.Weather, Tab.Energy, Tab.Devices),
 )
 
 /** Per-device local storage for the left navigation rail / drawer tab order and visibility. */

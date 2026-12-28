@@ -31,7 +31,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import com.houseconsole.app.house
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -132,6 +135,16 @@ fun AreaDetail(
     }
     var lightsExpanded by remember(s.area.id) { mutableStateOf(false) }
     var showLightsSheet by remember(s.area.id) { mutableStateOf(false) }
+    var inspectingPlug by remember { mutableStateOf<Entity?>(null) }
+    var timingEntity by remember { mutableStateOf<Entity?>(null) }
+    val areaCtx = androidx.compose.ui.platform.LocalContext.current
+    val isPhone = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
+    val areaScope = androidx.compose.runtime.rememberCoroutineScope()
+    val overlay = areaCtx.house.optimisticOverlay
+    val activeOutcomes by overlay.activeOutcomes.collectAsState()
+    LaunchedEffect(activeOutcomes.isNotEmpty()) {
+        while (activeOutcomes.isNotEmpty()) { kotlinx.coroutines.delay(2_000L); overlay.sweepTimeouts() }
+    }
     val climateNowMs = clockMinute()
 
     val toggleRoomLights: () -> Unit = {
@@ -196,10 +209,35 @@ fun AreaDetail(
             onDismiss = { showLightsSheet = false },
         )
     }
+    if (inspectingPlug != null) {
+        val sw = inspectingPlug!!
+        val pw = entities.values.firstOrNull { it.domain == "sensor" && it.str("device_class") == "power" && sw.id.substringAfter('.') in it.id }
+        val wattsTxt = pw?.let { e -> "${e.state} ${e.str("unit_of_measurement") ?: "W"}" }
+        val stale = pw != null && pw.lastChanged > 1_000_000_000.0 && com.houseconsole.core.ha.CoreEnergyProtection.isReadingStale((pw.lastChanged * 1000.0).toLong(), System.currentTimeMillis(), com.houseconsole.core.ha.CoreEnergyProtection.resolveFreshnessBudgetMs(isDedicatedMeter = true))
+        MeteredPlugDetailSheet(sw, wattsTxt, stale, onToggle = { if (sw.available) appliances.toggle(sw.id) }, onTimedAction = { timingEntity = sw }, onDismiss = { inspectingPlug = null })
+    }
+    if (timingEntity != null) {
+        val te = timingEntity!!
+        TimedCommandDialog(te, onArm = { durSec ->
+            appliances.toggle(te.id)
+            areaScope.launch {
+                runCatching {
+                    areaCtx.house.ha.call(com.houseconsole.core.ha.CoreEnergyArbiterAndPvHealth.CMD_ARM_TIMED_COMMAND, kotlinx.serialization.json.buildJsonObject {
+                        put("id", kotlinx.serialization.json.JsonPrimitive("tc_${System.currentTimeMillis()}"))
+                        put("entity_id", kotlinx.serialization.json.JsonPrimitive(te.id))
+                        put("domain", kotlinx.serialization.json.JsonPrimitive(te.domain))
+                        put("service", kotlinx.serialization.json.JsonPrimitive("turn_off"))
+                        put("due_at_ms", kotlinx.serialization.json.JsonPrimitive(System.currentTimeMillis() + durSec * 1000L))
+                    })
+                }
+            }
+        }, onDismiss = { timingEntity = null })
+    }
     val areaHomeZone = LocalHomeZone.current
     val mouldDismissed = roomMouldRisk != null && isMouldRiskDismissed(roomMouldRisk.areaId)
     val vacuums = remember(ids, entities) { ids.filter { it.startsWith("vacuum.") }.mapNotNull { entities[it] }.sortedBy { it.name.lowercase() } }
     TabGrid(400.dp) {
+        if (activeOutcomes.isNotEmpty()) item(key = "order_outcomes", span = FullLine) { OrderOutcomeBanner(activeOutcomes) { overlay.dismissOutcome(it) } }
         if (moodCandidates.isNotEmpty() && onCaptureRoomMood != null && onApplyMood != null) {
             item(span = FullLine) {
                 RoomMoodsSection(
@@ -408,7 +446,18 @@ fun AreaDetail(
                 item(key = "area_room_temp") { RoomTemperatureCard(s.area.id, entities, history, thermal) }
             }
         }
-        if (switches.isNotEmpty()) { head("SWITCHES"); items(switches, key = { it.id }) { SwitchCard(it, appliances) } }
+        if (switches.isNotEmpty()) {
+            head("SWITCHES")
+            items(switches, key = { it.id }) { sw ->
+                val hasPw = entities.values.any { it.domain == "sensor" && it.str("device_class") == "power" && sw.id.substringAfter('.') in it.id }
+                val metered = com.houseconsole.core.ha.CoreEnergyProtection.isMeteredPowerPlug(sw.domain, sw.str("device_class"), hasPw, sw.name)
+                when {
+                    !sw.available -> WcCard(padding = 20.dp) { Head("toggle-switch-off-outline", sw.name, "Disconnected", false) {} }
+                    isPhone && metered -> WcCard(padding = 20.dp) { Head("power-plug-outline", sw.name, "${cap(sw.state)} · Tap to review", sw.on) { inspectingPlug = sw } }
+                    else -> SwitchCard(sw, appliances)
+                }
+            }
+        }
         if (vacuums.isNotEmpty()) { head("CLEANING"); items(vacuums, key = { it.id }) { VacuumCard(it, appliances, onOpenVacuum?.let { fn -> { fn(it.id) } }) } }
         val hasKitchenApps = (ec.coffeeSwitch.isNotBlank() && entities[ec.coffeeSwitch] != null) || (ec.dishwasherStatus.isNotBlank() && entities[ec.dishwasherStatus] != null)
         val hasLaundryApps = (ec.washerSwitch.isNotBlank() && entities[ec.washerSwitch] != null) || (ec.dryerStatus.isNotBlank() && entities[ec.dryerStatus] != null)

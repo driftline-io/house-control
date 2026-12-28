@@ -100,6 +100,8 @@ class Phase4MagicalEnginesTest {
         assertFalse(UserAccessControl.isExpiredPolicy(active, activeCheckMs))
         assertTrue(UserAccessControl.isTabAllowed(Tab.Areas, active, activeCheckMs))
         assertTrue(UserAccessControl.isSubViewAllowed("lights", active, activeCheckMs))
+        assertFalse(UserAccessControl.isSubViewAllowed("climate", active, activeCheckMs))
+        assertFalse(UserAccessControl.isSubViewAllowed("covers", active, activeCheckMs))
         assertFalse(UserAccessControl.isTabAllowed(Tab.Security, active, activeCheckMs))
 
         // After expiry: FAIL-CLOSED — non-admin guest must NEVER elevate to unrestricted

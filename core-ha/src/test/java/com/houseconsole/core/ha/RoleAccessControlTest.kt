@@ -81,5 +81,45 @@ class RoleAccessControlTest {
                 expired,
             ),
         )
+
+        val climateOnly = AccessPolicyRule(
+            userId = "u_clim",
+            enabled = true,
+            allowedTabs = listOf("Climate"),
+        )
+        assertEquals(setOf(SpaceMigration.SPACE_ROOMS), RoleAccessControl.allowedSpaces(climateOnly))
+        assertEquals(setOf(SpaceMigration.SUBVIEW_CLIMATE), RoleAccessControl.allowedSubViews(climateOnly))
+        assertTrue(RoleAccessControl.isTabOrRouteAllowed("Areas", climateOnly))
+        assertFalse(RoleAccessControl.isTabOrRouteAllowed("lights", climateOnly))
+        assertFalse(RoleAccessControl.isTabOrRouteAllowed("covers", climateOnly))
+        assertFalse(RoleAccessControl.isTabOrRouteAllowed("weather", climateOnly))
+
+        val weatherOnly = AccessPolicyRule(
+            userId = "u_wx",
+            enabled = true,
+            allowedTabs = listOf("Weather"),
+        )
+        assertEquals(setOf(SpaceMigration.SPACE_WEATHER), RoleAccessControl.allowedSpaces(weatherOnly))
+        assertEquals(setOf(SpaceMigration.SUBVIEW_WEATHER), RoleAccessControl.allowedSubViews(weatherOnly))
+
+        val preUpgradeV2Both = AccessPolicyRule(
+            userId = "u_v2_both",
+            enabled = true,
+            allowedTabs = listOf("Climate"),
+            allowedSubViews = listOf(SpaceMigration.SUBVIEW_CLIMATE, SpaceMigration.SUBVIEW_WEATHER),
+            schemaVersion = 2,
+        )
+        assertEquals(setOf(SpaceMigration.SUBVIEW_CLIMATE, SpaceMigration.SUBVIEW_WEATHER), RoleAccessControl.allowedSubViews(preUpgradeV2Both))
+        assertEquals(setOf(SpaceMigration.SPACE_ROOMS, SpaceMigration.SPACE_WEATHER), RoleAccessControl.allowedSpaces(preUpgradeV2Both))
+
+        val preUpgradeV2Weather = AccessPolicyRule(
+            userId = "u_v2_wx",
+            enabled = true,
+            allowedTabs = listOf("Climate"),
+            allowedSubViews = listOf(SpaceMigration.SUBVIEW_WEATHER),
+            schemaVersion = 2,
+        )
+        assertEquals(setOf(SpaceMigration.SUBVIEW_WEATHER), RoleAccessControl.allowedSubViews(preUpgradeV2Weather))
+        assertEquals(setOf(SpaceMigration.SPACE_WEATHER), RoleAccessControl.allowedSpaces(preUpgradeV2Weather))
     }
 }

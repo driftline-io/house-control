@@ -187,4 +187,48 @@ class FamilyMessagingTest {
         assertEquals(7, parsed.first().audioDurationSec)
         assertEquals(listOf(15, 62, 88, 40), parsed.first().audioWaveform)
     }
+
+    @Test
+    fun parseRelayedFamilyMessagesEnforcesSenderUserAndPrefix() {
+        val entities = mapOf(
+            "person.jordan" to ent("person.jordan", "home", buildJsonObject { put("user_id", "u_jordan") }),
+        )
+        val msg = FamilyMessage(
+            id = "r1",
+            ts = 25_000L,
+            senderPersonId = "person.jordan",
+            senderName = "Jordan",
+            recipientPersonId = "person.alex",
+            recipientName = "Alex",
+            text = "On my way",
+        )
+        val env = FamilyMessaging.encodeRelayEnvelope(msg)
+        val raw = listOf(
+            buildJsonObject {
+                put("notification_id", "${FamilyMessaging.RELAY_NOTIF_PREFIX}r1")
+                put("message", env)
+                put("context", buildJsonObject { put("user_id", "u_jordan") })
+            },
+            buildJsonObject {
+                put("notification_id", "${FamilyMessaging.RELAY_NOTIF_PREFIX}r1_null")
+                put("message", env)
+            },
+            buildJsonObject {
+                put("notification_id", "${FamilyMessaging.RELAY_NOTIF_PREFIX}r1_spoof")
+                put("message", env)
+                put("context", buildJsonObject { put("user_id", "u_attacker") })
+            },
+            buildJsonObject {
+                put("notification_id", "unrelated_notice")
+                put("message", env)
+                put("context", buildJsonObject { put("user_id", "u_jordan") })
+            },
+        )
+        val parsed = com.houseconsole.app.ha.HaSocketHelpers.parseRelayedFamilyMessages(raw, entities)
+        assertEquals(
+            listOf("${FamilyMessaging.RELAY_NOTIF_PREFIX}r1", "${FamilyMessaging.RELAY_NOTIF_PREFIX}r1_null"),
+            parsed.map { it.first },
+        )
+        assertEquals("On my way", parsed.first().second.text)
+    }
 }

@@ -711,6 +711,15 @@ fun SettingsPage(
                                         pushCopied = false
                                     }
                                 }
+                                Chip("shield-lock", "Copy E2E Key") {
+                                    runWithAdminPinIfSet {
+                                        val k = com.houseconsole.app.core.TofuTlsManager.getOrCreatePushKey(pushApp.secrets)
+                                        dCtx.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Push E2E Key", k))
+                                    }
+                                }
+                                Chip("shield-check", "Clear TLS Pins (${pushApp.tlsManager.pinStore.allPins().size})") {
+                                    runWithAdminPinIfSet { pushApp.tlsManager.pinStore.allPins().keys.toList().forEach { pushApp.tlsManager.pinStore.unpin(it) } }
+                                }
                             } else {
                                 distributors.forEach { dist ->
                                     Chip("bell-ring-outline", "Connect ${dist.label}") {

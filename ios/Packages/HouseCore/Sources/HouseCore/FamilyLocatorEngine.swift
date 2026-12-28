@@ -225,17 +225,41 @@ public enum FamilyLocatorEngine {
 
         var sensorPauseByKey: [String: Int64] = [:]
         let nowMsAll = Int64(nowSec * 1000)
-        for e in entities.values where e.domain == "sensor" && e.id.hasPrefix("sensor.house_console_") && e.id.hasSuffix("_location") {
-            let pu = e.double("paused_until_ms").map { Int64($0) } ?? 0
-            if pu > nowMsAll {
-                sensorPauseByKey[e.id] = max(sensorPauseByKey[e.id] ?? 0, pu)
-                if let pid = e.str("person_id")?.nilIfBlank {
-                    sensorPauseByKey[pid] = max(sensorPauseByKey[pid] ?? 0, pu)
+        var allNativeSensors: [Entity] = []
+        var allNativeTrackers: [Entity] = []
+        for e in entities.values {
+            if e.domain == "sensor" && e.id.hasPrefix("sensor.house_console_") && e.id.hasSuffix("_location") {
+                let pu = e.double("paused_until_ms").map { Int64($0) } ?? 0
+                if pu > nowMsAll {
+                    sensorPauseByKey[e.id] = max(sensorPauseByKey[e.id] ?? 0, pu)
+                    if let pid = e.str("person_id")?.nilIfBlank {
+                        sensorPauseByKey[pid] = max(sensorPauseByKey[pid] ?? 0, pu)
+                    }
                 }
+                if e.double("latitude") != nil && e.double("longitude") != nil {
+                    allNativeSensors.append(e)
+                }
+            } else if e.domain == "device_tracker" && e.id.hasPrefix("device_tracker.house_console_"),
+                      e.double("latitude") != nil && e.double("longitude") != nil {
+                allNativeTrackers.append(e)
             }
+        }
+        allNativeSensors.sort { $0.name.lowercased() < $1.name.lowercased() }
+        allNativeTrackers.sort { $0.name.lowercased() < $1.name.lowercased() }
+
+        func cleanHcSlug(_ id: String, prefix: String, suffix: String = "") -> String {
+            var s = id.lowercased()
+            if s.hasPrefix(prefix) { s = String(s.dropFirst(prefix.count)) }
+            if !suffix.isEmpty, s.hasSuffix(suffix) { s = String(s.dropLast(suffix.count)) }
+            return s.hasPrefix("house_console_") ? String(s.dropFirst("house_console_".count)) : s
+        }
+        func entityTs(_ e: Entity?) -> Double {
+            guard let e else { return 0 }
+            return max(e.double("updated_epoch") ?? 0, e.lastChanged)
         }
 
         var claimedTrackers: Set<String> = []
+        var claimedSensors: Set<String> = []
         var out: [FamilyMemberStatus] = []
 
         for person in people {
@@ -249,23 +273,62 @@ public enum FamilyLocatorEngine {
                 ?? person.strings("device_trackers").first(where: { entities[$0]?.available == true })
                 ?? person.strings("device_trackers").first
             let tracker = srcId.flatMap { entities[$0] }
+            let personSlug = person.slug.lowercased()
 
-            let trackerId = tracker?.id
+            let nativeCompanion = allNativeSensors.first(where: {
+                !claimedSensors.contains($0.id) && ($0.str("person_id") ?? "").caseInsensitiveCompare(person.id) == .orderedSame
+            }) ?? allNativeSensors.first(where: {
+                let slug = cleanHcSlug($0.id, prefix: "sensor.house_console_", suffix: "_location")
+                return !claimedSensors.contains($0.id) && ($0.str("person_id")?.nilIfBlank == nil) && personSlug.count >= 2 && (slug == personSlug || slug.hasPrefix("\(personSlug)_"))
+            })
+            let companionSlug = nativeCompanion.map { cleanHcSlug($0.id, prefix: "sensor.house_console_", suffix: "_location") }
+            if let nativeCompanion, let companionSlug {
+                claimedSensors.insert(nativeCompanion.id)
+                claimedTrackers.insert("device_tracker.house_console_\(companionSlug)")
+            }
+
+            let nativeTracker = allNativeTrackers.first(where: { nt in
+                guard let companionSlug else { return false }
+                return cleanHcSlug(nt.id, prefix: "device_tracker.house_console_") == companionSlug
+            }) ?? allNativeTrackers.first(where: { nt in
+                let slug = cleanHcSlug(nt.id, prefix: "device_tracker.house_console_")
+                return !claimedTrackers.contains(nt.id) && personSlug.count >= 2 && (slug == personSlug || slug.hasPrefix("\(personSlug)_"))
+            })
+            if let nativeTracker {
+                claimedTrackers.insert(nativeTracker.id)
+            }
+
+            let bestNative = [nativeCompanion, nativeTracker]
+                .compactMap { $0 }
+                .filter { $0.double("latitude") != nil && $0.double("longitude") != nil }
+                .max(by: { entityTs($0) < entityTs($1) }) ?? nativeCompanion ?? nativeTracker
+            let nativeTs = entityTs(bestNative)
+            let trackerTs = max(tracker?.lastChanged ?? 0, person.lastChanged)
+            let preferNative = bestNative != nil && bestNative?.double("latitude") != nil && bestNative?.double("longitude") != nil && (tracker?.double("latitude") == nil || nativeTs >= trackerTs)
+
+            let trackerId = tracker?.id ?? nativeCompanion?.id ?? nativeTracker?.id
             let pauseUntil = [
                 fl.pausedMembers[person.id],
                 trackerId.flatMap { fl.pausedMembers[$0] },
                 sensorPauseByKey[person.id],
                 trackerId.flatMap { sensorPauseByKey[$0] },
+                nativeCompanion.flatMap { sensorPauseByKey[$0.id] },
             ].compactMap { $0 }.max() ?? 0
 
             let rawState = person.state
-            let lat = tracker?.double("latitude") ?? person.double("latitude")
-            let lon = tracker?.double("longitude") ?? person.double("longitude")
-            let acc = tracker?.double("gps_accuracy") ?? person.double("gps_accuracy")
-            let speedKmh = extractLiveSpeedKmh(tracker ?? person)
-            let bearing = tracker?.double("course") ?? tracker?.double("bearing")
-            let lastUpd = max(tracker?.lastChanged ?? 0, person.lastChanged)
-            let batt = resolveBatteryPct(person: person, tracker: tracker, entities: entities)
+            let lat = preferNative ? bestNative?.double("latitude") : (tracker?.double("latitude") ?? person.double("latitude") ?? bestNative?.double("latitude"))
+            let lon = preferNative ? bestNative?.double("longitude") : (tracker?.double("longitude") ?? person.double("longitude") ?? bestNative?.double("longitude"))
+            let acc = preferNative ? bestNative?.double("gps_accuracy") : (tracker?.double("gps_accuracy") ?? person.double("gps_accuracy") ?? bestNative?.double("gps_accuracy"))
+            let speedKmh = preferNative
+                ? (extractLiveSpeedKmh(bestNative) ?? extractLiveSpeedKmh(tracker ?? person))
+                : (extractLiveSpeedKmh(tracker ?? person) ?? extractLiveSpeedKmh(bestNative))
+            let nativeBearing: Double? = bestNative?.double("course") ?? bestNative?.double("bearing")
+            let trackerBearing: Double? = tracker?.double("course") ?? tracker?.double("bearing")
+            let bearing: Double? = preferNative ? (nativeBearing ?? trackerBearing) : (trackerBearing ?? nativeBearing)
+            let lastUpd = max(nativeTs, trackerTs)
+            let battResolved = resolveBatteryPct(person: person, tracker: tracker ?? bestNative, entities: entities)
+            let nativeBatt = bestNative?.int("battery_level") ?? bestNative?.int("battery")
+            let batt = preferNative ? (nativeBatt ?? battResolved) : (battResolved ?? nativeBatt)
 
             if pauseUntil > nowMsAll {
                 out.append(FamilyMemberStatus(

@@ -45,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -98,6 +99,19 @@ fun MediaLibraryDialog(
 ) {
     val t = LocalWc.current
     val scope = rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val app = remember(ctx) { ctx.applicationContext as com.houseconsole.app.HouseApp }
+    val appCfg by app.config.config.collectAsState()
+    val maConnected by app.musicAssistant.connected.collectAsState()
+    val maLibrary by app.musicAssistant.library.collectAsState()
+    val maParty by app.musicAssistant.party.collectAsState()
+    var showMaConfig by remember { mutableStateOf(false) }
+    var showPartyOverlay by remember { mutableStateOf(false) }
+    var skinMode by remember(appCfg.mediaDisplaySkin) { mutableStateOf(appCfg.mediaDisplaySkin) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        app.musicAssistant.setBrowsingActive(true)
+        onDispose { app.musicAssistant.setBrowsingActive(false) }
+    }
     val players = remember(entities) {
         entities.values.filter { it.domain == "media_player" && it.available }
             .sortedWith(compareByDescending<Entity> { it.state == "playing" }.thenBy { it.name.lowercase() })
@@ -193,13 +207,61 @@ fun MediaLibraryDialog(
                     }
                 }
 
+                // Skin & Direct MA Controls
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf("modern" to "Modern", "retro_shelf" to "Shelf & Hi-Fi").forEach { (id, lbl) ->
+                        val sel = skinMode == id
+                        Box(Modifier.clip(RoundedCornerShape(50)).background(if (sel) t.accent else t.sunken).border(1.dp, if (sel) t.accent else t.border, RoundedCornerShape(50)).clickable {
+                            skinMode = id
+                            app.config.update { it.copy(mediaDisplaySkin = id) }
+                        }.padding(horizontal = 11.dp, vertical = 5.dp)) {
+                            Text(lbl, style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold), color = if (sel) t.onAccent else t.ink, maxLines = 1, softWrap = false)
+                        }
+                    }
+                    Box(Modifier.clip(RoundedCornerShape(50)).background(if (maConnected) Color(0xFF119B67).copy(alpha = 0.16f) else t.sunken).border(1.dp, if (maConnected) Color(0xFF119B67) else t.border, RoundedCornerShape(50)).clickable { showMaConfig = !showMaConfig }.padding(horizontal = 11.dp, vertical = 5.dp)) {
+                        Text(if (maConnected) "MA Linked" else "Link MA", style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold), color = if (maConnected) Color(0xFF119B67) else t.inkMuted, maxLines = 1, softWrap = false)
+                    }
+                    if (maParty?.active == true && appCfg.partyJukeboxEnabled) {
+                        Box(Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFFC15E)).clickable { showPartyOverlay = true }.padding(horizontal = 11.dp, vertical = 5.dp)) {
+                            Text("Party Jukebox", style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold), color = Color(0xFF1F140A), maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+                if (showMaConfig) {
+                    MusicAssistantQuickConfigSheet(
+                        enabled = appCfg.musicAssistantEnabled,
+                        url = appCfg.musicAssistantUrl,
+                        hasToken = app.musicAssistant.hasToken(),
+                        onSave = { en, url, tok ->
+                            if (tok.isNotBlank()) app.musicAssistant.saveToken(tok)
+                            app.config.update { it.copy(musicAssistantEnabled = en, musicAssistantUrl = url) }
+                            app.musicAssistant.connectIfEnabled(en, url, appCfg.partyJukeboxEnabled)
+                            showMaConfig = false
+                            statusToast = if (en) "Connecting to Music Assistant…" else "Direct MA disabled"
+                        },
+                    )
+                }
                 statusToast?.let { msg ->
                     Text(msg, style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium), color = Color(0xFF119B67))
+                }
+                if (showPartyOverlay && maParty != null) {
+                    PartyJukeboxOverlay(party = maParty!!, onDismiss = { showPartyOverlay = false })
                 }
 
                 // Body
                 Box(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 240.dp, max = 500.dp)) {
-                    when {
+                    if (skinMode == "retro_shelf") {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            RetroMediaSkinContainer(
+                                library = maLibrary,
+                                connected = maConnected,
+                                playing = entities[selectedPlayerId]?.state == "playing",
+                                selectedPlayerId = selectedPlayerId,
+                                maClient = app.musicAssistant,
+                                onToast = { statusToast = it },
+                            )
+                        }
+                    } else when {
                         players.isEmpty() -> Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
                             Text(
                                 "No available speakers or media players found.",

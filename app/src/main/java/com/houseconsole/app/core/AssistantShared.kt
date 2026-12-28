@@ -250,6 +250,12 @@ data class AmbientSettings(
     val knockAtNight: Boolean = false,
     /** Run one delayed stream/registry settle refresh ~60s after an HA restart. */
     val reloadAfterHaRestart: Boolean = true,
+    /** Swallow the first touch that wakes a sleeping ambient screen (prevents stray clicks). */
+    val swallowWakeTouch: Boolean = true,
+    /** Keep the kiosk display awake while music is actively playing. */
+    val stayAwakeOnMusic: Boolean = true,
+    /** Automatically wake from ambient sleep when music playback starts. */
+    val wakeOnMusicStart: Boolean = true,
 ) {
     /** Active mode restricted to enabled modes, or null if all screensaver modes are disabled. */
     fun effectiveMode(): String? = when {

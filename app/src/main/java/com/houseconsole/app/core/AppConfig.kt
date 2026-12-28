@@ -457,6 +457,14 @@ data class AppConfig(
     val redactHardwareIds: Boolean = false,
     /** Unified developer-tools gate (diagnostic benchmarks, debug actions, local MCP & raw entity inspection). */
     val showDeveloperTools: Boolean = false,
+    /** Optional direct Music Assistant integration & retro media skins / Party Mode Jukebox. */
+    val musicAssistantEnabled: Boolean = false,
+    val musicAssistantUrl: String = "",
+    val partyJukeboxEnabled: Boolean = true,
+    /** `"modern"` or `"retro_shelf"` (opt-in CD spines / tape deck / valve radio skins). */
+    val mediaDisplaySkin: String = "modern",
+    /** Opt-in multi-model & 40-member Open-Meteo weather ensemble confidence fetch. */
+    val weatherEnsembleEnabled: Boolean = false,
 ) {
     val hasHaUrl: Boolean get() = haLocalUrl.isNotBlank() || haRemoteUrl.isNotBlank()
     val hasHouseUrl: Boolean get() = houseLocalUrl.isNotBlank() || houseRemoteUrl.isNotBlank()

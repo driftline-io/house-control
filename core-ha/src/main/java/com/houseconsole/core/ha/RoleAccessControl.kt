@@ -171,14 +171,17 @@ object RoleAccessControl {
         if (policy == null || (policy.allowedTabs.isEmpty() && policy.allowedSubViews.isEmpty())) {
             return SpaceMigration.CANONICAL_SPACES.toSet()
         }
+        if (policy.allowedSubViews.isNotEmpty()) {
+            val subViews = allowedSubViews(policy, nowMs)
+            val fromSubs = SpaceMigration.SUBVIEWS_BY_SPACE.entries.mapNotNull { (space, svList) ->
+                if (svList.any { it in subViews }) space else null
+            }.toSet()
+            return fromSubs.ifEmpty { setOf(SpaceMigration.SPACE_HOME) }
+        }
         if (policy.allowedTabs.isNotEmpty()) {
             return SpaceMigration.migrateAllowedSpaces(policy.allowedTabs)
         }
-        val subViews = allowedSubViews(policy, nowMs)
-        val fromSubs = SpaceMigration.SUBVIEWS_BY_SPACE.entries.mapNotNull { (space, svList) ->
-            if (svList.any { it in subViews }) space else null
-        }.toSet()
-        return fromSubs.ifEmpty { setOf(SpaceMigration.SPACE_HOME) }
+        return setOf(SpaceMigration.SPACE_HOME)
     }
 
     fun isDomainAllowedBySubViews(domain: String, subViews: Set<String>): Boolean {
@@ -346,6 +349,7 @@ object RoleAccessControl {
                 SpaceMigration.SUBVIEW_ROOMS,
                 SpaceMigration.SUBVIEW_LIGHTS,
                 SpaceMigration.SUBVIEW_COVERS,
+                SpaceMigration.SUBVIEW_CLIMATE,
                 SpaceMigration.SUBVIEW_DEVICES,
                 SpaceMigration.SUBVIEW_MEDIA,
             ).any { it in subViews }

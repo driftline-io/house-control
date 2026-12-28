@@ -281,12 +281,14 @@ struct RootView: View {
                                         (SpaceMigration.subviewRooms, "Rooms"),
                                         (SpaceMigration.subviewLights, "Lights"),
                                         (SpaceMigration.subviewCovers, "Blinds"),
+                                        (SpaceMigration.subviewClimate, "Climate"),
                                     ].filter { app.allowedSubViews.contains($0.0) },
                                     selection: Binding(get: { app.roomsSubView }, set: { app.roomsSubView = $0 })
                                 ) { active in
                                     switch active {
                                     case SpaceMigration.subviewLights: LightsTab()
                                     case SpaceMigration.subviewCovers: CoversTab()
+                                    case SpaceMigration.subviewClimate: ClimateTab()
                                     default: AreasTab()
                                     }
                                 }
@@ -318,19 +320,8 @@ struct RootView: View {
                                     default: SecurityTab()
                                     }
                                 }
-                            case .climate:
-                                SpaceSubContainer(
-                                    options: [
-                                        (SpaceMigration.subviewClimate, "Climate"),
-                                        (SpaceMigration.subviewWeather, "Weather"),
-                                    ].filter { app.allowedSubViews.contains($0.0) },
-                                    selection: Binding(get: { app.climateSubView }, set: { app.climateSubView = $0 })
-                                ) { active in
-                                    switch active {
-                                    case SpaceMigration.subviewWeather: WeatherTab()
-                                    default: ClimateTab()
-                                    }
-                                }
+                            case .weather:
+                                WeatherTab()
                             case .energy:
                                 SpaceSubContainer(
                                     options: [

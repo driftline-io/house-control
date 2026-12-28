@@ -23,9 +23,9 @@ public enum EntityDoctorAdapter {
         addRef("field:dailyGridImport", "Daily Grid Import", "Energy", cfg.dailyGridImport, ["sensor"])
         addRef("field:dailyGridExport", "Daily Grid Export", "Energy", cfg.dailyGridExport, ["sensor"])
         addRef("field:dailyLoad", "Daily Home Load", "Energy", cfg.dailyLoad, ["sensor"])
-        // Climate & Security & Appliances
-        addRef("field:weatherEntity", "Weather Entity", "Climate", cfg.weatherEntity, ["weather"])
-        addRef("field:aqiEntity", "Air Quality Sensor", "Climate", cfg.aqiEntity, ["sensor"])
+        // Weather & Security & Appliances
+        addRef("field:weatherEntity", "Weather Entity", "Weather", cfg.weatherEntity, ["weather"])
+        addRef("field:aqiEntity", "Air Quality Sensor", "Weather", cfg.aqiEntity, ["sensor"])
         addRef("field:doorbellCamera", "Doorbell Camera", "Security", cfg.doorbellCamera, ["camera"])
         addRef("field:doorbellTrigger", "Doorbell Trigger", "Security", cfg.doorbellTrigger, ["binary_sensor", "sensor"])
         addRef("field:doorbellLight", "Porch Light", "Security", cfg.doorbellLight, ["light", "switch"])

@@ -91,6 +91,13 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_ingest_ble_sightings)
     websocket_api.async_register_command(hass, ws_configure_tv_rooms)
     websocket_api.async_register_command(hass, ws_tv_command)
+    websocket_api.async_register_command(hass, ws_configure_surplus_arbiter)
+    websocket_api.async_register_command(hass, ws_record_pv_day)
+    websocket_api.async_register_command(hass, ws_reset_pv_baseline)
+    websocket_api.async_register_command(hass, ws_arm_timed_command)
+    websocket_api.async_register_command(hass, ws_cancel_timed_command)
+    websocket_api.async_register_command(hass, ws_configure_load_shedding)
+    websocket_api.async_register_command(hass, ws_configure_comfort_profiles)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "house_control/ping"})
@@ -126,6 +133,11 @@ def ws_ping(
                 "tv_rooms",
                 "tv_sleep_timers",
                 "mood_sync",
+                "surplus_arbiter",
+                "pv_health",
+                "timed_commands",
+                "load_shedding",
+                "comfort_profiles",
             ],
         },
     )
@@ -1277,3 +1289,120 @@ async def ws_tv_command(
         return
 
     connection.send_error(msg["id"], "invalid_format", f"Unsupported tv_command action: {action!r}")
+
+
+@websocket_api.websocket_command({vol.Required("type"): "house_control/configure_surplus_arbiter", vol.Required("config"): dict})
+@websocket_api.async_response
+async def ws_configure_surplus_arbiter(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    async with runtime["lock"]:
+        res = runtime["state"].configure_surplus_arbiter(msg["config"])
+        await runtime["save"]()
+    runtime["notify"](["surplus_arbiter"])
+    connection.send_result(msg["id"], {"surplus_arbiter": res, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "house_control/record_pv_day", vol.Required("day"): dict})
+@websocket_api.async_response
+async def ws_record_pv_day(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    async with runtime["lock"]:
+        res = runtime["state"].record_pv_day(msg["day"])
+        await runtime["save"]()
+    runtime["notify"](["pv_health"])
+    connection.send_result(msg["id"], {"pv_health": res, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "house_control/reset_pv_baseline", vol.Required("reset_date_iso"): str})
+@websocket_api.async_response
+async def ws_reset_pv_baseline(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    async with runtime["lock"]:
+        res = runtime["state"].reset_pv_baseline(msg["reset_date_iso"])
+        await runtime["save"]()
+    runtime["notify"](["pv_health"])
+    connection.send_result(msg["id"], {"pv_health": res, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "house_control/arm_timed_command", vol.Required("command"): dict})
+@websocket_api.async_response
+async def ws_arm_timed_command(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    raw_cmd = dict(msg["command"])
+    eid = str(raw_cmd.get("entity_id") or "")
+    if not _is_admin(connection) and eid.split(".", 1)[0] in ("cover", "climate"):
+        connection.send_error(msg["id"], "unauthorized", "Admin required for timed cover/climate commands")
+        return
+    try:
+        async with runtime["lock"]:
+            entry = runtime["state"].arm_timed_command(raw_cmd, actor=_actor_name(connection))
+            await runtime["save"]()
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    runtime["notify"](["timed_commands"])
+    connection.send_result(msg["id"], {"timed_command": entry, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "house_control/cancel_timed_command", vol.Required("entity_id"): str})
+@websocket_api.async_response
+async def ws_cancel_timed_command(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    async with runtime["lock"]:
+        ok = runtime["state"].cancel_timed_command(str(msg["entity_id"]))
+        if ok:
+            await runtime["save"]()
+    if ok:
+        runtime["notify"](["timed_commands"])
+    connection.send_result(msg["id"], {"ok": ok, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "house_control/configure_load_shedding", vol.Required("config"): dict})
+@websocket_api.async_response
+async def ws_configure_load_shedding(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    async with runtime["lock"]:
+        res = runtime["state"].configure_load_shedding(msg["config"])
+        await runtime["save"]()
+    runtime["notify"](["load_shedding"])
+    connection.send_result(msg["id"], {"load_shedding": res, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "house_control/configure_comfort_profiles", vol.Required("profiles"): list})
+@websocket_api.async_response
+async def ws_configure_comfort_profiles(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    async with runtime["lock"]:
+        res = runtime["state"].configure_comfort_profiles(msg["profiles"])
+        await runtime["save"]()
+    runtime["notify"](["comfort_profiles"])
+    connection.send_result(msg["id"], {"comfort_profiles": res, "version": runtime["state"].data["version"]})

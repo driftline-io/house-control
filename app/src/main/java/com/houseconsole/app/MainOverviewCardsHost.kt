@@ -452,6 +452,7 @@ internal fun LazyStaggeredGridScope.overviewGridCardItems(
                         }
                     }) else null,
                     onGo = env.onNavigate,
+                    onGoSpaceKey = env.onNavigateToSpaceKey,
                 )
             }
             "agenda" -> if (showCalendars) overviewSlot("agenda") { AgendaCard(env.rest, env.online, entities) { env.onNavigateToSpaceKey("calendar") } }

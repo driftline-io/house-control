@@ -93,6 +93,20 @@ STRICT_NON_REGISTRY = {
     "CoreTvAndMediaControl",
     "CoreWledAndAudioDsp",
     "WakeRedrawWatchdog",
+    "CoreEnergyArbiterAndPvHealth",
+    "CoreEnergyProtection",
+    "CoreReliabilityAndRules",
+    "MusicAssistantClient",
+    "OptimisticStateOverlay",
+    "WeatherEnsembleClient",
+    "TofuTlsManager",
+    "FloorplanProposalEngine",
+    "EnergyArbiterPvAndShedSection",
+    "ClimateProfilesAndWindowSection",
+    "FloorplanProposalReviewBar",
+    "RetroMediaSkinContainer",
+    "PartyJukeboxOverlay",
+    "IrAmpVolumeController",
 }
 
 

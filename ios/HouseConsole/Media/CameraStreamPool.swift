@@ -322,12 +322,13 @@ final class CameraStreamPool {
     const post = (obj) => {
       try { window.webkit.messageHandlers.haBridge.postMessage(obj); } catch (e) {}
     };
-    let pc = null, sessionId = null, remoteReady = false, localStream = null, wantedTwoWay = false;
+    let pc = null, sessionId = null, remoteReady = false, localStream = null, wantedTwoWay = false, connectTimer = null;
     const localQueue = [], remoteQueue = [];
     const remoteStream = new MediaStream();
     const v = document.getElementById('v');
     v.srcObject = remoteStream;
-    const markLive = () => { v.classList.add('ready'); post({ type: 'live' }); };
+    const clearConnectTimer = () => { if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; } };
+    const markLive = () => { clearConnectTimer(); v.classList.add('ready'); post({ type: 'live' }); };
     v.addEventListener('playing', markLive);
     v.addEventListener('loadeddata', markLive);
     v.addEventListener('canplay', markLive);
@@ -346,6 +347,7 @@ final class CameraStreamPool {
       }
     };
     window.stopStream = () => {
+      clearConnectTimer();
       try { if (localStream) { localStream.getTracks().forEach((tr) => tr.stop()); localStream = null; } } catch (e) {}
       try { if (pc) { pc.close(); pc = null; } } catch (e) {}
       try { remoteStream.getTracks().forEach((tr) => remoteStream.removeTrack(tr)); v.srcObject = null; } catch (e) {}
@@ -358,7 +360,8 @@ final class CameraStreamPool {
           ? res.configuration
           : { iceServers: [{ urls: 'stun:stun.home-assistant.io:3478' }, { urls: 'stun:stun.l.google.com:19302' }] };
         pc = new RTCPeerConnection(cfg);
-        if (res && res.dataChannel) { pc.createDataChannel(res.dataChannel); }
+        clearConnectTimer();
+        connectTimer = setTimeout(() => { if (!v.classList.contains('ready')) { post({ type: 'error', message: 'connect_timeout' }); } }, 18000);
         let addedMic = false;
         if (wantedTwoWay && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
           try {
@@ -380,6 +383,7 @@ final class CameraStreamPool {
           if (wantedTwoWay) { post({ type: 'twoWay', supported: false }); }
         }
         pc.addTransceiver('video', { direction: 'recvonly' });
+        if (res && res.dataChannel) { pc.createDataChannel(res.dataChannel); }
         pc.ontrack = (ev) => {
           if (ev.track && !remoteStream.getTracks().some((t) => t.id === ev.track.id)) {
             remoteStream.addTrack(ev.track);
@@ -392,6 +396,11 @@ final class CameraStreamPool {
           const c = JSON.stringify(ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate);
           if (sessionId) post({ type: 'candidate', sessionId, candidate: c });
           else localQueue.push(c);
+        };
+        pc.oniceconnectionstatechange = () => {
+          if (pc && (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed')) {
+            post({ type: 'error', message: 'ice:' + pc.iceConnectionState });
+          }
         };
         pc.onconnectionstatechange = () => {
           if (pc && (pc.connectionState === 'failed' || pc.connectionState === 'closed')) {

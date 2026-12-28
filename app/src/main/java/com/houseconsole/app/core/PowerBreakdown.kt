@@ -18,6 +18,7 @@ data class PowerConsumer(
     val entityId: String? = null,
     val calibrated: Boolean = false,
     val children: List<PowerConsumer> = emptyList(),
+    val stale: Boolean = false,
 )
 
 data class TariffPeriod(val label: String, val ratePerKwh: Double, val isPeak: Boolean, val isOffPeak: Boolean)
@@ -285,16 +286,8 @@ object PowerBreakdown {
 
             val w = powerWatts(e) ?: continue
             if (w < 2.0) continue
-
-            consumers += PowerConsumer(
-                key = "measured:${e.id}",
-                name = cleanSensorName(e.name),
-                watts = w,
-                source = PowerSource.Measured,
-                category = inferCategory(e.id, e.name),
-                detail = "Measured sensor",
-                entityId = e.id,
-            )
+            val isStale = e.lastChanged > 1_000_000_000.0 && com.houseconsole.core.ha.CoreEnergyProtection.isReadingStale((e.lastChanged * 1000.0).toLong(), System.currentTimeMillis(), com.houseconsole.core.ha.CoreEnergyProtection.resolveFreshnessBudgetMs(isDedicatedMeter = true))
+            consumers += PowerConsumer("measured:${e.id}", cleanSensorName(e.name), w, PowerSource.Measured, inferCategory(e.id, e.name), if (isStale) "Outdated" else "Measured sensor", e.id, stale = isStale)
         }
 
         val longMeasuredSlugs = ArrayList<String>(measuredSlugs.size)
@@ -508,7 +501,7 @@ object PowerBreakdown {
         }
 
         val sorted = consumers.sortedByDescending { it.watts }
-        val measuredW = sorted.filter { it.source == PowerSource.Measured }.sumOf { it.watts }
+        val measuredW = sorted.filter { it.source == PowerSource.Measured && !it.stale }.sumOf { it.watts }
         val estimatedW = sorted.filter { it.source == PowerSource.Estimated }.sumOf { it.watts }
         val untrackedW = totalHouseWatts?.let { (it - measuredW - estimatedW).coerceAtLeast(0.0) } ?: 0.0
 

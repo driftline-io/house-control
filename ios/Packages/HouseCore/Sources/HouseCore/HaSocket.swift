@@ -807,11 +807,19 @@ public actor HaSocket {
             }
         }
 
-        // 7. Subscribe to intercom events & relayed family messages (HA restricts custom event subscriptions to admins)
-        if snapshot.isAdmin {
-            _ = try? await subscribeEvent(type: "persistent_notifications_updated", timeoutMs: 4_000) { [weak self] _ in
-                Task { await self?.ingestRelayedFamilyMessages() }
+        // 7. Subscribe to persistent notifications for all users (admins ingest relays, non-admins refresh pending relays)
+        _ = try? await subscribeEvent(type: "persistent_notifications_updated", timeoutMs: 4_000) { [weak self] _ in
+            Task {
+                guard let self else { return }
+                if await self.snapshot.isAdmin {
+                    await self.ingestRelayedFamilyMessages()
+                } else {
+                    _ = await self.loadFamilyMessages()
+                }
             }
+        }
+        // 8. Subscribe to intercom events (HA restricts custom event subscriptions to admins)
+        if snapshot.isAdmin {
             _ = try? await subscribeEvent(type: AppConfig.haIntercomEventType, timeoutMs: 6_000) { [weak self] ev in
                 if let parsed = Self.parseIntercomEvent(ev) {
                     Task { await self?.broadcastIntercom(parsed) }
@@ -1085,13 +1093,39 @@ public actor HaSocket {
         return clean
     }
 
+    private func parseRelayedFamilyMessages(raw: [JSONValue]) -> [(String, FamilyMessage)] {
+        let entitiesSnap = snapshot.entities
+        var relayed: [(String, FamilyMessage)] = []
+        for el in raw {
+            guard let o = el.objectValue,
+                  let nid = o.str("notification_id"),
+                  let msg = FamilyMessaging.parseRelayEnvelope(notificationId: nid, body: o.str("message") ?? "") else {
+                continue
+            }
+            let creatorUserId = o.obj("context")?.str("user_id")
+            guard let senderEnt = entitiesSnap[msg.senderPersonId] else { continue }
+            if let creatorUserId, !creatorUserId.isBlank,
+               let senderUid = senderEnt.str("user_id"), !senderUid.isBlank,
+               creatorUserId != senderUid {
+                continue
+            }
+            relayed.append((nid, msg))
+        }
+        return relayed
+    }
+
     @discardableResult
     public func loadFamilyMessages() async -> [FamilyMessage] {
-        if let doc = try? await call("lovelace/config", extra: [
+        let remote: [FamilyMessage]? = (try? await call("lovelace/config", extra: [
             "url_path": .string(FamilyMessaging.haStorageUrlPath),
-        ]).objectValue {
-            let remote = FamilyMessaging.parseFromLovelaceDoc(doc)
-            snapshot.familyMessages = FamilyMessaging.mergeMessages(local: snapshot.familyMessages, remote: remote)
+        ]).objectValue).map { FamilyMessaging.parseFromLovelaceDoc($0) }
+        let rawRelays = (try? await call("persistent_notification/get").arrayValue) ?? []
+        let pendingRelays = parseRelayedFamilyMessages(raw: rawRelays).map(\.1)
+        if remote != nil || !pendingRelays.isEmpty {
+            snapshot.familyMessages = FamilyMessaging.mergeMessages(
+                local: snapshot.familyMessages,
+                remote: (remote ?? []) + pendingRelays
+            )
             broadcastState()
         }
         return snapshot.familyMessages
@@ -1131,23 +1165,7 @@ public actor HaSocket {
     public func ingestRelayedFamilyMessages() async {
         guard snapshot.isAdmin, snapshot.link == .online else { return }
         let raw = (try? await call("persistent_notification/get").arrayValue) ?? []
-        var relayed: [(String, FamilyMessage)] = []
-        let entitiesSnap = snapshot.entities
-        for el in raw {
-            guard let o = el.objectValue,
-                  let nid = o.str("notification_id"),
-                  let msg = FamilyMessaging.parseRelayEnvelope(notificationId: nid, body: o.str("message") ?? "") else {
-                continue
-            }
-            let creatorUserId = o.obj("context")?.str("user_id")
-            guard let senderEnt = entitiesSnap[msg.senderPersonId] else { continue }
-            if let creatorUserId, !creatorUserId.isBlank,
-               let senderUid = senderEnt.str("user_id"), !senderUid.isBlank,
-               creatorUserId != senderUid {
-                continue
-            }
-            relayed.append((nid, msg))
-        }
+        let relayed = parseRelayedFamilyMessages(raw: raw)
         guard !relayed.isEmpty else { return }
         var promoted: [(String, FamilyMessage)] = []
         for (nid, msg) in relayed {
@@ -1251,18 +1269,24 @@ public actor HaSocket {
         snapshot.familyMessages = FamilyMessaging.mergeMessages(local: snapshot.familyMessages + [message], remote: [])
         broadcastState()
 
-        if snapshot.isAdmin {
-            try? await persistFamilyMessagesAdmin(extra: [message])
-        } else {
-            _ = try? await call("call_service", extra: [
-                "domain": .string("persistent_notification"),
-                "service": .string("create"),
-                "service_data": .object([
-                    "notification_id": .string("\(FamilyMessaging.relayNotifPrefix)\(msgId)"),
-                    "title": .string("Family Message Relay"),
-                    "message": .string(FamilyMessaging.encodeRelayEnvelope(message)),
-                ]),
-            ])
+        do {
+            if snapshot.isAdmin {
+                try await persistFamilyMessagesAdmin(extra: [message])
+            } else {
+                _ = try await call("call_service", extra: [
+                    "domain": .string("persistent_notification"),
+                    "service": .string("create"),
+                    "service_data": .object([
+                        "notification_id": .string("\(FamilyMessaging.relayNotifPrefix)\(msgId)"),
+                        "title": .string("Family Message Relay"),
+                        "message": .string(FamilyMessaging.encodeRelayEnvelope(message)),
+                    ]),
+                ])
+            }
+        } catch {
+            snapshot.familyMessages.removeAll { $0.id == msgId }
+            broadcastState()
+            throw error
         }
         return message
     }
@@ -1361,18 +1385,24 @@ public actor HaSocket {
         snapshot.familyMessages = FamilyMessaging.mergeMessages(local: snapshot.familyMessages + [message], remote: [])
         broadcastState()
 
-        if snapshot.isAdmin {
-            try? await persistFamilyMessagesAdmin(extra: [message])
-        } else {
-            _ = try? await call("call_service", extra: [
-                "domain": .string("persistent_notification"),
-                "service": .string("create"),
-                "service_data": .object([
-                    "notification_id": .string("\(FamilyMessaging.relayNotifPrefix)\(msgId)"),
-                    "title": .string("Family Message Relay"),
-                    "message": .string(FamilyMessaging.encodeRelayEnvelope(message)),
-                ]),
-            ])
+        do {
+            if snapshot.isAdmin {
+                try await persistFamilyMessagesAdmin(extra: [message])
+            } else {
+                _ = try await call("call_service", extra: [
+                    "domain": .string("persistent_notification"),
+                    "service": .string("create"),
+                    "service_data": .object([
+                        "notification_id": .string("\(FamilyMessaging.relayNotifPrefix)\(msgId)"),
+                        "title": .string("Family Message Relay"),
+                        "message": .string(FamilyMessaging.encodeRelayEnvelope(message)),
+                    ]),
+                ])
+            }
+        } catch {
+            snapshot.familyMessages.removeAll { $0.id == msgId }
+            broadcastState()
+            throw error
         }
         return message
     }

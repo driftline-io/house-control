@@ -76,6 +76,7 @@ internal fun UserAccessPolicyDialog(
                     SpaceMigration.SUBVIEW_ROOMS,
                     SpaceMigration.SUBVIEW_LIGHTS,
                     SpaceMigration.SUBVIEW_COVERS,
+                    SpaceMigration.SUBVIEW_CLIMATE,
                     SpaceMigration.SUBVIEW_FAMILY,
                     SpaceMigration.SUBVIEW_CALENDAR,
                 )
@@ -124,15 +125,15 @@ internal fun UserAccessPolicyDialog(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PresetChip("Room + Calendar + Family") {
                             enabled = true; selectedTabs = setOf(Tab.Areas.name, Tab.Family.name)
-                            selectedSubViews = setOf("rooms", "lights", "covers", "family", "calendar")
+                            selectedSubViews = setOf("rooms", "lights", "covers", "climate", "family", "calendar")
                         }
                         PresetChip("Room Only") {
                             enabled = true; selectedTabs = setOf(Tab.Areas.name)
-                            selectedSubViews = setOf("rooms", "lights", "covers")
+                            selectedSubViews = setOf("rooms", "lights", "covers", "climate")
                         }
                         PresetChip("Share-House Roommate") {
                             enabled = true; hideExactGps = true
-                            selectedTabs = setOf(Tab.Overview.name, Tab.Areas.name, Tab.Climate.name, Tab.Family.name)
+                            selectedTabs = setOf(Tab.Overview.name, Tab.Areas.name, Tab.Family.name)
                             selectedSubViews = setOf("overview", "lights", "climate", "family")
                         }
                         PresetChip("Senior Large UI") { enabled = true; uiMode = AppConfig.UI_MODE_SENIOR }
@@ -199,7 +200,10 @@ internal fun UserAccessPolicyDialog(
                             }
                         }
                     }
-                    val subOptions = selectedTabs.flatMap { space -> SpaceMigration.SUBVIEWS_BY_SPACE[space].orEmpty().map { space to it } }.filter { it.second != "overview" }
+                    val subOptions = selectedTabs
+                        .filter { (SpaceMigration.SUBVIEWS_BY_SPACE[it]?.size ?: 0) > 1 }
+                        .flatMap { space -> SpaceMigration.SUBVIEWS_BY_SPACE[space].orEmpty().map { space to it } }
+                        .filter { it.second != "overview" }
                     if (subOptions.isNotEmpty()) {
                         Text("SUB-VIEW PERMISSIONS", style = WcType.label.copy(fontSize = 10.sp), color = t.inkDim)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

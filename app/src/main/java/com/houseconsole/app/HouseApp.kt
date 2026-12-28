@@ -27,11 +27,15 @@ class HouseApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val secrets by lazy { Secrets(this) }
     val config by lazy { AppConfigStore(this, secrets) }
+    val tlsManager by lazy { com.houseconsole.app.core.TofuTlsManager(com.houseconsole.app.core.TlsPinStore(secrets)) }
+    val optimisticOverlay by lazy { com.houseconsole.app.ha.OptimisticStateOverlay() }
     val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .pingInterval(20, TimeUnit.SECONDS) // (a dead Wi-Fi link is noticed, and the socket reconnects)
+            .sslSocketFactory(tlsManager.sslSocketFactory, tlsManager.trustManager)
+            .hostnameVerifier(tlsManager.hostnameVerifier)
             .addInterceptor { chain ->
                 val req = chain.request()
                 if (req.url.scheme.equals("http", ignoreCase = true) && !Endpoints.isLocalAddress(req.url.toString())) {
@@ -42,7 +46,7 @@ class HouseApp : Application() {
             .build()
     }
     val auth by lazy { Auth(this, http, secrets, config) }
-    val ha by lazy { HaSocket(scope, http, auth, java.io.File(filesDir, "ha-cache.json"), secrets) }
+    val ha by lazy { HaSocket(scope, http, auth, java.io.File(filesDir, "ha-cache.json"), secrets, optimisticOverlay) }
     val updater by lazy { Updater(this, http, auth) }
     val plans by lazy { com.houseconsole.app.house.PlanRepo(this, http, auth) }
     val positioning by lazy { com.houseconsole.app.positioning.RoomPositioningManager(this, scope) }
@@ -54,6 +58,14 @@ class HouseApp : Application() {
     val familyLocator by lazy { com.houseconsole.app.family.FamilyLocatorManager(this) }
     val wearSync by lazy { com.houseconsole.wear.WearSyncBridge(this) }
     val wled by lazy { com.houseconsole.app.ha.WledControllerCoordinator(this) }
+    val musicAssistant by lazy { com.houseconsole.app.media.MusicAssistantClient(scope, http, secrets) }
+    val irVolumeController by lazy {
+        com.houseconsole.app.core.MediaControlEngine.IrAmpVolumeController(scope) { entityId, dir, steps ->
+            repeat(steps) {
+                ha.callService("media_player", if (dir > 0) "volume_up" else "volume_down", entityId)
+            }
+        }
+    }
     val volumeCoordinator by lazy {
         com.houseconsole.app.core.MediaControlEngine.MediaVolumeCoordinator(scope) { entityId, level ->
             ha.callService(

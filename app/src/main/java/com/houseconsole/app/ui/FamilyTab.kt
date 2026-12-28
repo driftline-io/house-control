@@ -913,7 +913,7 @@ fun FamilyTab(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            mapBlock(Modifier.fillMaxWidth().height(290.dp))
+            if (panelTab != FamilyPanelTab.Messages || activeChatPeerId == null) mapBlock(Modifier.fillMaxWidth().height(290.dp))
             panelBlock(Modifier.fillMaxWidth().weight(1f))
         }
     }

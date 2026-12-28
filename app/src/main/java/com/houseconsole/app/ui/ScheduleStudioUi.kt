@@ -178,18 +178,13 @@ fun ScheduleTimelineCard(
         }
 
         Spacer(Modifier.height(10.dp))
+        val crossConflicts = remember(schedules) { com.houseconsole.core.ha.CoreReliabilityAndRules.detectRuleConflicts(schedules.map { s -> com.houseconsole.core.ha.CoreReliabilityAndRules.AutomationRuleSpec(s.id, s.name, s.enabled, listOf(com.houseconsole.core.ha.CoreReliabilityAndRules.RuleTriggerSpec(s.start.kind.name, "${s.start.hour}:${s.start.minute}", s.days.toSet(), s.start.sunOffsetMin)), emptyList(), true, s.entityIds.map { com.houseconsole.core.ha.CoreReliabilityAndRules.RuleActionSpec(it, if (s.brightnessPct > 0) "turn_on" else "turn_off", s.brightnessPct.toString()) }) }) }
+        RuleConflictBanner(crossConflicts)
         // Day of week selector strip
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             DAY_LABELS.forEachIndexed { idx, lbl ->
                 val active = idx == selectedDay
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(if (active) t.accent else t.sunken)
-                        .border(1.dp, if (active) t.accent else t.border, RoundedCornerShape(50))
-                        .clickable { selectedDay = idx }
-                        .padding(horizontal = 11.dp, vertical = 5.dp),
-                ) {
+                Box(Modifier.clip(RoundedCornerShape(50)).background(if (active) t.accent else t.sunken).border(1.dp, if (active) t.accent else t.border, RoundedCornerShape(50)).clickable { selectedDay = idx }.padding(horizontal = 11.dp, vertical = 5.dp)) {
                     Text(lbl, style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold), color = if (active) Color.White else t.inkMuted)
                 }
             }

@@ -45,7 +45,7 @@ class MenuOrderAndAmbientTest {
         assertEquals(Tab.entries.toList(), parseTabOrder(null))
         assertEquals(Tab.entries.toList(), parseTabOrder(""))
 
-        val custom = listOf(Tab.Climate, Tab.Areas, Tab.Devices, Tab.Overview)
+        val custom = listOf(Tab.Weather, Tab.Areas, Tab.Devices, Tab.Overview)
         val raw = serializeTabOrder(custom)
         val parsed = parseTabOrder(raw)
         assertEquals(Tab.entries.size, parsed.size)
@@ -58,6 +58,10 @@ class MenuOrderAndAmbientTest {
         val parsed = parseTabOrder("Devices,NotATab,Devices,Lights")
         assertEquals(listOf(Tab.Devices, Tab.Areas), parsed.take(2))
         assertEquals(Tab.entries.size, parsed.size)
+
+        val migratedClimWx = parseTabOrder("Climate,Weather,Overview")
+        assertEquals(listOf(Tab.Areas, Tab.Weather, Tab.Overview), migratedClimWx.take(3))
+        assertEquals(Tab.entries.size, migratedClimWx.size)
     }
 
     @Test
@@ -65,18 +69,20 @@ class MenuOrderAndAmbientTest {
         assertEquals(emptySet<Tab>(), parseHiddenTabs(null))
         assertEquals(emptySet<Tab>(), parseHiddenTabs(""))
 
-        val raw = serializeHiddenTabs(setOf(Tab.Overview, Tab.Energy, Tab.Climate, Tab.Devices))
+        val raw = serializeHiddenTabs(setOf(Tab.Overview, Tab.Energy, Tab.Weather, Tab.Devices))
         val parsed = parseHiddenTabs(raw)
-        assertEquals(setOf(Tab.Energy, Tab.Climate, Tab.Devices), parsed)
+        assertEquals(setOf(Tab.Energy, Tab.Weather, Tab.Devices), parsed)
 
-        val visible = visibleTabsFor(Tab.entries.toList(), setOf(Tab.Overview, Tab.Energy, Tab.Climate))
+        val visible = visibleTabsFor(Tab.entries.toList(), setOf(Tab.Overview, Tab.Energy, Tab.Weather))
         assertEquals(true, Tab.Overview in visible)
         assertEquals(false, Tab.Energy in visible)
-        assertEquals(false, Tab.Climate in visible)
+        assertEquals(false, Tab.Weather in visible)
         assertEquals(Tab.entries.size - 2, visible.size)
 
-        // Legacy partial hide (e.g. hiding Covers alone or Cars alone) must NOT hide merged Rooms or Energy Spaces
+        // Legacy partial hide (e.g. hiding Covers alone, Climate alone, or Cars alone) must NOT hide merged Rooms, Weather, or Energy Spaces
         assertTrue(Tab.Areas !in parseHiddenTabs("Covers"))
+        assertTrue(Tab.Areas !in parseHiddenTabs("Climate"))
+        assertTrue(Tab.Weather !in parseHiddenTabs("Climate"))
         assertTrue(Tab.Energy !in parseHiddenTabs("Cars"))
     }
 

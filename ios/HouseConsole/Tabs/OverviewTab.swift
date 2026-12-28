@@ -461,7 +461,7 @@ struct OverviewTab: View {
                             title: activeClimates == 0 ? "Off" : "\(activeClimates) active",
                             sub: "CLIMATE"
                         ) {
-                            app.activeTab = .climate
+                            app.navigateToSpaceKey("climate")
                         }
                     }
 
@@ -955,7 +955,9 @@ struct OverviewTab: View {
                     tint: app.lightsOnCount > 0 ? t.amber : t.inkMuted
                 )
                 snapshotTile(
-                    tab: .climate,
+                    tab: .areas,
+                    subViewKey: "climate",
+                    symbol: "snowflake",
                     value: app.indoorAverageTempC.map {
                         HouseUnits.formatCanonicalTempC($0, prefs: app.unitPrefs, decimals: app.unitPrefs.isFahrenheit ? 0 : 1, includeUnit: false)
                     } ?? "\(app.houseClimates.count)",
@@ -973,7 +975,7 @@ struct OverviewTab: View {
         }
     }
 
-    private func snapshotTile(tab: ConsoleTab, subViewKey: String? = nil, value: String, subtitle: String, tint: Color) -> some View {
+    private func snapshotTile(tab: ConsoleTab, subViewKey: String? = nil, symbol: String? = nil, value: String, subtitle: String, tint: Color) -> some View {
         Button {
             Haptics.selection()
             if let subViewKey {
@@ -986,7 +988,7 @@ struct OverviewTab: View {
             WcCard(padding: 16, cornerRadius: 20) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Image(systemName: tab.symbolName)
+                        Image(systemName: symbol ?? tab.symbolName)
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(tint)
                         Spacer()

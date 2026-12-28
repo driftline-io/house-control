@@ -92,7 +92,6 @@ final class AppState {
     var roomsSubView: String = SpaceMigration.subviewRooms
     var familySubView: String = SpaceMigration.subviewFamily
     var securitySubView: String = SpaceMigration.subviewSecurity
-    var climateSubView: String = SpaceMigration.subviewClimate
     var energySubView: String = SpaceMigration.subviewEnergy
     var manageSubView: String = SpaceMigration.subviewDevices
     var open3DHouse: Bool = false
@@ -639,10 +638,9 @@ final class AppState {
 
         var badges: [ConsoleTab: Int] = [:]
         let openCovers = covers.filter { $0.state == "open" || $0.state == "opening" }.count
-        let roomsBadge = nextLightsOn + openCovers
-        if roomsBadge > 0 { badges[.areas] = roomsBadge }
         let activeClimates = climates.filter { $0.available && $0.state != "off" }.count
-        if activeClimates > 0 { badges[.climate] = activeClimates }
+        let roomsBadge = nextLightsOn + openCovers + activeClimates
+        if roomsBadge > 0 { badges[.areas] = roomsBadge }
 
         let evList = VehicleDiscovery.discover(config: config, entities: visible, haDefaultIsF: haState.homeUnitSystem.isFahrenheit)
         let evAttention = evList.filter { $0.isCharging || $0.motionState == .driving }.count
@@ -815,14 +813,12 @@ final class AppState {
         if let sub = SpaceMigration.defaultSubViewForKey(rawKey) {
             guard allowedSubViews.contains(sub) else { return }
             switch sub {
-            case SpaceMigration.subviewRooms, SpaceMigration.subviewLights, SpaceMigration.subviewCovers:
+            case SpaceMigration.subviewRooms, SpaceMigration.subviewLights, SpaceMigration.subviewCovers, SpaceMigration.subviewClimate:
                 roomsSubView = sub
             case SpaceMigration.subviewFamily, SpaceMigration.subviewCalendar:
                 familySubView = sub
             case SpaceMigration.subviewSecurity, SpaceMigration.subviewHomeToday, SpaceMigration.subviewNetwork:
                 securitySubView = sub
-            case SpaceMigration.subviewClimate, SpaceMigration.subviewWeather:
-                climateSubView = sub
             case SpaceMigration.subviewEnergy, SpaceMigration.subviewCars:
                 energySubView = sub
             case SpaceMigration.subviewDevices, SpaceMigration.subviewMedia, SpaceMigration.subviewFlows:

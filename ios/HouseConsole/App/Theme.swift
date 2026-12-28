@@ -398,7 +398,7 @@ enum ConsoleTab: String, CaseIterable, Identifiable, Codable, Hashable, Sendable
     case areas = "Areas"
     case family = "Family"
     case security = "Security"
-    case climate = "Climate"
+    case weather = "Weather"
     case energy = "Energy"
     case devices = "Devices"
 
@@ -410,7 +410,7 @@ enum ConsoleTab: String, CaseIterable, Identifiable, Codable, Hashable, Sendable
         case .areas: return "square.grid.2x2.fill"
         case .family: return "person.2.fill"
         case .security: return "shield.fill"
-        case .climate: return "snowflake"
+        case .weather: return "cloud.sun.fill"
         case .energy: return "bolt.fill"
         case .devices: return "cpu.fill"
         }
@@ -422,7 +422,7 @@ enum ConsoleTab: String, CaseIterable, Identifiable, Codable, Hashable, Sendable
         case .areas: return "Rooms"
         case .family: return "Family"
         case .security: return "Security"
-        case .climate: return "Climate"
+        case .weather: return "Weather"
         case .energy: return "Energy"
         case .devices: return "Manage"
         }
@@ -431,7 +431,7 @@ enum ConsoleTab: String, CaseIterable, Identifiable, Codable, Hashable, Sendable
     var isToolTab: Bool { false }
 
     static let defaultOrder: [ConsoleTab] = [
-        .overview, .areas, .family, .security, .climate, .energy, .devices,
+        .overview, .areas, .family, .security, .weather, .energy, .devices,
     ]
 
     static func normalizedOrder(_ saved: [String]) -> [ConsoleTab] {

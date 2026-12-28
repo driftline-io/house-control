@@ -20,7 +20,7 @@ import java.io.File
 /** Architectural room plan data linking rooms, lamps, and devices to Home Assistant. */
 data class PlanRoom(val id: String, val name: String, val outdoor: Boolean, val rect: FloatArray? = null, val level: String? = null)
 data class PlanLamp(val id: String, val name: String, val room: String, val entity: String?, val kelvin: Double?, val wled: String? = null)
-data class PlanDevice(val id: String, val name: String, val room: String, val entity: String?)
+data class PlanDevice(val id: String, val name: String, val room: String, val entity: String?, val evCharger: Boolean = false)
 data class Place(val lat: Double, val lon: Double, val north: Double)
 data class HomePlan(
     val name: String,
@@ -108,7 +108,9 @@ class PlanRepo(context: Context, private val http: OkHttpClient, private val aut
             val ent = f.s("entity") ?: link?.takeIf { it.s("service") == "homeassistant" }?.s("id") ?: return@mapNotNull null
             val pos = (f["pos"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.doubleOrNull?.toFloat() }
             val rm = f.s("room")?.takeIf { it.isNotEmpty() } ?: if (pos != null && pos.size >= 2) findRoomAt(pos[0], pos[1], f.s("level")) else ""
-            PlanDevice(f.s("id") ?: "", f.s("name") ?: "", rm, ent)
+            val nm = f.s("name") ?: ""
+            val isEv = "${f.s("id").orEmpty()} $nm $ent".lowercase().let { "ev" in it && ("charg" in it || "wallbox" in it) || "wallbox" in it }
+            PlanDevice(f.s("id") ?: "", nm, rm, ent, evCharger = isEv)
         }
         val doors = (raw["openings"] as? JsonArray).orEmpty().map { it.jsonObject }.mapNotNull { o ->
             val link = o["link"] as? JsonObject

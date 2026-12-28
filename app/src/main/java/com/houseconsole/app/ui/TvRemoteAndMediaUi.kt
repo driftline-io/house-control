@@ -55,6 +55,8 @@ import com.houseconsole.core.ha.CoreTvAndMediaControl
 import com.houseconsole.core.ha.CoreTvAndMediaControl.TvFavoriteBookmark
 import com.houseconsole.core.ha.CoreTvAndMediaControl.TvRoomSpec
 import com.houseconsole.core.ha.CoreTvAndMediaControl.TvSleepTimerState
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
@@ -78,28 +80,11 @@ fun TvRoomsOverviewSection(
     val simpleOrSenior = uiMode == AppConfig.UI_MODE_SIMPLE || uiMode == AppConfig.UI_MODE_SENIOR
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            MdiIcon("television-play", t.ev, Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(
-                "TV ROOMS",
-                style = WcType.label.copy(fontSize = 11.5.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.SemiBold),
-                color = t.inkMuted,
-                modifier = Modifier.weight(1f),
-            )
+            MdiIcon("television-play", t.ev, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
+            Text("TV ROOMS", style = WcType.label.copy(fontSize = 11.5.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.SemiBold), color = t.inkMuted, modifier = Modifier.weight(1f))
             if (isAdmin) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(t.sunken)
-                        .border(1.dp, t.border, RoundedCornerShape(50))
-                        .clickable { onOpenConfig() }
-                        .padding(horizontal = 11.dp, vertical = 5.dp),
-                ) {
-                    Text(
-                        if (rooms.isEmpty()) "+ Add TV Room" else "Configure TVs",
-                        style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
-                        color = t.ink,
-                    )
+                Box(Modifier.clip(RoundedCornerShape(50)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(50)).clickable { onOpenConfig() }.padding(horizontal = 11.dp, vertical = 5.dp)) {
+                    Text(if (rooms.isEmpty()) "+ Add TV Room" else "Configure TVs", style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold), color = t.ink)
                 }
             }
         }
@@ -282,15 +267,7 @@ fun TvRemoteSheet(
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = t.surface) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 26.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(room.name.ifBlank { room.roomId }, style = WcType.headlineSm, color = t.ink)
@@ -352,7 +329,7 @@ fun TvRemoteSheet(
                         when (modeTab) {
                             0 -> TvRemotePadPane(room, audioEnt, sources, curSource, minsLeft, onSend = ::sendCmd, onDebouncedVol = { v ->
                                 audioEnt?.let { app.volumeCoordinator.enqueueVolume(it.id, v, limitPct = room.volumeLimitPct) }
-                            })
+                            }, onIrStep = { id, dir, ramp -> if (ramp) app.irVolumeController.startRamp(id, dir) else { app.irVolumeController.step(id, dir); ({}) } })
                             1 -> TvFavoritesPane(room, favorites, isAdmin, onSelect = { bm -> sendCmd("bookmark", JsonPrimitive(bm.id)) }, onUpdateFavorites = onUpdateFavorites)
                             else -> TvKeypadPane(onDigit = { d ->
                                 digitOsd = (digitOsd + d).take(7)
@@ -372,7 +349,7 @@ fun TvRemoteSheet(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             TvRemotePadPane(room, audioEnt, sources, curSource, minsLeft, onSend = ::sendCmd, onDebouncedVol = { v ->
                                 audioEnt?.let { app.volumeCoordinator.enqueueVolume(it.id, v, limitPct = room.volumeLimitPct) }
-                            })
+                            }, onIrStep = { id, dir, ramp -> if (ramp) app.irVolumeController.startRamp(id, dir) else { app.irVolumeController.step(id, dir); ({}) } })
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("FAVORITES & KEYPAD", style = WcType.label, color = t.inkMuted)
@@ -406,6 +383,7 @@ private fun TvRemotePadPane(
     sleepMinsLeft: Long?,
     onSend: (String, JsonPrimitive?) -> Unit,
     onDebouncedVol: (Float) -> Unit,
+    onIrStep: ((String, Int, Boolean) -> (() -> Unit))? = null,
 ) {
     val t = LocalWc.current
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -469,6 +447,17 @@ private fun TvRemotePadPane(
                     formatValue = { "${(it * 100f).roundToInt()}%" },
                 )
                 Text("${room.volumeLimitPct}% max", style = WcType.label.copy(fontSize = 10.sp, fontFeatureSettings = "tnum"), color = t.inkDim)
+            }
+        }
+        if (audioEnt != null && onIrStep != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(-1 to "Vol − (Hold)", 1 to "Vol + (Hold)").forEach { (dir, lbl) ->
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(12.dp))
+                        .pointerInput(audioEnt.id, dir) { detectTapGestures(onPress = { val stop = onIrStep(audioEnt.id, dir, true); tryAwaitRelease(); stop() }) }
+                        .padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                        Text(lbl, style = WcType.label.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = t.ink)
+                    }
+                }
             }
         }
 

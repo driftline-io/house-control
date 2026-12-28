@@ -190,6 +190,7 @@ object LocalMcpGateway {
                     if (canWrite) {
                         add(toolDef("control_light", "Turn on or off a specific light.<name> entity."))
                         add(toolDef("activate_scene", "Activate a scene.<name> entity."))
+                        add(toolDef("propose_home_plan", "Save a draft floorplan proposal JSON (<=64KB) for user review. Never mutates live config."))
                     }
                 }
                 jsonRpcResult(idEl, buildJsonObject { put("tools", tools) })
@@ -278,6 +279,14 @@ object LocalMcpGateway {
                                 put("entity_id", entityId)
                             }.toString(),
                         )
+                    }
+                    "propose_home_plan" -> {
+                        if (!canWrite) return jsonRpcError(idEl, -32001, "Writes disabled or non-admin session")
+                        val rawPlan = (args["proposal_json"] as? JsonPrimitive)?.content ?: args.toString()
+                        val saved = FloorplanProposalEngine.saveProposal(app.filesDir, rawPlan)
+                        if (saved.isFailure) return jsonRpcError(idEl, -32602, saved.exceptionOrNull()?.message ?: "Invalid proposal")
+                        recordAudit("OK propose_home_plan draft")
+                        jsonRpcToolText(idEl, buildJsonObject { put("ok", true); put("draft", true); put("rooms", saved.getOrThrow().rooms.size) }.toString())
                     }
                     else -> jsonRpcError(idEl, -32601, "Unknown tool: $name")
                 }

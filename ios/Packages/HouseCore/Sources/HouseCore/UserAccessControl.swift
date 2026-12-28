@@ -152,14 +152,15 @@ public enum UserAccessControl {
         guard let policy, !policy.allowedTabs.isEmpty || !policy.allowedSubViews.isEmpty else {
             return Set(SpaceMigration.canonicalSpaces)
         }
-        let resolvedFromTabs = Set(policy.allowedTabs.compactMap { SpaceMigration.migrateTabKey($0) })
-        if !resolvedFromTabs.isEmpty { return resolvedFromTabs }
-        if policy.allowedTabs.isEmpty && !policy.allowedSubViews.isEmpty {
-            let subViews = allowedSubViews(policy: policy)
+        if !policy.allowedSubViews.isEmpty {
+            let subViews = allowedSubViews(policy: policy, nowMs: nowMs)
             let fromSubs = Set(SpaceMigration.subViewsBySpace.compactMap { (space, list) -> String? in
                 list.contains(where: { subViews.contains($0) }) ? space : nil
             })
             return fromSubs.isEmpty ? [SpaceMigration.spaceHome] : fromSubs
+        }
+        if !policy.allowedTabs.isEmpty {
+            return SpaceMigration.migrateAllowedSpaces(policy.allowedTabs)
         }
         return [SpaceMigration.spaceHome]
     }
@@ -190,6 +191,7 @@ public enum UserAccessControl {
                 SpaceMigration.subviewRooms,
                 SpaceMigration.subviewLights,
                 SpaceMigration.subviewCovers,
+                SpaceMigration.subviewClimate,
                 SpaceMigration.subviewDevices,
                 SpaceMigration.subviewMedia,
             ]
