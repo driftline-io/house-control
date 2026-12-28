@@ -73,11 +73,11 @@
 | --- | --- |
 | **Home & Design** | Customizable Overview grid, thumb-zone phone dock, wall-tablet rail, searchable Settings with category back stack, auto-hiding empty modules, Light/Dark/Dim/High-Contrast themes, US/AU/UK English variants, and metric/imperial units (`°F`/`°C`, `mi`/`km`, 12h/24h). |
 | **Rooms & Lighting** | Auto-generated multi-floor 2D floorplans (*Rooms*, *Thermal*, *Power*, *Presence*, *Wi-Fi* heatmaps), whole-home dimmer, expandable rooms, **Gesture Pads** with soft fades, circadian warmth curve, and photo-to-room mood painter. |
-| **Energy & EVs** | Live Solar / Battery / Grid / Home / EV flow, virtual power modeling (dynamic state estimation, standby load, room/category rollups, unaccounted load delta, cost badges), 24h **Energy Autopilot**, appliance watchdog, regional tariff presets, and dedicated EV dashboards. |
+| **Energy & EVs** | Live Solar / Battery / Grid / Home / EV flow, **Energy Watch** (`L1`/`L2`/`L3` fuse headroom bars, Today/Tomorrow spot pricing, gap-safe meter ledger & gas billing, Battery Arbitrage Plan), virtual power modeling (dynamic state estimation, standby load, room/category rollups, unaccounted load delta, cost badges), 24h **Energy Autopilot**, appliance watchdog, regional tariff presets, and dedicated EV dashboards. |
 | **Climate & Air** | Works on any `climate.*` zone — live AC auto-off countdown timers, timed **Boost / Eco / Dry / Auto-Off** overrides, **Mould & Condensation Watch** with 1-tap fixes, and solar/tariff-aware pre-cool & pre-heat advice. |
-| **Doorbell & Security** | Automatic live doorbell video call with 2-way talk, 1-tap door/gate opener, local visitor snapshots & **Front Door Visits**, Frigate NVR recorded clip timeline, quick & custom spoken replies, porch light controls, multi-camera wall & theater, and Hold-to-Confirm safety rings. |
+| **Doorbell & Security** | Automatic live doorbell video call with 2-way talk, 1-tap door/gate opener, local visitor snapshots & **Front Door Visits**, Frigate NVR recorded clip timeline, **Rehearse Emergency** audit, spark-safe gas & offline hazard latching, 2s barge-in alarm bursts, quick & custom spoken replies, porch light controls, multi-camera wall & theater, and Hold-to-Confirm safety rings. |
 | **Family & Living** | Built-in Family Locator (live map, reverse-geocoded place labels, distance/direction from home, GPS jitter filter, **BLE Proximity Radar**, **Who Can See Me**, Lost Phone ring, 1-tap Google/Apple/OSM links), **Home Maintenance Log**, **Care Log** (double-dose safety check), **family group & direct chat with quick replies and voice notes**, **Quiet Hours**, **Kitchen Fridge Board**, and Scoped Guest Passes. |
-| **Automation & AI** | Natural rule builder, **Ghost Automations**, Compound Natural Concierge, `discover_and_validate.py` HA CLI, and opt-in local **MCP AI Gateway**. |
+| **Automation & AI** | **Lighting Schedule Studio** (24h timeline, perceptual gamma fades, Smart Skip/Move, Shadow dry-run, deterministic vacation jitter), **"Kept Quiet" & manual-undo respect**, Natural rule builder, **Ghost Automations**, Compound Natural Concierge, tool-less **Prompt Injection Firewall**, `discover_and_validate.py` HA CLI, and opt-in local **MCP AI Gateway**. |
 | **Network Telemetry** | Optical topology map (Light & Dark), **Hide Hardware IDs** (screen-share privacy masking), live WAN throughput & 30-minute sparkline, top bandwidth consumers, port/PoE gauges, Wi-Fi QR cards, and client directory. |
 | **Access Control** | Per-user rules synced via Home Assistant to limit non-admin accounts (like a kid's phone) to chosen tabs, rooms, and devices — enforced across UI, widgets, tiles, and Assist. |
 | **Wall Tablet & Ambient** | Burn-in shift, Lock Task kiosk mode, front-camera motion/face wake, Wi-Fi room positioning, offline alarms, optional LAN audio sync & peer kiosk calls, and 6 morphing Ambient screensavers (plus doorbell pop-in). |
@@ -227,9 +227,22 @@ For extra features, see the full guide in **[`home-assistant/README.md`](home-as
 | :---: | :---: | :---: | :---: |
 | ![Mobile Cars Light](docs/screenshots/mobile-cars.png) | ![Mobile Gesture Pads Light](docs/screenshots/mobile-lights-gestures.png) | ![Mobile Weather Light](docs/screenshots/mobile-weather.png) | ![Mobile 2D Floorplan Light](docs/screenshots/mobile-floorplan.png) |
 
-| Flows | Living Modes | Settings |
-| :---: | :---: | :---: |
-| ![Mobile Flows Light](docs/screenshots/mobile-flows.png) | ![Mobile Living Modes Light](docs/screenshots/mobile-living.png) | ![Mobile Settings Light](docs/screenshots/mobile-settings.png) |
+| Flows | Living Modes | Settings | Energy Watch (Phone) |
+| :---: | :---: | :---: | :---: |
+| ![Mobile Flows Light](docs/screenshots/mobile-flows.png) | ![Mobile Living Modes Light](docs/screenshots/mobile-living.png) | ![Mobile Settings Light](docs/screenshots/mobile-settings.png) | ![Mobile Energy Watch](docs/screenshots/mobile-energy-watch.png) |
+
+| Home Today Settings | On-Device AI &amp; Firewall Settings |
+| :---: | :---: |
+| ![Mobile Home Today Settings](docs/screenshots/mobile-settings-home-today-light.png) | ![Mobile AI Settings](docs/screenshots/mobile-settings-ai-light.png) |
+
+</details>
+
+<details>
+<summary><strong>Energy Watch &amp; Schedule Studio Highlights</strong></summary>
+
+| Tablet Energy Watch &amp; Spot Pricing | Tablet Flows &amp; Schedule Studio |
+| :---: | :---: |
+| ![Tablet Energy Watch](docs/screenshots/tablet-energy-watch.png) | ![Tablet Schedule Studio](docs/screenshots/tablet-flows.png) |
 
 </details>
 
