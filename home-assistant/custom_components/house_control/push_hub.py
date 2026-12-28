@@ -21,6 +21,8 @@ def build_delta_event(state_data: dict[str, Any], changed: list[str]) -> dict[st
     payload: dict[str, Any] = {
         "version": int(state_data.get("version", 0)),
         "updated_at_ms": int(state_data.get("updated_at_ms", 0)),
+        "batons_updated_at_ms": int(state_data.get("batons_updated_at_ms", 0)),
+        "claims_updated_at_ms": int(state_data.get("claims_updated_at_ms", 0)),
         "changed": normalized_changed,
     }
     for key in normalized_changed:

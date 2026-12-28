@@ -286,7 +286,7 @@ internal fun DevicesSpaceHost(
                     onOpenVacuum = env.onOpenVacuum,
                     onTogglePool = { id ->
                         EntityRecencyStore.record(id)
-                        env.scope.launch { runCatching { env.app.ha.callService(id.substringBefore('.'), "toggle", id) } }
+                        env.runHa("toggle ${id.substringAfter('.')}") { env.app.ha.callService(id.substringBefore('.'), "toggle", id) }
                     },
                 )
             }

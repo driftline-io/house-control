@@ -1,0 +1,85 @@
+package com.houseconsole.core.ha
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RoleAccessControlTest {
+
+    @Test
+    fun schemaV2AndOverviewNeverEscalateAcrossDevices() {
+        val overviewOnly = AccessPolicyRule(
+            userId = "u_home",
+            enabled = true,
+            allowedTabs = listOf("Overview"),
+        )
+        assertFalse(
+            RoleAccessControl.isEntityAllowed(
+                AccessEntityInfo(id = "lock.front", domain = "lock", areaId = "hall"),
+                overviewOnly,
+            ),
+        )
+        assertFalse(
+            RoleAccessControl.isEntityAllowed(
+                AccessEntityInfo(id = "camera.porch", domain = "camera", areaId = "hall"),
+                overviewOnly,
+            ),
+        )
+        assertFalse(
+            RoleAccessControl.isEntityAllowed(
+                AccessEntityInfo(id = "switch.boiler", domain = "switch", areaId = "hall"),
+                overviewOnly,
+            ),
+        )
+        assertFalse(
+            RoleAccessControl.isEntityAllowed(
+                AccessEntityInfo(id = "lock.ev_doors", domain = "lock", areaId = "garage", isEv = true),
+                AccessPolicyRule(userId = "u_rooms", enabled = true, allowedTabs = listOf("Rooms")),
+            ),
+        )
+
+        val v2LightsOnly = AccessPolicyRule(
+            userId = "u_v2",
+            enabled = true,
+            allowedTabs = emptyList(),
+            allowedSubViews = listOf(SpaceMigration.SUBVIEW_LIGHTS),
+            schemaVersion = 2,
+        )
+        assertEquals(setOf(SpaceMigration.SUBVIEW_LIGHTS), RoleAccessControl.allowedSubViews(v2LightsOnly))
+        assertTrue(RoleAccessControl.isTabOrRouteAllowed("Areas", v2LightsOnly))
+        assertFalse(RoleAccessControl.isTabOrRouteAllowed("Security", v2LightsOnly))
+        assertTrue(
+            RoleAccessControl.isEntityAllowed(
+                AccessEntityInfo(id = "light.kitchen", domain = "light", areaId = "kitchen"),
+                v2LightsOnly,
+            ),
+        )
+        assertFalse(
+            RoleAccessControl.isEntityAllowed(
+                AccessEntityInfo(id = "cover.garage", domain = "cover", areaId = "garage"),
+                v2LightsOnly,
+            ),
+        )
+
+        val expired = RoleAccessControl.resolveActivePolicy(
+            userId = "u_guest",
+            userName = "Guest",
+            isAdmin = false,
+            policies = listOf(
+                AccessPolicyRule(userId = "u_guest", enabled = true, allowedTabs = listOf("Lights"), expiresAtMs = 1_000L),
+            ),
+            nowMs = 2_000L,
+        )
+        assertNotNull(expired)
+        assertTrue(RoleAccessControl.isExpiredPolicy(expired, nowMs = 2_000L))
+        assertFalse(RoleAccessControl.isTabOrRouteAllowed("Areas", expired))
+        assertFalse(
+            RoleAccessControl.isEntityAllowed(
+                AccessEntityInfo(id = "light.kitchen", domain = "light", areaId = "kitchen"),
+                expired,
+            ),
+        )
+    }
+}

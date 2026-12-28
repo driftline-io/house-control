@@ -132,8 +132,9 @@ internal fun AmbientPhotoFrameView(
         }
     }
 
-    // Subtle Ken Burns drift + diagonal pan (respects reduced motion)
-    val reducedMotion = LocalReducedMotion.current
+    // Subtle Ken Burns drift + diagonal pan (respects reduced / still motion)
+    val isStill = LocalMotionLevel.current == MotionLevel.STILL
+    val reducedMotion = LocalReducedMotion.current || isStill
     val kbScale: Float
     val kbPanX: Float
     val kbPanY: Float
@@ -159,7 +160,7 @@ internal fun AmbientPhotoFrameView(
     }
 
     Box(Modifier.fillMaxSize().background(Color(0xFF06080D))) {
-        Crossfade(targetState = currentBitmap, animationSpec = tween(1200, easing = Motion.EaseOut), label = "photo_xfade") { bmp ->
+        Crossfade(targetState = currentBitmap, animationSpec = tween(if (isStill) 0 else 1200, easing = Motion.EaseOut), label = "photo_xfade") { bmp ->
             if (bmp != null) {
                 Image(
                     bmp,
@@ -225,7 +226,7 @@ internal fun AmbientWeatherMoodView(
     wide: Boolean,
     upcomingEvents: List<Event>,
 ) {
-    val wxReduced = LocalReducedMotion.current
+    val wxReduced = LocalReducedMotion.current || LocalMotionLevel.current == MotionLevel.STILL
     val inf = if (!wxReduced) rememberInfiniteTransition(label = "wx_mood") else null
     val anim = if (inf != null) inf.animateFloat(0f, 1f, infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart), label = "wx_phase").value else 0f
     val skyDrift = if (inf != null) inf.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(52_000, easing = LinearEasing), RepeatMode.Restart), label = "wx_sky_drift") else remember { mutableFloatStateOf(0f) }

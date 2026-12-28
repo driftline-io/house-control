@@ -62,7 +62,6 @@ struct SpatialFloorplanView: View {
     @Environment(\.wcTokens) private var t
 
     @State private var overlay: FloorplanLayoutEngine.FloorplanOverlay = .standard
-    @State private var hoursAgo: Int = 0
     @State private var uploadRevision: Int = 0
     @State private var pendingUploadFloor: String? = nil
     @State private var showImporter = false
@@ -77,7 +76,7 @@ struct SpatialFloorplanView: View {
             areas: app.visibleAreas,
             areaOf: app.haState.areaOf,
             overlay: overlay,
-            hoursAgo: hoursAgo
+            hoursAgo: 0
         )
     }
 

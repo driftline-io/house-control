@@ -8,6 +8,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -101,5 +102,27 @@ class NvrClipModelsTest {
         assertTrue(collected.first().first.contains("front_door"))
         NvrClipRepository.clearCaches()
         assertEquals(0, NvrClipRepository.snapshotCacheSize())
+
+        // Exact slug matching rejects substring collisions like "door" in "back_door" and "cam1" in "cam10"
+        assertTrue(com.houseconsole.core.ha.CoreFrigateParser.matchesCameraSlug("front_door", "front_door_hd"))
+        assertFalse(com.houseconsole.core.ha.CoreFrigateParser.matchesCameraSlug("door", "back_door"))
+        assertFalse(com.houseconsole.core.ha.CoreFrigateParser.matchesCameraSlug("cam1", "cam10"))
+
+        // Unknown media_source timestamp returns 0 and displays clean fallback label
+        assertEquals(0L, com.houseconsole.core.ha.CoreFrigateParser.extractMediaSourceEpochMs("media-source://camera/front_door/latest", "Motion"))
+        assertEquals("Recorded · recent", NvrTimelineMath.formatClockTime(0L))
+        val untimed = com.houseconsole.app.core.NvrEventClip(
+            id = com.houseconsole.core.ha.CoreFrigateParser.stableMediaSourceClipId("media-source://camera/front_door/latest"),
+            cameraEntityId = "camera.front_door",
+            frigateCamera = "front_door",
+            label = "Recorded Clip",
+            kind = NvrEventKind.MOTION,
+            startMs = 0L,
+            endMs = 0L,
+            clipUrl = "https://ha.example.com/media/clip.mp4",
+            snapshotUrl = "",
+            source = "media_source",
+        )
+        assertTrue(NvrTimelineMath.bucketDensity(listOf(untimed), nowMs).all { it.count == 0 })
     }
 }

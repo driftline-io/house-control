@@ -11,6 +11,7 @@ struct FamilyTab: View {
     @State private var cameraPos: MapCameraPosition = .automatic
     @State private var showHybridMap = false
     @State private var showPlacesOnMap = true
+    @State private var bleRadarTargetName: String? = nil
 
     var body: some View {
         let fl = app.config.entities.familyLocator
@@ -32,7 +33,8 @@ struct FamilyTab: View {
                     memberCount: members.count,
                     homeCount: homeCount,
                     awayCount: awayCount,
-                    hideGps: hideGps
+                    hideGps: hideGps,
+                    selfPersonId: selfPersonId
                 )
 
                 if !hideGps && (!places.isEmpty || members.contains { $0.lat != nil }) {
@@ -70,13 +72,26 @@ struct FamilyTab: View {
             .frame(maxWidth: 980)
             .frame(maxWidth: .infinity)
         }
+        .sheet(isPresented: Binding(
+            get: { bleRadarTargetName != nil },
+            set: { if !$0 { bleRadarTargetName = nil } }
+        )) {
+            BleProximitySheet(initialTargetName: bleRadarTargetName ?? "")
+                .environment(app)
+                .environment(\.wcTokens, t)
+        }
     }
 
     // MARK: - Header & Family Chat Entry
 
     @ViewBuilder
-    private func summaryHeaderCard(memberCount: Int, homeCount: Int, awayCount: Int, hideGps: Bool) -> some View {
+    private func summaryHeaderCard(memberCount: Int, homeCount: Int, awayCount: Int, hideGps: Bool, selfPersonId: String?) -> some View {
         let unread = app.totalUnreadFamilyMessages
+        let privacy = HouseholdDFeatures.buildPrivacySummary(
+            config: app.config,
+            entities: app.haState.entities,
+            selfPersonId: selfPersonId
+        )
         WcCard(padding: 18) {
             VStack(alignment: .leading, spacing: 12) {
                 WcSectionHeader("Family Locator", subtitle: hideGps ? "Exact GPS hidden for this account" : "\(homeCount) home · \(awayCount) away") {
@@ -106,6 +121,15 @@ struct FamilyTab: View {
                         }
                         if hideGps {
                             StatusBadge(text: "ZONE ONLY PRIVACY", color: t.inkMuted)
+                        }
+                        if privacy.isLocationPaused {
+                            StatusBadge(text: "SHARING PAUSED", color: t.amber)
+                        }
+                        WcChip("Who Can See Me", symbol: "eye.circle") {
+                            app.showWhoCanSeeMeSheet = true
+                        }
+                        WcChip("BLE Radar", symbol: "dot.radiowaves.left.and.right") {
+                            bleRadarTargetName = ""
                         }
                     }
                 }
@@ -292,6 +316,19 @@ struct FamilyTab: View {
                         WcChip("Message", symbol: "message.fill") {
                             app.openFamilyChat(peerId: m.personId)
                         }
+                        if let notifySvc = HouseholdDFeatures.findNotifyServiceForPerson(
+                            personId: m.personId,
+                            personName: m.name,
+                            notifyServices: Array(app.haState.notifyServices),
+                            entities: app.haState.entities
+                        ) {
+                            WcChip("Ring", symbol: "bell.and.waves.left.and.right.fill") {
+                                Task { await app.ringLostPhone(personName: m.name, notifyService: notifySvc) }
+                            }
+                        }
+                        WcChip("Find Nearby", symbol: "dot.radiowaves.left.and.right") {
+                            bleRadarTargetName = m.name
+                        }
                         if !hideGps, let lat = m.lat, let lon = m.lon,
                            let url = URL(string: "https://maps.apple.com/?ll=\(lat),\(lon)&q=\(m.name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "Member")") {
                             WcChip("Maps", symbol: "map.fill") {
@@ -386,6 +423,14 @@ struct FamilyTab: View {
                                 .font(WcFont.bodySmSemi)
                                 .foregroundStyle(batt <= 15 ? t.alert : t.inkMuted)
                         }
+                        Button {
+                            bleRadarTargetName = tag.name
+                        } label: {
+                            Image(systemName: "dot.radiowaves.left.and.right")
+                                .foregroundStyle(t.accent2)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Find \(tag.name) nearby with Bluetooth")
                         if !hideGps, let lat = tag.lat, let lon = tag.lon,
                            let url = URL(string: "https://maps.apple.com/?ll=\(lat),\(lon)") {
                             Button { openURL(url) } label: {

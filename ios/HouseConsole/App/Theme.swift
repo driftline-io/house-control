@@ -304,25 +304,48 @@ struct WcTokens: Equatable, Sendable {
         dockInkMuted: Color(hex: 0x7F7D77)
     )
 
-    /// Resolves `auto` using Home Assistant's `sun.sun` elevation (`<= -12°` => Dim, `< -2°` => Dark, else Light),
-    /// switching automatically to the WCAG AA high-contrast palette when `highContrast` is true.
-    static func resolve(mode: ThemeMode, sunEntity: Entity?, systemScheme: ColorScheme = .dark, highContrast: Bool = false) -> WcTokens {
+    /** Resolves `auto` using Home Assistant's `sun.sun` elevation (`<= -12°` => Dim, `< -2°` => Dark, else Light),
+     *  or scheduled Dim / Light-Dark windows when enabled, switching to WCAG AA high contrast when `highContrast` is true. */
+    static func resolve(
+        mode: ThemeMode,
+        sunEntity: Entity?,
+        systemScheme: ColorScheme = .dark,
+        highContrast: Bool = false,
+        config: AppConfig? = nil,
+        hour: Int? = nil
+    ) -> WcTokens {
+        func pick(_ isDark: Bool, _ isDim: Bool) -> WcTokens {
+            if isDim { return highContrast ? .dimHighContrast : .dim }
+            if isDark { return highContrast ? .darkHighContrast : .dark }
+            return highContrast ? .lightHighContrast : .light
+        }
+        let dimOverride: Bool = {
+            guard let cfg = config, let h = hour, cfg.dimScheduleEnabled else { return false }
+            let s = cfg.dimStartHour, e = cfg.dimEndHour
+            if s == e { return false }
+            return s < e ? (h >= s && h < e) : (h >= s || h < e)
+        }()
         switch mode {
-        case .light: return highContrast ? .lightHighContrast : .light
-        case .dark: return highContrast ? .darkHighContrast : .dark
-        case .dim: return highContrast ? .dimHighContrast : .dim
+        case .light: return pick(false, dimOverride)
+        case .dark: return pick(true, dimOverride)
+        case .dim: return pick(true, true)
         case .auto:
+            if let cfg = config, let h = hour, cfg.themeScheduleEnabled {
+                let s = cfg.darkStartHour, e = cfg.lightStartHour
+                let schedDark = s == e ? false : (s < e ? (h >= s && h < e) : (h >= s || h < e))
+                return pick(schedDark, dimOverride)
+            }
             if let sun = sunEntity {
                 if let elev = sun.double("elevation") {
-                    if elev <= -12.0 { return highContrast ? .dimHighContrast : .dim }
-                    if elev < -2.0 { return highContrast ? .darkHighContrast : .dark }
-                    return highContrast ? .lightHighContrast : .light
+                    if elev <= -12.0 { return pick(true, true) }
+                    if elev < -2.0 { return pick(true, dimOverride) }
+                    return pick(false, dimOverride)
                 }
-                if sun.state == "below_horizon" { return highContrast ? .darkHighContrast : .dark }
-                if sun.state == "above_horizon" { return highContrast ? .lightHighContrast : .light }
+                if sun.state == "below_horizon" { return pick(true, dimOverride) }
+                if sun.state == "above_horizon" { return pick(false, dimOverride) }
             }
-            if systemScheme == .light { return highContrast ? .lightHighContrast : .light }
-            return highContrast ? .darkHighContrast : .dark
+            if systemScheme == .light { return pick(false, dimOverride) }
+            return pick(true, dimOverride)
         }
     }
 }

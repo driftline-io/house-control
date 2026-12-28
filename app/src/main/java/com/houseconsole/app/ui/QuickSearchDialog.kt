@@ -217,7 +217,7 @@ fun QuickSearchDialog(
                     Spacer(Modifier.width(8.dp))
                     Box(
                         Modifier
-                            .size(38.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(t.accent.copy(alpha = if (t.dark) 0.18f else 0.12f))
                             .clickable {
@@ -231,7 +231,7 @@ fun QuickSearchDialog(
                     ) { Icon(Icons.Filled.Mic, "Voice search", tint = t.accent, modifier = Modifier.size(18.dp)) }
                     Spacer(Modifier.width(8.dp))
                     Box(
-                        Modifier.size(38.dp).clip(CircleShape).background(t.sunken).clickable(onClick = onClose),
+                        Modifier.size(48.dp).clip(CircleShape).background(t.sunken).clickable(onClick = onClose),
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Filled.Close, "Close", tint = t.ink, modifier = Modifier.size(18.dp)) }
                 }

@@ -191,6 +191,8 @@ internal fun NetCommandHeader(
     downMetric: WanMetric?,
     viewMode: NetViewMode,
     wide: Boolean,
+    redactIds: Boolean = false,
+    onToggleRedactIds: ((Boolean) -> Unit)? = null,
     onSelectMode: (NetViewMode) -> Unit,
 ) {
     val internetOk = snap.internetOk ?: (snap.onlineNodes > 0)
@@ -263,6 +265,14 @@ internal fun NetCommandHeader(
             NetSegmentedPill(viewMode = viewMode, onSelect = onSelectMode)
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (onToggleRedactIds != null) {
+                    HeaderActionChip(
+                        dotColor = if (redactIds) NetObsidian.Amber else NetObsidian.InkMuted,
+                        text = if (redactIds) "IDs Hidden" else "Hide IDs",
+                        active = redactIds,
+                        onClick = { onToggleRedactIds(!redactIds) },
+                    )
+                }
                 HeaderMicroChip(dotColor = NetObsidian.Cyan, text = "${snap.onlineNodes}/${snap.nodes.size} nodes")
                 HeaderMicroChip(dotColor = NetObsidian.Emerald, text = "$totalClients clients")
                 if (snap.updatesPending > 0) {
@@ -283,12 +293,38 @@ internal fun NetCommandHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (onToggleRedactIds != null) {
+                    HeaderActionChip(
+                        dotColor = if (redactIds) NetObsidian.Amber else NetObsidian.InkMuted,
+                        text = if (redactIds) "Hidden" else "Hide IDs",
+                        active = redactIds,
+                        onClick = { onToggleRedactIds(!redactIds) },
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
                 HeaderMicroChip(dotColor = NetObsidian.Cyan, text = "${snap.onlineNodes}/${snap.nodes.size}")
                 Spacer(Modifier.width(6.dp))
                 HeaderMicroChip(dotColor = NetObsidian.Emerald, text = "$totalClients online")
             }
             NetSegmentedPill(viewMode = viewMode, onSelect = onSelectMode, modifier = Modifier.fillMaxWidth())
         }
+    }
+}
+
+@Composable
+internal fun HeaderActionChip(dotColor: Color, text: String, active: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (active) NetObsidian.Amber.copy(alpha = 0.16f) else NetObsidian.Card)
+            .border(1.dp, if (active) NetObsidian.Amber.copy(alpha = 0.5f) else NetObsidian.Border, RoundedCornerShape(9.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(dotColor))
+        Text(text, style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold), color = if (active) NetObsidian.Amber else NetObsidian.InkSub, maxLines = 1, softWrap = false)
     }
 }
 

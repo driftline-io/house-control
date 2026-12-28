@@ -227,6 +227,9 @@ val LocalHomeZone = staticCompositionLocalOf { java.time.ZoneId.systemDefault() 
 /** Resolved unit system, distance/speed, 12h/24h clock, and English regional variant preferences. */
 val LocalUnitPrefs = staticCompositionLocalOf { com.houseconsole.app.core.ResolvedUnitPrefs.METRIC }
 
+/** Opt-in per-device screen-share privacy toggle masking MACs, BSSIDs, LAN IPs & exact coordinates. */
+val LocalRedactHardwareIds = staticCompositionLocalOf { false }
+
 val Montserrat = FontFamily(
     Font(R.font.montserrat_light, FontWeight.Light),
     Font(R.font.montserrat_regular, FontWeight.Normal),
@@ -273,13 +276,19 @@ fun WcTheme(
     tokens: WcTokens,
     homeZone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     unitPrefs: com.houseconsole.app.core.ResolvedUnitPrefs = com.houseconsole.app.core.ResolvedUnitPrefs.METRIC,
+    redactHardwareIds: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val scheme = if (tokens.dark) darkColorScheme(primary = tokens.accent, background = tokens.canvas, surface = tokens.canvas, surfaceContainer = tokens.surface,
         surfaceContainerHigh = tokens.sunken, surfaceContainerLow = tokens.surface, onBackground = tokens.ink, onSurface = tokens.ink, onSurfaceVariant = tokens.inkMuted, outline = tokens.border)
     else lightColorScheme(primary = tokens.accent, background = tokens.canvas, surface = tokens.canvas, surfaceContainer = tokens.surface,
         surfaceContainerHigh = tokens.sunken, surfaceContainerLow = tokens.surface, onBackground = tokens.ink, onSurface = tokens.ink, onSurfaceVariant = tokens.inkMuted, outline = tokens.border)
-    CompositionLocalProvider(LocalWc provides tokens, LocalHomeZone provides homeZone, LocalUnitPrefs provides unitPrefs) { MaterialTheme(colorScheme = scheme, typography = MontserratTypography, content = content) }
+    CompositionLocalProvider(
+        LocalWc provides tokens,
+        LocalHomeZone provides homeZone,
+        LocalUnitPrefs provides unitPrefs,
+        LocalRedactHardwareIds provides redactHardwareIds,
+    ) { MaterialTheme(colorScheme = scheme, typography = MontserratTypography, content = content) }
 }
 
 /** .wc-card: refined Apple/Bento surface, 24 dp corners, crisp 1 dp hairline ring. */

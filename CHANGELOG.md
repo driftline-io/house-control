@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.22.0] - 2026-12-28
+
+### Added
+- **Shared `:core-ha` & `HouseCore` Parity (`RoleAccessControl`, `CoreFrigateParser`, `CoreHaDeltaSync`, `HardwareIdRedactor`, `CoreFleetHealth`)**: Unified RBAC, Frigate/NVR parsing, compressed WebSocket delta synchronization, hardware/MAC/BSSID redaction, and **Screens & Consoles Fleet Health** (`ScreensAndConsolesFleetCard`, `FleetConsoleHealth.swift`) with battery, thermal, and screen wake monitoring.
+- **Camera QR Setup & Account-Linked Invites (`QrDecoder`, `LanPairingQrScannerDialog`, `QrScannerSheet`, `LanPairingClient`)**: CameraX + pure-Kotlin ISO 18004 QR decoder supporting `housepair://`, HA URLs, and Companion JSON in Setup Wizard, iOS `QrScannerSheet` + `LanPairingClient`, and Home Assistant account picker chips (`haAccounts`) in `GuestModeSetupDialog` and `InviteToHomeLanDialog`.
+- **On-Demand BLE Proximity Warmth Radar (`CoreBleProximity`, `BleProximityRadarDialog`, `BleProximityTracker.swift`, `BleProximitySheet.swift`)**: Foreground-only Bluetooth LE warmth radar with haptic/beep cues, HA Bluetooth proxy room hints, and find-device actions across Android and iOS.
+- **Quick Intercom, Direct Voice Chat & Integration Parity**: Added `IntercomQuickDialog`, DM peer switching + voice-note playback in `SeniorFamilyChatDialog`, iOS `HouseholdDFeatures` & `NightSkyEngine` parity, `home-assistant/hacs.json`, and `docs/CARPLAY_ENTITLEMENT_CHECKLIST.md`.
+
+### Changed & Fixed
+- **Monolith Decomposition & Ratcheted File-Size Gate**: Split TV, Wear, App, and iOS (`AppState+*.swift`) monoliths and removed dead stubs, ratcheting `tools/file-size-baseline.txt` from `65` down to `38` legacy files.
+- **Play Store (`phoneStore`) Audit & Manifest Hardening**: Added `CAMERA` + `VIBRATE` and `required="false"` hardware `<uses-feature>` entries, removed `ACCESS_BACKGROUND_LOCATION` from `phoneStore` with runtime UI guard in `FamilyTab`, and verified clean `:app:lintPhoneStoreDebug` + `--play-aab`.
+- **Tests, QR Decoder Fixes & Cross-Module CI/Kover Gates**: Fixed module-center sampling and Version 4-M EC sizing in `QrDecoder`, expanded `ConsoleUiComponentsTest` to 18 Robolectric UI tests, enforced Kover `minBound` on `:app` (`21`), `:tv` (`20`), and `:wear` (`16`), and added HA Python tests and TV/Wear Kover gates to `.github/workflows/android.yml`.
+
 ## [0.21.0] - 2026-12-27
 
 ### Added

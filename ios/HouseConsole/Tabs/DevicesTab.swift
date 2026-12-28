@@ -58,6 +58,10 @@ struct DevicesTab: View {
         return [ec.dishwasherState, ec.dishwasherStatus, ec.dishwasherPower].contains { !$0.isEmpty && app.haState.entities[$0] != nil }
     }
 
+    private var consoleNodes: [FleetConsoleNode] {
+        FleetConsoleHealth.collectNodes(entities: app.haState.entities)
+    }
+
     private var hasAnyAppliance: Bool {
         !vacuums.isEmpty || hasPool || hasCoffee || hasWasher || hasDryer || hasDishwasher
     }
@@ -129,6 +133,24 @@ struct DevicesTab: View {
                     .padding(11)
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(t.surface))
                     .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(t.border, lineWidth: 1))
+                }
+
+                // Screens & Consoles Fleet Health
+                if !consoleNodes.isEmpty && searchText.isEmpty && (filter == .all || filter == .appliances) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        WcSectionHeader(
+                            "Screens & Consoles",
+                            subtitle: "\(consoleNodes.filter(\.available).count)/\(consoleNodes.count) online"
+                        )
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 260, maximum: 460), spacing: 10)],
+                            spacing: 10
+                        ) {
+                            ForEach(consoleNodes) { node in
+                                consoleNodeCard(node)
+                            }
+                        }
+                    }
                 }
 
                 // Dedicated Appliance cards (Vacuums, Coffee, Pool, Laundry, Dishwasher)
@@ -227,6 +249,54 @@ struct DevicesTab: View {
     }
 
     // MARK: - Dedicated Appliance Cards
+
+    private func consoleNodeCard(_ node: FleetConsoleNode) -> some View {
+        WcCard(padding: 16, cornerRadius: 20, activeTint: node.available ? (node.screenOn == true ? t.accent : nil) : t.alert) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    Image(systemName: node.screenOn == true ? "ipad.landscape" : "tablet")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(node.available ? t.accent : t.alert)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(node.name)
+                            .font(WcFont.title)
+                            .foregroundStyle(t.ink)
+                            .lineLimit(1)
+                        Text(
+                            !node.available ? "Offline" :
+                                (node.screenOn == true ? "Screen awake" : (node.screenOn == false ? "Screen asleep" : "Connected"))
+                        )
+                        .font(WcFont.bodySm)
+                        .foregroundStyle(node.available ? t.inkMuted : t.alert)
+                    }
+                    Spacer()
+                    if let pct = node.batteryPct {
+                        StatusBadge(
+                            text: node.charging == true ? "\(pct)% ⚡" : "\(pct)%",
+                            color: pct <= 20 ? t.alert : t.accent2
+                        )
+                    }
+                }
+                HStack(spacing: 10) {
+                    if let temp = node.batteryTempC {
+                        Text(String(format: "Battery %.1f°C", temp))
+                            .font(WcFont.micro)
+                            .foregroundStyle(temp >= 43 ? t.alert : t.inkMuted)
+                    }
+                    if let lux = node.lux {
+                        Text("\(lux) lx")
+                            .font(WcFont.micro)
+                            .foregroundStyle(t.inkMuted)
+                    }
+                    if let motion = node.motionOn {
+                        Text(motion ? "Motion active" : "Still")
+                            .font(WcFont.micro)
+                            .foregroundStyle(motion ? t.accent2 : t.inkDim)
+                    }
+                }
+            }
+        }
+    }
 
     private func vacuumCard(_ vac: Entity) -> some View {
         let running = vac.state == "cleaning" || vac.state == "returning"
@@ -421,6 +491,7 @@ struct DeviceEntityRowCard: View {
 
     let entity: Entity
     @State private var fanDraft: Double?
+    @State private var confirmUnlock = false
 
     private var isActive: Bool {
         if entity.domain == "lock" { return entity.state == "locked" }
@@ -470,19 +541,37 @@ struct DeviceEntityRowCard: View {
                         }
                         .buttonStyle(.plain)
                     } else if entity.domain == "lock" {
+                        let isLocked = entity.state == "locked"
                         Button {
-                            app.toggleEntity(entity)
+                            if isLocked {
+                                confirmUnlock = true
+                            } else {
+                                app.toggleEntity(entity)
+                            }
                         } label: {
-                            Text(entity.state == "locked" ? "Unlock" : "Lock")
+                            Text(isLocked ? "Unlock…" : "Lock")
                                 .font(WcFont.bodySmSemi)
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 7)
-                                .background(Capsule().fill(entity.state == "locked" ? t.accent2 : t.alert))
+                                .background(Capsule().fill(isLocked ? t.accent2 : t.alert))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(isLocked ? "Unlock \(entity.name) (requires confirmation)" : "Lock \(entity.name)")
+                        .confirmationDialog(
+                            "Unlock \(entity.name)?",
+                            isPresented: $confirmUnlock,
+                            titleVisibility: .visible
+                        ) {
+                            Button("Unlock \(entity.name)", role: .destructive) {
+                                app.toggleEntity(entity)
+                            }
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("Confirm before unlocking this door.")
+                        }
                     } else {
                         Toggle("", isOn: Binding(
                             get: { entity.isOn },

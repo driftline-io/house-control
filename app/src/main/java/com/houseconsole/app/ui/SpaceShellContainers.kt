@@ -113,14 +113,26 @@ fun HomeTodaySecuritySubPane(
 ) {
     val t = LocalWc.current
     val dockClearance = LocalBottomDockClearance.current
-    val secItems = remember(allEntities, areaOf) {
+    val secItems = remember(allEntities, areaOf, appConfig) {
+        val ignoreRe = Regex("""\b(?:hob|stove|oven|cooktop|microwave|fridge|freezer|dishwasher|washer|washing|dryer|vacuum|carpet|carbon|faceplate|joinery|cupboard|wardrobe|closet|cabinet|pantry|drawer|battery|tamper|linkquality|rssi|lqi|signal|update|firmware)\b""")
         allEntities.values.mapNotNull { e ->
+            if (e.domain == "lock" && com.houseconsole.app.core.EntityResolver.isEvEntity(appConfig, e.id)) {
+                return@mapNotNull null
+            }
+            val dc = e.str("device_class")?.lowercase().orEmpty()
+            val hay = "${e.id} ${e.name}".lowercase()
+            if (e.domain != "lock" && ignoreRe.containsMatchIn(hay)) {
+                return@mapNotNull null
+            }
             val kind = when {
-                e.id.startsWith("lock.") -> SecurityItemKind.LOCK
-                e.id.startsWith("cover.") -> SecurityItemKind.SHUTTER
-                e.id.startsWith("binary_sensor.") && e.id.contains("door") -> SecurityItemKind.DOOR
-                e.id.startsWith("binary_sensor.") && e.id.contains("window") -> SecurityItemKind.WINDOW
-                e.id.startsWith("binary_sensor.") && e.id.contains("leak") -> SecurityItemKind.LEAK
+                e.domain == "lock" -> SecurityItemKind.LOCK
+                e.domain == "cover" && (dc in setOf("garage", "gate", "door", "shutter", "blind") || dc.isEmpty()) -> SecurityItemKind.SHUTTER
+                e.domain == "binary_sensor" && dc in setOf("door", "garage_door", "opening") -> SecurityItemKind.DOOR
+                e.domain == "binary_sensor" && dc == "window" -> SecurityItemKind.WINDOW
+                e.domain == "binary_sensor" && dc in setOf("moisture", "water") -> SecurityItemKind.LEAK
+                e.domain == "binary_sensor" && dc.isEmpty() && ("door" in e.id || "gate" in e.id) -> SecurityItemKind.DOOR
+                e.domain == "binary_sensor" && dc.isEmpty() && "window" in e.id -> SecurityItemKind.WINDOW
+                e.domain == "binary_sensor" && dc.isEmpty() && "leak" in e.id -> SecurityItemKind.LEAK
                 else -> return@mapNotNull null
             }
             val open = e.state.lowercase() in setOf("on", "open", "unlocked", "detected")
@@ -144,25 +156,9 @@ fun HomeTodaySecuritySubPane(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "home_today_hdr") {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Home Today & Readiness", style = WcType.headlineSm, color = t.ink)
-                    Text("Security perimeter, waste bins, low batteries, upkeep & front-door visits", style = WcType.bodySm, color = t.inkMuted)
-                }
-                if (onOpenSecurity != null) {
-                    Box(
-                        Modifier
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(t.sunken)
-                            .border(1.dp, t.border, RoundedCornerShape(50))
-                            .clickable(onClick = onOpenSecurity)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("Locks & Cams", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
-                    }
-                }
+            Column(Modifier.fillMaxWidth()) {
+                Text("Home Today & Readiness", style = WcType.headlineSm, color = t.ink)
+                Text("Security perimeter, waste bins, low batteries, upkeep & front-door visits", style = WcType.bodySm, color = t.inkMuted)
             }
         }
         item(key = "home_today_body") {
@@ -260,15 +256,39 @@ fun SeniorFamilyChatDialog(
     homeZone: ZoneId,
     onSendMessage: (suspend (String) -> Result<FamilyMessage>)?,
     onClose: () -> Unit,
+    selfPersonId: String = FamilyMessaging.HOME_ID,
+    people: List<Pair<String, String>> = emptyList(),
+    onSendDirectMessage: (suspend (peerId: String, peerName: String, text: String) -> Result<FamilyMessage>)? = null,
+    onPlayVoice: ((FamilyMessage) -> Unit)? = null,
+    playingMessageId: String? = null,
+    onStopVoice: (() -> Unit)? = null,
 ) {
     val t = LocalWc.current
     val scope = rememberCoroutineScope()
     val hmFmt = remember { DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()) }
+    var activePeerId by remember { mutableStateOf(FamilyMessaging.FAMILY_GROUP_ID) }
     var draft by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var statusErr by remember { mutableStateOf<String?>(null) }
-    val recent = remember(messages) {
-        messages.filter { !it.deleted && (it.recipientPersonId == FamilyMessaging.FAMILY_GROUP_ID || it.recipientPersonId == FamilyMessaging.HOME_ID) }
+
+    val dmPeers = remember(people, selfPersonId) {
+        people.filter { (id, _) -> id.isNotBlank() && !id.equals(selfPersonId, ignoreCase = true) }
+    }
+    val activePeerName = remember(activePeerId, dmPeers) {
+        if (activePeerId == FamilyMessaging.FAMILY_GROUP_ID) "Family Chat"
+        else dmPeers.firstOrNull { it.first == activePeerId }?.second ?: activePeerId
+    }
+    val recent = remember(messages, activePeerId, selfPersonId) {
+        messages.filter { m ->
+            if (m.deleted) return@filter false
+            if (activePeerId == FamilyMessaging.FAMILY_GROUP_ID) {
+                m.recipientPersonId == FamilyMessaging.FAMILY_GROUP_ID || m.recipientPersonId == FamilyMessaging.HOME_ID
+            } else {
+                (m.senderPersonId.equals(activePeerId, ignoreCase = true) &&
+                    (m.recipientPersonId.equals(selfPersonId, ignoreCase = true) || m.recipientPersonId == FamilyMessaging.HOME_ID)) ||
+                    (m.senderPersonId.equals(selfPersonId, ignoreCase = true) && m.recipientPersonId.equals(activePeerId, ignoreCase = true))
+            }
+        }
             .sortedByDescending { it.ts }
             .take(20)
     }
@@ -277,7 +297,7 @@ fun SeniorFamilyChatDialog(
         Column(
             Modifier
                 .fillMaxWidth(0.95f)
-                .heightIn(max = 720.dp)
+                .heightIn(max = 740.dp)
                 .clip(RoundedCornerShape(24.dp))
                 .background(t.surface)
                 .border(2.dp, t.border, RoundedCornerShape(24.dp))
@@ -286,22 +306,57 @@ fun SeniorFamilyChatDialog(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("FAMILY CHAT", style = WcType.label.copy(fontSize = 12.sp, letterSpacing = 1.2.sp), color = t.inkMuted)
-                    Text("Messages & Quick Replies", style = WcType.headlineSm.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold), color = t.ink)
+                    Text(activePeerName, style = WcType.headlineSm.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold), color = t.ink)
                 }
                 Box(
                     Modifier.size(48.dp).clip(CircleShape).background(t.sunken).border(1.5.dp, t.border, CircleShape).clickable(onClick = onClose),
                     contentAlignment = Alignment.Center,
                 ) { MdiIcon("close", t.ink, Modifier.size(22.dp)) }
             }
+            if (dmPeers.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val grpSel = activePeerId == FamilyMessaging.FAMILY_GROUP_ID
+                    Box(
+                        Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (grpSel) t.accent else t.sunken)
+                            .border(1.5.dp, if (grpSel) t.accent else t.border, RoundedCornerShape(50))
+                            .clickable { activePeerId = FamilyMessaging.FAMILY_GROUP_ID }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Family Group", style = WcType.bodySm.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold), color = if (grpSel) t.onAccent else t.ink)
+                    }
+                    dmPeers.forEach { (pid, pname) ->
+                        val sel = activePeerId == pid
+                        Box(
+                            Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (sel) t.accent else t.sunken)
+                                .border(1.5.dp, if (sel) t.accent else t.border, RoundedCornerShape(50))
+                                .clickable { activePeerId = pid }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(pname, style = WcType.bodySm.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), color = if (sel) t.onAccent else t.ink)
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(12.dp))
             if (recent.isEmpty()) {
                 Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
-                    Text("No family messages yet.", style = WcType.body.copy(fontSize = 18.sp), color = t.inkMuted)
+                    Text("No messages in this thread yet.", style = WcType.body.copy(fontSize = 18.sp), color = t.inkMuted)
                 }
             } else {
                 LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(recent, key = { it.id }) { m ->
                         val timeStr = runCatching { hmFmt.format(Instant.ofEpochMilli(m.ts).atZone(homeZone)) }.getOrDefault("")
+                        val hasVoice = m.audioMediaId.isNotBlank() || m.audioBase64.isNotBlank()
+                        val isPlaying = playingMessageId == m.id
                         Column(
                             Modifier
                                 .fillMaxWidth()
@@ -314,17 +369,47 @@ fun SeniorFamilyChatDialog(
                                 Text(m.senderName.ifBlank { "Family" }, style = WcType.bodySm.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold), color = t.accent, modifier = Modifier.weight(1f))
                                 if (timeStr.isNotEmpty()) Text(timeStr, style = WcType.bodySm.copy(fontSize = 13.sp), color = t.inkMuted)
                             }
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                m.text.ifBlank { if (m.audioMediaId.isNotBlank() || m.audioBase64.isNotBlank()) "Voice message (${m.audioDurationSec}s)" else "" },
-                                style = WcType.body.copy(fontSize = 18.sp),
-                                color = t.ink,
-                            )
+                            if (m.text.isNotBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(m.text, style = WcType.body.copy(fontSize = 18.sp), color = t.ink)
+                            }
+                            if (hasVoice) {
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (isPlaying) t.alert.copy(alpha = 0.16f) else t.accent.copy(alpha = 0.14f))
+                                        .border(1.dp, if (isPlaying) t.alert else t.accent, RoundedCornerShape(50))
+                                        .clickable(enabled = onPlayVoice != null || onStopVoice != null) {
+                                            if (isPlaying) onStopVoice?.invoke() else onPlayVoice?.invoke(m)
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    MdiIcon(if (isPlaying) "stop" else "play", if (isPlaying) t.alert else t.accent, Modifier.size(18.dp))
+                                    Text(
+                                        if (isPlaying) "Stop Voice Note" else "Play Voice Note (${m.audioDurationSec}s)",
+                                        style = WcType.bodySm.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                                        color = if (isPlaying) t.alert else t.ink,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
-            if (onSendMessage != null) {
+            if (onSendMessage != null || onSendDirectMessage != null) {
+                suspend fun dispatchMessage(msgText: String): Result<FamilyMessage> {
+                    return if (activePeerId != FamilyMessaging.FAMILY_GROUP_ID && onSendDirectMessage != null) {
+                        onSendDirectMessage(activePeerId, activePeerName, msgText)
+                    } else if (onSendMessage != null) {
+                        onSendMessage(msgText)
+                    } else {
+                        Result.failure(IllegalStateException("Sending unavailable"))
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("On my way", "Everything is fine", "Please call me", "Need help").forEach { reply ->
@@ -338,7 +423,7 @@ fun SeniorFamilyChatDialog(
                                     sending = true
                                     statusErr = null
                                     scope.launch {
-                                        onSendMessage(reply).onFailure { statusErr = it.message ?: "Could not send reply" }
+                                        dispatchMessage(reply).onFailure { statusErr = it.message ?: "Could not send reply" }
                                         sending = false
                                     }
                                 }
@@ -354,7 +439,7 @@ fun SeniorFamilyChatDialog(
                     OutlinedTextField(
                         value = draft,
                         onValueChange = { draft = it },
-                        placeholder = { Text("Write a message to Family…") },
+                        placeholder = { Text("Write a message to $activePeerName…") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
@@ -368,7 +453,7 @@ fun SeniorFamilyChatDialog(
                                 sending = true
                                 statusErr = null
                                 scope.launch {
-                                    onSendMessage(clean)
+                                    dispatchMessage(clean)
                                         .onSuccess { draft = "" }
                                         .onFailure { statusErr = it.message ?: "Could not send message" }
                                     sending = false

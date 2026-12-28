@@ -223,6 +223,7 @@ fun FamilyTab(
     var alertPreselectPerson by remember { mutableStateOf<String?>(null) }
     var showAddTag by remember { mutableStateOf(false) }
     var showPauseDialog by remember { mutableStateOf(false) }
+    var bleRadarTargetName by remember { mutableStateOf<String?>(null) }
     var activeChatPeerId by remember { mutableStateOf<String?>(null) }
 
     val effectiveSenderId = remember(senderPersonId, selfMemberId, isTabletMode) {
@@ -808,6 +809,7 @@ fun FamilyTab(
                             onOpenFamilyChat = if (onSendMessage != null) ({ openChatWith(FamilyMessaging.FAMILY_GROUP_ID) }) else null,
                             onUnhidePerson = { id -> onUpdateFamilyConfig(flCfg.copy(hiddenPersonIds = flCfg.hiddenPersonIds.filterNot { it == id })) },
                             onRingPhone = onRingPhone,
+                            onFindNearby = { m -> bleRadarTargetName = m.name },
                         )
                     }
                 }
@@ -875,6 +877,7 @@ fun FamilyTab(
                         onRemoveTag = { tagId ->
                             onUpdateFamilyConfig(flCfg.copy(tags = flCfg.tags.filterNot { it.id == tagId }))
                         },
+                        onFindNearby = { name -> bleRadarTargetName = name },
                     )
                 }
                 FamilyPanelTab.Phones -> {
@@ -984,6 +987,14 @@ fun FamilyTab(
             },
         )
     }
+
+    bleRadarTargetName?.let { target ->
+        BleProximityRadarDialog(
+            initialTargetName = target,
+            entities = entities,
+            onDismiss = { bleRadarTargetName = null },
+        )
+    }
 }
 
 /* ========================================================================== */
@@ -1000,6 +1011,7 @@ private fun PeopleListPanel(
     onPauseClick: () -> Unit, onResumePause: () -> Unit, onSelectPerson: (FamilyMemberStatus) -> Unit,
     onMessagePerson: ((FamilyMemberStatus) -> Unit)? = null, onOpenFamilyChat: (() -> Unit)? = null,
     onUnhidePerson: (String) -> Unit, onRingPhone: (suspend (String) -> Result<Unit>)? = null,
+    onFindNearby: ((FamilyMemberStatus) -> Unit)? = null,
 ) {
     val t = LocalWc.current
     val homeCount = members.count { it.inHomeZone }
@@ -1267,6 +1279,20 @@ private fun PeopleListPanel(
                             }
                         }
                         if (notifySvc != null) RingLostPhoneChip(m.name, notifySvc, onRingPhone)
+                        if (onFindNearby != null) {
+                            Row(
+                                Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(t.accent2.copy(alpha = 0.14f))
+                                    .clickable { onFindNearby(m) }
+                                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                MdiIcon("access-point-network", t.accent2, Modifier.size(12.dp))
+                                Text("Radar", style = WcType.bodySm.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = t.accent2, maxLines = 1, softWrap = false)
+                            }
+                        }
                         if (trips.isNotEmpty()) {
                             Box(
                                 Modifier
@@ -1812,6 +1838,7 @@ private fun TagsAndCarsPanel(
     onFocusTag: (TrackedTagStatus) -> Unit,
     onAddTag: () -> Unit,
     onRemoveTag: (String) -> Unit,
+    onFindNearby: ((String) -> Unit)? = null,
 ) {
     val t = LocalWc.current
     val blue = Color(0xFF1684C4)
@@ -1824,6 +1851,12 @@ private fun TagsAndCarsPanel(
         item(key = "tags_hdr") {
             Row(Modifier.rise().fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("TAGS, KEYS & CARS", style = WcType.label.copy(fontSize = 11.sp, letterSpacing = 1.2.sp), color = t.inkMuted, modifier = Modifier.weight(1f))
+                if (onFindNearby != null) {
+                    ActionPillBtn("access-point-network", "BLE Radar", filled = false, accent = t.accent2) {
+                        onFindNearby("")
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
                 if (isAdmin) {
                     ActionPillBtn("plus", "Add tag", filled = true, accent = WcTokens.Amber, onClick = onAddTag)
                 }
@@ -1862,6 +1895,15 @@ private fun TagsAndCarsPanel(
                                 style = WcType.bodySm.copy(fontSize = 11.5.sp),
                                 color = t.inkMuted,
                             )
+                        }
+                        if (onFindNearby != null) {
+                            Box(
+                                Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onFindNearby(tg.name) },
+                                contentAlignment = Alignment.Center,
+                            ) { MdiIcon("access-point-network", t.accent2, Modifier.size(16.dp)) }
                         }
                         if (isAdmin && !tg.isVehicle) {
                             Box(
@@ -1908,6 +1950,9 @@ private fun PhonesPanel(
     val hasBgLocation = remember(ctx, permRefreshTick, trackerStatus.hasBackgroundLocation) {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
+    }
+    val declaresBgLocation = remember(ctx) {
+        com.houseconsole.app.family.FamilyLocatorManager.declaresBackgroundLocation(ctx)
     }
 
     fun openAppLocationSettings() {
@@ -2029,34 +2074,19 @@ private fun PhonesPanel(
                             else -> "Location off"
                         }
                         Box(
-                            Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(gpsColor.copy(alpha = 0.14f))
-                                .border(1.dp, gpsColor.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                            Modifier.clip(RoundedCornerShape(999.dp))
+                                .background(gpsColor.copy(alpha = 0.14f)).border(1.dp, gpsColor.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
                                 .clickable { if (!hasFineLocation) requestPreciseLocation() }
                                 .padding(horizontal = 9.dp, vertical = 4.dp),
-                        ) {
-                            Text(gpsLabel, style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold), color = gpsColor)
-                        }
-                        val bgColor = if (hasBgLocation) emerald else blue
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(bgColor.copy(alpha = 0.14f))
-                                .border(1.dp, bgColor.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
-                                .clickable {
-                                    if (!hasBgLocation && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                        if (!hasFineLocation) requestPreciseLocation()
-                                        else bgPermLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                                    }
-                                }
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                if (hasBgLocation) "Background OK" else "Allow all the time ›",
-                                style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
-                                color = bgColor,
-                            )
+                        ) { Text(gpsLabel, style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold), color = gpsColor) }
+                        if (declaresBgLocation) {
+                            val bgColor = if (hasBgLocation) emerald else blue
+                            Box(
+                                Modifier.clip(RoundedCornerShape(999.dp))
+                                    .background(bgColor.copy(alpha = 0.14f)).border(1.dp, bgColor.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                                    .clickable { if (!hasBgLocation && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) { if (!hasFineLocation) requestPreciseLocation() else bgPermLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) } }
+                                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                            ) { Text(if (hasBgLocation) "Background OK" else "Allow all the time ›", style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold), color = bgColor) }
                         }
                         if (!hasFineLocation && hasCoarseLocation) {
                             Box(
@@ -2216,446 +2246,3 @@ private fun PhonesPanel(
     }
 }
 
-@Composable
-private fun PauseLocationDialog(
-    activePauseUntilMs: Long,
-    onDismiss: () -> Unit,
-    onSelectUntil: (Long) -> Unit,
-) {
-    val t = LocalWc.current
-    val homeZone = LocalHomeZone.current
-    val nowMs = System.currentTimeMillis()
-    val tomorrow8AmMs = remember(nowMs, homeZone) {
-        java.time.Instant.ofEpochMilli(nowMs)
-            .atZone(homeZone)
-            .toLocalDate()
-            .plusDays(1)
-            .atTime(8, 0)
-            .atZone(homeZone)
-            .toInstant()
-            .toEpochMilli()
-    }
-    val options = listOf(
-        "30 minutes" to (nowMs + 30 * 60_000L),
-        "1 hour" to (nowMs + 60 * 60_000L),
-        "2 hours" to (nowMs + 2 * 60 * 60_000L),
-        "4 hours" to (nowMs + 4 * 60 * 60_000L),
-        "Until tomorrow (8:00 AM)" to tomorrow8AmMs,
-    )
-
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(t.surface)
-                .border(1.dp, t.border, RoundedCornerShape(22.dp))
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("Pause My Location", style = WcType.headlineSm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
-            Text(
-                "Hides your pin on the family map and pauses GPS updates from this phone until the timer expires.",
-                style = WcType.bodySm.copy(fontSize = 12.sp),
-                color = t.inkMuted,
-            )
-            options.forEach { (label, untilMs) ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(t.sunken)
-                        .border(1.dp, t.border.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
-                        .clickable { onSelectUntil(untilMs) }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    MdiIcon("clock-outline", Color(0xFFDF840C), Modifier.size(18.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(label, style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink, modifier = Modifier.weight(1f))
-                    Text(
-                        FamilyLocatorCore.formatPauseUntil(untilMs, nowMs),
-                        style = WcType.label.copy(fontSize = 11.sp),
-                        color = t.inkDim,
-                    )
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                if (activePauseUntilMs > nowMs) {
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color(0xFF119B67).copy(alpha = 0.16f))
-                            .clickable { onSelectUntil(0L) }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        Text("Resume Now", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = Color(0xFF119B67))
-                    }
-                    Spacer(Modifier.width(8.dp))
-                }
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                ) {
-                    Text("Cancel", style = WcType.bodySm, color = t.inkMuted)
-                }
-            }
-        }
-    }
-}
-
-/* ========================================================================== */
-/* DIALOGS: ADD PLACE, ADD ALERT, ADD TAG                                     */
-/* ========================================================================== */
-
-@Composable
-private fun AddFamilyPlaceDialog(
-    homeLat: Double?,
-    homeLon: Double?,
-    externalMapLookupsEnabled: Boolean,
-    network: com.houseconsole.app.family.FamilyMapNetwork,
-    onDismiss: () -> Unit,
-    onSave: (String, Double, Double, Double, String) -> Unit,
-) {
-    val t = LocalWc.current
-    val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf("") }
-    var query by remember { mutableStateOf("") }
-    var latInput by remember(homeLat) { mutableStateOf(homeLat?.let { "%.5f".format(it) }.orEmpty()) }
-    var lonInput by remember(homeLon) { mutableStateOf(homeLon?.let { "%.5f".format(it) }.orEmpty()) }
-    var results by remember { mutableStateOf<List<PlaceSearchResult>>(emptyList()) }
-    var picked by remember { mutableStateOf<PlaceSearchResult?>(null) }
-    var radius by remember { mutableStateOf(150f) }
-    var icon by remember { mutableStateOf("map-marker") }
-    var searching by remember { mutableStateOf(false) }
-
-    Dialog(onDismissRequest = onDismiss) {
-        WcCard(padding = 20.dp) {
-            Text("Add Saved Place", style = WcType.headlineSm, color = t.ink)
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Place name (e.g. School, Office)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            if (externalMapLookupsEnabled) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Search address") }, singleLine = true, modifier = Modifier.weight(1f))
-                    ActionPillBtn("magnify", if (searching) "…" else "Find", filled = true, accent = t.accent) {
-                        scope.launch { searching = true; results = network.searchPlaces(query, homeLat, homeLon); searching = false }
-                    }
-                }
-                if (results.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    Column(Modifier.heightIn(max = 150.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        results.take(4).forEach { r ->
-                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (picked == r) t.accent.copy(alpha = 0.16f) else t.sunken).clickable { picked = r; if (name.isBlank()) name = r.name }.padding(horizontal = 10.dp, vertical = 7.dp)) {
-                                Text(r.displayName, style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-            } else {
-                Text("Public address search is off in Privacy settings. Enter coordinates:", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
-                Spacer(Modifier.height(6.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = latInput, onValueChange = { latInput = it }, label = { Text("Lat") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = lonInput, onValueChange = { lonInput = it }, label = { Text("Lon") }, singleLine = true, modifier = Modifier.weight(1f))
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Text("Geofence radius: ${radius.roundToInt()} m", style = WcType.bodySm, color = t.inkMuted)
-            Slider(value = radius, onValueChange = { radius = it }, valueRange = 75f..1000f)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("map-marker" to "Pin", "school" to "School", "briefcase" to "Work", "home" to "Home").forEach { (ic, lbl) -> MapOverlayPill(lbl, icon == ic, t.accent) { icon = ic } }
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                ActionPillBtn("close", "Cancel", filled = false, accent = t.inkMuted, onClick = onDismiss)
-                Spacer(Modifier.width(8.dp))
-                val latVal = picked?.lat ?: if (!externalMapLookupsEnabled) latInput.trim().toDoubleOrNull() else null
-                val lonVal = picked?.lon ?: if (!externalMapLookupsEnabled) lonInput.trim().toDoubleOrNull() else null
-                val canSave = latVal != null && lonVal != null && name.isNotBlank()
-                ActionPillBtn("check", "Save Place", filled = canSave, accent = Color(0xFF119B67)) { if (canSave) onSave(name.trim(), latVal!!, lonVal!!, radius.toDouble(), icon) }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AddFamilyAlertDialog(
-    members: List<FamilyMemberStatus>,
-    places: List<ResolvedPlace>,
-    preselectedPersonId: String?,
-    speedingThresholdKmh: Int,
-    imperial: Boolean,
-    onDismiss: () -> Unit,
-    onSave: (FamilyAlertRule) -> Unit,
-) {
-    val t = LocalWc.current
-    var personId by remember { mutableStateOf(preselectedPersonId ?: members.firstOrNull()?.personId.orEmpty()) }
-    var kind by remember { mutableStateOf("arrive") }
-    var placeId by remember { mutableStateOf(places.firstOrNull()?.id.orEmpty()) }
-    var byTime by remember { mutableStateOf("08:00") }
-    var weekdays by remember { mutableStateOf(setOf(1, 2, 3, 4, 5, 6, 7)) }
-
-    Dialog(onDismissRequest = onDismiss) {
-        WcCard(padding = 20.dp) {
-            Text("New Family Alert", style = WcType.headlineSm, color = t.ink)
-            Spacer(Modifier.height(10.dp))
-            Text("WHO", style = WcType.label, color = t.inkDim)
-            Spacer(Modifier.height(4.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                members.forEach { m ->
-                    MapOverlayPill(m.name.substringBefore(' '), personId == m.personId, t.accent) { personId = m.personId }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Text("TRIGGER", style = WcType.label, color = t.inkDim)
-            Spacer(Modifier.height(4.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(
-                    "arrive" to "Arrives at",
-                    "leave" to "Leaves",
-                    "not_at_by" to "Not there by…",
-                    "speeding" to "Speeding (${FamilyLocatorCore.formatSpeed(speedingThresholdKmh.toDouble(), imperial)})",
-                ).forEach { (k, lbl) ->
-                    MapOverlayPill(lbl, kind == k, t.accent) { kind = k }
-                }
-            }
-            if (kind != "speeding" && places.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Text("PLACE", style = WcType.label, color = t.inkDim)
-                Spacer(Modifier.height(4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    places.forEach { pl ->
-                        MapOverlayPill(pl.name, placeId == pl.id, Color(0xFF119B67)) { placeId = pl.id }
-                    }
-                }
-            }
-            if (kind == "not_at_by") {
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = byTime,
-                    onValueChange = { byTime = it },
-                    label = { Text("Deadline (24h HH:MM)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Text("DAYS", style = WcType.label, color = t.inkDim)
-            Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                listOf(1 to "M", 2 to "T", 3 to "W", 4 to "T", 5 to "F", 6 to "S", 7 to "S").forEach { (d, lbl) ->
-                    val on = d in weekdays
-                    Box(
-                        Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(if (on) t.accent else t.sunken)
-                            .clickable { weekdays = if (on) weekdays - d else weekdays + d },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(lbl, style = WcType.label.copy(fontSize = 11.sp), color = if (on) Color.White else t.inkMuted)
-                    }
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                ActionPillBtn("close", "Cancel", filled = false, accent = t.inkMuted, onClick = onDismiss)
-                Spacer(Modifier.width(8.dp))
-                val chosenPlace = places.firstOrNull { it.id == placeId }
-                val ready = personId.isNotBlank() && (kind == "speeding" || chosenPlace != null)
-                ActionPillBtn("check", "Save Alert", filled = ready, accent = Color(0xFF119B67)) {
-                    if (ready) {
-                        onSave(
-                            FamilyAlertRule(
-                                id = "alert_${System.currentTimeMillis()}",
-                                personEntityId = personId,
-                                kind = kind,
-                                placeId = chosenPlace?.id.orEmpty(),
-                                placeName = chosenPlace?.name.orEmpty(),
-                                byTimeHhMm = byTime.trim().ifBlank { "08:00" },
-                                weekdays = weekdays.sorted(),
-                            ),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AddFamilyTagDialog(
-    trackers: List<Entity>,
-    onDismiss: () -> Unit,
-    onSave: (FamilyTagConfig) -> Unit,
-) {
-    val t = LocalWc.current
-    var selected by remember { mutableStateOf(trackers.firstOrNull()) }
-    var label by remember { mutableStateOf(trackers.firstOrNull()?.name.orEmpty()) }
-    var icon by remember { mutableStateOf("tag-outline") }
-
-    Dialog(onDismissRequest = onDismiss) {
-        WcCard(padding = 20.dp) {
-            Text("Add Tag or Tracker", style = WcType.headlineSm, color = t.ink)
-            Spacer(Modifier.height(10.dp))
-            if (trackers.isEmpty()) {
-                Text("No additional GPS device_tracker entities available in Home Assistant.", style = WcType.bodySm, color = t.inkMuted)
-            } else {
-                Column(Modifier.heightIn(max = 160.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    trackers.take(8).forEach { tr ->
-                        val sel = selected?.id == tr.id
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (sel) t.accent.copy(alpha = 0.16f) else t.sunken)
-                                .clickable { selected = tr; label = tr.name }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                        ) {
-                            Text(tr.name, style = WcType.bodySm, color = t.ink)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = label,
-                    onValueChange = { label = it },
-                    label = { Text("Display label") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("tag-outline" to "Tag", "key-variant" to "Keys", "car-electric" to "Car", "briefcase" to "Bag").forEach { (ic, lbl) ->
-                        MapOverlayPill(lbl, icon == ic, WcTokens.Amber) { icon = ic }
-                    }
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                ActionPillBtn("close", "Cancel", filled = false, accent = t.inkMuted, onClick = onDismiss)
-                if (selected != null) {
-                    Spacer(Modifier.width(8.dp))
-                    ActionPillBtn("check", "Add", filled = true, accent = Color(0xFF119B67)) {
-                        val tr = selected ?: return@ActionPillBtn
-                        onSave(FamilyTagConfig("tag_${System.currentTimeMillis()}", tr.id, label.trim().ifBlank { tr.name }, icon))
-                    }
-                }
-            }
-        }
-    }
-}
-
-/* ========================================================================== */
-/* COMPACT SHARED UI HELPERS                                                  */
-/* ========================================================================== */
-
-@Composable
-private fun MapOverlayPill(label: String, active: Boolean, accent: Color, onClick: () -> Unit) {
-    val bg by animateColorAsState(if (active) accent else Color(0xD80B1220), label = "pill_bg")
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(bg)
-            .border(1.dp, if (active) Color.Transparent else Color(0x38FFFFFF), RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-    ) {
-        Text(
-            label,
-            style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
-            color = Color.White,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun MapIconOverlayBtn(icon: String, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .background(Color(0xD80B1220))
-            .border(1.dp, Color(0x38FFFFFF), CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        MdiIcon(icon, Color.White, Modifier.size(16.dp))
-    }
-}
-
-@Composable
-private fun ActionPillBtn(icon: String, label: String, filled: Boolean, accent: Color, onClick: () -> Unit) {
-    val t = LocalWc.current
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (filled) accent else t.sunken)
-            .border(1.dp, if (filled) Color.Transparent else accent.copy(alpha = 0.4f), RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .padding(horizontal = if (label.isBlank()) 9.dp else 11.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MdiIcon(icon, if (filled) Color.White else accent, Modifier.size(14.dp))
-        if (label.isNotBlank()) {
-            Spacer(Modifier.width(5.dp))
-            Text(
-                label,
-                style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
-                color = if (filled) Color.White else accent,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun MiniMetaChip(icon: String, label: String, color: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        MdiIcon(icon, color, Modifier.size(13.dp))
-        Spacer(Modifier.width(3.dp))
-        Text(
-            label,
-            style = WcType.bodySm.copy(fontSize = 11.5.sp),
-            color = color,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun MiniStatTag(label: String, color: Color) {
-    val t = LocalWc.current
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(t.sunken)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-    ) {
-        Text(
-            label,
-            style = WcType.bodySm.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
-            color = color,
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
-}
-
-private fun formatWeekdays(days: List<Int>): String {
-    if (days.sorted() == listOf(1, 2, 3, 4, 5)) return "Weekdays"
-    if (days.sorted() == listOf(6, 7)) return "Weekends"
-    val names = mapOf(1 to "Mon", 2 to "Tue", 3 to "Wed", 4 to "Thu", 5 to "Fri", 6 to "Sat", 7 to "Sun")
-    return days.sorted().mapNotNull { names[it] }.joinToString(", ")
-}

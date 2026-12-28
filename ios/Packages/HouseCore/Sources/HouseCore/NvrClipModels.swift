@@ -80,6 +80,7 @@ public enum NvrTimelineMath {
     }
 
     public static func epochMsToFraction(_ epochMs: Int64, nowMs: Int64) -> Double {
+        guard epochMs > 0 else { return 1.0 }
         let startMs = nowMs - windowMs
         return min(1.0, max(0.0, Double(epochMs - startMs) / Double(windowMs)))
     }
@@ -90,7 +91,7 @@ public enum NvrTimelineMath {
         var dominants: [NvrEventKind?] = Array(repeating: nil, count: n)
         let startMs = nowMs - windowMs
         for clip in clips {
-            guard clip.startMs <= nowMs, clip.endMs >= startMs else { continue }
+            guard clip.startMs > 0, clip.startMs <= nowMs, clip.endMs >= startMs else { continue }
             let frac = epochMsToFraction(clip.startMs, nowMs: nowMs)
             let idx = min(n - 1, max(0, Int(frac * Double(n))))
             counts[idx] += 1
@@ -111,12 +112,18 @@ public enum NvrTimelineMath {
     }
 
     public static func clipNearEpoch(clips: [NvrEventClip], targetMs: Int64, toleranceMs: Int64 = 45 * 60_000) -> NvrEventClip? {
-        guard !clips.isEmpty else { return nil }
-        if let direct = clips.first(where: { targetMs >= ($0.startMs - 5_000) && targetMs <= ($0.endMs + 15_000) }) {
+        let timed = clips.filter { $0.startMs > 0 }
+        guard !timed.isEmpty else { return nil }
+        if let direct = timed.first(where: { targetMs >= ($0.startMs - 5_000) && targetMs <= ($0.endMs + 15_000) }) {
             return direct
         }
-        return clips.min(by: { abs($0.startMs - targetMs) < abs($1.startMs - targetMs) })
+        return timed.min(by: { abs($0.startMs - targetMs) < abs($1.startMs - targetMs) })
             .flatMap { abs($0.startMs - targetMs) <= toleranceMs ? $0 : nil }
+    }
+
+    public static func formatClipTime(_ epochMs: Int64) -> String {
+        guard epochMs > 0 else { return "Recorded · recent" }
+        return Date(timeIntervalSince1970: Double(epochMs) / 1000.0).formatted(date: .omitted, time: .shortened)
     }
 
     public static func classifyLabel(_ raw: String) -> NvrEventKind {
@@ -200,10 +207,7 @@ public enum FrigateApiParser {
                 continue
             }
             let eventCam = (o["camera"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !eventCam.isEmpty {
-                let f = eventCam.lowercased()
-                if !(f == camSlug || camSlug.contains(f) || f.contains(camSlug)) { continue }
-            }
+            if !eventCam.isEmpty && !matchesCameraSlug(eventCam, entitySlug: camSlug) { continue }
             if let hasClip = o["has_clip"] as? Bool, !hasClip { continue }
             guard let startSec = (o["start_time"] as? Double) ?? (o["start_time"] as? Int).map(Double.init) else { continue }
             let endSec = (o["end_time"] as? Double) ?? (o["end_time"] as? Int).map(Double.init) ?? (startSec + 12.0)
@@ -243,7 +247,58 @@ public enum FrigateApiParser {
                 source: "frigate"
             ))
         }
-        return out.sorted { $0.startMs > $1.startMs }
+        return out.sorted { lhs, rhs in
+            let l = lhs.startMs > 0 ? lhs.startMs : Int64.min
+            let r = rhs.startMs > 0 ? rhs.startMs : Int64.min
+            return l > r
+        }
+    }
+
+    private static let streamSuffixes = ["_camera", "_cam", "_hd", "_sd", "_main", "_sub", "_fluent", "_clear"]
+
+    private static func normalizeSlug(_ raw: String) -> String {
+        var cur = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        for sfx in streamSuffixes {
+            if cur.hasSuffix(sfx), cur.count > sfx.count {
+                cur.removeLast(sfx.count)
+                break
+            }
+        }
+        return cur
+    }
+
+    public static func matchesCameraSlug(_ frigateCamera: String, entitySlug: String) -> Bool {
+        let f = normalizeSlug(frigateCamera)
+        let s = normalizeSlug(entitySlug)
+        guard !f.isEmpty, !s.isEmpty else { return false }
+        if f == s { return true }
+        return s.hasPrefix("\(f)_") || s.hasPrefix("\(f)-") || f.hasPrefix("\(s)_") || f.hasPrefix("\(s)-")
+    }
+
+    public static func extractMediaSourceEpochMs(mediaId: String, title: String) -> Int64 {
+        let combined = "\(title) \(mediaId)"
+        if let re = try? NSRegularExpression(pattern: #"\b(1\d{9})(?:\.\d+)?\b"#),
+           let m = re.firstMatch(in: combined, range: NSRange(combined.startIndex..., in: combined)),
+           let r = Range(m.range(at: 1), in: combined),
+           let sec = Int64(combined[r]),
+           (1_500_000_000...2_500_000_000).contains(sec) {
+            return sec * 1000
+        }
+        if let re = try? NSRegularExpression(pattern: #"(\d{4}-\d{2}-\d{2})[_T ](\d{2})[:-](\d{2})(?:[:-](\d{2}))?"#),
+           let m = re.firstMatch(in: combined, range: NSRange(combined.startIndex..., in: combined)),
+           let r1 = Range(m.range(at: 1), in: combined),
+           let r2 = Range(m.range(at: 2), in: combined),
+           let r3 = Range(m.range(at: 3), in: combined) {
+            let ss = Range(m.range(at: 4), in: combined).map { String(combined[$0]) } ?? "00"
+            let iso = "\(combined[r1])T\(combined[r2]):\(combined[r3]):\(ss)"
+            let fmt = DateFormatter()
+            fmt.locale = Locale(identifier: "en_US_POSIX")
+            fmt.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+            if let dt = fmt.date(from: iso) {
+                return Int64(dt.timeIntervalSince1970 * 1000.0)
+            }
+        }
+        return 0
     }
 
     public static func collectMediaSourceItems(
@@ -262,7 +317,16 @@ public enum FrigateApiParser {
         if canPlay, !mediaId.isEmpty,
            mediaType.contains("video") || mediaId.lowercased().hasSuffix(".mp4") || mediaId.lowercased().contains("frigate") {
             let hay = "\(title) \(mediaId)".lowercased()
-            if cameraSlug.isEmpty || hay.contains(cameraSlug) || (cameraName.count >= 3 && hay.contains(cameraName.lowercased())) {
+            let clean = normalizeSlug(cameraSlug)
+            let tokenMatched: Bool
+            if clean.isEmpty {
+                tokenMatched = true
+            } else if let re = try? NSRegularExpression(pattern: "(?:^|[^a-z0-9])\(NSRegularExpression.escapedPattern(for: clean))(?:[^a-z0-9]|$)") {
+                tokenMatched = re.firstMatch(in: hay, range: NSRange(hay.startIndex..., in: hay)) != nil
+            } else {
+                tokenMatched = false
+            }
+            if tokenMatched || (cameraName.count >= 3 && hay.contains(cameraName.lowercased())) {
                 out.append((mediaId: mediaId, title: title, thumb: thumb))
             }
         }

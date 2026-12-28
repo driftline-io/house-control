@@ -9,6 +9,7 @@ struct CarsTab: View {
 
     @State private var selectedIndex: Int = 0
     @State private var confirmLockToggle = false
+    @State private var confirmCableLockUnlock: Entity?
     @State private var confirmClosure: (title: String, entity: Entity, service: String)?
     @State private var confirmHonk = false
 
@@ -97,6 +98,21 @@ struct CarsTab: View {
             if let honk = v?.honkButton {
                 Button("Honk Horn", role: .destructive) {
                     app.pressButton(honk.id)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog(
+            "Unlock Charge Cable?",
+            isPresented: Binding(
+                get: { confirmCableLockUnlock != nil },
+                set: { if !$0 { confirmCableLockUnlock = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let cableLock = confirmCableLockUnlock {
+                Button("Unlock Charge Cable", role: .destructive) {
+                    Task { try? await app.ha.callService(domain: "lock", service: "unlock", entityId: cableLock.id) }
                 }
             }
             Button("Cancel", role: .cancel) {}
@@ -266,12 +282,16 @@ struct CarsTab: View {
                         if let cableLock = v.chargeCableLock {
                             let locked = cableLock.state == "locked"
                             WcChip(locked ? "Cable Locked" : "Cable Unlocked", symbol: locked ? "lock.fill" : "lock.open.fill", active: locked) {
-                                Task {
-                                    try? await app.ha.callService(
-                                        domain: "lock",
-                                        service: locked ? "unlock" : "lock",
-                                        entityId: cableLock.id
-                                    )
+                                if locked {
+                                    confirmCableLockUnlock = cableLock
+                                } else {
+                                    Task {
+                                        try? await app.ha.callService(
+                                            domain: "lock",
+                                            service: "lock",
+                                            entityId: cableLock.id
+                                        )
+                                    }
                                 }
                             }
                         }

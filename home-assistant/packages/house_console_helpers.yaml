@@ -39,7 +39,7 @@ input_boolean:
 
 automation:
   - id: house_console_dryer_running_state
-    alias: "House Console: Clothes Dryer Running State"
+    alias: "House Control: Clothes Dryer Running State"
     mode: queued
     triggers:
       - id: started

@@ -61,7 +61,7 @@ import com.houseconsole.app.core.EntityConfig
 import com.houseconsole.app.core.EvConfig
 import com.houseconsole.app.ha.Entity
 
-private enum class ConfigCategory(val label: String) {
+internal enum class ConfigCategory(val label: String) {
     Energy("Energy & Solar"),
     Ev("EV / Vehicle"),
     Pool("Pool"),
@@ -70,7 +70,7 @@ private enum class ConfigCategory(val label: String) {
     Security("Security & Helpers"),
 }
 
-private sealed interface ConfigField {
+internal sealed interface ConfigField {
     val label: String
     val hint: String
 
@@ -100,17 +100,17 @@ private sealed interface ConfigField {
     ) : ConfigField
 }
 
-private fun evListOf(cfg: EntityConfig): List<EvConfig> =
+internal fun evListOf(cfg: EntityConfig): List<EvConfig> =
     cfg.evs.ifEmpty { cfg.resolvedEvs().ifEmpty { listOf(EvConfig()) } }
 
-private fun updateEvAt(cfg: EntityConfig, index: Int, transform: (EvConfig) -> EvConfig): EntityConfig {
+internal fun updateEvAt(cfg: EntityConfig, index: Int, transform: (EvConfig) -> EvConfig): EntityConfig {
     val list = evListOf(cfg).toMutableList()
     while (list.size <= index) list.add(EvConfig())
     list[index] = transform(list[index])
     return cfg.withEvs(list)
 }
 
-private fun fieldsFor(category: ConfigCategory, evIndex: Int = 0): List<ConfigField> = when (category) {
+internal fun fieldsFor(category: ConfigCategory, evIndex: Int = 0): List<ConfigField> = when (category) {
     ConfigCategory.Energy -> listOf(
         ConfigField.SingleEntity("Solar PV Power", "Live solar generation (W / kW)", setOf("sensor"), "power", listOf("pv", "solar"), { it.pvPower }, { c, v -> c.copy(pvPower = v) }),
         ConfigField.SingleEntity("PV String 1 Power", "Optional MPPT / string 1 power", setOf("sensor"), "power", listOf("pv1", "mppt1"), { it.pv1Power }, { c, v -> c.copy(pv1Power = v) }),
@@ -215,7 +215,7 @@ private fun fieldsFor(category: ConfigCategory, evIndex: Int = 0): List<ConfigFi
     )
 }
 
-private fun mappedCount(category: ConfigCategory, cfg: EntityConfig): Int =
+internal fun mappedCount(category: ConfigCategory, cfg: EntityConfig): Int =
     if (category == ConfigCategory.Ev) {
         cfg.resolvedEvs().size
     } else {
@@ -228,7 +228,7 @@ private fun mappedCount(category: ConfigCategory, cfg: EntityConfig): Int =
         }
     }
 
-private fun liveValueLabel(e: Entity): String {
+internal fun liveValueLabel(e: Entity): String {
     val unit = e.str("unit_of_measurement").orEmpty()
     return if (unit.isNotBlank()) "${e.state} $unit" else e.state
 }
@@ -273,7 +273,7 @@ fun EntityConfigEditorDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    Modifier.size(38.dp).clip(CircleShape).background(t.sunken).clickable(onClick = onClose),
+                    Modifier.size(48.dp).clip(CircleShape).background(t.sunken).clickable(onClick = onClose),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Filled.Close, "Close", tint = t.ink, modifier = Modifier.size(20.dp)) }
                 Spacer(Modifier.width(12.dp))
@@ -284,7 +284,7 @@ fun EntityConfigEditorDialog(
                 Spacer(Modifier.width(8.dp))
                 SetupDoctorIconAndModal(config = draft, entities = entities, areaOf = areaOf, onApplyConfig = { draft = it; banner = "Applied setup fix · tap Save to keep changes." })
                 Spacer(Modifier.width(8.dp))
-                Box(Modifier.size(44.dp).clip(CircleShape).background(t.sunken).clickable { onClose(); onOpenRawJson() }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(48.dp).clip(CircleShape).background(t.sunken).clickable { onClose(); onOpenRawJson() }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.Code, "Advanced JSON", tint = t.ink, modifier = Modifier.size(19.dp))
                 }
                 Spacer(Modifier.width(8.dp))
@@ -583,178 +583,3 @@ fun EntityConfigEditorDialog(
     }
 }
 
-@Composable
-private fun EntityPickerDialog(
-    title: String,
-    entities: Map<String, Entity>,
-    domains: Set<String>,
-    deviceClass: String?,
-    keywords: List<String>,
-    selected: Set<String>,
-    multiSelect: Boolean,
-    onConfirm: (Set<String>) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val t = LocalWc.current
-    var query by remember { mutableStateOf("") }
-    var showAll by remember { mutableStateOf(domains.isEmpty()) }
-    var working by remember(selected) { mutableStateOf(selected) }
-    val listState = rememberLazyListState()
-
-    LaunchedEffect(query, showAll) {
-        listState.scrollToItem(0)
-    }
-
-    val filtered = remember(entities, query, showAll, domains, deviceClass, keywords) {
-        val q = query.trim().lowercase()
-        entities.values
-            .asSequence()
-            .filter { e ->
-                if (!showAll && domains.isNotEmpty() && e.domain !in domains) return@filter false
-                if (q.isNotEmpty()) {
-                    q in e.id.lowercase() || q in e.name.lowercase()
-                } else true
-            }
-            .sortedWith(
-                compareByDescending<Entity> { it.id in selected }
-                    .thenByDescending { e -> if (deviceClass != null && e.str("device_class") == deviceClass) 1 else 0 }
-                    .thenByDescending { e ->
-                        val txt = "${e.id} ${e.name}".lowercase()
-                        if (keywords.any { it in txt }) 1 else 0
-                    }
-                    .thenByDescending { it.state != "unavailable" && it.state != "unknown" }
-                    .thenBy { it.name.lowercase() },
-            )
-            .take(150)
-            .toList()
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.5f))
-                .clickable(onClick = onDismiss)
-                .padding(16.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                Modifier
-                    .widthIn(max = 560.dp)
-                    .fillMaxWidth()
-                    .heightIn(max = 640.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(t.surface)
-                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}
-                    .padding(16.dp),
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, style = WcType.headlineSm, color = t.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Box(
-                        Modifier.size(34.dp).clip(CircleShape).background(t.sunken).clickable(onClick = onDismiss),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Filled.Close, "Close", tint = t.ink, modifier = Modifier.size(18.dp)) }
-                }
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text("Search name or entity_id…", style = WcType.bodySm) },
-                    leadingIcon = { Icon(Icons.Filled.Search, null, tint = t.inkMuted, modifier = Modifier.size(18.dp)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    textStyle = WcType.bodySm,
-                )
-                if (domains.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val domLabel = domains.joinToString(", ")
-                        Row(
-                            Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(if (!showAll) t.accent else t.sunken)
-                                .clickable { showAll = false }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Text("Matching ($domLabel)", style = WcType.bodySm.copy(fontSize = 12.sp), color = if (!showAll) t.onAccent else t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Row(
-                            Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(if (showAll) t.accent else t.sunken)
-                                .clickable { showAll = true }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Text("All entities", style = WcType.bodySm.copy(fontSize = 12.sp), color = if (showAll) t.onAccent else t.ink, maxLines = 1, softWrap = false)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                if (filtered.isEmpty()) {
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Text("No matching entities found.", style = WcType.bodySm, color = t.inkMuted)
-                    }
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        items(filtered, key = { it.id }) { e ->
-                            val isSel = e.id in working
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (isSel) t.accent.copy(alpha = 0.14f) else t.sunken)
-                                    .border(1.dp, if (isSel) t.accent else Color.Transparent, RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        if (multiSelect) {
-                                            working = if (isSel) working - e.id else working + e.id
-                                        } else {
-                                            onConfirm(setOf(e.id))
-                                        }
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(e.name, style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(e.id, style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    liveValueLabel(e),
-                                    style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
-                                    color = t.inkMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 110.dp),
-                                )
-                                if (isSel) {
-                                    Spacer(Modifier.width(8.dp))
-                                    Icon(Icons.Filled.Check, null, tint = t.accent, modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
-                        if (multiSelect) working = emptySet() else onConfirm(emptySet())
-                    }) { Text("Clear") }
-                    Row {
-                        TextButton(onClick = onDismiss) { Text("Cancel") }
-                        if (multiSelect) {
-                            TextButton(onClick = { onConfirm(working) }) { Text("Done (${working.size})") }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}

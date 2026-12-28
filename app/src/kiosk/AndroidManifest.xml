@@ -4,14 +4,10 @@
 
     <!-- Wall-tablet / Kiosk edition permissions (omitted from store phone builds so Play Store review passes cleanly). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
-
-    <uses-feature android:name="android.hardware.camera" android:required="false" />
-    <uses-feature android:name="android.hardware.camera.front" android:required="false" />
 
     <application>
         <!-- Home launcher alias: disabled by default so tablets only use it when pinned -->

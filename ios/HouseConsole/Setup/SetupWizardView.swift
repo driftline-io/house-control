@@ -33,6 +33,10 @@ struct SetupWizardView: View {
     @State private var didSeed: Bool = false
     @State private var bonjourBrowser: BonjourHaBrowser?
     @State private var discoveredServers: [DiscoveredBonjourHa] = []
+    @State private var showQrScanner: Bool = false
+    @State private var scannedPairUri: String = ""
+    @State private var scannedPairPin: String = ""
+    @State private var showLanPairEntry: Bool = false
 
     init(initialStep: Int = 0, canCancel: Bool = false, onCancel: (() -> Void)? = nil) {
         self.initialStep = initialStep
@@ -80,6 +84,15 @@ struct SetupWizardView: View {
         }
         .onDisappear {
             bonjourBrowser?.stop()
+        }
+        .sheet(isPresented: $showQrScanner) {
+            QrScannerSheet(
+                title: "Scan Setup QR",
+                subtitle: "Point camera at a Home Assistant or Invite QR code",
+                onScanned: { code in
+                    handleScannedQr(code)
+                }
+            )
         }
     }
 
@@ -216,6 +229,71 @@ struct SetupWizardView: View {
                         text: $haRemoteUrl,
                         keyboard: .URL
                     )
+
+                    HStack(spacing: 10) {
+                        Button {
+                            Haptics.light()
+                            showQrScanner = true
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "qrcode.viewfinder")
+                                Text("Scan QR Code")
+                                    .font(WcFont.bodySmSemi)
+                            }
+                            .foregroundStyle(t.accent)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background(Capsule().fill(t.accent.opacity(0.12)))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            Haptics.light()
+                            showLanPairEntry.toggle()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "iphone.and.arrow.forward")
+                                Text("Have an Invite Link?")
+                                    .font(WcFont.bodySmSemi)
+                            }
+                            .foregroundStyle(t.inkMuted)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background(Capsule().fill(t.sunken))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    if showLanPairEntry {
+                        VStack(alignment: .leading, spacing: 10) {
+                            labeledField(
+                                "Invite Link (housepair://ip:port/token)",
+                                placeholder: "housepair://192.168.1.50:...",
+                                text: $scannedPairUri,
+                                keyboard: .URL
+                            )
+                            labeledField(
+                                "6-Digit Confirmation PIN",
+                                placeholder: "000000",
+                                text: $scannedPairPin,
+                                keyboard: .numberPad
+                            )
+                            Button {
+                                Task { await receiveLanPairing() }
+                            } label: {
+                                Text(busy ? "Connecting…" : "Connect & Import Invite")
+                                    .font(WcFont.bodySmSemi)
+                                    .foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 11)
+                                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(t.accent2))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(busy || scannedPairUri.isEmpty || scannedPairPin.filter(\.isNumber).count != 6)
+                        }
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(t.sunken))
+                    }
                 }
             }
 
@@ -345,6 +423,26 @@ struct SetupWizardView: View {
                 summaryRow("Remote HA", value: AppConfig.normalizeUrl(haRemoteUrl).isEmpty ? "Not set" : AppConfig.normalizeUrl(haRemoteUrl))
                 summaryRow("Auth", value: authMode == AppConfig.authOAuth ? "OAuth2" : "Long-Lived Token")
                 summaryRow("Discovered", value: "\(app.haState.entities.count) entities · \(app.haState.areas.count) areas")
+
+                if !app.haState.entities.isEmpty {
+                    let lights = app.haState.entities.values.filter { $0.domain == "light" }.count
+                    let climates = app.haState.entities.values.filter { $0.domain == "climate" }.count
+                    let security = app.haState.entities.values.filter { ["lock", "camera", "alarm_control_panel"].contains($0.domain) }.count
+                    let evs = app.haState.entities.values.filter { $0.id.contains("battery_level") || $0.id.contains("charge") }.count
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("YOUR HOME, DISCOVERED")
+                            .font(WcFont.micro)
+                            .tracking(0.8)
+                            .foregroundStyle(t.accent)
+                        Text("\(app.haState.areas.count) areas · \(lights) lights · \(climates) climate · \(security) security\(evs > 0 ? " · EV/energy ready" : "")")
+                            .font(WcFont.bodySm)
+                            .foregroundStyle(t.ink)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(t.accent.opacity(0.10)))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(t.accent.opacity(0.28), lineWidth: 1))
+                }
 
                 if !app.haState.entities.isEmpty {
                     Button {
@@ -490,6 +588,69 @@ struct SetupWizardView: View {
         } else {
             Haptics.warning()
             errorMsg = app.authError ?? "OAuth sign-in was cancelled or rejected."
+        }
+    }
+
+    private func handleScannedQr(_ code: String) {
+        errorMsg = nil
+        statusMsg = nil
+        switch QrOnboardingPayload.parse(code) {
+        case .haUrl(let url):
+            if Endpoints.isLocalAddress(url) { haLocalUrl = url } else { haRemoteUrl = url }
+            statusMsg = "Imported Home Assistant address from QR."
+        case .companionJson(let baseUrl, let qrToken):
+            if Endpoints.isLocalAddress(baseUrl) { haLocalUrl = baseUrl } else { haRemoteUrl = baseUrl }
+            if let qrToken, !qrToken.isEmpty {
+                authMode = AppConfig.authToken
+                token = qrToken
+                statusMsg = "Imported server URL and token from QR."
+            } else {
+                statusMsg = "Imported Home Assistant address from QR."
+            }
+        case .pairingLink(let uri, _, _, _):
+            scannedPairUri = uri
+            showLanPairEntry = true
+            statusMsg = "Scanned invite link — enter the 6-digit PIN from your other screen."
+        case .invalid(let msg):
+            errorMsg = msg
+        }
+    }
+
+    private func receiveLanPairing() async {
+        busy = true
+        errorMsg = nil
+        statusMsg = nil
+        defer { busy = false }
+        do {
+            let bundle = try await LanPairingClient.receiveBundle(
+                rawUri: scannedPairUri,
+                pin: scannedPairPin,
+                http: URLSessionHTTPTransport()
+            )
+            if !bundle.homeName.isEmpty { homeName = bundle.homeName }
+            if !bundle.haLocalUrl.isEmpty { haLocalUrl = bundle.haLocalUrl }
+            if !bundle.haRemoteUrl.isEmpty { haRemoteUrl = bundle.haRemoteUrl }
+            authMode = bundle.authMode
+            if !bundle.oauthClientId.isEmpty { oauthClientId = bundle.oauthClientId }
+            showLanPairEntry = false
+            if let llat = bundle.llatToken, !llat.isEmpty {
+                token = llat
+                await app.saveLongLivedLogin(
+                    haLocalUrl: AppConfig.normalizeUrl(haLocalUrl),
+                    haRemoteUrl: AppConfig.normalizeUrl(haRemoteUrl),
+                    homeName: homeName,
+                    token: llat,
+                    markSetupComplete: false
+                )
+                Haptics.success()
+                statusMsg = "Joined \(homeName.isEmpty ? "Home" : homeName) via LAN pairing."
+                step = 2
+            } else {
+                statusMsg = "Imported home settings — finish signing in with your HA account."
+            }
+        } catch {
+            Haptics.warning()
+            errorMsg = error.localizedDescription
         }
     }
 

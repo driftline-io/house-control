@@ -319,5 +319,46 @@ class UserAccessControlTest {
         assertEquals(setOf(Tab.Overview), UserAccessControl.allowedTabs(unknown))
         assertEquals(emptySet<String>(), UserAccessControl.allowedSubViews(unknown))
         assertTrue(UserAccessControl.filterEntities(ents, emptyMap(), unknown).isEmpty())
+
+        // Overview / Home-only grant must NOT escalate to locks, cameras, EVs, or wildcard controllable domains
+        Endpoints.setTestConfig(AppConfig(entities = EntityConfig(evPrefix = "tesla")))
+        try {
+            val overviewOnly = UserAccessPolicy(
+                userId = "u_overview",
+                enabled = true,
+                allowedTabs = listOf("Overview"),
+            )
+            val homeEnts = mapOf(
+                "light.hall" to entity("light.hall"),
+                "switch.boiler" to entity("switch.boiler"),
+                "lock.front" to entity("lock.front", "locked"),
+                "camera.porch" to entity("camera.porch", "idle"),
+                "lock.tesla_door" to entity("lock.tesla_door", "locked"),
+            )
+            val filteredOverview = UserAccessControl.filterEntities(homeEnts, mapOf("light.hall" to "hall", "switch.boiler" to "hall"), overviewOnly)
+            assertFalse("light.hall" in filteredOverview)
+            assertFalse("switch.boiler" in filteredOverview)
+            assertFalse("lock.front" in filteredOverview)
+            assertFalse("camera.porch" in filteredOverview)
+            assertFalse("lock.tesla_door" in filteredOverview)
+
+            // Rooms-only grant must NOT escalate to locks, cameras, switches, or EVs
+            val roomsOnly = UserAccessPolicy(
+                userId = "u_rooms",
+                enabled = true,
+                allowedTabs = listOf("Rooms"),
+            )
+            val filteredRooms = UserAccessControl.filterEntities(
+                homeEnts,
+                mapOf("light.hall" to "hall", "switch.boiler" to "hall", "lock.front" to "hall", "lock.tesla_door" to "garage"),
+                roomsOnly,
+            )
+            assertTrue("light.hall" in filteredRooms)
+            assertFalse("switch.boiler" in filteredRooms)
+            assertFalse("lock.front" in filteredRooms)
+            assertFalse("lock.tesla_door" in filteredRooms)
+        } finally {
+            Endpoints.setTestConfig(null)
+        }
     }
 }

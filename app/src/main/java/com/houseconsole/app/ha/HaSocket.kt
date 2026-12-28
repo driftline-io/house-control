@@ -384,8 +384,7 @@ class HaSocket(
         val ent = _entities.value[entityId] ?: Entity(entityId, "unknown", JsonObject(emptyMap()), 0.0)
         val areaAllowed = com.houseconsole.app.core.UserAccessControl.isEntityAllowed(ent, _areaOf.value, policy)
         val inAllowedArea = _areaOf.value[entityId]?.let { it in policy.allowedAreaIds } == true
-        val securityTabAllowed = com.houseconsole.core.ha.SpaceMigration.SUBVIEW_SECURITY in subViews ||
-            com.houseconsole.core.ha.SpaceMigration.SUBVIEW_OVERVIEW in subViews
+        val securityTabAllowed = com.houseconsole.core.ha.SpaceMigration.SUBVIEW_SECURITY in subViews
         if (!areaAllowed || (!securityTabAllowed && (policy.allowedTabs.isNotEmpty() || policy.allowedSubViews.isNotEmpty()) && !inAllowedArea)) {
             throw SecurityException("Camera $entityId is not permitted under this access policy")
         }
@@ -1284,6 +1283,11 @@ class HaSocket(
             require(path.startsWith("/") && !path.startsWith("//")) { "Invalid media path" }
             "$haBase$path"
         }
+    }.getOrNull()
+
+    /** Browses an HA media_source tree root (`media-source://...`) via WebSocket RPC. */
+    suspend fun browseMediaSource(mediaContentId: String): JsonObject? = runCatching {
+        call("media_source/browse_media", buildJsonObject { put("media_content_id", mediaContentId) }).obj()
     }.getOrNull()
 
     /**
@@ -2268,35 +2272,12 @@ class HaSocket(
             senderName
         }
         val threadKey = com.houseconsole.app.family.FamilyMessaging.threadKey(senderPersonId, recipientPersonId)
-        var pushCount = 0
-        for (svc in notifyTargets) {
-            if (!svc.startsWith("mobile_app_")) continue
-            runCatching {
-                call(
-                    "call_service",
-                    buildJsonObject {
-                        put("domain", "notify")
-                        put("service", svc)
-                        put(
-                            "service_data",
-                            buildJsonObject {
-                                put("title", pushTitle)
-                                put("message", "🎤 $summaryText")
-                                put(
-                                    "data",
-                                    buildJsonObject {
-                                        put("tag", "hc-msg-${threadKey.take(48)}")
-                                        put("group", "house-family-chat")
-                                        put("channel", "Family Messages")
-                                    },
-                                )
-                            },
-                        )
-                    },
-                )
-                pushCount++
-            }
-        }
+        val pushCount = HaSocketHelpers.pushFamilyVoiceMobileNotifications(
+            notifyTargets = notifyTargets,
+            pushTitle = pushTitle,
+            summaryText = summaryText,
+            threadKey = threadKey,
+        ) { type, payload -> call(type, payload) }
 
         val deliveryNote = when {
             recipientPersonId == com.houseconsole.app.family.FamilyMessaging.HOME_ID -> "Voice note sent to Home Tablet"
@@ -2407,29 +2388,14 @@ class HaSocket(
             "notify", "tts", "persistent_notification", "camera", "cover", "valve", "siren",
         )
 
-        private fun isValidAudioBytes(bytes: ByteArray): Boolean {
-            if (bytes.size < 12) return false
-            if (bytes[4] == 'f'.code.toByte() && bytes[5] == 't'.code.toByte() && bytes[6] == 'y'.code.toByte() && bytes[7] == 'p'.code.toByte()) return true
-            if (bytes[0] == 'O'.code.toByte() && bytes[1] == 'g'.code.toByte() && bytes[2] == 'g'.code.toByte() && bytes[3] == 'S'.code.toByte()) return true
-            if (bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte()) return true
-            if (bytes[0] == 'I'.code.toByte() && bytes[1] == 'D'.code.toByte() && bytes[2] == '3'.code.toByte()) return true
-            if ((bytes[0].toInt() and 0xFF) == 0xFF && (bytes[1].toInt() and 0xF0) == 0xF0) return true
-            return false
-        }
+        private fun isValidAudioBytes(bytes: ByteArray): Boolean = HaSocketHelpers.isValidAudioBytes(bytes)
         /** User-facing entity domains that must never appear in UI lists when marked hidden in HA's entity registry.
          *  Note: `"person"` is intentionally excluded — hiding `person.*` from HA's auto-dashboard must not erase
          *  household members from Family Locator, Presence, Vacation auto-return, or self-pause matching. */
         val HIDDEN_DISPLAY_DOMAINS = setOf("media_player", "light", "climate", "cover", "vacuum", "automation", "camera", "scene", "script", "switch", "fan", "lock", "todo", "tts")
 
-        private val HA_IMAGE_SERVE_REGEX = Regex("""/api/image/serve/([a-fA-F0-9]{16,64})(?:/|$)""")
-
         /** Extracts the HA Image Storage `image_id` from `/api/image/serve/<id>/...` (or returns null for other URLs). */
-        fun extractHaImageId(urlOrId: String): String? {
-            val clean = urlOrId.trim()
-            if (clean.isEmpty()) return null
-            HA_IMAGE_SERVE_REGEX.find(clean)?.groupValues?.getOrNull(1)?.let { return it }
-            return if (clean.matches(Regex("^[a-fA-F0-9]{32}$"))) clean else null
-        }
+        fun extractHaImageId(urlOrId: String): String? = HaSocketHelpers.extractHaImageId(urlOrId)
 
         /**
          * Resolves Home Assistant labels per entity by combining entity-level labels with parent

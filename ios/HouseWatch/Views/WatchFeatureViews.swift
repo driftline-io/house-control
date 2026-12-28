@@ -542,7 +542,7 @@ struct WatchSetupView: View {
         List {
             Section {
                 if !isSignedIn {
-                    Text("Open House Console on your iPhone to sync automatically, or tap Sync below.")
+                    Text("Open House Control on your iPhone to sync automatically, or tap Sync below.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 } else {
@@ -575,7 +575,7 @@ struct WatchSetupView: View {
                     }
                 }
             } header: {
-                Text(isSignedIn ? "Connection" : "House Console")
+                Text(isSignedIn ? "Connection" : "House Control")
             }
 
             if !model.forcedKidMode {

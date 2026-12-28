@@ -19,7 +19,7 @@ on:
 
 concurrency:
   group: ios-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   secret-scan:
@@ -57,6 +57,13 @@ jobs:
           key: brew-xcodegen-${{ runner.os }}
       - name: Install XcodeGen
         run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Cache Xcode DerivedData
+        uses: actions/cache@v4
+        with:
+          path: ios/build/DerivedData
+          key: xcode-derived-${{ runner.os }}-${{ hashFiles('ios/project.yml', 'ios/Packages/HouseCore/Package.swift') }}
+          restore-keys: |
+            xcode-derived-${{ runner.os }}-
       - name: Generate Xcode project
         working-directory: ios
         run: xcodegen generate
@@ -79,6 +86,7 @@ jobs:
             -scheme HouseConsole \
             -destination "platform=iOS Simulator,id=$SIM_ID" \
             -configuration Debug \
+            -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             test
       - name: Build Apple Watch App & Complications for watchOS Simulator
@@ -89,5 +97,6 @@ jobs:
             -scheme HouseWatch \
             -destination 'generic/platform=watchOS Simulator' \
             -configuration Debug \
+            -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             build

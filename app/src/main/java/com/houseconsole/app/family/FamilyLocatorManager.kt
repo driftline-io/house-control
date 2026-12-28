@@ -1,6 +1,8 @@
 package com.houseconsole.app.family
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import com.houseconsole.app.HouseApp
 import com.houseconsole.app.core.Endpoints
@@ -461,5 +463,18 @@ class FamilyLocatorManager(private val app: HouseApp) {
                 bufferFile.writeText(json.encodeToString(ListSerializer(GpsPoint.serializer()), snapshot))
             }
         }
+    }
+
+    companion object {
+        fun declaresBackgroundLocation(ctx: Context): Boolean =
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                false
+            } else {
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    val perms = ctx.packageManager.getPackageInfo(ctx.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions
+                    perms?.contains(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == true
+                }.getOrDefault(false)
+            }
     }
 }

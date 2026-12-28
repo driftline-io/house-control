@@ -90,3 +90,18 @@ dependencies {
     implementation(libs.coroutines.android)
     testImplementation(libs.junit)
 }
+
+kover {
+    reports {
+        filters {
+            excludes {
+                classes("*.BuildConfig", "*.R", "*.R$*", "*ComposableSingletons*")
+            }
+        }
+        verify {
+            rule {
+                minBound(20)
+            }
+        }
+    }
+}

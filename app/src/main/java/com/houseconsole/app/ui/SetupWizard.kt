@@ -83,6 +83,9 @@ fun SetupWizardScreen(
     onSetLocationTracking: ((Boolean) -> Unit)? = null,
     onCancel: (() -> Unit)? = null,
     initialStep: Int = 0,
+    discoveredEntities: Map<String, com.houseconsole.app.ha.Entity> = emptyMap(),
+    discoveredAreaCount: Int = 0,
+    onAutoDetectAfterAuth: (suspend () -> Int)? = null,
 ) {
     val t = LocalWc.current
     val scope = rememberCoroutineScope()
@@ -259,47 +262,22 @@ fun SetupWizardScreen(
             WcCard(padding = 22.dp) {
                 when (step) {
                     0 -> {
-                        Text("Home Assistant Connection", style = WcType.headlineSm, color = t.ink)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Enter your Home Assistant address. Rooms, lights, climate, covers, media, weather, calendars, cameras, locks, and people are discovered automatically.",
-                            style = WcType.bodySm,
-                            color = t.inkMuted,
+                        SetupHaConnectionIntro()
+                        SetupDiscoveredServersBanner(
+                            discoveredServers = discoveredServers,
+                            haLocalUrl = haLocalUrl,
+                            onSelect = { srv ->
+                                haLocalUrl = srv.localUrl
+                                if (homeName.isBlank()) homeName = srv.serviceName
+                                errorMsg = null
+                            },
                         )
-                        if (discoveredServers.isNotEmpty()) {
-                            Spacer(Modifier.height(12.dp))
-                            Text("DISCOVERED ON YOUR WI-FI", style = WcType.label.copy(fontSize = 10.5.sp), color = t.accent2)
-                            Spacer(Modifier.height(6.dp))
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                discoveredServers.forEach { srv ->
-                                    val selected = haLocalUrl.equals(srv.localUrl, ignoreCase = true)
-                                    Row(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(if (selected) t.accent.copy(alpha = 0.14f) else t.sunken)
-                                            .border(1.dp, if (selected) t.accent else t.border, RoundedCornerShape(12.dp))
-                                            .clickable {
-                                                haLocalUrl = srv.localUrl
-                                                if (homeName.isBlank()) homeName = srv.serviceName
-                                                errorMsg = null
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        MdiIcon("lan-connect", if (selected) t.accent else t.accent2, Modifier.size(18.dp))
-                                        Spacer(Modifier.width(10.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Text(srv.serviceName, style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
-                                            Text(srv.localUrl, style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
-                                        }
-                                        Text(if (selected) "Selected" else "Use", style = WcType.label.copy(fontSize = 11.sp), color = t.accent)
-                                    }
-                                }
-                            }
-                        }
                         if (onPairBundle != null) {
-                            LanPairingJoinCard(http = http, fieldColors = fieldColors) { bundle ->
+                            LanPairingJoinCard(http = http, fieldColors = fieldColors, onScannedHaUrl = { url, scannedToken ->
+                                val r = applyScannedHaQr(url, scannedToken, haLocalUrl, haRemoteUrl, authMode, token)
+                                haLocalUrl = r.haLocalUrl; haRemoteUrl = r.haRemoteUrl; authMode = r.authMode; token = r.token
+                                errorMsg = null; statusMsg = r.statusMsg
+                            }) { bundle ->
                                 homeName = bundle.homeName; haLocalUrl = bundle.haLocalUrl; haRemoteUrl = bundle.haRemoteUrl
                                 authMode = bundle.authMode; oauthClientId = bundle.oauthClientId
                                 enable3d = bundle.enable3d; houseLocalUrl = bundle.houseLocalUrl; houseRemoteUrl = bundle.houseRemoteUrl
@@ -311,108 +289,26 @@ fun SetupWizardScreen(
                         }
                         Spacer(Modifier.height(16.dp))
 
-                        OutlinedTextField(
-                            value = homeName,
-                            onValueChange = { homeName = it },
-                            label = { Text("Home Name (optional)") },
-                            placeholder = { Text("e.g. My Home (auto-filled from HA)") },
-                            singleLine = true,
-                            colors = fieldColors,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(12.dp))
-
-                        OutlinedTextField(
-                            value = haLocalUrl,
-                            onValueChange = { haLocalUrl = it; errorMsg = null },
-                            label = { Text("Local Home Assistant URL") },
-                            placeholder = { Text("http://homeassistant.local:8123") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                            colors = fieldColors,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(12.dp))
-
-                        OutlinedTextField(
-                            value = haRemoteUrl,
-                            onValueChange = { haRemoteUrl = it; errorMsg = null },
-                            label = { Text("Remote Home Assistant URL (optional)") },
-                            placeholder = { Text("https://ha.example.com") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                            colors = fieldColors,
-                            modifier = Modifier.fillMaxWidth(),
+                        SetupUrlFieldsSection(
+                            homeName = homeName, onHomeNameChange = { homeName = it },
+                            haLocalUrl = haLocalUrl, onHaLocalUrlChange = { haLocalUrl = it; errorMsg = null },
+                            haRemoteUrl = haRemoteUrl, onHaRemoteUrlChange = { haRemoteUrl = it; errorMsg = null },
+                            fieldColors = fieldColors,
                         )
 
                         Spacer(Modifier.height(18.dp))
-                        Text("SIGN-IN METHOD", style = WcType.label, color = t.inkMuted)
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            listOf(
-                                AppConfig.AUTH_TOKEN to "Access Token",
-                                AppConfig.AUTH_OAUTH to "OAuth Sign-In",
-                            ).forEach { (mode, label) ->
-                                val selected = authMode == mode
-                                Box(
-                                    Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (selected) t.accent else t.sunken)
-                                        .clickable { authMode = mode; errorMsg = null; statusMsg = null }
-                                        .padding(vertical = 12.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        label,
-                                        style = WcType.bodySm.copy(fontWeight = FontWeight.Medium),
-                                        color = if (selected) t.onAccent else t.ink,
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(14.dp))
-                        if (authMode == AppConfig.AUTH_TOKEN) {
-                            OutlinedTextField(
-                                value = token,
-                                onValueChange = { token = it; errorMsg = null },
-                                label = { Text("Long-Lived Access Token") },
-                                placeholder = { Text(if (signedIn) "Saved (leave blank to keep current)" else "Paste token from HA Profile → Security") },
-                                singleLine = true,
-                                visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
-                                trailingIcon = {
-                                    TextButton(onClick = { showToken = !showToken }) {
-                                        Text(if (showToken) "Hide" else "Show", color = t.accent, style = WcType.bodySm)
-                                    }
-                                },
-                                colors = fieldColors,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                "In Home Assistant, open your Profile → Security → Long-lived access tokens → Create token.",
-                                style = WcType.bodySm.copy(fontSize = 12.sp),
-                                color = t.inkMuted,
-                            )
-                        } else {
-                            OutlinedTextField(
-                                value = oauthClientId,
-                                onValueChange = { oauthClientId = it; errorMsg = null },
-                                label = { Text("OAuth Client ID URL") },
-                                placeholder = { Text("https://your-domain.com/app/") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                                colors = fieldColors,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                "OAuth uses Home Assistant's browser login and requires a hosted Client ID URL that declares the app redirect URI.",
-                                style = WcType.bodySm.copy(fontSize = 12.sp),
-                                color = t.inkMuted,
-                            )
-                        }
+                        SetupAuthMethodFields(
+                            authMode = authMode,
+                            onSelectMode = { authMode = it; errorMsg = null; statusMsg = null },
+                            token = token,
+                            onTokenChange = { token = it; errorMsg = null },
+                            showToken = showToken,
+                            onToggleShowToken = { showToken = !showToken },
+                            signedIn = signedIn,
+                            oauthClientId = oauthClientId,
+                            onOauthClientIdChange = { oauthClientId = it; errorMsg = null },
+                            fieldColors = fieldColors,
+                        )
 
                         if (!errorMsg.isNullOrBlank()) {
                             Spacer(Modifier.height(12.dp))
@@ -559,6 +455,8 @@ fun SetupWizardScreen(
                             SummaryRow("Auth", if (cfg.authMode == AppConfig.AUTH_OAUTH) "OAuth Sign-In" else "Long-Lived Access Token")
                         }
 
+                        SetupDiscoveredHomeBanner(discoveredEntities, discoveredAreaCount, onAutoDetectAfterAuth)
+
                         Spacer(Modifier.height(14.dp))
                         EasyJoinQuickChoices(
                             doorbell = easyDoorbell,
@@ -584,23 +482,5 @@ fun SetupWizardScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SummaryRow(label: String, value: String) {
-    val t = LocalWc.current
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-        Text(label, style = WcType.bodySm, color = t.inkMuted, maxLines = 1, softWrap = false)
-        Spacer(Modifier.width(12.dp))
-        Text(
-            value.ifBlank { "—" },
-            style = WcType.bodySm.copy(fontWeight = FontWeight.Medium),
-            color = t.ink,
-            textAlign = TextAlign.End,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
     }
 }

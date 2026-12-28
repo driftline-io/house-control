@@ -99,12 +99,13 @@ fun AmbientDisplayOverlay(
     val pillBg = Color(0xFF0E1420).copy(alpha = 0.78f)
     val pillBorder = Color.White.copy(alpha = 0.10f)
 
+    val isStill = LocalMotionLevel.current == MotionLevel.STILL
     // Gentle animated burn-in drift every 2 minutes (±14 dp X, ±10 dp Y)
     val driftPhase = ((nowMs / 120_000L) % 6L).toInt()
-    val targetDriftX = when (driftPhase) { 0 -> 0.dp; 1 -> 10.dp; 2 -> 14.dp; 3 -> 0.dp; 4 -> (-10).dp; else -> (-14).dp }
-    val targetDriftY = when (driftPhase) { 0 -> 0.dp; 1 -> (-6).dp; 2 -> 6.dp; 3 -> 10.dp; 4 -> 4.dp; else -> (-8).dp }
-    val driftX by animateDpAsState(targetDriftX, tween(2400, easing = FastOutSlowInEasing), label = "ambient_drift_x")
-    val driftY by animateDpAsState(targetDriftY, tween(2400, easing = FastOutSlowInEasing), label = "ambient_drift_y")
+    val targetDriftX = if (isStill) 0.dp else when (driftPhase) { 0 -> 0.dp; 1 -> 10.dp; 2 -> 14.dp; 3 -> 0.dp; 4 -> (-10).dp; else -> (-14).dp }
+    val targetDriftY = if (isStill) 0.dp else when (driftPhase) { 0 -> 0.dp; 1 -> (-6).dp; 2 -> 6.dp; 3 -> 10.dp; 4 -> 4.dp; else -> (-8).dp }
+    val driftX by animateDpAsState(targetDriftX, tween(if (isStill) 0 else 2400, easing = FastOutSlowInEasing), label = "ambient_drift_x")
+    val driftY by animateDpAsState(targetDriftY, tween(if (isStill) 0 else 2400, easing = FastOutSlowInEasing), label = "ambient_drift_y")
 
     // Fetch upcoming events (today + tomorrow) and refresh the 3-event cluster live as time advances
     val cals = remember(entities.keys) { discoveredCalendars(entities) }
@@ -196,14 +197,15 @@ fun AmbientDisplayOverlay(
     val displayMode = if (showNowPlayingFull) "now_playing" else activeMode
     var hasShownInitialMode by remember { mutableStateOf(false) }
     val transitionVeil = remember { Animatable(0f) }
-    LaunchedEffect(displayMode) {
+    LaunchedEffect(displayMode, isStill) {
         val manual = lastSwitchWasManual
         lastSwitchWasManual = false
-        if (hasShownInitialMode) {
+        if (hasShownInitialMode && !isStill) {
             transitionVeil.snapTo(0f)
             transitionVeil.animateTo(1f, tween(if (manual) 260 else 480, easing = FastOutSlowInEasing))
             transitionVeil.animateTo(0f, tween(if (manual) 560 else 960, easing = AMBIENT_EASE_OUT))
         } else {
+            transitionVeil.snapTo(0f)
             hasShownInitialMode = true
         }
     }
@@ -211,8 +213,8 @@ fun AmbientDisplayOverlay(
     // Anti-burn-in / image-retention: gentle vsync-synced 3.2s low-luminance vertical curtain sweep once per hour while idle
     var refreshSweepProgress by remember { mutableStateOf(-1f) }
     val sweepAnim = remember { Animatable(0f) }
-    LaunchedEffect(screenHealthCare, isPreview) {
-        if (!screenHealthCare || isPreview) {
+    LaunchedEffect(screenHealthCare, isPreview, isStill) {
+        if (!screenHealthCare || isPreview || isStill) {
             refreshSweepProgress = -1f
             return@LaunchedEffect
         }
@@ -245,6 +247,13 @@ fun AmbientDisplayOverlay(
             modifier = Modifier.fillMaxSize(),
             transitionSpec = {
                 val nextZ = ++zCounter[0]
+                if (isStill) {
+                    return@AnimatedContent ContentTransform(
+                        targetContentEnter = androidx.compose.animation.EnterTransition.None,
+                        initialContentExit = androidx.compose.animation.ExitTransition.None,
+                        targetContentZIndex = nextZ,
+                    )
+                }
                 val transform = when {
                     targetState == "now_playing" -> {
                         val enterMs = if (lastSwitchWasManual) 720 else 1050

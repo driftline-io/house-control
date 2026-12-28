@@ -324,6 +324,27 @@ final class HaSocketAndAuthTests: XCTestCase {
         XCTAssertEqual(UserAccessControl.allowedSpaces(policy: unknown), [SpaceMigration.spaceHome])
         XCTAssertTrue(UserAccessControl.allowedSubViews(policy: unknown).isEmpty)
         XCTAssertNil(UserAccessControl.filterEntities(ents, areaOf: ["light.kitchen": "kitchen"], policy: unknown)["light.kitchen"])
+
+        // Overview-only or Rooms-only must NOT escalate to locks/cameras/EVs/wildcard domains, and Watch follows sub-views
+        let overviewOnly = UserAccessPolicy(userId: "u_ov", allowedTabs: ["Overview"])
+        let homeEnts: [String: Entity] = [
+            "light.hall": Entity(id: "light.hall", state: "on", attrs: ["friendly_name": .string("Hall")]),
+            "switch.boiler": Entity(id: "switch.boiler", state: "off", attrs: ["friendly_name": .string("Boiler")]),
+            "lock.front": Entity(id: "lock.front", state: "locked", attrs: ["friendly_name": .string("Front")]),
+            "camera.porch": Entity(id: "camera.porch", state: "idle", attrs: ["friendly_name": .string("Porch")]),
+        ]
+        let ovFiltered = UserAccessControl.filterEntities(homeEnts, areaOf: ["light.hall": "hall", "switch.boiler": "hall"], policy: overviewOnly)
+        XCTAssertNil(ovFiltered["light.hall"])
+        XCTAssertNil(ovFiltered["switch.boiler"])
+        XCTAssertNil(ovFiltered["lock.front"])
+        XCTAssertNil(ovFiltered["camera.porch"])
+
+        let v2LightsOnly = UserAccessPolicy(userId: "u_v2", allowedTabs: [], allowedAreaIds: [], allowedEntitiesByArea: [:], uiMode: "", hideExactGps: false, expiresAtMs: 0, schemaVersion: 2, allowedSubViews: ["lights"])
+        XCTAssertTrue(UserAccessControl.isTabNameAllowed("Areas", policy: v2LightsOnly))
+        XCTAssertFalse(UserAccessControl.isTabNameAllowed("Security", policy: v2LightsOnly))
+        XCTAssertFalse(UserAccessControl.isTabNameAllowed("Energy", policy: v2LightsOnly))
+        XCTAssertNil(UserAccessControl.filterEntities(homeEnts, areaOf: ["light.hall": "hall", "switch.boiler": "hall"], policy: v2LightsOnly)["switch.boiler"])
+        XCTAssertNotNil(UserAccessControl.filterEntities(homeEnts, areaOf: ["light.hall": "hall", "switch.boiler": "hall"], policy: v2LightsOnly)["light.hall"])
     }
 
     func testHouseControlProtocolPayloadsAndDeltaMerge() throws {
@@ -386,5 +407,45 @@ final class HaSocketAndAuthTests: XCTestCase {
         XCTAssertEqual(merged.version, 3)
         XCTAssertEqual(merged.applianceClaims["sensor.washer_power"]?.claimedBy, "Alex")
         XCTAssertEqual(merged.batons["meds"]?.doneBy, "Sam")
+
+        // Unrelated global updated_at_ms bump must NOT clear newer optimistic baton/claim when section timestamps are older
+        let snapWithSectionTs = HouseControlProtocol.parseStateSnapshot([
+            "version": .int(5),
+            "updated_at_ms": .int(90_000),
+            "batons_updated_at_ms": .int(1_000),
+            "claims_updated_at_ms": .int(1_000),
+            "batons": .object([
+                "meds": .object([
+                    "id": .string("meds"),
+                    "title": .string("Meds"),
+                    "done_at_ms": .int(0),
+                    "done_by": .string(""),
+                ]),
+            ]),
+            "appliance_claims": .object([
+                "sensor.washer": .object([
+                    "entity_id": .string("sensor.washer"),
+                    "appliance_name": .string("Washer"),
+                    "claimed_by": .string(""),
+                    "claimed_at_ms": .int(0),
+                ]),
+            ]),
+        ])
+        let mergedBaton = HouseControlProtocol.mergeBatonState(
+            batonId: "meds",
+            localDoneAtMs: 5_000,
+            localDoneBy: "Sam",
+            snapshot: snapWithSectionTs
+        )
+        XCTAssertEqual(mergedBaton.0, 5_000)
+        XCTAssertEqual(mergedBaton.1, "Sam")
+        let mergedClaim = HouseControlProtocol.mergeApplianceClaimState(
+            entityId: "sensor.washer",
+            localClaimedBy: "Alex",
+            localClaimedAtMs: 5_000,
+            snapshot: snapWithSectionTs
+        )
+        XCTAssertEqual(mergedClaim.0, "Alex")
+        XCTAssertEqual(mergedClaim.1, 5_000)
     }
 }

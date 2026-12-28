@@ -83,7 +83,7 @@ internal fun AmbientClockView(
     upcomingEvents: List<Event>,
 ) {
     // Classic Clock (Digital / Analog / Minimal) with slowly drifting multi-orb ambient gradient
-    val reducedClock = LocalReducedMotion.current
+    val reducedClock = LocalReducedMotion.current || LocalMotionLevel.current == MotionLevel.STILL
     val isRaining = rawCond in setOf("rainy", "pouring", "lightning-rainy")
     val bgInf = if (!reducedClock) rememberInfiniteTransition(label = "ambient_clock_bg") else null
     val zeroF = remember { mutableFloatStateOf(0f) }

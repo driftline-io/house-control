@@ -8,7 +8,10 @@ on:
       - "launcher/**"
       - "tv/**"
       - "wear/**"
+      - "home-assistant/**"
       - "shared-contracts/**"
+      - "tools/**"
+      - ".gitleaks.toml"
       - "gradle/**"
       - "*.gradle.kts"
       - "gradle.properties"
@@ -20,7 +23,10 @@ on:
       - "launcher/**"
       - "tv/**"
       - "wear/**"
+      - "home-assistant/**"
       - "shared-contracts/**"
+      - "tools/**"
+      - ".gitleaks.toml"
       - "gradle/**"
       - "*.gradle.kts"
       - "gradle.properties"
@@ -61,11 +67,12 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Check module reachability, file-size ratchet, and secrets
+      - name: Check module reachability, file-size ratchet, secrets, and HA Brain tests
         run: |
-          python3 tools/check_module_reachability.py
-          python3 tools/check_file_size.py
-          python3 tools/check_secrets.py
+          python3 -B tools/check_module_reachability.py
+          python3 -B tools/check_file_size.py
+          python3 -B tools/check_secrets.py
+          python3 -B -m unittest discover -s home-assistant/tests -v
 
       - name: Run unit tests across app, tv, wear, and launcher
         uses: ./.github/actions/gradle-retry
@@ -81,6 +88,8 @@ jobs:
             :wear:testDebugUnitTest
             :launcher:testDebugUnitTest
             :app:koverVerifyPhoneDebug
+            :tv:koverVerifyDebug
+            :wear:koverVerifyDebug
 
       - name: Assemble debug APKs & run store-flavor lint
         uses: ./.github/actions/gradle-retry

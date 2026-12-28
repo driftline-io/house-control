@@ -311,10 +311,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         val needsSetup = !appConfig.setupComplete || !signedIn || !appConfig.hasHaUrl || setupOpen.value
-        com.houseconsole.app.ui.WcTheme(tokens, homeZone = homeZone, unitPrefs = unitPrefs) { Surface(Modifier.fillMaxSize(), color = tokens.canvas) {
+        com.houseconsole.app.ui.WcTheme(tokens, homeZone = homeZone, unitPrefs = unitPrefs, redactHardwareIds = appConfig.redactHardwareIds) { Surface(Modifier.fillMaxSize(), color = tokens.canvas) {
             Box(Modifier.fillMaxSize()) {
                 if (needsSetup) {
                     var reauthedInWizard by remember(setupOpen.value) { mutableStateOf(false) }
+                    val wizardEntities by app.ha.entities.collectAsState()
+                    val wizardAreas by app.ha.areas.collectAsState()
                     com.houseconsole.app.ui.SetupWizardScreen(
                         initialConfig = appConfig,
                         signedIn = signedIn,
@@ -371,6 +373,16 @@ class MainActivity : ComponentActivity() {
                         },
                         onCancel = if (setupOpen.value && signedIn && appConfig.setupComplete) ({ setupOpen.value = false }) else null,
                         initialStep = if (setupOpen.value && signedIn && appConfig.hasHaUrl) setupInitialStep.value else 0,
+                        discoveredEntities = wizardEntities,
+                        discoveredAreaCount = wizardAreas.size,
+                        onAutoDetectAfterAuth = {
+                            val curEntities = app.ha.entities.value
+                            val detected = com.houseconsole.app.core.EntityAutoDetector.detect(app.config.current.entities, curEntities)
+                            if (detected.filledCount > 0) {
+                                app.config.update { cur -> cur.copy(entities = detected.config) }
+                            }
+                            detected.filledCount
+                        },
                     )
                 } else {
                     Console(pixelShiftX = nudgeX, pixelShiftY = nudgeY)
@@ -536,6 +548,7 @@ class MainActivity : ComponentActivity() {
         var manageSubView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("devices") }
         var openSeniorChat by remember { mutableStateOf(false) }
         var openSeniorSchedule by remember { mutableStateOf(false) }
+        var openIntercomDialog by remember { mutableStateOf(false) }
         fun applySubViewForKey(rawKey: String) {
             when (com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)) {
                 "rooms", "lights", "covers" -> roomsSubView = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)!!
@@ -2071,6 +2084,7 @@ class MainActivity : ComponentActivity() {
             allowHideOverview = allowHideOverview,
             onTimers = { openTimers = true },
             activeTimerCount = activeTimerCount,
+            onIntercom = if (activeAccessPolicy == null && !forcedKidMode) ({ openIntercomDialog = true }) else null,
             onYouTubeMusic = if (kioskEnabled) ({ com.houseconsole.app.kiosk.KioskLockManager.launchYouTubeMusic(this@MainActivity) }) else null,
             onBack = topBack,
             onCustomizeMenu = if (activeAccessPolicy == null && !forcedKidMode) ({ openCustomizeMenu = true }) else null,
@@ -2166,6 +2180,7 @@ class MainActivity : ComponentActivity() {
                     onSearch = { openSearch = true },
                     onTimers = { openTimers = true },
                     activeTimerCount = activeTimerCount,
+                    onIntercom = if (activeAccessPolicy == null && !forcedKidMode) ({ openIntercomDialog = true }) else null,
                     onBack = topBack,
                 ) { Settings { if (settingsOpen.value) navigateBack() else navigateTo(tab, newSettings = true) } }
                 }
@@ -2597,10 +2612,9 @@ class MainActivity : ComponentActivity() {
                 entities = entities,
                 areaOf = areaOf,
                 homeName = homeName,
-                haUrl = appConfig.haLocalUrl.ifBlank { appConfig.haRemoteUrl },
+                haUrl = appConfig.haLocalUrl.ifBlank { appConfig.haRemoteUrl }, haAccounts = haAccounts,
                 onCreateGuestPass = if (isHaAdmin && !forcedKidMode) ({ policy ->
-                    val kept = appConfig.entities.userAccessPolicies.filterNot { it.displayName.equals(policy.displayName, ignoreCase = true) }
-                    saveAndSyncEntityConfig(appConfig.entities.copy(userAccessPolicies = kept + policy))
+                    saveAndSyncEntityConfig(appConfig.entities.copy(userAccessPolicies = com.houseconsole.app.core.GuestPassEngine.withPolicyReplaced(appConfig.entities.userAccessPolicies, policy)))
                 }) else null,
                 onClose = { showGuestSetup = false },
             )
@@ -2615,6 +2629,12 @@ class MainActivity : ComponentActivity() {
             familyMessages = familyMessages,
             openSeniorSchedule = openSeniorSchedule, onDismissSeniorSchedule = { openSeniorSchedule = false },
             openSeniorChat = openSeniorChat, onDismissSeniorChat = { openSeniorChat = false },
+            onPlaySeniorVoice = { msg -> playFamilyVoiceNote(msg, withChime = false) },
+            playingSeniorMessageId = bannerVoicePlayingId,
+            onStopSeniorVoice = {
+                intercomPlayer.stopAudio()
+                bannerVoicePlayingId = null
+            },
             openAssistant = openAssistant, onOpenAssistant = { openAssistant = true }, onDismissAssistant = { openAssistant = false },
             openBrainLog = openBrainLog, onOpenBrainLog = { openBrainLog = true }, onDismissBrainLog = { openBrainLog = false },
             openVacationSchedule = openVacationSchedule, onOpenVacationSchedule = { openVacationSchedule = true }, onDismissVacationSchedule = { openVacationSchedule = false },
@@ -2626,6 +2646,39 @@ class MainActivity : ComponentActivity() {
             openDigest = openDigest, onOpenDigest = { openDigest = true }, onDismissDigest = { openDigest = false },
         )
 
+        if (openIntercomDialog) {
+            val occTargets = remember(entities, appConfig, rawAreas, areaOf, detectedRoom?.areaId, platformOf, deviceOf) {
+                com.houseconsole.app.core.HouseholdMagic.resolveOccupiedTargets(
+                    entities, appConfig, rawAreas, areaOf, detectedRoom?.areaId, platformOf = platformOf, deviceOf = deviceOf,
+                )
+            }
+            com.houseconsole.app.ui.IntercomQuickDialog(
+                entities = entities,
+                occupiedRoomNames = occTargets.areaNames,
+                platformOf = platformOf,
+                deviceOf = deviceOf,
+                areaOf = areaOf,
+                selfPersonId = familySenderId,
+                allowFamilyTargets = !guestState.active,
+                history = broadcastHistory,
+                onPlayHistoryClip = { entry ->
+                    val mid = entry.mediaContentId
+                    if (!mid.isNullOrBlank()) {
+                        scope.launch {
+                            app.ha.resolveTrustedIntercomMediaUrl(mid)?.let { url ->
+                                intercomPlayer.playAudioUrl(url, key = entry.id, withChime = false)
+                            }
+                        }
+                    } else {
+                        intercomPlayer.speakText(entry.message)
+                    }
+                },
+                onRebroadcastHistory = ::rebroadcastHistoryEntry,
+                onSendText = ::sendIntercomText,
+                onSendVoice = ::sendIntercomVoice,
+                onClose = { openIntercomDialog = false },
+            )
+        }
         // Full-screen Guest & Adaptive modes render beneath global alert banners so doorbell/intercom/messages remain visible
         val overlayNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         if (guestState.active) {
@@ -3178,90 +3231,5 @@ class MainActivity : ComponentActivity() {
         dismissedVersionCode: Int?,
         onInstall: (Updater.Offer) -> Unit,
         onDismiss: () -> Unit,
-    ) {
-        if (!Updater.shouldShowBanner(status, dismissedVersionCode)) return
-        val t = com.houseconsole.app.ui.LocalWc.current
-        val isFailed = status is Updater.Status.Failed
-        val tint = if (isFailed) t.alert else t.accent
-        val text = when (status) {
-            is Updater.Status.Available -> "Update available (${status.offer.name})"
-            is Updater.Status.Downloading -> "Downloading update ${status.offer.name}… ${status.pct}%"
-            is Updater.Status.Installing -> "Installing update ${status.offer.name}…"
-            is Updater.Status.Failed -> "Update failed: ${status.why}"
-            Updater.Status.Idle -> return
-        }
-        Column(
-            Modifier
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-                .fillMaxWidth()
-                .clip(MaterialTheme.shapes.medium)
-                .background(tint.copy(alpha = 0.14f))
-                .border(1.dp, tint.copy(alpha = 0.28f), MaterialTheme.shapes.medium),
-        ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                com.houseconsole.app.ui.MdiIcon(
-                    if (isFailed) "alert-circle-outline" else "update",
-                    tint,
-                    Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text,
-                    Modifier.weight(1f),
-                    style = com.houseconsole.app.ui.WcType.bodySm.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-                    color = if (isFailed) t.alert else t.ink,
-                )
-                when (status) {
-                    is Updater.Status.Available -> {
-                        TextButton(onClick = onDismiss) {
-                            Text("Later", color = t.inkMuted)
-                        }
-                        Box(
-                            Modifier
-                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
-                                .background(t.accent)
-                                .clickable { onInstall(status.offer) }
-                                .padding(horizontal = 14.dp, vertical = 7.dp),
-                        ) {
-                            Text(
-                                "Download & Install",
-                                style = com.houseconsole.app.ui.WcType.bodySm.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-                                color = androidx.compose.ui.graphics.Color.White,
-                            )
-                        }
-                    }
-                    is Updater.Status.Failed -> {
-                        if (status.offer != null) {
-                            TextButton(onClick = { onInstall(status.offer) }) {
-                                Text("Retry", color = t.alert)
-                            }
-                        }
-                        TextButton(onClick = onDismiss) {
-                            Text("Dismiss", color = t.inkMuted)
-                        }
-                    }
-                    else -> Unit
-                }
-            }
-            when (status) {
-                is Updater.Status.Downloading -> androidx.compose.material3.LinearProgressIndicator(
-                    progress = { (status.pct / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(3.dp),
-                    color = t.accent,
-                    trackColor = t.accent.copy(alpha = 0.20f),
-                )
-                is Updater.Status.Installing -> androidx.compose.material3.LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().height(3.dp),
-                    color = t.accent,
-                    trackColor = t.accent.copy(alpha = 0.20f),
-                )
-                else -> Unit
-            }
-        }
-    }
+    ) = MainUpdateBar(status, dismissedVersionCode, onInstall, onDismiss)
 }

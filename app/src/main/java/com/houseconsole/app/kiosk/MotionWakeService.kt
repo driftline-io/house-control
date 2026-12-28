@@ -523,13 +523,8 @@ class MotionWakeService : LifecycleService() {
         private val _wakeEvents = MutableSharedFlow<WakeEvent>(extraBufferCapacity = 8)
         val wakeEvents = _wakeEvents.asSharedFlow()
 
-        fun isCameraWakeEnabled(wakeMode: String): Boolean = wakeMode != "off" && wakeMode != "touch"
+        fun isCameraWakeEnabled(wakeMode: String): Boolean = MotionWakePolicy.isCameraWakeEnabled(wakeMode)
 
-        /**
-         * Pure camera-ownership policy: releases the front camera whenever Android's lock screen /
-         * Face Unlock or an external app may need it, and only binds the camera when House Console
-         * actively needs motion/face wake (screen off or Ambient) or unlocked foreground HA presence.
-         */
         internal fun shouldBindFrontCamera(
             presenceEnabled: Boolean,
             kioskEnabled: Boolean,
@@ -540,99 +535,32 @@ class MotionWakeService : LifecycleService() {
             ambientActive: Boolean,
             keyguardLocked: Boolean,
             externalAppYieldActive: Boolean,
-        ): Boolean {
-            if (!presenceEnabled || externalAppYieldActive) return false
-            val wakeEnabled = kioskEnabled && isCameraWakeEnabled(wakeMode)
-            if (!wakeEnabled && !publishHaSensors) return false
-            if (!screenInteractive) return wakeEnabled || publishHaSensors
-            if (!appInForeground) return false
-            if (ambientActive) return wakeEnabled || publishHaSensors
-            if (keyguardLocked) return false
-            return publishHaSensors
-        }
+        ): Boolean = MotionWakePolicy.shouldBindFrontCamera(
+            presenceEnabled, kioskEnabled, wakeMode, publishHaSensors,
+            screenInteractive, appInForeground, ambientActive, keyguardLocked, externalAppYieldActive,
+        )
 
-        /** Pure wake decision policy across "touch"/"off", "motion", "face", and "motion_or_face" modes. */
         internal fun shouldWakeForPresence(
             wakeMode: String,
             motionDetected: Boolean,
             faceDetected: Boolean,
-        ): Boolean = when (wakeMode) {
-            "off", "touch" -> false
-            "face" -> faceDetected
-            "motion_or_face" -> motionDetected || faceDetected
-            else -> motionDetected
-        }
+        ): Boolean = MotionWakePolicy.shouldWakeForPresence(wakeMode, motionDetected, faceDetected)
 
-        data class LumaEvaluation(
-            val meanLuma: Double,
-            val meanDelta: Double,
-            val tooDark: Boolean,
-            val motionDetected: Boolean,
-        )
+        internal typealias LumaEvaluation = MotionLumaEvaluation
 
-        /** Extracts packed Y-plane bytes honoring rowStride and pixelStride. */
         internal fun extractLumaBytes(
             buffer: ByteBuffer,
             width: Int,
             height: Int,
             rowStride: Int,
             pixelStride: Int,
-        ): ByteArray {
-            val dup = buffer.duplicate()
-            dup.rewind()
-            val out = ByteArray(width * height)
-            if (pixelStride == 1 && rowStride == width) {
-                dup.get(out, 0, out.size)
-                return out
-            }
-            var dst = 0
-            for (y in 0 until height) {
-                val rowStart = y * rowStride
-                if (pixelStride == 1) {
-                    dup.position(rowStart)
-                    dup.get(out, dst, width)
-                    dst += width
-                } else {
-                    for (x in 0 until width) {
-                        out[dst++] = dup.get(rowStart + x * pixelStride)
-                    }
-                }
-            }
-            return out
-        }
+        ): ByteArray = MotionWakePolicy.extractLumaBytes(buffer, width, height, rowStride, pixelStride)
 
-        /** Computes mean luminance and mean absolute delta against the previous frame. */
         internal fun evaluateLumaFrame(
             previous: ByteArray?,
             current: ByteArray,
             darkFloor: Double = DARK_LUMA_FLOOR,
             motionThreshold: Double = MOTION_DELTA_THRESHOLD,
-        ): LumaEvaluation {
-            if (current.isEmpty()) {
-                return LumaEvaluation(0.0, 0.0, tooDark = true, motionDetected = false)
-            }
-            var lumaSum = 0L
-            for (b in current) {
-                lumaSum += (b.toInt() and 0xFF)
-            }
-            val meanLuma = lumaSum.toDouble() / current.size
-            if (meanLuma < darkFloor) {
-                return LumaEvaluation(meanLuma, 0.0, tooDark = true, motionDetected = false)
-            }
-            if (previous == null || previous.size != current.size) {
-                return LumaEvaluation(meanLuma, 0.0, tooDark = false, motionDetected = false)
-            }
-            var deltaSum = 0L
-            for (i in current.indices) {
-                deltaSum += abs((current[i].toInt() and 0xFF) - (previous[i].toInt() and 0xFF))
-            }
-            val meanDelta = deltaSum.toDouble() / current.size
-            return LumaEvaluation(
-                meanLuma = meanLuma,
-                meanDelta = meanDelta,
-                tooDark = false,
-                motionDetected = meanDelta > motionThreshold,
-            )
-        }
+        ): MotionLumaEvaluation = MotionWakePolicy.evaluateLumaFrame(previous, current, darkFloor, motionThreshold)
     }
 }

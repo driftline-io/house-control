@@ -989,6 +989,119 @@ public struct FridgeBoardConfig: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+public struct WasteBin: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var label: String
+    public var colorHex: Int64
+    public var nextDateIso: String
+    public var entityId: String
+
+    public init(
+        id: String,
+        label: String,
+        colorHex: Int64 = 0xFF22C55E,
+        nextDateIso: String = "",
+        entityId: String = ""
+    ) {
+        self.id = id
+        self.label = label
+        self.colorHex = colorHex
+        self.nextDateIso = nextDateIso
+        self.entityId = entityId
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        label = try c.decodeIfPresent(String.self, forKey: .label) ?? ""
+        colorHex = try c.decodeIfPresent(Int64.self, forKey: .colorHex) ?? 0xFF22C55E
+        nextDateIso = try c.decodeIfPresent(String.self, forKey: .nextDateIso) ?? ""
+        entityId = try c.decodeIfPresent(String.self, forKey: .entityId) ?? ""
+    }
+}
+
+public struct UpkeepTask: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var title: String
+    public var category: String
+    public var intervalDays: Int
+    public var lastDoneMs: Int64
+    public var notes: String
+    public var icon: String
+
+    public init(
+        id: String,
+        title: String,
+        category: String = "general",
+        intervalDays: Int = 90,
+        lastDoneMs: Int64 = 0,
+        notes: String = "",
+        icon: String = ""
+    ) {
+        self.id = id
+        self.title = title
+        self.category = category
+        self.intervalDays = intervalDays
+        self.lastDoneMs = lastDoneMs
+        self.notes = notes
+        self.icon = icon
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        category = try c.decodeIfPresent(String.self, forKey: .category) ?? "general"
+        intervalDays = try c.decodeIfPresent(Int.self, forKey: .intervalDays) ?? 90
+        lastDoneMs = try c.decodeIfPresent(Int64.self, forKey: .lastDoneMs) ?? 0
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        icon = try c.decodeIfPresent(String.self, forKey: .icon) ?? ""
+    }
+}
+
+public struct FrontDoorVisit: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var ts: Int64
+    public var label: String
+    public var classification: String
+    public var cameraEntity: String
+    public var snapshotFileName: String
+    public var answered: Bool
+    public var note: String
+
+    public init(
+        id: String,
+        ts: Int64,
+        label: String,
+        classification: String = "visitor",
+        cameraEntity: String = "",
+        snapshotFileName: String = "",
+        answered: Bool = false,
+        note: String = ""
+    ) {
+        self.id = id
+        self.ts = ts
+        self.label = label
+        self.classification = classification
+        self.cameraEntity = cameraEntity
+        self.snapshotFileName = snapshotFileName
+        self.answered = answered
+        self.note = note
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        ts = try c.decodeIfPresent(Int64.self, forKey: .ts) ?? 0
+        label = try c.decodeIfPresent(String.self, forKey: .label) ?? ""
+        classification = try c.decodeIfPresent(String.self, forKey: .classification) ?? "visitor"
+        cameraEntity = try c.decodeIfPresent(String.self, forKey: .cameraEntity) ?? ""
+        snapshotFileName = try c.decodeIfPresent(String.self, forKey: .snapshotFileName) ?? ""
+        answered = try c.decodeIfPresent(Bool.self, forKey: .answered) ?? false
+        note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+    }
+}
+
 public struct EntityConfig: Codable, Equatable, Hashable, Sendable {
     // Energy / Solar / Battery
     public var pvPower: String
@@ -1093,6 +1206,7 @@ public struct EntityConfig: Codable, Equatable, Hashable, Sendable {
     public var doorbellCamera: String
     public var doorbellTrigger: String
     public var doorbellSpeaker: String
+    public var doorbellOpenerEntity: String
     public var doorbellReplyScript: String
     public var doorbellLight: String
     public var doorbellQuickReplies: [String]
@@ -1102,6 +1216,7 @@ public struct EntityConfig: Codable, Equatable, Hashable, Sendable {
     public var doorbellTwoWayTalk: Bool
     public var doorbellRingSound: Bool
     public var doorbellAutoDismissSec: Int
+    public var frigateUrl: String
     public var broadcastScript: String
     public var parkingWatch: String
     public var greetingSensor: String
@@ -1153,6 +1268,10 @@ public struct EntityConfig: Codable, Equatable, Hashable, Sendable {
     public var choreography: ChoreographyConfig
     public var fridgeBoard: FridgeBoardConfig
     public var whisperNightMode: Bool
+    public var upkeepTasks: [UpkeepTask]
+    public var frontDoorVisits: [FrontDoorVisit]
+    public var wasteBins: [WasteBin]
+    public var lowBatteryThresholdPct: Int
 
     public init(
         pvPower: String = "",
@@ -1244,6 +1363,7 @@ public struct EntityConfig: Codable, Equatable, Hashable, Sendable {
         doorbellCamera: String = "",
         doorbellTrigger: String = "",
         doorbellSpeaker: String = "",
+        doorbellOpenerEntity: String = "",
         doorbellReplyScript: String = "",
         doorbellLight: String = "",
         doorbellQuickReplies: [String] = [],
@@ -1253,6 +1373,7 @@ public struct EntityConfig: Codable, Equatable, Hashable, Sendable {
         doorbellTwoWayTalk: Bool = true,
         doorbellRingSound: Bool = true,
         doorbellAutoDismissSec: Int = 60,
+        frigateUrl: String = "",
         broadcastScript: String = "",
         parkingWatch: String = "",
         greetingSensor: String = "",
@@ -1299,7 +1420,11 @@ public struct EntityConfig: Codable, Equatable, Hashable, Sendable {
         lifeEventModes: LifeEventModesConfig = LifeEventModesConfig(),
         choreography: ChoreographyConfig = ChoreographyConfig(),
         fridgeBoard: FridgeBoardConfig = FridgeBoardConfig(),
-        whisperNightMode: Bool = true
+        whisperNightMode: Bool = true,
+        upkeepTasks: [UpkeepTask] = [],
+        frontDoorVisits: [FrontDoorVisit] = [],
+        wasteBins: [WasteBin] = [],
+        lowBatteryThresholdPct: Int = 25
     ) {
         self.pvPower = pvPower
         self.pv1Power = pv1Power
@@ -1390,6 +1515,7 @@ public struct EntityConfig: Codable, Equatable, Hashable, Sendable {
         self.doorbellCamera = doorbellCamera
         self.doorbellTrigger = doorbellTrigger
         self.doorbellSpeaker = doorbellSpeaker
+        self.doorbellOpenerEntity = doorbellOpenerEntity
         self.doorbellReplyScript = doorbellReplyScript
         self.doorbellLight = doorbellLight
         self.doorbellQuickReplies = doorbellQuickReplies
@@ -1399,6 +1525,7 @@ public struct EntityConfig: Codable, Equatable, Hashable, Sendable {
         self.doorbellTwoWayTalk = doorbellTwoWayTalk
         self.doorbellRingSound = doorbellRingSound
         self.doorbellAutoDismissSec = doorbellAutoDismissSec
+        self.frigateUrl = frigateUrl
         self.broadcastScript = broadcastScript
         self.parkingWatch = parkingWatch
         self.greetingSensor = greetingSensor
@@ -1446,6 +1573,10 @@ public struct EntityConfig: Codable, Equatable, Hashable, Sendable {
         self.choreography = choreography
         self.fridgeBoard = fridgeBoard
         self.whisperNightMode = whisperNightMode
+        self.upkeepTasks = upkeepTasks
+        self.frontDoorVisits = frontDoorVisits
+        self.wasteBins = wasteBins
+        self.lowBatteryThresholdPct = lowBatteryThresholdPct
     }
 
     public init(from decoder: Decoder) throws {
@@ -1547,6 +1678,7 @@ public struct EntityConfig: Codable, Equatable, Hashable, Sendable {
         doorbellCamera = try c.decodeIfPresent(String.self, forKey: .doorbellCamera) ?? ""
         doorbellTrigger = try c.decodeIfPresent(String.self, forKey: .doorbellTrigger) ?? ""
         doorbellSpeaker = try c.decodeIfPresent(String.self, forKey: .doorbellSpeaker) ?? ""
+        doorbellOpenerEntity = try c.decodeIfPresent(String.self, forKey: .doorbellOpenerEntity) ?? ""
         doorbellReplyScript = try c.decodeIfPresent(String.self, forKey: .doorbellReplyScript) ?? ""
         doorbellLight = try c.decodeIfPresent(String.self, forKey: .doorbellLight) ?? ""
         doorbellQuickReplies = try c.decodeIfPresent([String].self, forKey: .doorbellQuickReplies) ?? []
@@ -1556,6 +1688,7 @@ public struct EntityConfig: Codable, Equatable, Hashable, Sendable {
         doorbellTwoWayTalk = try c.decodeIfPresent(Bool.self, forKey: .doorbellTwoWayTalk) ?? true
         doorbellRingSound = try c.decodeIfPresent(Bool.self, forKey: .doorbellRingSound) ?? true
         doorbellAutoDismissSec = try c.decodeIfPresent(Int.self, forKey: .doorbellAutoDismissSec) ?? 60
+        frigateUrl = try c.decodeIfPresent(String.self, forKey: .frigateUrl) ?? ""
         broadcastScript = try c.decodeIfPresent(String.self, forKey: .broadcastScript) ?? ""
         parkingWatch = try c.decodeIfPresent(String.self, forKey: .parkingWatch) ?? ""
         greetingSensor = try c.decodeIfPresent(String.self, forKey: .greetingSensor) ?? ""
@@ -1605,6 +1738,10 @@ public struct EntityConfig: Codable, Equatable, Hashable, Sendable {
         choreography = try c.decodeIfPresent(ChoreographyConfig.self, forKey: .choreography) ?? ChoreographyConfig()
         fridgeBoard = try c.decodeIfPresent(FridgeBoardConfig.self, forKey: .fridgeBoard) ?? FridgeBoardConfig()
         whisperNightMode = try c.decodeIfPresent(Bool.self, forKey: .whisperNightMode) ?? true
+        upkeepTasks = try c.decodeIfPresent([UpkeepTask].self, forKey: .upkeepTasks) ?? []
+        frontDoorVisits = try c.decodeIfPresent([FrontDoorVisit].self, forKey: .frontDoorVisits) ?? []
+        wasteBins = try c.decodeIfPresent([WasteBin].self, forKey: .wasteBins) ?? []
+        lowBatteryThresholdPct = try c.decodeIfPresent(Int.self, forKey: .lowBatteryThresholdPct) ?? 25
     }
 
     public func resolvedEvs() -> [EvConfig] {
@@ -1647,6 +1784,13 @@ public struct EntityConfig: Codable, Equatable, Hashable, Sendable {
         if copy.evChargingImageUrl.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("file://") { copy.evChargingImageUrl = "" }
         if copy.evTopDownImageUrl.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("file://") { copy.evTopDownImageUrl = "" }
         copy.guestStay.wifiPassword = ""
+        let trimmedFrigate = copy.frigateUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedFrigate.isEmpty {
+            let norm = AppConfig.normalizeUrl(trimmedFrigate, defaultHttps: false)
+            copy.frigateUrl = (norm.lowercased().hasPrefix("https://") || Endpoints.isLocalAddress(norm)) ? norm : ""
+        } else {
+            copy.frigateUrl = ""
+        }
         return copy
     }
 
@@ -1755,6 +1899,14 @@ public struct AppConfig: Codable, Equatable, Hashable, Sendable {
     public var crashTelemetryEnabled: Bool
     public var crashTelemetryEndpoint: String
     public var preferHaBrain: Bool
+    public var motionLevel: String
+    public var dimScheduleEnabled: Bool
+    public var dimStartHour: Int
+    public var dimEndHour: Int
+    public var themeScheduleEnabled: Bool
+    public var darkStartHour: Int
+    public var lightStartHour: Int
+    public var redactHardwareIds: Bool
 
     public init(
         homeName: String = "",
@@ -1780,7 +1932,15 @@ public struct AppConfig: Codable, Equatable, Hashable, Sendable {
         highContrastMode: String = AppConfig.contrastAuto,
         crashTelemetryEnabled: Bool = false,
         crashTelemetryEndpoint: String = "",
-        preferHaBrain: Bool = true
+        preferHaBrain: Bool = true,
+        motionLevel: String = "full",
+        dimScheduleEnabled: Bool = false,
+        dimStartHour: Int = 21,
+        dimEndHour: Int = 5,
+        themeScheduleEnabled: Bool = false,
+        darkStartHour: Int = 19,
+        lightStartHour: Int = 7,
+        redactHardwareIds: Bool = false
     ) {
         self.homeName = homeName
         self.haLocalUrl = haLocalUrl
@@ -1806,6 +1966,14 @@ public struct AppConfig: Codable, Equatable, Hashable, Sendable {
         self.crashTelemetryEnabled = crashTelemetryEnabled
         self.crashTelemetryEndpoint = crashTelemetryEndpoint
         self.preferHaBrain = preferHaBrain
+        self.motionLevel = motionLevel
+        self.dimScheduleEnabled = dimScheduleEnabled
+        self.dimStartHour = dimStartHour
+        self.dimEndHour = dimEndHour
+        self.themeScheduleEnabled = themeScheduleEnabled
+        self.darkStartHour = darkStartHour
+        self.lightStartHour = lightStartHour
+        self.redactHardwareIds = redactHardwareIds
     }
 
     public init(from decoder: Decoder) throws {
@@ -1834,6 +2002,14 @@ public struct AppConfig: Codable, Equatable, Hashable, Sendable {
         crashTelemetryEnabled = try c.decodeIfPresent(Bool.self, forKey: .crashTelemetryEnabled) ?? false
         crashTelemetryEndpoint = try c.decodeIfPresent(String.self, forKey: .crashTelemetryEndpoint) ?? ""
         preferHaBrain = try c.decodeIfPresent(Bool.self, forKey: .preferHaBrain) ?? true
+        motionLevel = try c.decodeIfPresent(String.self, forKey: .motionLevel) ?? "full"
+        dimScheduleEnabled = try c.decodeIfPresent(Bool.self, forKey: .dimScheduleEnabled) ?? false
+        dimStartHour = try c.decodeIfPresent(Int.self, forKey: .dimStartHour) ?? 21
+        dimEndHour = try c.decodeIfPresent(Int.self, forKey: .dimEndHour) ?? 5
+        themeScheduleEnabled = try c.decodeIfPresent(Bool.self, forKey: .themeScheduleEnabled) ?? false
+        darkStartHour = try c.decodeIfPresent(Int.self, forKey: .darkStartHour) ?? 19
+        lightStartHour = try c.decodeIfPresent(Int.self, forKey: .lightStartHour) ?? 7
+        redactHardwareIds = try c.decodeIfPresent(Bool.self, forKey: .redactHardwareIds) ?? false
     }
 
     public var hasHaUrl: Bool { !haLocalUrl.isBlank || !haRemoteUrl.isBlank }

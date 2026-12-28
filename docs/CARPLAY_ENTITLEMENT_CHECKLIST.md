@@ -4,12 +4,13 @@ Apple requires explicit entitlement approval before CarPlay templates appear on 
 
 ## Already Implemented in Code
 - `ios/HouseConsole/App/CarPlaySceneDelegate.swift`:
-  - Separates connecting/loading state (`"Connecting to your home…"`) from Guest/Restricted session lockout.
+  - Separates connecting/loading state (`"Connecting to your home…"`) from Guest/Restricted session lockout and aligns tabs with the consolidated v0.22.0 Spaces (`Home Today`, `Living`, `Security`, `Energy` / quick Arrival & Departure actions).
   - Enforces `app.signedIn` check before exposing home controls.
   - Blocks remote lock, door, gate, and alarm actions when `isSelfAwayFromHome` is true.
   - Clamps `CPListTemplate.maximumItemCount` and `CPTabBarTemplate.maximumTabCount` to system limits.
 - `ios/HouseConsole/HouseConsoleApp.swift` & `Info.plist`:
   - Initializes `AppState.shared` in `init()` and sets `UIApplicationSupportsMultipleScenes = true`.
+  - Ships `HouseShortcutsProvider` Siri App Intents (`v0.22.0`) for hands-free Goodnight / Leaving / Arrival routines without requiring the gated CarPlay entitlement.
 
 ## Manual Apple Developer Portal Steps
 1. Submit the **CarPlay App Request** at Apple Developer (`developer.apple.com/contact/carplay/`) under the **Communication / Smart Home** or **Quick Action** category (note: Apple tightly gates general smart-home templates; justify hands-free safety actions such as garage/gate status, "Arriving Home" / "Leaving Home" scenes, and doorbell announcements).

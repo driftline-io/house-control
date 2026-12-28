@@ -124,7 +124,8 @@ private fun AmbientEqualizerBars(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
-    val reduced = LocalReducedMotion.current
+    val isStillEq = LocalMotionLevel.current == MotionLevel.STILL
+    val reduced = LocalReducedMotion.current || isStillEq
     val levels = if (!playing || reduced) {
         listOf(0.26f, 0.26f, 0.26f, 0.26f)
     } else {
@@ -143,7 +144,7 @@ private fun AmbientEqualizerBars(
         levels.forEach { rawLvl ->
             val h by animateFloatAsState(
                 targetValue = rawLvl,
-                animationSpec = tween(if (playing && !reduced) 160 else 360),
+                animationSpec = tween(if (isStillEq) 0 else if (playing && !reduced) 160 else 360),
                 label = "eq_h",
             )
             Box(
@@ -173,13 +174,14 @@ internal fun AmbientNowPlayingView(
 ) {
     val artPath = player.str("entity_picture")
     val isPlaying = player.state == "playing"
-    val reduced = LocalReducedMotion.current
+    val isStill = LocalMotionLevel.current == MotionLevel.STILL
+    val reduced = LocalReducedMotion.current || isStill
     var artwork by remember(artPath) { mutableStateOf<ImageBitmap?>(null) }
     var blurredBackdrop by remember(artPath) { mutableStateOf<ImageBitmap?>(null) }
     var targetAccent by remember(artPath) { mutableStateOf(NOW_PLAYING_DEFAULT_ACCENT) }
     val accentColor by animateColorAsState(
         targetValue = targetAccent,
-        animationSpec = tween(900, easing = Motion.EaseOut),
+        animationSpec = tween(if (isStill) 0 else 900, easing = Motion.EaseOut),
         label = "np_accent",
     )
     var lyricsOn by remember(showLyrics) { mutableStateOf(showLyrics) }
@@ -222,14 +224,14 @@ internal fun AmbientNowPlayingView(
     }
     val bgAlpha by animateFloatAsState(
         targetValue = if (isPlaying) 0.56f else 0.34f,
-        animationSpec = tween(700, easing = Motion.EaseOut),
+        animationSpec = tween(if (isStill) 0 else 700, easing = Motion.EaseOut),
         label = "np_bg_alpha",
     )
 
     Box(Modifier.fillMaxSize().background(Color(0xFF07080B))) {
         Crossfade(
             targetState = blurredBackdrop,
-            animationSpec = tween(1100, easing = Motion.EaseOut),
+            animationSpec = tween(if (isStill) 0 else 1100, easing = Motion.EaseOut),
             label = "np_bg_xfade",
         ) { bmp ->
             if (bmp != null) {
@@ -325,7 +327,8 @@ private fun NowPlayingCore(
     }
 
     // Living cover art breathe + play/pause lift — gated strictly on isPlaying & !reduced
-    val reduced = LocalReducedMotion.current
+    val isStill = LocalMotionLevel.current == MotionLevel.STILL
+    val reduced = LocalReducedMotion.current || isStill
     val breatheScale: Float
     val floatY: Float
     val haloScale: Float
@@ -339,12 +342,12 @@ private fun NowPlayingCore(
     }
     val playScale by animateFloatAsState(
         targetValue = if (isPlaying) 1.0f else 0.90f,
-        animationSpec = tween(520, easing = AMBIENT_EASE_OUT),
+        animationSpec = tween(if (isStill) 0 else 520, easing = AMBIENT_EASE_OUT),
         label = "play_scale",
     )
     val haloAlpha by animateFloatAsState(
         targetValue = if (isPlaying) 0.50f else 0.18f,
-        animationSpec = tween(600, easing = AMBIENT_EASE_OUT),
+        animationSpec = tween(if (isStill) 0 else 600, easing = AMBIENT_EASE_OUT),
         label = "halo_alpha",
     )
 

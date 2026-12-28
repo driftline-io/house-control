@@ -128,7 +128,8 @@ internal fun AmbientNightSkyView(
     driftY: Dp,
     wide: Boolean,
 ) {
-    val skyReduced = LocalReducedMotion.current
+    val skyStill = LocalMotionLevel.current == MotionLevel.STILL
+    val skyReduced = LocalReducedMotion.current || skyStill
     val phase = if (!skyReduced) rememberInfiniteTransition(label = "sky_twinkle").animateFloat(0f, 1f, infiniteRepeatable(tween(7500, easing = LinearEasing), RepeatMode.Restart), label = "twinkle").value else 0.5f
 
     // Smooth ~15fps wall clock for gentle 2.6s label fade-in / fade-out and slow rolling star-name rotation
@@ -278,7 +279,7 @@ internal fun AmbientNightSkyView(
         // BoxWithConstraints is already bounded below the hero header and above the bottom switcher bar
         val excludedRects = emptyList<NightSkyEngine.SkyRect>()
 
-        LaunchedEffect(allLabelable, cx, cy, skyR, canvasW, canvasH, density, wide) {
+        LaunchedEffect(allLabelable, cx, cy, skyR, canvasW, canvasH, density, wide, skyStill) {
             val maxVis = if (wide) 5 else 4
             var prevNames: Set<String> = emptySet()
             var steadyUntilMs = 0L
@@ -303,6 +304,7 @@ internal fun AmbientNightSkyView(
                     steadyUntilMs = tNow + 1_200L
                 }
                 activeLabels = next
+                if (skyStill) break
                 // Recompose fast only while labels are actively crossfading; drop to 1 Hz when steady!
                 delay(if (tNow < steadyUntilMs) 66L else 1_000L)
             }

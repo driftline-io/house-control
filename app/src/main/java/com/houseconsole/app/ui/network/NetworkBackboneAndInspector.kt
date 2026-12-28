@@ -254,9 +254,10 @@ internal fun FrostedHubInspector(
                     focusedNode.temperatures.firstOrNull()?.let { (_, deg) -> InspectorStat("${deg.roundToInt()}°", "Temp") }
                     uptime?.let { InspectorStat(it, "Uptime") }
                 }
+                val redact = LocalRedactHardwareIds.current
                 val meta = listOfNotNull(
-                    focusedNode.ip,
-                    focusedNode.mac?.uppercase(),
+                    com.houseconsole.core.ha.HardwareIdRedactor.maskIp(focusedNode.ip, redact).takeIf { it.isNotBlank() },
+                    com.houseconsole.core.ha.HardwareIdRedactor.maskMac(focusedNode.mac?.uppercase(), redact).takeIf { it.isNotBlank() },
                     (focusedNode.clientCount ?: focusedNode.trackedClientCount).takeIf { it > 0 }?.let { "$it clients" },
                 ).joinToString("  ·  ")
                 if (meta.isNotBlank()) {

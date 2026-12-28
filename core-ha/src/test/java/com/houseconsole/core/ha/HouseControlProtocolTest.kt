@@ -78,4 +78,55 @@ class HouseControlProtocolTest {
         assertEquals(99000L, HouseControlProtocol.resolveTimerEndEpochMs(canonical))
         assertEquals(77000L, HouseControlProtocol.resolveTimerEndEpochMs(legacy))
     }
+
+    @Test
+    fun mergeBatonAndClaimIgnoreUnrelatedGlobalTimestampBumps() {
+        val snap = HouseControlProtocol.parseStateSnapshot(
+            Json.parseToJsonElement(
+                """
+                {
+                  "version": 8,
+                  "updated_at_ms": 90000,
+                  "batons_updated_at_ms": 1000,
+                  "claims_updated_at_ms": 1000,
+                  "batons": {
+                    "meds": { "id": "meds", "title": "Meds", "done_at_ms": 0, "done_by": "" }
+                  },
+                  "appliance_claims": {
+                    "sensor.washer": { "entity_id": "sensor.washer", "appliance_name": "Washer", "claimed_by": "", "claimed_at_ms": 0 }
+                  }
+                }
+                """.trimIndent(),
+            ).jsonObject,
+        )
+        // Optimistic local tap at 5000ms must NOT be wiped by global updated_at_ms=90000ms when section ts is 1000ms
+        val (doneAt, doneBy) = HouseControlProtocol.mergeBatonState("meds", localDoneAtMs = 5000L, localDoneBy = "Sam", snapshot = snap)
+        assertEquals(5000L, doneAt)
+        assertEquals("Sam", doneBy)
+
+        val (claimBy, claimAt) = HouseControlProtocol.mergeApplianceClaimState("sensor.washer", localClaimedBy = "Alex", localClaimedAtMs = 5000L, snapshot = snap)
+        assertEquals("Alex", claimBy)
+        assertEquals(5000L, claimAt)
+
+        // Newer section-specific remote clear DOES clear local state
+        val deltaClear = HouseControlProtocol.parseDeltaEvent(
+            Json.parseToJsonElement(
+                """
+                {
+                  "version": 9,
+                  "updated_at_ms": 95000,
+                  "batons_updated_at_ms": 8000,
+                  "changed": ["batons"],
+                  "batons": {
+                    "meds": { "id": "meds", "title": "Meds", "done_at_ms": 0, "done_by": "" }
+                  }
+                }
+                """.trimIndent(),
+            ).jsonObject,
+        )
+        val merged = HouseControlProtocol.applyDelta(snap, deltaClear)
+        val (clearedAt, clearedBy) = HouseControlProtocol.mergeBatonState("meds", localDoneAtMs = 5000L, localDoneBy = "Sam", snapshot = merged)
+        assertEquals(0L, clearedAt)
+        assertEquals("", clearedBy)
+    }
 }

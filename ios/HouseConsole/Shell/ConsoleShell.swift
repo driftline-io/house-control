@@ -545,23 +545,9 @@ struct ConsoleShell<Content: View>: View {
 
             ScrollView(.vertical, showsIndicators: false) {
                 let badges = app.tabBadges
-                let primaryTabs = app.allowedTabs.filter { !$0.isToolTab }
-                let toolTabs = app.allowedTabs.filter(\.isToolTab)
                 VStack(spacing: 8) {
-                    ForEach(primaryTabs) { tab in
+                    ForEach(app.allowedTabs) { tab in
                         railTile(for: tab, badge: badges[tab] ?? 0)
-                    }
-                    if !toolTabs.isEmpty {
-                        Rectangle()
-                            .fill(Color.white.opacity(0.14))
-                            .frame(width: 44, height: 1)
-                            .padding(.vertical, 4)
-                        Text("TOOLS")
-                            .font(.system(size: 8.5, weight: .bold))
-                            .foregroundStyle(t.dockInkMuted.opacity(0.75))
-                        ForEach(toolTabs) { tab in
-                            railTile(for: tab, badge: badges[tab] ?? 0)
-                        }
                     }
                 }
                 .padding(.vertical, 4)

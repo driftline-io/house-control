@@ -101,7 +101,18 @@ struct NetworkTab: View {
         WcCard(padding: 18, activeTint: net.internetOk == false ? t.alert : t.accent) {
             VStack(alignment: .leading, spacing: 14) {
                 WcSectionHeader("Network & WAN", subtitle: net.throughput.sourceLabel.isEmpty ? "\(net.onlineClients) connected clients" : net.throughput.sourceLabel) {
-                    StatusBadge(text: internetBadge.0, color: internetBadge.1)
+                    HStack(spacing: 8) {
+                        WcChip(
+                            app.config.redactHardwareIds ? "IDs Hidden" : "Hide IDs",
+                            symbol: app.config.redactHardwareIds ? "eye.slash.fill" : "eye.slash",
+                            active: app.config.redactHardwareIds,
+                            activeColor: t.amber
+                        ) {
+                            app.setRedactHardwareIds(!app.config.redactHardwareIds)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        StatusBadge(text: internetBadge.0, color: internetBadge.1)
+                    }
                 }
 
                 let tp = net.throughput
@@ -179,8 +190,9 @@ struct NetworkTab: View {
                                         StatusBadge(text: "UPDATE", color: t.amber)
                                     }
                                 }
+                                let maskedNodeIp = HardwareIdRedactor.maskIp(node.ip, redact: app.config.redactHardwareIds).nilIfBlank
                                 let sub = [
-                                    node.ip,
+                                    maskedNodeIp,
                                     (node.clientCount ?? (node.trackedClientCount > 0 ? node.trackedClientCount : nil)).map { "\($0) clients" },
                                     node.rxMbps.map { "↓ \(formatMbps($0))" },
                                 ].compactMap { $0 }.joined(separator: " · ")
@@ -402,8 +414,9 @@ struct NetworkTab: View {
                                     StatusBadge(text: "GUEST", color: t.amber)
                                 }
                             }
+                            let maskedIp = HardwareIdRedactor.maskIp(client.ip, redact: app.config.redactHardwareIds).nilIfBlank
                             let sub = [
-                                client.ip,
+                                maskedIp,
                                 client.apName ?? client.essid,
                                 client.radioBand.rawValue,
                             ].compactMap { $0 }.joined(separator: " · ")

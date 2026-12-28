@@ -90,6 +90,7 @@ internal fun ConsoleDeviceSheetsHost(
             still = { e -> env.app.ha.cameraStill(e) },
             streamUrl = { e -> env.app.ha.cameraStreamUrl(e) },
             ha = env.app.ha,
+            pinnedFrigateUrl = appConfig.entities.frigateUrl,
             isDoorbell = isFrontDoor,
             doorbellAlert = doorbellPopup && isFrontDoor,
             doorbellTwoWayEnabled = appConfig.entities.doorbellTwoWayTalk && allowDoorbellControls,
@@ -98,7 +99,9 @@ internal fun ConsoleDeviceSheetsHost(
             doorbellAutoDismissSec = appConfig.entities.doorbellAutoDismissSec,
             doorLocked = doorLocked,
             onDoorLockToggle = if (isFrontDoor && primaryLock != null && allowDoorbellControls) { lock ->
-                env.scope.launch { runCatching { env.app.ha.callService("lock", if (lock) "lock" else "unlock", primaryLock.id) } }
+                env.runHa(if (lock) "lock ${primaryLock.name}" else "unlock ${primaryLock.name}") {
+                    env.app.ha.callService("lock", if (lock) "lock" else "unlock", primaryLock.id)
+                }
             } else null,
             porchLight = porchLight,
             onPorchLightToggle = if (porchLight != null && allowDoorbellControls) ({

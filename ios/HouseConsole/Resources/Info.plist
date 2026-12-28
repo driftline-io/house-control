@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>House Console</string>
+	<string>House Control</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -40,13 +40,17 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>House Console connects to your local Home Assistant instance on your home Wi-Fi network.</string>
+	<string>House Control connects to your local Home Assistant instance on your home Wi-Fi network.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>House Control uses the camera only when you scan a Home Assistant URL or setup invite QR code.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>House Console uses the microphone for live doorbell two-way talk, Intercom, and Broadcast voice announcements.</string>
+	<string>House Control uses the microphone for live doorbell two-way talk, Intercom, and Broadcast voice announcements.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>House Control uses Bluetooth only while the Find Nearby radar is open to measure signal warmth to a misplaced tag or phone.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>House Console uses your location for Home arrival/departure automation and Family Locator updates.</string>
+	<string>House Control uses your location for Home arrival/departure automation and Family Locator updates.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>House Console monitors your home geofence so it can remind you about unlocked doors or prepare arrival lights automatically.</string>
+	<string>House Control monitors your home geofence so it can remind you about unlocked doors or prepare arrival lights automatically.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIAppFonts</key>

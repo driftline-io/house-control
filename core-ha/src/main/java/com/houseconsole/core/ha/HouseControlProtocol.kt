@@ -69,6 +69,8 @@ object HouseControlProtocol {
     data class DeltaEvent(
         val version: Long = 0L,
         val updatedAtMs: Long = 0L,
+        val batonsUpdatedAtMs: Long? = null,
+        val claimsUpdatedAtMs: Long? = null,
         val changed: List<String> = emptyList(),
         val batons: Map<String, BatonEntry>? = null,
         val applianceClaims: Map<String, ApplianceClaimEntry>? = null,
@@ -78,6 +80,8 @@ object HouseControlProtocol {
     data class StateSnapshot(
         val version: Long = 0L,
         val updatedAtMs: Long = 0L,
+        val batonsUpdatedAtMs: Long? = null,
+        val claimsUpdatedAtMs: Long? = null,
         val batons: Map<String, BatonEntry> = emptyMap(),
         val applianceClaims: Map<String, ApplianceClaimEntry> = emptyMap(),
         val promiseCount: Int = 0,
@@ -182,10 +186,11 @@ object HouseControlProtocol {
         snapshot: StateSnapshot?,
     ): Pair<Long, String> {
         val entry = snapshot?.batons?.get(batonId) ?: return localDoneAtMs to localDoneBy
+        val sectionTs = snapshot.batonsUpdatedAtMs ?: snapshot.updatedAtMs
         return when {
             entry.doneAtMs > 0L && entry.doneAtMs >= localDoneAtMs ->
                 entry.doneAtMs to entry.doneBy.ifBlank { localDoneBy }
-            entry.doneAtMs == 0L && snapshot.updatedAtMs > localDoneAtMs ->
+            entry.doneAtMs == 0L && sectionTs > localDoneAtMs ->
                 0L to ""
             else -> localDoneAtMs to localDoneBy
         }
@@ -201,10 +206,11 @@ object HouseControlProtocol {
         snapshot: StateSnapshot?,
     ): Pair<String, Long> {
         val entry = snapshot?.applianceClaims?.get(entityId) ?: return localClaimedBy to localClaimedAtMs
+        val sectionTs = snapshot.claimsUpdatedAtMs ?: snapshot.updatedAtMs
         return when {
             entry.claimedAtMs > 0L && entry.claimedAtMs >= localClaimedAtMs ->
                 entry.claimedBy.ifBlank { localClaimedBy } to entry.claimedAtMs
-            entry.claimedAtMs == 0L && snapshot.updatedAtMs > localClaimedAtMs ->
+            entry.claimedAtMs == 0L && sectionTs > localClaimedAtMs ->
                 "" to 0L
             else -> localClaimedBy to localClaimedAtMs
         }
@@ -230,6 +236,8 @@ object HouseControlProtocol {
     fun parseDeltaEvent(obj: JsonObject): DeltaEvent {
         val version = (obj["version"] as? JsonPrimitive)?.longOrNull ?: 0L
         val updatedAtMs = (obj["updated_at_ms"] as? JsonPrimitive)?.longOrNull ?: 0L
+        val batonsUpdatedAtMs = (obj["batons_updated_at_ms"] as? JsonPrimitive)?.longOrNull
+        val claimsUpdatedAtMs = (obj["claims_updated_at_ms"] as? JsonPrimitive)?.longOrNull
         val changed = (obj["changed"] as? JsonArray)
             ?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
             ?.filter { it in TRACKED_SECTIONS }
@@ -240,6 +248,8 @@ object HouseControlProtocol {
         return DeltaEvent(
             version = version,
             updatedAtMs = updatedAtMs,
+            batonsUpdatedAtMs = batonsUpdatedAtMs,
+            claimsUpdatedAtMs = claimsUpdatedAtMs,
             changed = changed,
             batons = batons,
             applianceClaims = claims,
@@ -251,6 +261,8 @@ object HouseControlProtocol {
         return StateSnapshot(
             version = (stateObj["version"] as? JsonPrimitive)?.longOrNull ?: 0L,
             updatedAtMs = (stateObj["updated_at_ms"] as? JsonPrimitive)?.longOrNull ?: 0L,
+            batonsUpdatedAtMs = (stateObj["batons_updated_at_ms"] as? JsonPrimitive)?.longOrNull,
+            claimsUpdatedAtMs = (stateObj["claims_updated_at_ms"] as? JsonPrimitive)?.longOrNull,
             batons = (stateObj["batons"] as? JsonObject)?.let(::parseBatonsMap) ?: emptyMap(),
             applianceClaims = (stateObj["appliance_claims"] as? JsonObject)?.let(::parseClaimsMap) ?: emptyMap(),
             promiseCount = (stateObj["promises"] as? JsonArray)?.size ?: 0,
@@ -258,10 +270,18 @@ object HouseControlProtocol {
         )
     }
 
+    private fun maxNullableLong(a: Long?, b: Long?): Long? = when {
+        a == null -> b
+        b == null -> a
+        else -> maxOf(a, b)
+    }
+
     fun applyDelta(current: StateSnapshot, delta: DeltaEvent): StateSnapshot =
         current.copy(
             version = maxOf(current.version, delta.version),
             updatedAtMs = maxOf(current.updatedAtMs, delta.updatedAtMs),
+            batonsUpdatedAtMs = maxNullableLong(current.batonsUpdatedAtMs, delta.batonsUpdatedAtMs),
+            claimsUpdatedAtMs = maxNullableLong(current.claimsUpdatedAtMs, delta.claimsUpdatedAtMs),
             batons = delta.batons ?: current.batons,
             applianceClaims = delta.applianceClaims ?: current.applianceClaims,
         )

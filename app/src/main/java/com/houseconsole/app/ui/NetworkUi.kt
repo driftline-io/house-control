@@ -108,8 +108,10 @@ fun NetworkTab(
     imageLoader: (suspend (String) -> ByteArray)?,
     onService: (domain: String, service: String, data: JsonObject) -> Unit,
     historyLoader: (suspend (List<String>, Long, Long) -> Map<String, List<JsonObject>>)? = null,
+    onToggleRedactIds: ((Boolean) -> Unit)? = null,
 ) {
     val snap = remember(entities) { NetworkDiscovery.discover(entities) }
+    val redactIds = LocalRedactHardwareIds.current
 
     var viewMode by remember { mutableStateOf(NetViewMode.Constellation) }
     var selectedHub by remember { mutableStateOf<HubId?>(null) }
@@ -225,6 +227,8 @@ fun NetworkTab(
             downMetric = downMetric,
             viewMode = viewMode,
             wide = wide,
+            redactIds = redactIds,
+            onToggleRedactIds = onToggleRedactIds,
             onSelectMode = { mode ->
                 viewMode = mode
                 if (mode != NetViewMode.Clients) {

@@ -109,10 +109,13 @@ data class WearUserAccessPolicy(
     val displayName: String = "",
     val enabled: Boolean = true,
     val allowedTabs: List<String> = emptyList(),
+    val allowedSubViews: List<String> = emptyList(),
     val allowedAreaIds: List<String> = emptyList(),
     val allowedEntitiesByArea: Map<String, List<String>> = emptyMap(),
+    val uiMode: String = "",
     val hideExactGps: Boolean = false,
     val expiresAtMs: Long = 0L,
+    val schemaVersion: Int = 1,
 )
 
 @Serializable

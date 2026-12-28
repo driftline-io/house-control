@@ -36,6 +36,8 @@ targets:
     dependencies:
       - package: HouseCore
       - sdk: WatchConnectivity.framework
+      - sdk: CoreBluetooth.framework
+      - sdk: AVFoundation.framework
       - sdk: CoreLocation.framework
       - sdk: CarPlay.framework
       - sdk: ActivityKit.framework

@@ -3,9 +3,68 @@ package com.houseconsole.app.ha
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 
 internal object HaSocketHelpers {
+    private val HA_IMAGE_SERVE_REGEX = Regex("""/api/image/serve/([a-fA-F0-9]{16,64})(?:/|$)""")
+
+    fun isValidAudioBytes(bytes: ByteArray): Boolean {
+        if (bytes.size < 12) return false
+        if (bytes[4] == 'f'.code.toByte() && bytes[5] == 't'.code.toByte() && bytes[6] == 'y'.code.toByte() && bytes[7] == 'p'.code.toByte()) return true
+        if (bytes[0] == 'O'.code.toByte() && bytes[1] == 'g'.code.toByte() && bytes[2] == 'g'.code.toByte() && bytes[3] == 'S'.code.toByte()) return true
+        if (bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte()) return true
+        if (bytes[0] == 'I'.code.toByte() && bytes[1] == 'D'.code.toByte() && bytes[2] == '3'.code.toByte()) return true
+        return (bytes[0].toInt() and 0xFF) == 0xFF && (bytes[1].toInt() and 0xF0) == 0xF0
+    }
+
+    fun extractHaImageId(urlOrId: String): String? {
+        val clean = urlOrId.trim()
+        if (clean.isEmpty()) return null
+        HA_IMAGE_SERVE_REGEX.find(clean)?.groupValues?.getOrNull(1)?.let { return it }
+        return if (clean.matches(Regex("^[a-fA-F0-9]{32}$"))) clean else null
+    }
+
+    suspend fun pushFamilyVoiceMobileNotifications(
+        notifyTargets: List<String>,
+        pushTitle: String,
+        summaryText: String,
+        threadKey: String,
+        callService: suspend (String, JsonObject) -> Unit,
+    ): Int {
+        var pushCount = 0
+        for (svc in notifyTargets) {
+            if (!svc.startsWith("mobile_app_")) continue
+            runCatching {
+                callService(
+                    "call_service",
+                    buildJsonObject {
+                        put("domain", "notify")
+                        put("service", svc)
+                        put(
+                            "service_data",
+                            buildJsonObject {
+                                put("title", pushTitle)
+                                put("message", "🎤 $summaryText")
+                                put(
+                                    "data",
+                                    buildJsonObject {
+                                        put("tag", "hc-msg-${threadKey.take(48)}")
+                                        put("group", "house-family-chat")
+                                        put("channel", "Family Messages")
+                                    },
+                                )
+                            },
+                        )
+                    },
+                )
+                pushCount++
+            }
+        }
+        return pushCount
+    }
+
     fun resolveEntityLabels(
         labelRegistry: List<JsonObject>,
         deviceRegistry: List<JsonObject>,

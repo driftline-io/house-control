@@ -176,9 +176,39 @@ public enum UserAccessControl {
     }
 
     public static func isTabNameAllowed(_ tabName: String, policy: UserAccessPolicy?) -> Bool {
-        guard let policy, !policy.allowedTabs.isEmpty else { return true }
+        guard let policy, !policy.allowedTabs.isEmpty || !policy.allowedSubViews.isEmpty else { return true }
+        if isExpiredPolicy(policy) { return false }
+        let subViews = allowedSubViews(policy: policy)
         let wanted = tabName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return policy.allowedTabs.contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == wanted }
+        switch wanted {
+        case "overview", "home":
+            return subViews.contains(SpaceMigration.subviewOverview) || allowedSpaces(policy: policy).contains(SpaceMigration.spaceHome)
+        case "areas", "rooms":
+            let roomSubs: Set<String> = [
+                SpaceMigration.subviewRooms,
+                SpaceMigration.subviewLights,
+                SpaceMigration.subviewCovers,
+                SpaceMigration.subviewDevices,
+                SpaceMigration.subviewMedia,
+            ]
+            return !subViews.isDisjoint(with: roomSubs)
+        case "lights": return subViews.contains(SpaceMigration.subviewLights)
+        case "covers", "blinds": return subViews.contains(SpaceMigration.subviewCovers)
+        case "family": return subViews.contains(SpaceMigration.subviewFamily) || subViews.contains(SpaceMigration.subviewCalendar)
+        case "calendar": return subViews.contains(SpaceMigration.subviewCalendar)
+        case "security", "cameras": return subViews.contains(SpaceMigration.subviewSecurity)
+        case "home_today": return subViews.contains(SpaceMigration.subviewHomeToday) || subViews.contains(SpaceMigration.subviewSecurity)
+        case "network": return subViews.contains(SpaceMigration.subviewNetwork)
+        case "climate": return subViews.contains(SpaceMigration.subviewClimate)
+        case "weather": return subViews.contains(SpaceMigration.subviewWeather)
+        case "energy": return subViews.contains(SpaceMigration.subviewEnergy)
+        case "cars", "vehicles": return subViews.contains(SpaceMigration.subviewCars)
+        case "devices", "appliances": return subViews.contains(SpaceMigration.subviewDevices)
+        case "media": return subViews.contains(SpaceMigration.subviewMedia)
+        case "flows", "automations": return subViews.contains(SpaceMigration.subviewFlows)
+        default:
+            return SpaceMigration.migrateTabKey(wanted).map { allowedSpaces(policy: policy).contains($0) } ?? false
+        }
     }
 
     public static func isAreaAllowed(_ areaId: String, policy: UserAccessPolicy?) -> Bool {
@@ -224,18 +254,19 @@ public enum UserAccessControl {
 
         let subViews = allowedSubViews(policy: policy)
         let isEv = EntityResolver.isEvEntity(config: config, entityId: entity.id)
-        let securityTabAllowed = !hasTabRules
-            || subViews.contains(SpaceMigration.subviewSecurity)
-            || subViews.contains(SpaceMigration.subviewOverview)
+        let securityTabAllowed = !hasTabRules || subViews.contains(SpaceMigration.subviewSecurity)
         let energyTabAllowed = !hasTabRules
             || subViews.contains(SpaceMigration.subviewEnergy)
             || subViews.contains(SpaceMigration.subviewCars)
             || subViews.contains(SpaceMigration.subviewOverview)
-        let carsAllowed = !hasTabRules
-            || subViews.contains(SpaceMigration.subviewCars)
-            || subViews.contains(SpaceMigration.subviewRooms)
-            || subViews.contains(SpaceMigration.subviewOverview)
-        let excludedNonControl: Set<String> = [SpaceMigration.subviewNetwork, SpaceMigration.subviewWeather, SpaceMigration.subviewCalendar]
+        let carsAllowed = !hasTabRules || subViews.contains(SpaceMigration.subviewCars)
+        let excludedNonControl: Set<String> = [
+            SpaceMigration.subviewNetwork,
+            SpaceMigration.subviewWeather,
+            SpaceMigration.subviewCalendar,
+            SpaceMigration.subviewOverview,
+            SpaceMigration.subviewHomeToday,
+        ]
         let anyControlTab = !hasTabRules || !subViews.subtracting(excludedNonControl).isEmpty
 
         if let areaId = areaOf[entity.id] {
@@ -294,7 +325,6 @@ public enum UserAccessControl {
     }
 
     private static func isDomainAllowedBySubViews(_ domain: String, subViews: Set<String>) -> Bool {
-        if subViews.contains(SpaceMigration.subviewOverview) || subViews.contains(SpaceMigration.subviewRooms) { return true }
         switch domain {
         case "light": return subViews.contains(SpaceMigration.subviewLights)
         case "climate", "humidifier": return subViews.contains(SpaceMigration.subviewClimate)
@@ -302,6 +332,11 @@ public enum UserAccessControl {
         case "media_player", "remote": return subViews.contains(SpaceMigration.subviewMedia)
         case "switch", "vacuum", "water_heater": return subViews.contains(SpaceMigration.subviewDevices)
         case "lock", "camera", "alarm_control_panel", "siren": return subViews.contains(SpaceMigration.subviewSecurity)
+        case "automation", "script", "scene": return subViews.contains(SpaceMigration.subviewFlows)
+        case "button", "number", "select", "input_boolean", "input_button", "input_select",
+             "input_number", "timer", "counter", "todo", "valve", "lawn_mower",
+             "group", "notify", "input_text", "input_datetime":
+            return subViews.contains(SpaceMigration.subviewDevices) || subViews.contains(SpaceMigration.subviewFlows)
         default: return false
         }
     }

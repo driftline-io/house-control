@@ -54,6 +54,9 @@ internal fun ConsoleToolDialogsHost(
     onDismissSeniorSchedule: () -> Unit,
     openSeniorChat: Boolean,
     onDismissSeniorChat: () -> Unit,
+    onPlaySeniorVoice: ((FamilyMessage) -> Unit)? = null,
+    playingSeniorMessageId: String? = null,
+    onStopSeniorVoice: (() -> Unit)? = null,
     openAssistant: Boolean,
     onOpenAssistant: () -> Unit,
     onDismissAssistant: () -> Unit,
@@ -87,6 +90,9 @@ internal fun ConsoleToolDialogsHost(
         SeniorScheduleDialog(homeName = env.homeName, events = upcomingEvents, homeZone = env.homeZone, onClose = onDismissSeniorSchedule)
     }
     if (openSeniorChat) {
+        val peoplePairs = remember(entities) {
+            EntityResolver.people(entities).map { it.id to it.name }
+        }
         SeniorFamilyChatDialog(
             messages = familyMessages,
             homeZone = env.homeZone,
@@ -103,6 +109,23 @@ internal fun ConsoleToolDialogsHost(
                 }
             }) else null,
             onClose = onDismissSeniorChat,
+            selfPersonId = env.familySenderId,
+            people = peoplePairs,
+            onSendDirectMessage = if (!env.guestActive) ({ peerId, peerName, text ->
+                runCatching {
+                    env.app.ha.sendFamilyMessage(
+                        senderPersonId = env.familySenderId,
+                        senderName = env.familySenderName,
+                        senderDeviceId = env.deviceId,
+                        recipientPersonId = peerId,
+                        recipientName = peerName,
+                        text = text,
+                    )
+                }
+            }) else null,
+            onPlayVoice = onPlaySeniorVoice,
+            playingMessageId = playingSeniorMessageId,
+            onStopVoice = onStopSeniorVoice,
         )
     }
     val brainStatusText = when {
@@ -211,6 +234,12 @@ internal fun ConsoleToolDialogsHost(
             doctorReport = doctorReport,
             onInstallUpdate = { id -> env.runHa("install update $id") { env.app.ha.callService("update", "install", id) } },
             onSetBatteryType = { id, type -> env.assistant.setBatteryType(id, type) },
+            onConfirmApplyPatch = if (env.isHaAdmin && !env.guestActive && !env.forcedKidMode) {
+                { patch ->
+                    val fixed = EntityDoctorAdapter.applyPatch(appConfig.entities, patch)
+                    env.saveAndSyncEntityConfig(fixed)
+                }
+            } else null,
             onClose = onDismissHealth,
         )
     }

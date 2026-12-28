@@ -95,6 +95,25 @@ class HouseControlBrainTests(unittest.TestCase):
         synced_t = st.sync_thermostats([{"switch_entity_id": "switch.heater", "target_temp_c": 20.5}], now_ms=200)
         self.assertEqual(len(synced_t), 1)
 
+    def test_section_timestamps_isolate_batons_and_claims_from_unrelated_writes_and_cap_batons(self):
+        st = store_mod.HouseControlState()
+        st.ack_baton("meds", "Daily Meds", False, "", now_ms=1_000)
+        st.claim_appliance("sensor.washer", "Washer", "Sam", now_ms=1_000)
+        st.prune_expired_claims(now_ms=20_000_000)
+        self.assertEqual(st.data["batons_updated_at_ms"], 1_000)
+        self.assertEqual(st.data["claims_updated_at_ms"], 20_000_000)
+
+        # Unrelated promise / shared config writes bump updated_at_ms but NOT batons/claims section timestamps
+        st.sync_promises([{"id": "p1", "triggerKind": "sunset", "notifyOnly": True}], now_ms=25_000_000)
+        self.assertEqual(st.data["updated_at_ms"], 25_000_000)
+        self.assertEqual(st.data["batons_updated_at_ms"], 1_000)
+        self.assertEqual(st.data["claims_updated_at_ms"], 20_000_000)
+
+        # Baton store stays capped at MAX_BATONS_COUNT
+        for i in range(store_mod.MAX_BATONS_COUNT + 15):
+            st.ack_baton(f"baton_{i}", f"Baton {i}", True, "Sam", now_ms=1_000 + i)
+        self.assertLessEqual(len(st.data["batons"]), store_mod.MAX_BATONS_COUNT)
+
     def test_promise_due_modes(self):
         states = {
             "sun.sun": {"state": "below_horizon"},

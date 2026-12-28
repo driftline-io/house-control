@@ -80,7 +80,6 @@ enum class Tab(
     val label: String,
     val mdi: String,
     val shortLabel: String = label,
-    val isToolTab: Boolean = false,
 ) {
     Overview("Home", "home-variant", "Home"),
     Areas("Rooms", "view-grid", "Rooms"),
@@ -108,6 +107,7 @@ fun ConsoleShell(
     allowHideOverview: Boolean = false,
     onTimers: (() -> Unit)? = null,
     activeTimerCount: Int = 0,
+    onIntercom: (() -> Unit)? = null,
     onYouTubeMusic: (() -> Unit)? = null,
     onHomeAssistant: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
@@ -127,8 +127,6 @@ fun ConsoleShell(
         }
         val wide = maxWidth >= 600.dp && maxHeight >= 520.dp
         if (wide && !adaptiveBarOnly) {
-            val primaryTabs = remember(orderedTabs) { orderedTabs.filterNot { it.isToolTab } }
-            val toolTabs = remember(orderedTabs) { orderedTabs.filter { it.isToolTab } }
             Row(Modifier.fillMaxSize()) {
                 Box(
                     Modifier
@@ -148,12 +146,7 @@ fun ConsoleShell(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        primaryTabs.forEach { RailTab(it, it == tab, badges[it] ?: 0) { onTab(it) } }
-                        if (toolTabs.isNotEmpty()) {
-                            Box(Modifier.padding(vertical = 2.dp).width(44.dp).height(1.dp).background(Color(0x24FFFFFF)))
-                            Text("TOOLS", style = WcType.label.copy(fontSize = 8.5.sp, letterSpacing = 1.1.sp), color = t.dockInkMuted.copy(alpha = 0.72f), maxLines = 1)
-                            toolTabs.forEach { RailTab(it, it == tab, badges[it] ?: 0) { onTab(it) } }
-                        }
+                        orderedTabs.forEach { RailTab(it, it == tab, badges[it] ?: 0) { onTab(it) } }
                         if (onTimers != null) {
                             Box(Modifier.padding(vertical = 2.dp).width(44.dp).height(1.dp).background(Color(0x24FFFFFF)))
                             Column(
@@ -173,6 +166,26 @@ fun ConsoleShell(
                                 }
                                 Spacer(Modifier.height(3.dp))
                                 Text("Timers", fontSize = 10.sp, color = if (activeTimerCount > 0) Color(0xFFF2AE30) else t.dockInkMuted, maxLines = 1)
+                            }
+                        }
+                        if (onIntercom != null) {
+                            Column(
+                                Modifier
+                                    .width(76.dp)
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable(onClick = onIntercom)
+                                    .padding(vertical = 7.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Icon(
+                                    MdiIcons.of("microphone"),
+                                    "Intercom",
+                                    tint = t.dockInkMuted,
+                                    modifier = Modifier.size(21.dp),
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text("Intercom", fontSize = 10.sp, color = t.dockInkMuted, maxLines = 1)
                             }
                         }
                         if (onYouTubeMusic != null || onHomeAssistant != null) {
@@ -489,8 +502,17 @@ private fun PhoneDockItem(
     onClick: () -> Unit,
 ) {
     val t = LocalWc.current
-    val pillBg by androidx.compose.animation.animateColorAsState(if (active) t.dockInk else Color.Transparent, Motion.SpringColor, label = "dock_bg")
-    val fgTint by androidx.compose.animation.animateColorAsState(if (active) Color.Black else t.dockInkMuted, Motion.SpringColor, label = "dock_fg")
+    val isStill = LocalMotionLevel.current == MotionLevel.STILL
+    val pillBg by androidx.compose.animation.animateColorAsState(
+        if (active) t.dockInk else Color.Transparent,
+        if (isStill) androidx.compose.animation.core.snap() else Motion.SpringColor,
+        label = "dock_bg",
+    )
+    val fgTint by androidx.compose.animation.animateColorAsState(
+        if (active) Color.Black else t.dockInkMuted,
+        if (isStill) androidx.compose.animation.core.snap() else Motion.SpringColor,
+        label = "dock_fg",
+    )
     Column(
         modifier
             .clip(RoundedCornerShape(22.dp))
@@ -524,8 +546,17 @@ private fun PhoneDockItem(
 @Composable
 private fun RailTab(tab: Tab, active: Boolean, badge: Int, onClick: () -> Unit) {
     val t = LocalWc.current
-    val pillBg by androidx.compose.animation.animateColorAsState(if (active) t.dockInk else Color.Transparent, Motion.SpringColor, label = "rail_bg")
-    val fgTint by androidx.compose.animation.animateColorAsState(if (active) Color.Black else t.dockInkMuted, Motion.SpringColor, label = "rail_fg")
+    val isStill = LocalMotionLevel.current == MotionLevel.STILL
+    val pillBg by androidx.compose.animation.animateColorAsState(
+        if (active) t.dockInk else Color.Transparent,
+        if (isStill) androidx.compose.animation.core.snap() else Motion.SpringColor,
+        label = "rail_bg",
+    )
+    val fgTint by androidx.compose.animation.animateColorAsState(
+        if (active) Color.Black else t.dockInkMuted,
+        if (isStill) androidx.compose.animation.core.snap() else Motion.SpringColor,
+        label = "rail_fg",
+    )
     Column(
         Modifier
             .width(78.dp)
@@ -552,125 +583,5 @@ private fun RailTab(tab: Tab, active: Boolean, badge: Int, onClick: () -> Unit) 
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-private val TOPBAR_TIME = java.time.format.DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.ENGLISH)
-private val TOPBAR_TIME_12 = java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH)
-private val TOPBAR_MONTH = java.time.format.DateTimeFormatter.ofPattern("MMM", java.util.Locale.ENGLISH)
-
-/** .wc-topbar: the page title beside the menu button; tappable calendar badge, weather pill, live clock, and settings cog at the right; a hairline under it. */
-@Composable
-fun TopBar(
-    title: String,
-    weather: String?,
-    temp: String,
-    wide: Boolean,
-    onWeather: (() -> Unit)? = null,
-    onCalendar: (() -> Unit)? = null,
-    onSearch: (() -> Unit)? = null,
-    onTimers: (() -> Unit)? = null,
-    activeTimerCount: Int = 0,
-    onBack: (() -> Unit)? = null,
-    menu: @Composable () -> Unit,
-) {
-    val t = LocalWc.current
-    val homeZone = LocalHomeZone.current
-    val unitPrefs = LocalUnitPrefs.current
-    val now = java.time.Instant.ofEpochMilli(clockMinute()).atZone(homeZone)
-    val nowTime = (if (unitPrefs.use12HourClock) TOPBAR_TIME_12 else TOPBAR_TIME).format(now)
-    val nowMonth = TOPBAR_MONTH.format(now).uppercase()
-    val nowDay = "${now.dayOfMonth}"
-    val gap = if (wide) 8.dp else 6.dp
-    Column(Modifier.fillMaxWidth().background(t.canvas)) {
-        val startPad = when {
-            wide -> 24.dp
-            onBack != null -> 66.dp
-            else -> 20.dp
-        }
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = startPad, end = if (wide) 16.dp else 12.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (wide && onBack != null) {
-                Box(Modifier.size(48.dp).clip(CircleShape).background(t.surface).border(1.dp, t.border, CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
-                    Icon(MdiIcons.of("arrow-left"), "Back", tint = t.ink, modifier = Modifier.size(20.dp))
-                }
-                Spacer(Modifier.width(10.dp))
-            }
-            if (wide && title.length <= 28) {
-                androidx.compose.runtime.key(title) {
-                    RisingText(
-                        title,
-                        WcType.pageTitle.copy(fontSize = 21.sp, fontWeight = FontWeight.SemiBold),
-                        t.ink,
-                        Modifier.weight(1f).padding(end = gap),
-                    )
-                }
-            } else {
-                val titleFade = remember(title) { androidx.compose.animation.core.Animatable(0f) }
-                androidx.compose.runtime.LaunchedEffect(title) { titleFade.animateTo(1f, androidx.compose.animation.core.tween(320, easing = Motion.EaseOut)) }
-                Text(
-                    title,
-                    style = WcType.pageTitle.copy(fontSize = if (wide) 20.sp else 18.sp, fontWeight = FontWeight.SemiBold),
-                    color = t.ink,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(end = gap).graphicsLayer {
-                        alpha = titleFade.value
-                        translationY = (1f - titleFade.value) * 8.dp.toPx()
-                    },
-                )
-            }
-            if (onTimers != null && activeTimerCount > 0) {
-                Box(Modifier.size(48.dp).clip(CircleShape).background(t.solar.copy(alpha = 0.18f)).border(1.dp, t.solar.copy(alpha = 0.5f), CircleShape).clickable(onClick = onTimers), contentAlignment = Alignment.Center) {
-                    Icon(MdiIcons.of("clock-outline"), "Timers & Alarms", tint = t.solar, modifier = Modifier.size(19.dp))
-                }
-                Spacer(Modifier.width(gap))
-            }
-            if (onSearch != null) {
-                Box(Modifier.size(48.dp).clip(CircleShape).background(t.surface).border(1.dp, t.border, CircleShape).clickable(onClick = onSearch), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Search, "Search", tint = t.ink, modifier = Modifier.size(19.dp))
-                }
-                Spacer(Modifier.width(gap))
-            }
-            if (wide) {
-                Box(
-                    Modifier.size(48.dp).clip(CircleShape).then(if (onCalendar != null) Modifier.clickable(onClick = onCalendar) else Modifier)
-                        .semantics(mergeDescendants = true) { contentDescription = "Calendar $nowMonth $nowDay" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).background(t.surface).border(1.dp, t.border, RoundedCornerShape(9.dp)), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.fillMaxWidth().height(13.dp).background(t.sunken), contentAlignment = Alignment.Center) {
-                            Text(nowMonth, style = WcType.label.copy(fontSize = 7.5.sp, lineHeight = 8.sp, fontWeight = FontWeight.Bold), color = t.inkMuted, maxLines = 1)
-                        }
-                        Box(Modifier.fillMaxWidth().height(0.5.dp).background(t.border))
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Text(nowDay, style = WcType.bodySm.copy(fontSize = 13.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold), color = t.ink, maxLines = 1)
-                        }
-                    }
-                }
-                Spacer(Modifier.width(gap))
-            }
-            Row(
-                Modifier.clip(RoundedCornerShape(50)).background(t.surface).border(1.dp, t.border, RoundedCornerShape(50))
-                    .then(if (onWeather != null) Modifier.clickable(onClick = onWeather) else Modifier)
-                    .padding(horizontal = if (wide) 12.dp else 10.dp, vertical = 10.dp)
-                    .semantics(mergeDescendants = true) { contentDescription = "Weather $temp" },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                WxIcon(weather, Wx.color(weather), 18.dp)
-                Spacer(Modifier.width(4.dp))
-                TweenText(temp, WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), t.ink)
-            }
-            if (wide) {
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    nowTime,
-                    style = WcType.headlineSm.copy(fontSize = 20.sp, fontWeight = FontWeight.Light, letterSpacing = 0.6.sp, fontFeatureSettings = "tnum"),
-                    color = t.ink,
-                )
-            }
-            Spacer(Modifier.width(gap))
-            menu()
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(t.border))
     }
 }

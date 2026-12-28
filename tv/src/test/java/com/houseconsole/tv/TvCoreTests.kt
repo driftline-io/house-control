@@ -329,4 +329,39 @@ class TvCoreTests {
         assertEquals(com.houseconsole.tv.ui.TvMotionLevel.STILL, com.houseconsole.tv.ui.TvMotionLevel.resolve("still", osReduced = false))
         assertEquals(com.houseconsole.tv.ui.TvMotionLevel.STILL, com.houseconsole.tv.ui.TvMotionLevel.resolve("still", osReduced = true))
     }
+
+    @Test
+    fun tvSchemaV2AndOverviewPoliciesFailClosed() {
+        val v2LightsOnly = TvUserAccessPolicy(
+            userId = "u-v2",
+            enabled = true,
+            allowedTabs = emptyList(),
+            allowedSubViews = listOf("lights"),
+            schemaVersion = 2,
+        )
+        val v2Tabs = TvAccessControl.allowedTabKeys(v2LightsOnly, TvPersonRole.UNSPECIFIED, isAdmin = false)
+        assertTrue("Rooms" in v2Tabs)
+        assertFalse("Cameras" in v2Tabs)
+        assertFalse("Energy" in v2Tabs)
+        assertFalse("Climate" in v2Tabs)
+
+        val ents = mapOf(
+            "light.living" to TvEntity("light.living", "on"),
+            "cover.garage" to TvEntity("cover.garage", "closed"),
+            "lock.front" to TvEntity("lock.front", "locked"),
+            "camera.porch" to TvEntity("camera.porch", "idle"),
+        )
+        val areaOf = mapOf("light.living" to "living", "cover.garage" to "garage", "lock.front" to "entry")
+        val filteredV2 = TvAccessControl.filterEntities(ents, areaOf, v2LightsOnly)
+        assertTrue("light.living" in filteredV2)
+        assertFalse("cover.garage" in filteredV2)
+        assertFalse("lock.front" in filteredV2)
+        assertFalse("camera.porch" in filteredV2)
+
+        val overviewOnly = TvUserAccessPolicy(userId = "u-home", enabled = true, allowedTabs = listOf("Overview"))
+        val filteredHome = TvAccessControl.filterEntities(ents, areaOf, overviewOnly)
+        assertFalse("light.living" in filteredHome)
+        assertFalse("lock.front" in filteredHome)
+        assertFalse("camera.porch" in filteredHome)
+    }
 }

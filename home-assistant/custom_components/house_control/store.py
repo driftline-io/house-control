@@ -54,6 +54,7 @@ _SENSITIVE_KEY_TOKENS: tuple[str, ...] = (
 
 MAX_SHARED_CONFIG_KEYS = 32
 MAX_SHARED_CONFIG_BYTES = 16384
+MAX_BATONS_COUNT = 128
 MAX_PROMISES_COUNT = 250
 MAX_THERMOSTATS_COUNT = 64
 
@@ -104,6 +105,8 @@ def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, A
         return {
             "version": int(data.get("version", 0)),
             "updated_at_ms": int(data.get("updated_at_ms", 0)),
+            "batons_updated_at_ms": int(data.get("batons_updated_at_ms", 0)),
+            "claims_updated_at_ms": int(data.get("claims_updated_at_ms", 0)),
             "shared_config": safe_cfg,
             "batons": dict(data.get("batons") or {}),
             "appliance_claims": dict(data.get("appliance_claims") or {}),
@@ -117,6 +120,8 @@ def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, A
     return {
         "version": int(data.get("version", 0)),
         "updated_at_ms": int(data.get("updated_at_ms", 0)),
+        "batons_updated_at_ms": int(data.get("batons_updated_at_ms", 0)),
+        "claims_updated_at_ms": int(data.get("claims_updated_at_ms", 0)),
         "shared_config": non_admin_cfg,
         "batons": dict(data.get("batons") or {}),
         "appliance_claims": dict(data.get("appliance_claims") or {}),
@@ -138,6 +143,8 @@ def sanitize_delta_for_user(delta: dict[str, Any], is_admin: bool) -> dict[str, 
     out: dict[str, Any] = {
         "version": int(delta.get("version", 0)),
         "updated_at_ms": int(delta.get("updated_at_ms", 0)),
+        "batons_updated_at_ms": int(delta.get("batons_updated_at_ms", 0)),
+        "claims_updated_at_ms": int(delta.get("claims_updated_at_ms", 0)),
         "changed": allowed_changed,
     }
     if "batons" in delta:
@@ -157,6 +164,8 @@ def default_state() -> dict[str, Any]:
     return {
         "version": 0,
         "updated_at_ms": 0,
+        "batons_updated_at_ms": 0,
+        "claims_updated_at_ms": 0,
         "shared_config": {},
         "batons": {},
         "appliance_claims": {},
@@ -199,6 +208,13 @@ class HouseControlState:
     ) -> dict[str, Any]:
         ts = now_ms if now_ms is not None else int(time.time() * 1000)
         batons = dict(self.data.get("batons") or {})
+        if baton_id not in batons and len(batons) >= MAX_BATONS_COUNT:
+            # Evict oldest entry (prefer cleared/pending entries first) to keep storage bounded.
+            victim_key = min(
+                batons.keys(),
+                key=lambda k: (1 if int((batons[k] or {}).get("done_at_ms", 0)) > 0 else 0, int((batons[k] or {}).get("done_at_ms", 0))),
+            )
+            batons.pop(victim_key, None)
         batons[baton_id] = {
             "id": baton_id,
             "title": title,
@@ -206,6 +222,7 @@ class HouseControlState:
             "done_by": actor if done else "",
         }
         self.data["batons"] = batons
+        self.data["batons_updated_at_ms"] = ts
         self._bump(ts)
         return batons[baton_id]
 
@@ -225,6 +242,7 @@ class HouseControlState:
             "claimed_at_ms": ts,
         }
         self.data["appliance_claims"] = claims
+        self.data["claims_updated_at_ms"] = ts
         self._bump(ts)
         return claims[entity_id]
 
@@ -238,6 +256,7 @@ class HouseControlState:
         }
         if len(kept) != len(claims):
             self.data["appliance_claims"] = kept
+            self.data["claims_updated_at_ms"] = ts
             self._bump(ts)
             return True
         return False

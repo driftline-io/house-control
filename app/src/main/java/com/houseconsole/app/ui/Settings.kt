@@ -267,18 +267,20 @@ fun SettingsPage(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(t.accent.copy(alpha = 0.14f))
-                                    .border(1.dp, t.accent.copy(alpha = 0.5f), RoundedCornerShape(50))
-                                    .clickable { setCategory("hub") }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                MdiIcon("arrow-left", t.accent, Modifier.size(14.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text("Settings", style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = t.accent, maxLines = 1, softWrap = false)
+                            if (onCategoryChange == null) {
+                                Row(
+                                    Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(t.accent.copy(alpha = 0.14f))
+                                        .border(1.dp, t.accent.copy(alpha = 0.5f), RoundedCornerShape(50))
+                                        .clickable { setCategory("hub") }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    MdiIcon("arrow-left", t.accent, Modifier.size(14.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Settings", style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = t.accent, maxLines = 1, softWrap = false)
+                                }
                             }
                             SettingsCategoryCatalog.visibleChipItems(forcedKidMode, isRestrictedSession).forEach { (id, lbl, icon) ->
                                 val sel = currentCategory == id
@@ -1026,8 +1028,10 @@ fun SettingsPage(
                         Box(
                             Modifier.clip(RoundedCornerShape(12.dp)).background(t.accent)
                                 .clickable {
-                                    configStore.update { cur -> cur.copy(homeWifiSsid = ssidDraft.trim()) }
-                                    netSavedBanner = "Saved Wi-Fi SSID"
+                                    runWithAdminPinIfSet {
+                                        configStore.update { cur -> cur.copy(homeWifiSsid = ssidDraft.trim()) }
+                                        netSavedBanner = "Saved Wi-Fi SSID"
+                                    }
                                 }
                                 .padding(horizontal = 14.dp, vertical = 9.dp),
                         ) { Text("Save Wi-Fi", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.onAccent) }
@@ -1048,8 +1052,10 @@ fun SettingsPage(
                     Spacer(Modifier.height(10.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Chip("content-save-outline", "Save OTA URL") {
-                            configStore.update { cur -> cur.copy(otaUrl = AppConfig.normalizeUrl(otaDraft)) }
-                            otaSaved = "Saved OTA URL"
+                            runWithAdminPinIfSet {
+                                configStore.update { cur -> cur.copy(otaUrl = AppConfig.normalizeUrl(otaDraft)) }
+                                otaSaved = "Saved OTA URL"
+                            }
                         }
                         VectorChip(Icons.Filled.Code, "Entity Config JSON") {
                             runWithAdminPinIfSet { jsonDraft = configStore.exportJson(); jsonError = null; showJsonConfig = true }
@@ -1235,14 +1241,34 @@ fun SettingsPage(
                 }
             }
         }
-        if (showCatItem("advanced", "crash telemetry diagnostics logs sentry webhook support bundle bug") && configStore != null && !forcedKidMode && !isRestrictedSession) item {
+        if (showCatItem("advanced", "crash telemetry diagnostics logs sentry webhook support bundle bug redact hide hardware ids mac bssid ip privacy screen share") && configStore != null && isHaAdmin && !forcedKidMode && !isRestrictedSession) item {
             val unitPrefs = LocalUnitPrefs.current
             val appCtx = androidx.compose.ui.platform.LocalContext.current
             var reportsRev by remember { mutableStateOf(0) }
             val reports = remember(reportsRev) { com.houseconsole.app.core.CrashTelemetry.listReports() }
             var endpointDraft by remember(appConfig.crashTelemetryEndpoint) { mutableStateOf(appConfig.crashTelemetryEndpoint) }
             var telemetryStatus by remember { mutableStateOf<String?>(null) }
-            Section("Diagnostics & Crash Telemetry") {
+            Section("Diagnostics & Privacy Redaction") {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(t.sunken)
+                        .clickable { configStore.update { it.copy(redactHardwareIds = !appConfig.redactHardwareIds) } }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                        Text("Hide Hardware IDs (Screen-Share Mode)", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+                        Text(
+                            "Mask MACs, Wi-Fi BSSIDs, LAN IPs & GPS coordinates in Network and Diagnostics views on this device",
+                            style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Switch(
+                        checked = appConfig.redactHardwareIds,
+                        onCheckedChange = { on -> configStore.update { it.copy(redactHardwareIds = on) } },
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
                 Text(
                     "Stored locally: ${reports.size} report(s). All Home Assistant tokens, URLs, IPs, and coordinates are scrubbed before saving or optional upload.",
                     style = WcType.bodySm,
@@ -1300,7 +1326,9 @@ fun SettingsPage(
                         }
                     }
                     Chip("bug-check-outline", "Record Test Diagnostic") {
-                        com.houseconsole.app.core.CrashTelemetry.recordTestDiagnostic(); reportsRev++; telemetryStatus = "Recorded test diagnostic locally."
+                        runWithAdminPinIfSet {
+                            com.houseconsole.app.core.CrashTelemetry.recordTestDiagnostic(); reportsRev++; telemetryStatus = "Recorded test diagnostic locally."
+                        }
                     }
                     if (reports.isNotEmpty()) {
                         Chip("delete-outline", "Clear Logs (${reports.size})") {
@@ -1314,82 +1342,90 @@ fun SettingsPage(
                 }
             }
         }
-        if (showCatItem("appearance", "device customize overview menu live cameras wall mode assistant update sign out") ||
-            showCatItem("household", "device update sign out wall mode")
-        ) item {
-            Section("This device") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (onCustomizeOverview != null) VectorChip(Icons.Filled.Tune, "Customize Overview") { onCustomizeOverview() }
-                    if (onCustomizeMenu != null) Chip("sort", "Customize Menu") { onCustomizeMenu() }
-                    if (onOpenAssistant != null) VectorChip(Icons.Filled.AutoAwesome, "Assistant & House Brain") { onOpenAssistant() }
-                    if (onOpenBrainLog != null) VectorChip(Icons.Filled.History, "House Brain log") { onOpenBrainLog() }
-                    if (!isRestrictedSession && !forcedKidMode) {
-                        val allCams = com.houseconsole.app.core.EntityResolver.cameras(entities)
-                        if (allCams.isNotEmpty()) {
-                            val liveCount = allCams.count { it.id in s.liveOverviewCameraIds }
-                            val camLabel = if (liveCount > 0) "Live cameras ($liveCount)" else "Live cameras"
-                            Chip("cctv", camLabel, liveCount > 0) { showLiveCameraPicker = true }
-                        }
-                        val ctx = androidx.compose.ui.platform.LocalContext.current
-                        Chip("monitor", "Wall mode", wall) { act.wallMode(!wall) }
-                        Chip("weather-night", "Night ambient", ambient) { act.ambientMode(!ambient) }
-                        Chip("clock-outline", "Preview ambient") { act.previewAmbient() }
-                        Chip("monitor", "Screen saver") {
-                            runWithAdminPinIfSet {
-                                com.houseconsole.app.ambient.HouseAmbientDreamService.openSystemScreenSaverSettings(ctx)
+        if (showCatItem("appearance", "device customize overview menu live cameras wall mode assistant")) {
+            item {
+                Section("Display Shortcuts & Modes") {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (onCustomizeOverview != null) VectorChip(Icons.Filled.Tune, "Customize Overview") { onCustomizeOverview() }
+                        if (onCustomizeMenu != null) Chip("sort", "Customize Menu") { onCustomizeMenu() }
+                        if (onOpenAssistant != null) VectorChip(Icons.Filled.AutoAwesome, "Assistant & House Brain") { onOpenAssistant() }
+                        if (onOpenBrainLog != null) VectorChip(Icons.Filled.History, "House Brain log") { onOpenBrainLog() }
+                        if (!isRestrictedSession && !forcedKidMode) {
+                            val allCams = com.houseconsole.app.core.EntityResolver.cameras(entities)
+                            if (allCams.isNotEmpty()) {
+                                val liveCount = allCams.count { it.id in s.liveOverviewCameraIds }
+                                val camLabel = if (liveCount > 0) "Live cameras ($liveCount)" else "Live cameras"
+                                Chip("cctv", camLabel, liveCount > 0) { showLiveCameraPicker = true }
                             }
-                        }
-                    }
-                    if (!forcedKidMode) {
-                        if (updaterStatus is com.houseconsole.app.update.Updater.Status.Available && onInstallUpdate != null) {
-                            Chip("update", "Download & Install (${updaterStatus.offer.name})", active = true) {
-                                updateCheckNote = null
-                                onInstallUpdate(updaterStatus.offer)
-                            }
-                        } else if (onCheckForUpdate != null) {
-                            val checkLabel = when (updaterStatus) {
-                                is com.houseconsole.app.update.Updater.Status.Downloading -> "Downloading… ${updaterStatus.pct}%"
-                                is com.houseconsole.app.update.Updater.Status.Installing -> "Installing update…"
-                                else -> if (checkingUpdate) "Checking…" else "Check for updates"
-                            }
-                            Chip("update", checkLabel) {
-                                if (!checkingUpdate &&
-                                    updaterStatus !is com.houseconsole.app.update.Updater.Status.Downloading &&
-                                    updaterStatus !is com.houseconsole.app.update.Updater.Status.Installing
-                                ) {
-                                    checkingUpdate = true
-                                    updateCheckNote = null
-                                    scope.launch {
-                                        updateCheckNote = when (val res = onCheckForUpdate()) {
-                                            is com.houseconsole.app.update.Updater.CheckResult.UpdateAvailable ->
-                                                "Update ${res.offer.name} available — tap Download & Install."
-                                            com.houseconsole.app.update.Updater.CheckResult.UpToDate ->
-                                                "Already on the latest build."
-                                            com.houseconsole.app.update.Updater.CheckResult.Busy ->
-                                                "Update already in progress."
-                                            com.houseconsole.app.update.Updater.CheckResult.Skipped ->
-                                                "Update check skipped on debug build."
-                                            is com.houseconsole.app.update.Updater.CheckResult.Error ->
-                                                "Check failed: ${res.message}"
-                                        }
-                                        checkingUpdate = false
-                                    }
+                            val ctx = androidx.compose.ui.platform.LocalContext.current
+                            Chip("monitor", "Wall mode", wall) { act.wallMode(!wall) }
+                            Chip("weather-night", "Night ambient", ambient) { act.ambientMode(!ambient) }
+                            Chip("clock-outline", "Preview ambient") { act.previewAmbient() }
+                            Chip("monitor", "Screen saver") {
+                                runWithAdminPinIfSet {
+                                    com.houseconsole.app.ambient.HouseAmbientDreamService.openSystemScreenSaverSettings(ctx)
                                 }
                             }
                         }
-                        Chip("logout", "Sign out") { runWithAdminPinIfSet { act.signOut() } }
+                    }
+                    if (forcedKidMode) {
+                        Spacer(Modifier.height(8.dp))
+                        Text("Managed child account — contact a household admin to change device settings.", style = WcType.bodySm.copy(fontSize = 12.sp), color = t.inkMuted)
                     }
                 }
-                if (!updateCheckNote.isNullOrBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(updateCheckNote!!, style = WcType.bodySm, color = t.accent)
+            }
+        }
+        if (showCatItem("household", "device update check sign out build version account")) {
+            item {
+                Section("Account & Updates") {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (!forcedKidMode) {
+                            if (updaterStatus is com.houseconsole.app.update.Updater.Status.Available && onInstallUpdate != null) {
+                                Chip("update", "Download & Install (${updaterStatus.offer.name})", active = true) {
+                                    updateCheckNote = null
+                                    onInstallUpdate(updaterStatus.offer)
+                                }
+                            } else if (onCheckForUpdate != null) {
+                                val checkLabel = when (updaterStatus) {
+                                    is com.houseconsole.app.update.Updater.Status.Downloading -> "Downloading… ${updaterStatus.pct}%"
+                                    is com.houseconsole.app.update.Updater.Status.Installing -> "Installing update…"
+                                    else -> if (checkingUpdate) "Checking…" else "Check for updates"
+                                }
+                                Chip("update", checkLabel) {
+                                    if (!checkingUpdate &&
+                                        updaterStatus !is com.houseconsole.app.update.Updater.Status.Downloading &&
+                                        updaterStatus !is com.houseconsole.app.update.Updater.Status.Installing
+                                    ) {
+                                        checkingUpdate = true
+                                        updateCheckNote = null
+                                        scope.launch {
+                                            updateCheckNote = when (val res = onCheckForUpdate()) {
+                                                is com.houseconsole.app.update.Updater.CheckResult.UpdateAvailable ->
+                                                    "Update ${res.offer.name} available — tap Download & Install."
+                                                com.houseconsole.app.update.Updater.CheckResult.UpToDate ->
+                                                    "Already on the latest build."
+                                                com.houseconsole.app.update.Updater.CheckResult.Busy ->
+                                                    "Update already in progress."
+                                                com.houseconsole.app.update.Updater.CheckResult.Skipped ->
+                                                    "Update check skipped on debug build."
+                                                is com.houseconsole.app.update.Updater.CheckResult.Error ->
+                                                    "Check failed: ${res.message}"
+                                            }
+                                            checkingUpdate = false
+                                        }
+                                    }
+                                }
+                            }
+                            Chip("logout", "Sign out") { runWithAdminPinIfSet { act.signOut() } }
+                        }
+                    }
+                    if (!updateCheckNote.isNullOrBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(updateCheckNote!!, style = WcType.bodySm, color = t.accent)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Build $build", style = WcType.bodySm, color = t.inkMuted)
                 }
-                if (forcedKidMode) {
-                    Spacer(Modifier.height(8.dp))
-                    Text("Managed child account — contact a household admin to change device settings.", style = WcType.bodySm.copy(fontSize = 12.sp), color = t.inkMuted)
-                }
-                Spacer(Modifier.height(12.dp))
-                Text("Build $build", style = WcType.bodySm, color = t.inkMuted)
             }
         }
         if (showCatItem("ai", "activity logbook history events") && loadLogbook != null) {
@@ -1457,7 +1493,7 @@ fun SettingsPage(
         )
     }
     if (showLanPairingDialog && onBuildPairingBundle != null) {
-        InviteToHomeLanDialog(onBuildBundle = onBuildPairingBundle, onCopyText = ::copyText) { showLanPairingDialog = false }
+        InviteToHomeLanDialog(onBuildBundle = onBuildPairingBundle, onCopyText = ::copyText, haAccounts = haAccounts) { showLanPairingDialog = false }
     }
     if (showChoreoLivingEditor && onUpdateEntityConfig != null) {
         ChoreographyAndLivingEditorDialog(
@@ -1499,51 +1535,26 @@ fun SettingsPage(
         )
     }
     if (showJsonConfig && configStore != null) {
-        AlertDialog(
-            onDismissRequest = { showJsonConfig = false },
-            title = { Text("Entity & App Config (JSON)") },
-            text = {
-                androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(
-                        "Map optional entities (Solar/Battery, EV, Pool, Appliances, Weather/AQI, Broadcast script) or copy/paste your config between devices.",
-                        style = WcType.bodySm,
-                        color = t.inkMuted,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = jsonDraft,
-                        onValueChange = { jsonDraft = it; jsonError = null },
-                        modifier = Modifier.fillMaxWidth().height(260.dp),
-                        textStyle = WcType.bodySm,
-                    )
-                    if (!jsonError.isNullOrBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(jsonError!!, style = WcType.bodySm, color = t.alert)
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    configStore.importJson(jsonDraft)
-                        .onSuccess {
-                            showJsonConfig = false
-                            if (onPushConfigToHa != null) {
-                                scope.launch {
-                                    onPushConfigToHa()
-                                        .onSuccess { syncStatus = "Saved & synced to Home Assistant." }
-                                        .onFailure { syncStatus = "Saved locally; HA sync failed: ${it.message}" }
-                                }
+        SettingsJsonConfigDialog(
+            initialJson = jsonDraft,
+            externalError = jsonError,
+            onSaveJson = { draft ->
+                jsonDraft = draft
+                configStore.importJson(draft)
+                    .onSuccess {
+                        showJsonConfig = false
+                        if (onPushConfigToHa != null) {
+                            scope.launch {
+                                onPushConfigToHa()
+                                    .onSuccess { syncStatus = "Saved & synced to Home Assistant." }
+                                    .onFailure { syncStatus = "Saved locally; HA sync failed: ${it.message}" }
                             }
                         }
-                        .onFailure { jsonError = "Invalid JSON: ${it.message}" }
-                }) { Text("Save") }
+                    }
+                    .onFailure { jsonError = "Invalid JSON: ${it.message}" }
             },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { copyText(jsonDraft) }) { Text("Copy") }
-                    TextButton(onClick = { showJsonConfig = false }) { Text("Cancel") }
-                }
-            },
+            onCopy = { copyText(it) },
+            onDismiss = { showJsonConfig = false },
         )
     }
     pendingAdminPinAction?.let { action ->
@@ -1551,51 +1562,13 @@ fun SettingsPage(
         if (kp == null) {
             pendingAdminPinAction = null
         } else {
-            var enteredPin by remember { mutableStateOf("") }
-            var pinErr by remember { mutableStateOf<String?>(null) }
-            AlertDialog(
-                onDismissRequest = { pendingAdminPinAction = null },
-                title = { Text("Enter Kiosk Admin PIN") },
-                text = {
-                    androidx.compose.foundation.layout.Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = enteredPin,
-                            onValueChange = { enteredPin = it.filter(Char::isDigit).take(8); pinErr = null },
-                            label = { Text("Admin PIN") },
-                            singleLine = true,
-                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
-                                autoCorrectEnabled = false,
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        pinErr?.let { msg -> Text(msg, style = WcType.bodySm, color = t.alert) }
-                    }
+            SettingsAdminPinDialog(
+                kioskPrefs = kp,
+                onUnlocked = {
+                    pendingAdminPinAction = null
+                    action()
                 },
-                confirmButton = {
-                    TextButton(onClick = {
-                        when (val res = kp.verifyAdminPinResult(enteredPin)) {
-                            KioskPreferences.PinVerifyResult.Success -> {
-                                pendingAdminPinAction = null
-                                action()
-                            }
-                            is KioskPreferences.PinVerifyResult.Wrong -> {
-                                pinErr = if (res.attemptsRemainingBeforeLockout > 0) {
-                                    "Incorrect Admin PIN (${res.attemptsRemainingBeforeLockout} attempts left)"
-                                } else "Incorrect Admin PIN"
-                                enteredPin = ""
-                            }
-                            is KioskPreferences.PinVerifyResult.Locked -> {
-                                pinErr = "Too many attempts · try again in ${res.remainingSeconds}s"
-                                enteredPin = ""
-                            }
-                        }
-                    }) { Text("Unlock") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { pendingAdminPinAction = null }) { Text("Cancel") }
-                },
+                onDismiss = { pendingAdminPinAction = null },
             )
         }
     }

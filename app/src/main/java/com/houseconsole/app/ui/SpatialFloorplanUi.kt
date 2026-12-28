@@ -727,9 +727,9 @@ private fun ArchitecturalFloorplanCanvas(
                 }
                 Row(
                     Modifier
-                        .align(if (compact) Alignment.BottomEnd else Alignment.BottomStart)
+                        .align(if (compact || rh < 86.dp) Alignment.BottomEnd else Alignment.BottomStart)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(paperBg.copy(alpha = 0.84f))
+                        .background(paperBg.copy(alpha = 0.88f))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -767,17 +767,17 @@ private fun DrawScope.drawRoomFurnitureCad(
 
     when (archetype) {
         FloorplanLayoutEngine.RoomArchetype.KITCHEN -> {
-            // Top L-counter + island
-            drawRect(strokeColor, Offset(l, tp), Size(w * 0.58f, h * 0.18f), style = s)
-            drawRect(strokeColor, Offset(l, tp), Size(w * 0.16f, h * 0.62f), style = s)
-            val ix = l + w * 0.34f
-            val iy = tp + h * 0.36f
+            // Left-wall & right-offset island CAD layout so top doorway and corner badges never collide with stove rings
+            drawRect(strokeColor, Offset(l + w * 0.42f, tp), Size(w * 0.56f, h * 0.16f), style = s)
+            drawRect(strokeColor, Offset(l, tp + h * 0.24f), Size(w * 0.16f, h * 0.56f), style = s)
+            val ix = l + w * 0.36f
+            val iy = tp + h * 0.42f
             drawRoundRect(strokeColor, Offset(ix, iy), Size(w * 0.42f, h * 0.24f), CornerRadius(4f, 4f), style = s)
-            // Hob rings
-            val rx = l + w * 0.34f
-            val ry = tp + h * 0.09f
-            drawCircle(strokeColor, 3.dp.toPx(), Offset(rx, ry), style = s)
-            drawCircle(strokeColor, 3.dp.toPx(), Offset(rx + 9.dp.toPx(), ry), style = s)
+            // Hob rings positioned along left counter clear of top doors & bottom status pill
+            val rx = l + w * 0.08f
+            val ry = tp + h * 0.44f
+            drawCircle(strokeColor, 2.8.dp.toPx(), Offset(rx, ry), style = s)
+            drawCircle(strokeColor, 2.8.dp.toPx(), Offset(rx, ry + 8.dp.toPx()), style = s)
         }
         FloorplanLayoutEngine.RoomArchetype.LIVING -> {
             // Area rug + L-sofa + coffee table

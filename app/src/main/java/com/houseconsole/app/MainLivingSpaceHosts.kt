@@ -82,7 +82,7 @@ internal fun AreasSpaceHost(
                     },
                     onToggleLight = env.toggle,
                     onLightBrightness = env.bright,
-                    onLightData = { e, data -> env.scope.launch { runCatching { env.app.ha.callService("light", "turn_on", e.id, data) } } },
+                    onLightData = { e, data -> env.runHa("adjust ${e.name}") { env.app.ha.callService("light", "turn_on", e.id, data) } },
                     onActivateScene = { sc -> env.cmd.triggerSceneOrScriptWithUndo(sc, entities, env.areaOf) },
                     onLightCall = { service, ids, data ->
                         val targetEntities = ids.mapNotNull { entities[it] }
@@ -281,6 +281,7 @@ internal fun SecuritySpaceHost(
                     imageLoader = { p -> env.app.ha.proxyImage(p) },
                     onService = { d, s, data -> env.runHa("$d.$s") { env.app.ha.service(d, s, data) } },
                     historyLoader = { ids, a, b -> env.app.ha.history(ids, a, b, timeoutMs = 15_000L) },
+                    onToggleRedactIds = { on -> env.app.config.update { it.copy(redactHardwareIds = on) } },
                 )
                 else -> SecurityTab(
                     entities = env.entities,

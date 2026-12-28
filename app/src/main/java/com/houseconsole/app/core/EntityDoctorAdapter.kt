@@ -37,6 +37,34 @@ object EntityDoctorAdapter {
         addRef("field:washerPower", "Washer Power", "Appliances", cfg.washerPower, "sensor")
         addRef("field:dryerRunning", "Dryer Running", "Appliances", cfg.dryerRunning, "input_boolean", "binary_sensor")
         addRef("field:dishwasherState", "Dishwasher State", "Appliances", cfg.dishwasherState, "sensor")
+        addRef("field:vacationModeEntity", "Vacation Mode", "Automation", cfg.vacationModeEntity, "input_boolean", "switch")
+        addRef("field:petSunsetLight", "Pet Guardian Sunset Light", "Pet Guardian", cfg.petGuardian.sunsetLightEntityId, "light", "switch")
+        addRef("field:petCamera", "Pet Guardian Camera", "Pet Guardian", cfg.petGuardian.petCameraId, "camera")
+        addRef("field:focusOfficePlug", "Focus Mode Office Plug", "Life Modes", cfg.lifeEventModes.focusOfficePlugId, "switch")
+        addRef("field:focusOnAirLight", "Focus Mode On-Air Light", "Life Modes", cfg.lifeEventModes.focusOnAirLightId, "light", "switch")
+        addRef("field:movieMediaPlayer", "Movie Dim Media Player", "Choreography", cfg.choreography.movieMediaPlayerId, "media_player")
+        addRef("field:tvPipCamera", "TV Doorbell PiP Camera", "Choreography", cfg.choreography.tvPipCameraEntityId, "camera")
+        cfg.choreography.tvPipTriggerEntityIds.forEachIndexed { idx, tid ->
+            addRef("choreoTrig:$idx", "TV PiP Trigger", "Choreography", tid, "binary_sensor", "event")
+        }
+        cfg.batons.batons.forEach { b ->
+            if (b.autoSensorEntityId.isNotBlank()) addRef("batonSensor:${b.id}", "Baton '${b.title}' sensor", "Pass the Baton", b.autoSensorEntityId)
+        }
+        cfg.departureArrival.pathwayLightIds.forEachIndexed { idx, lid ->
+            addRef("departPathway:$idx", "Late Arrival Pathway Light", "Departure & Arrival", lid, "light", "switch")
+        }
+        cfg.departureArrival.welcomeLightIds.forEachIndexed { idx, lid ->
+            addRef("departWelcome:$idx", "Welcome Home Light", "Departure & Arrival", lid, "light", "switch")
+        }
+        cfg.sharedLiving.applianceClaims.forEachIndexed { idx, claim ->
+            val label = claim.applianceName.ifBlank { claim.entityId }
+            addRef("claim:$idx", "Shared Appliance '$label'", "Shared Living", claim.entityId)
+        }
+        cfg.sharedLiving.subMeters.forEach { sm ->
+            sm.entityIds.forEachIndexed { idx, eid ->
+                addRef("submeter:${sm.id}:$idx", "Sub-Meter '${sm.name}'", "Shared Living", eid, "sensor")
+            }
+        }
         // EVs
         cfg.resolvedEvs().forEachIndexed { idx, ev ->
             val evTitle = ev.name.ifBlank { "EV ${idx + 1}" }
@@ -123,7 +151,63 @@ object EntityDoctorAdapter {
                 "washerPower" -> config.copy(washerPower = toId)
                 "dryerRunning" -> config.copy(dryerRunning = toId)
                 "dishwasherState" -> config.copy(dishwasherState = toId)
+                "vacationModeEntity" -> config.copy(vacationModeEntity = toId)
+                "petSunsetLight" -> config.copy(petGuardian = config.petGuardian.copy(sunsetLightEntityId = toId))
+                "petCamera" -> config.copy(petGuardian = config.petGuardian.copy(petCameraId = toId))
+                "focusOfficePlug" -> config.copy(lifeEventModes = config.lifeEventModes.copy(focusOfficePlugId = toId))
+                "focusOnAirLight" -> config.copy(lifeEventModes = config.lifeEventModes.copy(focusOnAirLightId = toId))
+                "movieMediaPlayer" -> config.copy(choreography = config.choreography.copy(movieMediaPlayerId = toId))
+                "tvPipCamera" -> config.copy(choreography = config.choreography.copy(tvPipCameraEntityId = toId))
                 else -> config
+            }
+            k.startsWith("choreoTrig:") -> {
+                val idx = k.removePrefix("choreoTrig:").toIntOrNull() ?: return config
+                if (idx !in config.choreography.tvPipTriggerEntityIds.indices) return config
+                val next = config.choreography.tvPipTriggerEntityIds.toMutableList()
+                next[idx] = toId
+                config.copy(choreography = config.choreography.copy(tvPipTriggerEntityIds = next))
+            }
+            k.startsWith("batonSensor:") -> {
+                val bid = k.removePrefix("batonSensor:")
+                config.copy(batons = config.batons.copy(batons = config.batons.batons.map { b -> if (b.id == bid) b.copy(autoSensorEntityId = toId) else b }))
+            }
+            k.startsWith("departPathway:") -> {
+                val idx = k.removePrefix("departPathway:").toIntOrNull() ?: return config
+                if (idx !in config.departureArrival.pathwayLightIds.indices) return config
+                val next = config.departureArrival.pathwayLightIds.toMutableList()
+                next[idx] = toId
+                config.copy(departureArrival = config.departureArrival.copy(pathwayLightIds = next))
+            }
+            k.startsWith("departWelcome:") -> {
+                val idx = k.removePrefix("departWelcome:").toIntOrNull() ?: return config
+                if (idx !in config.departureArrival.welcomeLightIds.indices) return config
+                val next = config.departureArrival.welcomeLightIds.toMutableList()
+                next[idx] = toId
+                config.copy(departureArrival = config.departureArrival.copy(welcomeLightIds = next))
+            }
+            k.startsWith("claim:") -> {
+                val idx = k.removePrefix("claim:").toIntOrNull() ?: return config
+                if (idx !in config.sharedLiving.applianceClaims.indices) return config
+                val next = config.sharedLiving.applianceClaims.toMutableList()
+                next[idx] = next[idx].copy(entityId = toId)
+                config.copy(sharedLiving = config.sharedLiving.copy(applianceClaims = next))
+            }
+            k.startsWith("submeter:") -> {
+                val rest = k.removePrefix("submeter:")
+                val smId = rest.substringBeforeLast(':')
+                val idx = rest.substringAfterLast(':').toIntOrNull() ?: return config
+                config.copy(
+                    sharedLiving = config.sharedLiving.copy(
+                        subMeters = config.sharedLiving.subMeters.map { sm ->
+                            if (sm.id != smId || idx !in sm.entityIds.indices) sm
+                            else {
+                                val nextIds = sm.entityIds.toMutableList()
+                                nextIds[idx] = toId
+                                sm.copy(entityIds = nextIds)
+                            }
+                        },
+                    ),
+                )
             }
             k.startsWith("ev:") -> {
                 val parts = k.split(':')

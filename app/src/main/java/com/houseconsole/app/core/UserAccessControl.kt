@@ -4,6 +4,10 @@ import com.houseconsole.app.ha.Area
 import com.houseconsole.app.ha.Entity
 import com.houseconsole.app.ha.HaSocket
 import com.houseconsole.app.ui.Tab
+import com.houseconsole.core.ha.AccessEntityInfo
+import com.houseconsole.core.ha.AccessPersonRole
+import com.houseconsole.core.ha.AccessPolicyRule
+import com.houseconsole.core.ha.RoleAccessControl
 import com.houseconsole.core.ha.SpaceMigration
 
 /** Household role derived from tamper-proof Home Assistant Labels (`adult` / `parent` / `child` / `kid`). */
@@ -220,90 +224,22 @@ object UserAccessControl {
         if (!hasAreaRules && !hasEntityRules && !hasTabRules) return true
 
         val subViews = allowedSubViews(policy)
-        val isEv = EntityResolver.isEvEntity(Endpoints.currentConfig(), entity.id)
-        val securityTabAllowed = !hasTabRules ||
-            SpaceMigration.SUBVIEW_SECURITY in subViews ||
-            SpaceMigration.SUBVIEW_OVERVIEW in subViews
-        val energyTabAllowed = !hasTabRules ||
-            SpaceMigration.SUBVIEW_ENERGY in subViews ||
-            SpaceMigration.SUBVIEW_CARS in subViews ||
-            SpaceMigration.SUBVIEW_OVERVIEW in subViews
-        val carsAllowed = !hasTabRules ||
-            SpaceMigration.SUBVIEW_CARS in subViews ||
-            SpaceMigration.SUBVIEW_ROOMS in subViews ||
-            SpaceMigration.SUBVIEW_OVERVIEW in subViews
-        val anyControlTab = !hasTabRules ||
-            (subViews - SpaceMigration.SUBVIEW_NETWORK - SpaceMigration.SUBVIEW_WEATHER - SpaceMigration.SUBVIEW_CALENDAR).isNotEmpty()
-
-        val areaId = areaOf[entity.id]
-        if (areaId != null) {
-            if (hasAreaRules && areaId !in policy.allowedAreaIds) return false
-            val allowInArea = policy.allowedEntitiesByArea[areaId].orEmpty()
-            if (allowInArea.isNotEmpty()) {
-                return entity.id in allowInArea
-            }
-            if (entity.domain in setOf("lock", "alarm_control_panel", "siren", "camera") && !securityTabAllowed) {
-                return false
-            }
-            if (isEv && !carsAllowed) {
-                return false
-            }
-            if (!anyControlTab && entity.domain in RESTRICTED_CONTROLLABLE_DOMAINS) {
-                return false
-            }
-            if (hasTabRules && entity.domain in RESTRICTED_CONTROLLABLE_DOMAINS && !isEv &&
-                !isDomainAllowedBySubViews(entity.domain, subViews)
-            ) {
-                return false
-            }
-            return true
-        }
-
-        // Unassigned entities (areaId == null): deny-by-default whenever any restriction is active
-        val unassignedAllow = policy.allowedEntitiesByArea[UNASSIGNED_AREA_KEY].orEmpty()
-        if (entity.id in unassignedAllow) return true
-        if (entity.domain in SHARED_HOUSEHOLD_DOMAINS) return true
-        if (entity.id.startsWith("sensor.house_console_") && entity.id.endsWith("_location")) return true
-        if (entity.domain == "device_tracker") {
-            return entity.id in personTrackerIds
-        }
-        if (entity.domain in RESTRICTED_CONTROLLABLE_DOMAINS) {
-            if (!hasAreaRules && !hasEntityRules && anyControlTab) {
-                if (isEv) return carsAllowed
-                if (entity.domain in setOf("lock", "alarm_control_panel", "siren", "camera")) {
-                    return securityTabAllowed
-                }
-                return isDomainAllowedBySubViews(entity.domain, subViews)
-            }
-            return false
-        }
-        // Only non-sensitive read-only `sensor` entities (outdoor temp, etc.) remain visible unassigned
-        if (entity.domain == "sensor") {
-            val idLower = entity.id.lowercase()
-            val dc = entity.str("device_class")?.lowercase().orEmpty()
-            if (!energyTabAllowed && (dc in setOf("power", "energy", "current", "voltage", "monetary") || "solar" in idLower || "battery_power" in idLower || "grid_" in idLower || "tariff" in idLower)) {
-                return false
-            }
-            if ("pin" in idLower || "password" in idLower || "code" in idLower) {
-                return false
-            }
-            return true
-        }
-        return false
+        val info = AccessEntityInfo(
+            id = entity.id,
+            domain = entity.domain,
+            areaId = areaOf[entity.id],
+            deviceClass = entity.str("device_class"),
+            isEv = EntityResolver.isEvEntity(Endpoints.currentConfig(), entity.id),
+        )
+        return RoleAccessControl.isEntityAllowed(
+            entity = info,
+            policy = policy.toCoreRule(),
+            personTrackerIds = personTrackerIds,
+        )
     }
 
-    private fun isDomainAllowedBySubViews(domain: String, subViews: Set<String>): Boolean {
-        if (SpaceMigration.SUBVIEW_OVERVIEW in subViews || SpaceMigration.SUBVIEW_ROOMS in subViews) return true
-        return when (domain) {
-            "light" -> SpaceMigration.SUBVIEW_LIGHTS in subViews
-            "climate", "humidifier" -> SpaceMigration.SUBVIEW_CLIMATE in subViews
-            "cover", "fan" -> SpaceMigration.SUBVIEW_COVERS in subViews || SpaceMigration.SUBVIEW_CLIMATE in subViews
-            "media_player", "remote" -> SpaceMigration.SUBVIEW_MEDIA in subViews
-            "switch", "vacuum", "water_heater" -> SpaceMigration.SUBVIEW_DEVICES in subViews
-            "lock", "camera", "alarm_control_panel", "siren" -> SpaceMigration.SUBVIEW_SECURITY in subViews
-            else -> false
-        }
-    }
+    private fun isDomainAllowedBySubViews(domain: String, subViews: Set<String>): Boolean =
+        RoleAccessControl.isDomainAllowedBySubViews(domain, subViews)
 
     fun filterEntities(
         entities: Map<String, Entity>,
@@ -468,5 +404,19 @@ object UserAccessControl {
         return byId.values.sortedWith(compareBy<AccessAccountOption> { it.isAdmin }.thenBy { it.displayName.lowercase() })
     }
 
-    const val UNASSIGNED_AREA_KEY = "_unassigned"
+    const val UNASSIGNED_AREA_KEY = RoleAccessControl.UNASSIGNED_AREA_KEY
+
+    internal fun UserAccessPolicy.toCoreRule(): AccessPolicyRule = AccessPolicyRule(
+        userId = userId,
+        displayName = displayName,
+        enabled = enabled,
+        allowedTabs = allowedTabs,
+        allowedSubViews = allowedSubViews,
+        allowedAreaIds = allowedAreaIds,
+        allowedEntitiesByArea = allowedEntitiesByArea,
+        uiMode = uiMode,
+        hideExactGps = hideExactGps,
+        expiresAtMs = expiresAtMs,
+        schemaVersion = schemaVersion,
+    )
 }

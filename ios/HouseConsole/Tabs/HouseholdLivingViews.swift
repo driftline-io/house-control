@@ -51,6 +51,10 @@ struct PassTheBatonCard: View {
                     } else if snoozed {
                         StatusBadge(text: "Snoozed", color: t.inkMuted)
                     }
+                    WcChip("Care Log", symbol: "list.bullet.clipboard") {
+                        app.showCareLogSheet = true
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
                     if !app.forcedKidMode {
                         Button {
                             Haptics.light()
@@ -573,6 +577,50 @@ struct AdaptiveHomeView: View {
                             VStack(spacing: 6) {
                                 Image(systemName: "lightbulb.slash.fill").font(.system(size: isSenior ? 24 : 20))
                                 Text("All Lights OFF").font(labelFont)
+                            }
+                            .foregroundStyle(t.ink)
+                            .frame(maxWidth: .infinity, minHeight: tileMinHeight)
+                            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(t.surface))
+                            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(t.border, lineWidth: isSenior ? 2 : 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    HStack(spacing: 12) {
+                        Button {
+                            app.openFamilyChat()
+                        } label: {
+                            VStack(spacing: 6) {
+                                Image(systemName: "bubble.left.and.bubble.right.fill").font(.system(size: isSenior ? 24 : 20))
+                                Text("Family Chat").font(labelFont)
+                            }
+                            .foregroundStyle(t.ink)
+                            .frame(maxWidth: .infinity, minHeight: tileMinHeight)
+                            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(t.surface))
+                            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(t.border, lineWidth: isSenior ? 2 : 1))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            app.showSeniorScheduleSheet = true
+                        } label: {
+                            VStack(spacing: 6) {
+                                Image(systemName: "calendar").font(.system(size: isSenior ? 24 : 20))
+                                Text("Schedule").font(labelFont)
+                            }
+                            .foregroundStyle(t.ink)
+                            .frame(maxWidth: .infinity, minHeight: tileMinHeight)
+                            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(t.surface))
+                            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(t.border, lineWidth: isSenior ? 2 : 1))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            app.turnOffAllClimates()
+                        } label: {
+                            VStack(spacing: 6) {
+                                Image(systemName: "snowflake.slash").font(.system(size: isSenior ? 24 : 20))
+                                Text("All AC OFF").font(labelFont)
                             }
                             .foregroundStyle(t.ink)
                             .frame(maxWidth: .infinity, minHeight: tileMinHeight)
@@ -1429,5 +1477,220 @@ struct LivingModesHubSheet: View {
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(t.sunken))
         }
         .buttonStyle(.plain)
+    }
+}
+
+struct ExplainEntityTarget: Identifiable {
+    let id: String
+}
+
+struct CareLogSheet: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.wcTokens) private var t
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let entries = HouseholdDFeatures.buildCareLog(batons: app.config.entities.batons.batons)
+        NavigationStack {
+            ZStack {
+                t.canvas.ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if entries.isEmpty {
+                            EmptyStateCard(
+                                symbol: "list.bullet.clipboard",
+                                title: "No Care Items Configured",
+                                message: "Add meds, pet feedings, or daily check-ins under Pass-the-Baton to log shared family completion."
+                            )
+                        } else {
+                            ForEach(entries) { entry in
+                                WcCard(padding: 14, activeTint: entry.isDue ? t.amber : t.accent2) {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(entry.title).font(WcFont.bodyMedium).foregroundStyle(t.ink)
+                                            let whenStr = entry.timestampMs > 0
+                                                ? Date(timeIntervalSince1970: Double(entry.timestampMs) / 1000.0).formatted(date: .abbreviated, time: .shortened)
+                                                : "No entries yet"
+                                            Text("\(entry.actorName) · \(whenStr)")
+                                                .font(WcFont.bodySm)
+                                                .foregroundStyle(t.inkMuted)
+                                        }
+                                        Spacer()
+                                        StatusBadge(text: entry.isDue ? "DUE" : "LOGGED", color: entry.isDue ? t.amber : t.accent2)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(16)
+                }
+            }
+            .navigationTitle("Care & Meds Log")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+struct WhoCanSeeMeSheet: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.wcTokens) private var t
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let selfPersonId = FamilyLocatorEngine.resolveSelfMemberId(
+            haUserId: app.haState.currentUser?.id,
+            haUserName: app.haState.currentUser?.name,
+            entities: app.haState.entities
+        )
+        let summary = HouseholdDFeatures.buildPrivacySummary(
+            config: app.config,
+            entities: app.haState.entities,
+            selfPersonId: selfPersonId
+        )
+        NavigationStack {
+            ZStack {
+                t.canvas.ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        WcCard(padding: 16) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                WcSectionHeader("Location & Visibility", subtitle: summary.isLocationPaused ? "Location sharing paused on your profile" : "Active on household consoles")
+                                Text(summary.locationSharedWith.isEmpty ? "No other family profiles visible." : "Shared with: \(summary.locationSharedWith.joined(separator: ", "))")
+                                    .font(WcFont.bodySm)
+                                    .foregroundStyle(t.ink)
+                                Text("External address lookups: \(summary.externalMapLookupsOn ? "Enabled" : "Local zones only")")
+                                    .font(WcFont.bodySm)
+                                    .foregroundStyle(t.inkMuted)
+                                Text("Screen-share hardware ID masking: \(app.config.redactHardwareIds ? "On" : "Off")")
+                                    .font(WcFont.bodySm)
+                                    .foregroundStyle(t.inkMuted)
+                            }
+                        }
+                    }
+                    .padding(16)
+                }
+            }
+            .navigationTitle("Who Can See Me")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+struct SeniorScheduleSheet: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.wcTokens) private var t
+    @Environment(\.dismiss) private var dismiss
+    @State private var events: [CalendarEventItem] = []
+    @State private var loading = false
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                t.canvas.ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if loading {
+                            ProgressView("Loading today's schedule…")
+                                .padding()
+                        } else if events.isEmpty {
+                            EmptyStateCard(
+                                symbol: "calendar",
+                                title: "Nothing Scheduled Soon",
+                                message: "Upcoming Home Assistant calendar events for the next 7 days appear here."
+                            )
+                        } else {
+                            ForEach(events) { ev in
+                                WcCard(padding: 14) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(ev.summary).font(WcFont.headlineSm).foregroundStyle(t.ink)
+                                        Text(ev.allDay
+                                             ? ev.startDate.formatted(date: .abbreviated, time: .omitted)
+                                             : "\(ev.startDate.formatted(date: .abbreviated, time: .shortened)) – \(ev.endDate.formatted(date: .omitted, time: .shortened))")
+                                            .font(WcFont.bodySm)
+                                            .foregroundStyle(t.accent)
+                                        if !ev.location.isEmpty {
+                                            Text(ev.location).font(WcFont.bodySm).foregroundStyle(t.inkMuted)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(16)
+                }
+            }
+            .navigationTitle("Today's Schedule")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .task {
+                let cals = CalendarHelpers.discoveredCalendars(entities: app.haState.entities)
+                guard !cals.isEmpty else { return }
+                loading = true
+                defer { loading = false }
+                let now = Calendar.current.startOfDay(for: Date())
+                let end = now.addingTimeInterval(7 * 86_400)
+                let iso = ISO8601DateFormatter()
+                iso.formatOptions = [.withInternetDateTime]
+                let startStr = iso.string(from: now)
+                let endStr = iso.string(from: end)
+                var collected: [CalendarEventItem] = []
+                for cal in cals {
+                    let path = "calendars/\(cal.id)?start=\(startStr)&end=\(endStr)"
+                    if let json = try? await app.ha.rest(path: path) {
+                        collected.append(contentsOf: CalendarHelpers.parseEvents(calendar: cal, json: json))
+                    }
+                }
+                events = CalendarHelpers.deduplicateSharedEvents(collected).prefix(15).map { $0 }
+            }
+        }
+    }
+}
+
+struct WhyDidThisHappenSheet: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.wcTokens) private var t
+    @Environment(\.dismiss) private var dismiss
+    let entityId: String
+
+    var body: some View {
+        let explanation = HouseholdDFeatures.explainEntityState(entityId: entityId, entities: app.haState.entities)
+        NavigationStack {
+            ZStack {
+                t.canvas.ignoresSafeArea()
+                VStack(alignment: .leading, spacing: 14) {
+                    WcCard(padding: 18) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            WcSectionHeader(explanation.entityName, subtitle: app.redactId(explanation.entityId))
+                            Text(explanation.summary)
+                                .font(WcFont.body)
+                                .foregroundStyle(t.ink)
+                        }
+                    }
+                    Spacer()
+                }
+                .padding(16)
+            }
+            .navigationTitle("Why Did This Happen?")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
     }
 }

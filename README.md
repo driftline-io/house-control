@@ -76,9 +76,9 @@
 | **Energy & EVs** | Live Solar / Battery / Grid / Home / EV flow, virtual power modeling (dynamic state estimation, standby load, room/category rollups, unaccounted load delta, cost badges), 24h **Energy Autopilot**, appliance watchdog, regional tariff presets, and dedicated EV dashboards. |
 | **Climate & Air** | Works on any `climate.*` zone — live AC auto-off countdown timers, timed **Boost / Eco / Dry / Auto-Off** overrides, **Mould & Condensation Watch** with 1-tap fixes, and solar/tariff-aware pre-cool & pre-heat advice. |
 | **Doorbell & Security** | Automatic live doorbell video call with 2-way talk, 1-tap door/gate opener, local visitor snapshots & **Front Door Visits**, Frigate NVR recorded clip timeline, quick & custom spoken replies, porch light controls, multi-camera wall & theater, and Hold-to-Confirm safety rings. |
-| **Family & Living** | Built-in Family Locator (live map, reverse-geocoded place labels, distance/direction from home, GPS jitter filter, 1-tap Google/Apple/OSM links), **Home Maintenance Log**, rich family chat (reactions, replies, edits, pins), **Quiet Hours**, **Kitchen Fridge Board**, and Scoped Guest Passes. |
+| **Family & Living** | Built-in Family Locator (live map, reverse-geocoded place labels, distance/direction from home, GPS jitter filter, **BLE Proximity Radar**, **Who Can See Me**, Lost Phone ring, 1-tap Google/Apple/OSM links), **Home Maintenance Log**, **Care Log** (double-dose safety check), **family group & direct chat with quick replies and voice notes**, **Quiet Hours**, **Kitchen Fridge Board**, and Scoped Guest Passes. |
 | **Automation & AI** | Natural rule builder, **Ghost Automations**, Compound Natural Concierge, `discover_and_validate.py` HA CLI, and opt-in local **MCP AI Gateway**. |
-| **Network Telemetry** | Optical topology map (Light & Dark), live WAN throughput & 30-minute sparkline, top bandwidth consumers, port/PoE gauges, Wi-Fi QR cards, and client directory. |
+| **Network Telemetry** | Optical topology map (Light & Dark), **Hide Hardware IDs** (screen-share privacy masking), live WAN throughput & 30-minute sparkline, top bandwidth consumers, port/PoE gauges, Wi-Fi QR cards, and client directory. |
 | **Access Control** | Per-user rules synced via Home Assistant to limit non-admin accounts (like a kid's phone) to chosen tabs, rooms, and devices — enforced across UI, widgets, tiles, and Assist. |
 | **Wall Tablet & Ambient** | Burn-in shift, Lock Task kiosk mode, front-camera motion/face wake, Wi-Fi room positioning, offline alarms, optional LAN audio sync & peer kiosk calls, and 6 morphing Ambient screensavers (plus doorbell pop-in). |
 
@@ -89,7 +89,7 @@
 | **Android Phone & Tablet** | Native Kotlin / Jetpack Compose console across **7 unified Spaces** (*Home*, *Rooms*, *Family*, *Security*, *Climate*, *Energy*, *Manage*) with phone bottom dock, tablet nav rail, **Setup Doctor**, Home Screen widgets, Android Auto (`HouseCarAppService`), and Play-Protect-safe sideload or store builds. |
 | **Google TV / Android TV** (`tv/`) | 10-foot D-pad hub with LAN QR phone pairing, live 2×2/3×2 camera theater, animated energy conduits, dimming/climate controls, and native `DreamService` screensavers with live lyrics. |
 | **Wear OS** (`wear/`) | Lean true-black OLED watch app with automatic phone sync, direct Wi-Fi/LTE HA connection, rotary dimmer & thermostat dial, EV/Energy/Security/Family, voice assist, Tile & Complications. |
-| **iOS, iPadOS & watchOS** (`ios/`) | Native Swift 6 / SwiftUI apps sharing the same household config — 15 adaptive tabs, MapKit Family Locator, Live Activities, CarPlay, Apple Watch app, and Smart Stack widgets. |
+| **iOS, iPadOS & watchOS** (`ios/`) | Native Swift 6 / SwiftUI apps sharing the same household config — **7 unified Spaces** (*Home*, *Rooms*, *Family*, *Security*, *Climate*, *Energy*, *Manage*), MapKit Family Locator, foreground **BLE Proximity Radar**, Frigate clip timeline, Live Activities, CarPlay, Apple Watch app, and Smart Stack widgets. |
 
 <p align="center"><img src="docs/brand/divider.svg" width="100%" height="6" alt="" /></p>
 

@@ -63,11 +63,17 @@ class CameraClipSessionState(
     var clipMode by mutableStateOf(initialClipEpochMs != null)
     var clips by mutableStateOf<List<NvrEventClip>>(emptyList())
     var loading by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
     var selectedClip by mutableStateOf<NvrEventClip?>(null)
     var filterKind by mutableStateOf(NvrEventKind.ALL)
     var scrubFrac by mutableStateOf(1f)
     var clipFailed by mutableStateOf(false)
     var clipThumb by mutableStateOf<ImageBitmap?>(null)
+    var refreshNonce by mutableStateOf(0)
+
+    fun retryLoad() {
+        refreshNonce++
+    }
 }
 
 @Composable
@@ -76,34 +82,52 @@ fun rememberCameraClipSession(
     cameraName: String,
     ha: HaSocket?,
     initialClipEpochMs: Long? = null,
+    pinnedFrigateUrl: String = "",
 ): CameraClipSessionState {
-    val state = remember(entityId, initialClipEpochMs) { CameraClipSessionState(initialClipEpochMs) }
-    LaunchedEffect(entityId, ha) {
+    val state = remember(entityId, initialClipEpochMs, pinnedFrigateUrl) { CameraClipSessionState(initialClipEpochMs) }
+    LaunchedEffect(entityId, ha, pinnedFrigateUrl, state.refreshNonce) {
         if (ha == null) return@LaunchedEffect
         state.loading = true
+        state.error = null
         val nowMs = System.currentTimeMillis()
-        val loaded = runCatching { NvrClipRepository.loadClipsForCamera(ha, entityId, cameraName, nowMs = nowMs) }.getOrDefault(emptyList())
-        state.clips = loaded
+        val res = runCatching {
+            NvrClipRepository.loadClipsForCameraResult(
+                ha = ha,
+                cameraEntityId = entityId,
+                cameraName = cameraName,
+                pinnedFrigateUrl = pinnedFrigateUrl,
+                nowMs = nowMs,
+                forceRefresh = state.refreshNonce > 0,
+            )
+        }.getOrElse { err ->
+            com.houseconsole.app.core.NvrClipsLoadResult(
+                clips = emptyList(),
+                error = err.message ?: "Failed to load recorded clips",
+                hadSuccessfulSource = false,
+            )
+        }
+        state.clips = res.clips
+        state.error = res.error
         state.loading = false
         val targetTs = initialClipEpochMs
         val pick = if (targetTs != null) {
-            NvrTimelineMath.clipNearEpoch(loaded, targetTs) ?: loaded.firstOrNull()
+            NvrTimelineMath.clipNearEpoch(res.clips, targetTs) ?: res.clips.firstOrNull()
         } else {
-            loaded.firstOrNull()
+            res.clips.firstOrNull()
         }
         state.selectedClip = pick
-        if (pick != null) {
+        if (pick != null && pick.startMs > 0L) {
             state.scrubFrac = NvrTimelineMath.epochMsToFraction(pick.startMs, nowMs)
         } else if (targetTs != null) {
             state.scrubFrac = NvrTimelineMath.epochMsToFraction(targetTs, nowMs)
         }
     }
-    LaunchedEffect(state.selectedClip?.id, ha) {
+    LaunchedEffect(state.selectedClip?.id, ha, pinnedFrigateUrl) {
         state.clipFailed = false
         state.clipThumb = null
         val clip = state.selectedClip ?: return@LaunchedEffect
         if (ha != null && clip.snapshotUrl.isNotBlank()) {
-            val raw = runCatching { NvrClipRepository.loadSnapshotBytes(ha, clip) }.getOrNull()
+            val raw = runCatching { NvrClipRepository.loadSnapshotBytes(ha, clip, pinnedFrigateUrl) }.getOrNull()
             if (raw != null) {
                 state.clipThumb = withContext(Dispatchers.Default) {
                     BitmapFactory.decodeByteArray(raw, 0, raw.size)?.asImageBitmap()
@@ -186,6 +210,9 @@ fun CameraClipTimelinePanel(
     ha: HaSocket?,
     onSelectClip: (NvrEventClip) -> Unit,
     onJumpToLive: () -> Unit,
+    pinnedFrigateUrl: String = "",
+    errorMessage: String? = null,
+    onRetry: (() -> Unit)? = null,
 ) {
     val t = LocalWc.current
     val filtered = remember(clips, filterKind) {
@@ -293,17 +320,40 @@ fun CameraClipTimelinePanel(
             }
         }
 
+        if (errorMessage != null && onRetry != null) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFFD93832).copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(errorMessage, style = WcType.bodySm, color = Color(0xFFD93832), modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Box(
+                    Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(50)).background(t.accent).clickable(onClick = onRetry).padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("Retry", style = WcType.label.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = t.onAccent)
+                }
+            }
+        }
         if (filtered.isEmpty()) {
-            Text(
-                "No recorded ${if (filterKind == NvrEventKind.ALL) "" else "${filterKind.label.lowercase()} "}clips in the last 24 hours.",
-                style = WcType.bodySm,
-                color = t.inkMuted,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "No recorded ${if (filterKind == NvrEventKind.ALL) "" else "${filterKind.label.lowercase()} "}clips in the last 24 hours.",
+                    style = WcType.bodySm,
+                    color = t.inkMuted,
+                    modifier = Modifier.weight(1f),
+                )
+                if (onRetry != null && errorMessage == null) {
+                    Box(
+                        Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(50)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(50)).clickable(onClick = onRetry).padding(horizontal = 10.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("Refresh", style = WcType.label.copy(fontSize = 11.sp), color = t.ink) }
+                }
+            }
         } else {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 2.dp)) {
                 items(filtered, key = { it.id }) { clip ->
-                    NvrClipCard(clip = clip, selected = selectedClip?.id == clip.id, ha = ha, onClick = { onSelectClip(clip) })
+                    NvrClipCard(clip = clip, selected = selectedClip?.id == clip.id, ha = ha, pinnedFrigateUrl = pinnedFrigateUrl, onClick = { onSelectClip(clip) })
                 }
             }
         }
@@ -311,12 +361,18 @@ fun CameraClipTimelinePanel(
 }
 
 @Composable
-private fun NvrClipCard(clip: NvrEventClip, selected: Boolean, ha: HaSocket?, onClick: () -> Unit) {
+private fun NvrClipCard(
+    clip: NvrEventClip,
+    selected: Boolean,
+    ha: HaSocket?,
+    pinnedFrigateUrl: String = "",
+    onClick: () -> Unit,
+) {
     val t = LocalWc.current
     var thumb by remember(clip.id) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(clip.id, ha) {
+    LaunchedEffect(clip.id, ha, pinnedFrigateUrl) {
         if (ha == null || clip.snapshotUrl.isBlank()) return@LaunchedEffect
-        val raw = runCatching { NvrClipRepository.loadSnapshotBytes(ha, clip) }.getOrNull() ?: return@LaunchedEffect
+        val raw = runCatching { NvrClipRepository.loadSnapshotBytes(ha, clip, pinnedFrigateUrl) }.getOrNull() ?: return@LaunchedEffect
         thumb = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(raw, 0, raw.size)?.asImageBitmap() }
     }
     Column(
@@ -362,6 +418,7 @@ fun CameraClipSection(
     clipState: CameraClipSessionState,
     ha: HaSocket,
     onPlayLive: () -> Unit,
+    pinnedFrigateUrl: String = "",
 ) {
     val nowMs = remember(clipState.clips.size, clipState.filterKind) { System.currentTimeMillis() }
     Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -400,12 +457,17 @@ fun CameraClipSection(
                 ha = ha,
                 onSelectClip = { clip ->
                     clipState.selectedClip = clip
-                    clipState.scrubFrac = NvrTimelineMath.epochMsToFraction(clip.startMs, nowMs)
+                    if (clip.startMs > 0L) {
+                        clipState.scrubFrac = NvrTimelineMath.epochMsToFraction(clip.startMs, nowMs)
+                    }
                 },
                 onJumpToLive = {
                     clipState.clipMode = false
                     onPlayLive()
                 },
+                pinnedFrigateUrl = pinnedFrigateUrl,
+                errorMessage = clipState.error,
+                onRetry = { clipState.retryLoad() },
             )
         }
     }

@@ -88,9 +88,10 @@ internal fun AmbientModeSwitcherBar(
     onToggleNowPlaying: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isStill = LocalMotionLevel.current == MotionLevel.STILL
     val switcherBorder by animateColorAsState(
         targetValue = ambientModeAccent(displayMode).copy(alpha = 0.22f),
-        animationSpec = tween(550, easing = AMBIENT_EASE_OUT),
+        animationSpec = tween(if (isStill) 0 else 550, easing = AMBIENT_EASE_OUT),
         label = "ambient_switcher_border",
     )
     Row(
@@ -123,22 +124,22 @@ internal fun AmbientModeSwitcherBar(
             val accent = ambientModeAccent(id)
             val bg by animateColorAsState(
                 targetValue = if (sel) accent.copy(alpha = 0.24f) else Color.Transparent,
-                animationSpec = tween(380, easing = AMBIENT_EASE_OUT),
+                animationSpec = tween(if (isStill) 0 else 380, easing = AMBIENT_EASE_OUT),
                 label = "ambient_pill_bg_$id",
             )
             val border by animateColorAsState(
                 targetValue = if (sel) accent.copy(alpha = 0.42f) else Color.Transparent,
-                animationSpec = tween(380, easing = AMBIENT_EASE_OUT),
+                animationSpec = tween(if (isStill) 0 else 380, easing = AMBIENT_EASE_OUT),
                 label = "ambient_pill_border_$id",
             )
             val txtCol by animateColorAsState(
                 targetValue = if (sel) Color.White else Color.White.copy(alpha = 0.56f),
-                animationSpec = tween(320),
+                animationSpec = tween(if (isStill) 0 else 320),
                 label = "ambient_pill_txt_$id",
             )
             val pillScale by animateFloatAsState(
                 targetValue = if (sel) 1.03f else 1f,
-                animationSpec = tween(360, easing = AMBIENT_EASE_OUT),
+                animationSpec = tween(if (isStill) 0 else 360, easing = AMBIENT_EASE_OUT),
                 label = "ambient_pill_scale_$id",
             )
             Box(
@@ -157,17 +158,17 @@ internal fun AmbientModeSwitcherBar(
             val npAccent = ambientModeAccent("now_playing")
             val npBg by animateColorAsState(
                 targetValue = if (showNowPlayingFull) npAccent.copy(alpha = 0.42f) else Color.Transparent,
-                animationSpec = tween(380, easing = AMBIENT_EASE_OUT),
+                animationSpec = tween(if (isStill) 0 else 380, easing = AMBIENT_EASE_OUT),
                 label = "ambient_pill_bg_np",
             )
             val npBorder by animateColorAsState(
                 targetValue = if (showNowPlayingFull) npAccent.copy(alpha = 0.55f) else Color.Transparent,
-                animationSpec = tween(380, easing = AMBIENT_EASE_OUT),
+                animationSpec = tween(if (isStill) 0 else 380, easing = AMBIENT_EASE_OUT),
                 label = "ambient_pill_border_np",
             )
             val npTxt by animateColorAsState(
                 targetValue = Color.White.copy(alpha = if (showNowPlayingFull) 1f else 0.65f),
-                animationSpec = tween(320),
+                animationSpec = tween(if (isStill) 0 else 320),
                 label = "ambient_pill_txt_np",
             )
             Box(

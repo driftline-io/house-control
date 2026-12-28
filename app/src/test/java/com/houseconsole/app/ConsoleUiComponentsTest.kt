@@ -38,6 +38,12 @@ import com.houseconsole.app.ui.GuestModeOverlay
 import com.houseconsole.app.ui.GuestModeState
 import com.houseconsole.app.ui.GuestPinResult
 import com.houseconsole.app.ui.HomeTodaySecuritySubPane
+import com.houseconsole.app.ui.BleProximityRadarDialog
+import com.houseconsole.app.ui.IntercomQuickDialog
+import com.houseconsole.app.ui.LocalMotionLevel
+import com.houseconsole.app.ui.LocalReducedMotion
+import com.houseconsole.app.ui.MotionLevel
+import com.houseconsole.app.ui.ScreensAndConsolesFleetCard
 import com.houseconsole.app.ui.SecurityCard
 import com.houseconsole.app.ui.SeniorFamilyChatDialog
 import com.houseconsole.app.ui.SeniorScheduleDialog
@@ -64,7 +70,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class)
+@Config(sdk = [34], qualifiers = "w411dp-h915dp", application = Application::class)
 class ConsoleUiComponentsTest {
 
     @get:Rule
@@ -163,7 +169,7 @@ class ConsoleUiComponentsTest {
 
     @Test
     fun seniorScheduleDialogDisplaysUpcomingEvent() {
-        val now = ZonedDateTime.of(2026, 12, 27, 10, 0, 0, 0, ZoneId.of("UTC"))
+        val now = ZonedDateTime.now(ZoneId.of("UTC")).withHour(10).withMinute(0).withSecond(0).withNano(0)
         val events = listOf(
             Event(
                 cal = Cal("calendar.family", "Family", Color(0xFF1684C4)),
@@ -441,8 +447,7 @@ class ConsoleUiComponentsTest {
     }
 
     @Test
-    fun homeTodaySubPaneRendersAndNavigatesToLocksAndCams() {
-        var openedSec = false
+    fun homeTodaySubPaneRendersReadinessSections() {
         val entities = mapOf(
             "lock.front_door" to entity("lock.front_door", "locked", "Front Door"),
             "sensor.doorbell_battery" to Entity(
@@ -458,13 +463,11 @@ class ConsoleUiComponentsTest {
                     allEntities = entities,
                     areaOf = mapOf("lock.front_door" to "entry"),
                     appConfig = AppConfig(),
-                    onOpenSecurity = { openedSec = true },
                 )
             }
         }
         rule.onNodeWithText("Home Today & Readiness").assertIsDisplayed()
-        rule.onNodeWithText("Locks & Cams").assertIsDisplayed().performClick()
-        rule.runOnIdle { assertTrue(openedSec) }
+        rule.onNodeWithText("Doorbell Battery").assertIsDisplayed()
     }
 
     @Test
@@ -494,7 +497,7 @@ class ConsoleUiComponentsTest {
 
     @Test
     fun seniorFamilyChatAndWallMomentStripRender() {
-        val msg = FamilyMessage(
+        val groupMsg = FamilyMessage(
             id = "msg_1",
             ts = 1_700_000_000_000L,
             senderPersonId = "person.sam",
@@ -502,22 +505,212 @@ class ConsoleUiComponentsTest {
             recipientPersonId = FamilyMessaging.FAMILY_GROUP_ID,
             text = "Arriving home at 5:30",
         )
+        val dmVoiceMsg = FamilyMessage(
+            id = "msg_dm_voice",
+            ts = 1_700_000_060_000L,
+            senderPersonId = "person.alice",
+            senderName = "Alice",
+            recipientPersonId = "person.bob",
+            text = "Voice note from Alice",
+            audioMediaId = "media-source://local/alice_note.m4a",
+            audioDurationSec = 7,
+        )
         val moment = HouseholdDFeatures.WallMoment("wm1", "Welcome Home", "Front door unlocked", "home")
+        var playedId: String? = null
+        var stopped = false
+
         rule.setContent {
             WcTheme(WcTokens.Light) {
+                var activePlayId by remember { mutableStateOf<String?>(null) }
                 androidx.compose.foundation.layout.Column {
                     WallMomentStrip(moments = listOf(moment))
                     SeniorFamilyChatDialog(
-                        messages = listOf(msg),
+                        messages = listOf(groupMsg, dmVoiceMsg),
                         homeZone = ZoneId.of("UTC"),
-                        onSendMessage = { Result.success(msg) },
+                        onSendMessage = { Result.success(groupMsg) },
                         onClose = {},
+                        selfPersonId = "person.bob",
+                        people = listOf("person.alice" to "Alice"),
+                        onPlayVoice = { m ->
+                            playedId = m.id
+                            activePlayId = m.id
+                        },
+                        playingMessageId = activePlayId,
+                        onStopVoice = {
+                            stopped = true
+                            activePlayId = null
+                        },
                     )
                 }
             }
         }
-        rule.onNodeWithText("Messages & Quick Replies").assertIsDisplayed()
+        rule.onNodeWithText("Family Chat").assertIsDisplayed()
         rule.onNodeWithText("Sam").assertIsDisplayed()
         rule.onNodeWithText("Arriving home at 5:30").assertIsDisplayed()
+
+        rule.onNodeWithText("Alice").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Voice note from Alice").assertIsDisplayed()
+        rule.onNodeWithText("Play Voice Note (7s)").assertIsDisplayed().performClick()
+        rule.runOnIdle { assertEquals("msg_dm_voice", playedId) }
+
+        rule.onNodeWithText("Stop Voice Note").assertIsDisplayed().performClick()
+        rule.runOnIdle { assertTrue(stopped) }
+    }
+
+    @Test
+    fun screensAndConsolesFleetCardDisplaysOnlineOfflineAndThermals() {
+        val entities = mapOf(
+            "sensor.house_console_kitchen_battery" to Entity(
+                id = "sensor.house_console_kitchen_battery",
+                state = "82",
+                attrs = JsonObject(
+                    mapOf(
+                        "friendly_name" to JsonPrimitive("Kitchen Tablet Battery"),
+                        "charging" to JsonPrimitive(true),
+                    ),
+                ),
+                lastChanged = 1_700_000_000.0,
+            ),
+            "sensor.house_console_kitchen_battery_temperature" to entity(
+                "sensor.house_console_kitchen_battery_temperature",
+                "31.0",
+                "Kitchen Tablet Battery Temperature",
+            ),
+            "binary_sensor.house_console_kitchen_screen" to entity(
+                "binary_sensor.house_console_kitchen_screen",
+                "on",
+                "Kitchen Tablet Screen",
+            ),
+            "sensor.house_console_hallway_battery" to entity(
+                "sensor.house_console_hallway_battery",
+                "unavailable",
+                "Hallway Tablet Battery",
+            ),
+        )
+        rule.setContent {
+            WcTheme(WcTokens.Light) {
+                ScreensAndConsolesFleetCard(entities = entities)
+            }
+        }
+        rule.onNodeWithText("Screens & Consoles").assertIsDisplayed()
+        rule.onNodeWithText("1/2 online · battery, thermals & screen wake").assertIsDisplayed()
+        rule.onNodeWithText("Kitchen Tablet").assertIsDisplayed()
+        rule.onNodeWithText("Screen awake").assertIsDisplayed()
+        rule.onNodeWithText("31.0°C").assertIsDisplayed()
+        rule.onNodeWithText("82% ⚡").assertIsDisplayed()
+        rule.onNodeWithText("Hallway Tablet").assertIsDisplayed()
+        rule.onNodeWithText("Offline").assertIsDisplayed()
+    }
+
+    @Test
+    fun bleProximityRadarDialogShowsTargetAndHaProxyRoom() {
+        val entities = mapOf(
+            "sensor.alice_keys_area" to Entity(
+                id = "sensor.alice_keys_area",
+                state = "Living Room",
+                attrs = JsonObject(
+                    mapOf(
+                        "friendly_name" to JsonPrimitive("Alice Keys Area"),
+                        "area_name" to JsonPrimitive("Living Room"),
+                    ),
+                ),
+                lastChanged = 1_700_000_000.0,
+            ),
+        )
+        rule.setContent {
+            WcTheme(WcTokens.Light) {
+                BleProximityRadarDialog(
+                    initialTargetName = "Alice Keys",
+                    entities = entities,
+                    onDismiss = {},
+                )
+            }
+        }
+        rule.onNodeWithText("ON-DEMAND BLE RADAR").assertIsDisplayed()
+        rule.onNodeWithText("Find Alice Keys").assertIsDisplayed()
+        rule.onNodeWithText("HA Bluetooth Proxy").assertIsDisplayed()
+        rule.onNodeWithText("Last seen in Living Room").assertIsDisplayed()
+        rule.onNodeWithText("Select a nearby Bluetooth signal").assertIsDisplayed()
+        rule.onNodeWithText("Grant Bluetooth access to start radar").assertIsDisplayed()
+        rule.onNodeWithText("Start Radar").assertIsDisplayed()
+    }
+
+    @Test
+    fun intercomQuickDialogDispatchesQuickPhraseBroadcast() {
+        var sentTargetId = ""
+        var sentText = ""
+        val entities = mapOf(
+            "media_player.kitchen_speaker" to entity(
+                "media_player.kitchen_speaker",
+                "idle",
+                "Kitchen Speaker",
+            ),
+        )
+        rule.setContent {
+            WcTheme(WcTokens.Light) {
+                IntercomQuickDialog(
+                    entities = entities,
+                    occupiedRoomNames = listOf("Kitchen"),
+                    platformOf = mapOf("media_player.kitchen_speaker" to "sonos"),
+                    deviceOf = emptyMap(),
+                    areaOf = emptyMap(),
+                    selfPersonId = "person.alice",
+                    allowFamilyTargets = true,
+                    history = emptyList(),
+                    onPlayHistoryClip = {},
+                    onRebroadcastHistory = { _, _ -> "Rebroadcasted" },
+                    onSendText = { target, msg ->
+                        sentTargetId = target.id
+                        sentText = msg
+                        "Sent"
+                    },
+                    onSendVoice = { _, _ -> "Sent" },
+                    onClose = {},
+                )
+            }
+        }
+        rule.onNodeWithText("Intercom & Broadcast").assertIsDisplayed()
+        rule.onNodeWithText("Dinner's ready!").assertIsDisplayed().performClick()
+        rule.runOnIdle {
+            assertEquals("occupied", sentTargetId)
+            assertEquals("Dinner's ready!", sentText)
+        }
+        rule.onNodeWithText("All Speakers").performClick()
+        rule.onNodeWithText("Time to go!").performClick()
+        rule.runOnIdle {
+            assertEquals("all", sentTargetId)
+            assertEquals("Time to go!", sentText)
+        }
+    }
+
+    @Test
+    fun motionLevelStillResolvesReducedAndRendersStaticShell() {
+        assertEquals(MotionLevel.STILL, MotionLevel.resolve("still", osReduced = false))
+        assertEquals(MotionLevel.REDUCED, MotionLevel.resolve("full", osReduced = true))
+        var resolvedLevel: MotionLevel? = null
+        var resolvedReduced: Boolean? = null
+        rule.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalMotionLevel provides MotionLevel.STILL,
+                LocalReducedMotion provides true,
+            ) {
+                WcTheme(WcTokens.Light) {
+                    resolvedLevel = LocalMotionLevel.current
+                    resolvedReduced = LocalReducedMotion.current
+                    ConsoleShell(
+                        tab = Tab.Overview,
+                        onTab = {},
+                        tabOrder = Tab.entries,
+                    ) {
+                        androidx.compose.material3.Text("Static Shell Body")
+                    }
+                }
+            }
+        }
+        rule.runOnIdle {
+            assertEquals(MotionLevel.STILL, resolvedLevel)
+            assertEquals(true, resolvedReduced)
+        }
+        rule.onNodeWithText("Static Shell Body").assertIsDisplayed()
     }
 }

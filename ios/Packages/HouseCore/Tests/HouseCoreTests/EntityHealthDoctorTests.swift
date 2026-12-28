@@ -65,4 +65,35 @@ final class EntityHealthDoctorTests: XCTestCase {
         XCTAssertEqual(patched.resolvedEvs().first?.batteryLevel, "sensor.model_y_battery")
         XCTAssertEqual(patched.dishwasherState, "")
     }
+
+    func testScanCoversPetBatonsDepartureDoorbellOpenerVacationAndSharedLiving() {
+        let nowSec = Double(nowMs) / 1000.0
+        var cfg = EntityConfig()
+        cfg.doorbellOpenerEntity = "lock.gate_old"
+        cfg.vacationModeEntity = "input_boolean.holiday_old"
+        cfg.petGuardian = PetGuardianConfig(sunsetLightEntityId: "light.porch_old", petCameraId: "camera.pet")
+        cfg.batons = BatonConfig(batons: [HouseholdBaton(id: "b1", title: "Meds", autoSensorEntityId: "binary_sensor.med_lid")])
+        cfg.departureArrival = DepartureArrivalConfig(pathwayLightIds: ["light.path_1"], welcomeLightIds: ["light.entry_1"])
+        cfg.sharedLiving = SharedLivingConfig(subMeters: [SubMeterGroup(id: "flat", name: "Flat", entityIds: ["sensor.flat_w"])])
+
+        let entities: [String: Entity] = [
+            "lock.gate_old_2": Entity(id: "lock.gate_old_2", state: "locked", attrs: [:], lastChanged: nowSec - 10),
+            "input_boolean.holiday_old_2": Entity(id: "input_boolean.holiday_old_2", state: "off", attrs: [:], lastChanged: nowSec - 10),
+            "light.porch_old_2": Entity(id: "light.porch_old_2", state: "off", attrs: [:], lastChanged: nowSec - 10),
+            "camera.pet": Entity(id: "camera.pet", state: "idle", attrs: [:], lastChanged: nowSec - 10),
+            "binary_sensor.med_lid": Entity(id: "binary_sensor.med_lid", state: "off", attrs: [:], lastChanged: nowSec - 10),
+            "light.path_1": Entity(id: "light.path_1", state: "off", attrs: [:], lastChanged: nowSec - 10),
+            "light.entry_1": Entity(id: "light.entry_1", state: "off", attrs: [:], lastChanged: nowSec - 10),
+            "sensor.flat_w": Entity(id: "sensor.flat_w", state: "95", attrs: [:], lastChanged: nowSec - 10),
+        ]
+        let report = EntityDoctorAdapter.scan(config: cfg, entities: entities, areaOf: [:], nowMs: nowMs)
+        XCTAssertEqual(report.scannedRefs, 8)
+        XCTAssertEqual(report.missingIssues.count, 3)
+        let patched = report.suggestedPatches.reduce(cfg) { acc, patch in
+            EntityDoctorAdapter.applyPatch(config: acc, patch: patch)
+        }
+        XCTAssertEqual(patched.doorbellOpenerEntity, "lock.gate_old_2")
+        XCTAssertEqual(patched.vacationModeEntity, "input_boolean.holiday_old_2")
+        XCTAssertEqual(patched.petGuardian.sunsetLightEntityId, "light.porch_old_2")
+    }
 }

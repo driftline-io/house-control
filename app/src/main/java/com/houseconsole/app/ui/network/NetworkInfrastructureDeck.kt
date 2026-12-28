@@ -163,7 +163,8 @@ internal fun ObsidianHardwareCard(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(node.name, style = WcType.body.copy(fontWeight = FontWeight.SemiBold), color = NetObsidian.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(node.kind.label, node.ip, uptime?.let { "Up $it" }).joinToString(" · "), style = WcType.bodySm.copy(fontSize = 11.sp), color = NetObsidian.InkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val maskedIp = com.houseconsole.core.ha.HardwareIdRedactor.maskIp(node.ip, LocalRedactHardwareIds.current).takeIf { it.isNotBlank() }
+                Text(listOfNotNull(node.kind.label, maskedIp, uptime?.let { "Up $it" }).joinToString(" · "), style = WcType.bodySm.copy(fontSize = 11.sp), color = NetObsidian.InkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(8.dp))
             Box(Modifier.clip(RoundedCornerShape(50)).background(statusColor.copy(alpha = 0.13f)).padding(horizontal = 9.dp, vertical = 4.dp)) {

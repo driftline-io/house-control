@@ -133,9 +133,21 @@ public actor HaSocket {
     private var lastEntityBroadcastMs: Int64 = 0
     private var wakeContinuation: CheckedContinuation<Void, Never>?
 
+    public struct NvrClipsLoadResult: Sendable {
+        public let clips: [NvrEventClip]
+        public let error: String?
+        public let hadSuccessfulSource: Bool
+
+        public init(clips: [NvrEventClip], error: String? = nil, hadSuccessfulSource: Bool = false) {
+            self.clips = clips
+            self.error = error
+            self.hadSuccessfulSource = hadSuccessfulSource
+        }
+    }
+
     private var capabilitiesCache: [String: (Int64, [String])] = [:]
     private var webrtcClientConfigCache: [String: (Int64, String)] = [:]
-    private var nvrClipCache: [String: (Int64, [NvrEventClip])] = [:]
+    private var nvrClipCache: [String: (loadedAtMs: Int64, ttlMs: Int64, clips: [NvrEventClip])] = [:]
     private var activePolicy: UserAccessPolicy?
     private var forcedChildSession: Bool = false
     private var lastAccessContextUserId: String?
@@ -472,9 +484,8 @@ public actor HaSocket {
             throw HaSocketError.accessDenied("Camera access restricted for child accounts")
         }
         guard let policy = activePolicy else { return }
-        let secAllowed = policy.allowedTabs.isEmpty
+        let secAllowed = (policy.allowedTabs.isEmpty && policy.allowedSubViews.isEmpty)
             || UserAccessControl.isSubViewAllowed(SpaceMigration.subviewSecurity, policy: policy)
-            || UserAccessControl.isSubViewAllowed(SpaceMigration.subviewOverview, policy: policy)
         if !secAllowed {
             throw HaSocketError.accessDenied("Camera access restricted for \(entityId)")
         }
@@ -1004,6 +1015,41 @@ public actor HaSocket {
             }
         }
         return snapshot.notifyServices
+    }
+
+    /// Sends a high-priority alarm-stream ring push to a household member's Home Assistant mobile_app notify service.
+    @discardableResult
+    public func ringLostPhone(notifyService: String) async throws -> String {
+        let clean = notifyService.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "notify.", with: "")
+        guard clean.hasPrefix("mobile_app_"), !isRestrictedOrChildSession() else {
+            throw NSError(domain: "HouseCore", code: 403, userInfo: [NSLocalizedDescriptionKey: "Only unrestricted accounts can ring household phones"])
+        }
+        let avail = snapshot.notifyServices.isEmpty ? await refreshNotifyServices() : snapshot.notifyServices
+        guard avail.contains(clean) || avail.isEmpty else {
+            throw NSError(domain: "HouseCore", code: 404, userInfo: [NSLocalizedDescriptionKey: "Notify service \(clean) not found in Home Assistant"])
+        }
+        _ = try await call("call_service", extra: [
+            "domain": .string("notify"),
+            "service": .string(clean),
+            "service_data": .object([
+                "title": .string("Find My Phone"),
+                "message": .string("Find My Phone Alert — House Control is ringing this device."),
+                "data": .object([
+                    "ttl": .int(0),
+                    "priority": .string("high"),
+                    "channel": .string("alarm_stream"),
+                    "push": .object([
+                        "sound": .object([
+                            "name": .string("default"),
+                            "critical": .int(1),
+                            "volume": .double(1.0),
+                        ]),
+                    ]),
+                ]),
+            ]),
+        ])
+        return clean
     }
 
     @discardableResult
@@ -1995,56 +2041,133 @@ public actor HaSocket {
         cameraEntityId: String,
         cameraName: String,
         pinnedFrigateUrl: String = "",
-        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        forceRefresh: Bool = false
     ) async -> [NvrEventClip] {
-        guard (try? enforceCameraAllowed(entityId: cameraEntityId)) != nil else { return [] }
-        if let cached = nvrClipCache[cameraEntityId], (nowMs - cached.0) < 180_000 {
-            return cached.1
+        await loadNvrClipsResult(
+            cameraEntityId: cameraEntityId,
+            cameraName: cameraName,
+            pinnedFrigateUrl: pinnedFrigateUrl,
+            nowMs: nowMs,
+            forceRefresh: forceRefresh
+        ).clips
+    }
+
+    public func loadNvrClipsResult(
+        cameraEntityId: String,
+        cameraName: String,
+        pinnedFrigateUrl: String = "",
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+        forceRefresh: Bool = false
+    ) async -> NvrClipsLoadResult {
+        guard (try? enforceCameraAllowed(entityId: cameraEntityId)) != nil else {
+            return NvrClipsLoadResult(clips: [], error: "Camera access denied", hadSuccessfulSource: false)
+        }
+        let cacheKey = "\(cameraEntityId)|\(pinnedFrigateUrl.trimmingCharacters(in: .whitespacesAndNewlines))"
+        if !forceRefresh, let cached = nvrClipCache[cacheKey], (nowMs - cached.loadedAtMs) < cached.ttlMs {
+            return NvrClipsLoadResult(clips: cached.clips, error: nil, hadSuccessfulSource: true)
         }
         let haBase = await endpoints.ha()
         let camSlug = cameraEntityId.split(separator: ".", maxSplits: 1).last.map { String($0).lowercased() } ?? ""
         let afterSec = max(Int64(0), (nowMs - NvrTimelineMath.windowMs) / 1000)
         var byId: [String: NvrEventClip] = [:]
+        var hadSuccess = false
+        var firstError: String? = nil
 
         if !isRestrictedOrChildSession() {
             let encSlug = camSlug.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? camSlug
-            if let rawVal = try? await rest(path: "frigate/notifications/events?cameras=\(encSlug)&limit=40&after=\(afterSec)"),
-               let rawStr = try? rawVal.encodedString() {
-                for clip in FrigateApiParser.parseEventsJson(rawStr, cameraEntityId: cameraEntityId, haBaseUrl: haBase, pinnedFrigateBaseUrl: pinnedFrigateUrl, nowMs: nowMs) {
-                    byId[clip.id] = clip
+            let cleanPinned = AppConfig.normalizeUrl(pinnedFrigateUrl, defaultHttps: false)
+            if !cleanPinned.isEmpty && (cleanPinned.lowercased().hasPrefix("https://") || Endpoints.isLocalAddress(cleanPinned)) {
+                let eventsStr = "\(cleanPinned.trimmingCharacters(in: CharacterSet(charactersIn: "/")))/api/events?camera=\(encSlug)&limit=40&after=\(afterSec)"
+                if let url = URL(string: eventsStr) {
+                    do {
+                        let resp = try await http.send(HAHTTPRequest(url: url, method: "GET", headers: [:], timeout: 8, followRedirects: false))
+                        if resp.isSuccessful {
+                            hadSuccess = true
+                            let rawStr = resp.text
+                            for clip in FrigateApiParser.parseEventsJson(rawStr, cameraEntityId: cameraEntityId, haBaseUrl: haBase, pinnedFrigateBaseUrl: cleanPinned, nowMs: nowMs) {
+                                byId[clip.id] = clip
+                            }
+                        } else if firstError == nil {
+                            firstError = "Frigate HTTP \(resp.statusCode)"
+                        }
+                    } catch {
+                        if firstError == nil { firstError = error.localizedDescription }
+                    }
                 }
             }
-        }
-        if let res = try? await call("media_source/browse_media", extra: ["media_content_id": .string("media-source://frigate")]).objectValue {
-            let items = FrigateApiParser.collectMediaSourceItems(node: res, cameraSlug: camSlug, cameraName: cameraName)
-            for (idx, item) in items.prefix(20).enumerated() {
-                guard let resolved = await resolveMediaURL(mediaContentId: item.mediaId),
-                      let safeClip = FrigateApiParser.normalizeClipUrl(resolved, haBaseUrl: haBase, pinnedFrigateBaseUrl: pinnedFrigateUrl) else { continue }
-                let safeThumb = item.thumb.flatMap { FrigateApiParser.normalizeClipUrl($0, haBaseUrl: haBase, pinnedFrigateBaseUrl: pinnedFrigateUrl) } ?? ""
-                let startApprox = nowMs - Int64(idx + 1) * 180_000
-                let clipId = "ms_\(item.mediaId)"
-                if byId[clipId] == nil {
-                    byId[clipId] = NvrEventClip(
-                        id: clipId,
-                        cameraEntityId: cameraEntityId,
-                        frigateCamera: camSlug,
-                        label: item.title.isEmpty ? "Recorded Clip" : item.title,
-                        kind: NvrTimelineMath.classifyLabel(item.title),
-                        startMs: startApprox,
-                        endMs: startApprox + 15_000,
-                        clipUrl: safeClip,
-                        snapshotUrl: safeThumb,
-                        source: "media_source"
-                    )
+            do {
+                let rawVal = try await rest(path: "frigate/notifications/events?cameras=\(encSlug)&limit=40&after=\(afterSec)")
+                hadSuccess = true
+                if let rawStr = try? rawVal.encodedString() {
+                    for clip in FrigateApiParser.parseEventsJson(rawStr, cameraEntityId: cameraEntityId, haBaseUrl: haBase, pinnedFrigateBaseUrl: cleanPinned, nowMs: nowMs) {
+                        if byId[clip.id] == nil { byId[clip.id] = clip }
+                    }
                 }
+            } catch {
+                if firstError == nil { firstError = error.localizedDescription }
             }
         }
-        let sorted = byId.values.sorted { $0.startMs > $1.startMs }
-        if nvrClipCache.count >= 16, let firstKey = nvrClipCache.keys.first {
-            nvrClipCache.removeValue(forKey: firstKey)
+        let sourceRoots = ["media-source://frigate", "media-source://camera/\(camSlug)"]
+        for rootId in sourceRoots {
+            if rootId != "media-source://frigate" && !byId.isEmpty { break }
+            do {
+                if let res = try await call("media_source/browse_media", extra: ["media_content_id": .string(rootId)]).objectValue {
+                    hadSuccess = true
+                    let items = FrigateApiParser.collectMediaSourceItems(node: res, cameraSlug: camSlug, cameraName: cameraName)
+                    for item in items.prefix(20) {
+                        guard let resolved = await resolveMediaURL(mediaContentId: item.mediaId),
+                              let safeClip = FrigateApiParser.normalizeClipUrl(resolved, haBaseUrl: haBase, pinnedFrigateBaseUrl: pinnedFrigateUrl) else { continue }
+                        let safeThumb = item.thumb.flatMap { FrigateApiParser.normalizeClipUrl($0, haBaseUrl: haBase, pinnedFrigateBaseUrl: pinnedFrigateUrl) } ?? ""
+                        let realStartMs = FrigateApiParser.extractMediaSourceEpochMs(mediaId: item.mediaId, title: item.title)
+                        let realEndMs: Int64 = realStartMs > 0 ? realStartMs + 15_000 : 0
+                        let clipId = Self.stableMediaSourceId(item.mediaId)
+                        if byId[clipId] == nil {
+                            byId[clipId] = NvrEventClip(
+                                id: clipId,
+                                cameraEntityId: cameraEntityId,
+                                frigateCamera: camSlug,
+                                label: item.title.isEmpty ? "Recorded Clip" : item.title,
+                                kind: NvrTimelineMath.classifyLabel(item.title),
+                                startMs: realStartMs,
+                                endMs: realEndMs,
+                                clipUrl: safeClip,
+                                snapshotUrl: safeThumb,
+                                source: "media_source"
+                            )
+                        }
+                    }
+                }
+            } catch {
+                if firstError == nil { firstError = error.localizedDescription }
+            }
         }
-        nvrClipCache[cameraEntityId] = (nowMs, sorted)
-        return sorted
+        let sorted = byId.values.sorted { lhs, rhs in
+            let l = lhs.startMs > 0 ? lhs.startMs : Int64.min
+            let r = rhs.startMs > 0 ? rhs.startMs : Int64.min
+            return l > r
+        }
+        if hadSuccess {
+            if nvrClipCache.count >= 16, let firstKey = nvrClipCache.keys.first {
+                nvrClipCache.removeValue(forKey: firstKey)
+            }
+            let ttl: Int64 = sorted.isEmpty ? 10_000 : 180_000
+            nvrClipCache[cacheKey] = (loadedAtMs: nowMs, ttlMs: ttl, clips: sorted)
+        }
+        return NvrClipsLoadResult(
+            clips: sorted,
+            error: !hadSuccess ? (firstError ?? "Could not load recorded clips") : nil,
+            hadSuccessfulSource: hadSuccess
+        )
+    }
+
+    private static func stableMediaSourceId(_ mediaId: String) -> String {
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        for b in mediaId.utf8 {
+            hash ^= UInt64(b)
+            hash &*= 1_099_511_628_211
+        }
+        return "ms_" + String(hash, radix: 16, uppercase: false)
     }
 
     public struct BroadcastDeliveryReport: Equatable, Sendable {

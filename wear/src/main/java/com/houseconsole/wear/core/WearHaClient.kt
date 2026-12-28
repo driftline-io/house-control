@@ -365,102 +365,21 @@ class WearHaClient(
     }
 
     suspend fun runAssist(text: String): WearAssistReply = withContext(Dispatchers.IO) {
-        if (_state.value.isRestricted) {
-            return@withContext WearAssistReply("Assist is unavailable for this account.", false)
-        }
         val ws = socket ?: return@withContext WearAssistReply("Not connected to Home Assistant.", false)
-        val subId = ids.getAndIncrement()
-        val ack = CompletableDeferred<JsonElement>()
-        val reply = CompletableDeferred<WearAssistReply>()
-        pending[subId] = ack
-        eventSubs[subId] = { ev ->
-            when (ev.str("type")) {
-                "intent-end" -> {
-                    val resp = ev["data"]?.asObj()?.get("intent_output")?.asObj()?.get("response")?.asObj()
-                    val speech = resp?.get("speech")?.asObj()?.get("plain")?.asObj()?.str("speech")?.trim().orEmpty()
-                    val rType = resp?.str("response_type").orEmpty()
-                    val ok = rType != "error" && speech.isNotEmpty()
-                    if (!reply.isCompleted) reply.complete(WearAssistReply(speech.ifBlank { "Done" }, ok))
-                }
-                "error" -> {
-                    val msg = ev["data"]?.asObj()?.str("message") ?: "Assist error"
-                    if (!reply.isCompleted) reply.complete(WearAssistReply(msg, false))
-                }
-                "run-end" -> {
-                    if (!reply.isCompleted) reply.complete(WearAssistReply("Done", true))
-                }
-            }
-        }
-        try {
-            ws.send(
-                buildJsonObject {
-                    put("id", subId)
-                    put("type", "assist_pipeline/run")
-                    put("start_stage", "intent")
-                    put("end_stage", "intent")
-                    put("input", buildJsonObject { put("text", text) })
-                }.toString(),
-            )
-            withTimeout(8_000) { ack.await() }
-            pending.remove(subId)
-            withTimeout(12_000) { reply.await() }
-        } catch (e: Throwable) {
-            WearAssistReply(e.message ?: "Assist timed out", false)
-        } finally {
-            pending.remove(subId)
-            eventSubs.remove(subId)
-        }
+        WearHaGlanceBuilder.runAssist(text, _state.value.isRestricted, { ws.send(it) }, ids, pending, eventSubs)
     }
 
-    private suspend fun resolveActiveHaUrl(): String {
-        val cfg = store.currentConfig
-        val lan = cfg.haLocalUrl
-        val remote = cfg.haRemoteUrl
-        if (lan.isBlank()) return remote
-        if (remote.isBlank()) return lan
-        val quick = noRedirectHttp.newBuilder()
-            .connectTimeout(900, TimeUnit.MILLISECONDS)
-            .readTimeout(1500, TimeUnit.MILLISECONDS)
-            .build()
-        val lanOk = runCatching {
-            quick.newCall(Request.Builder().url("$lan/manifest.json").build()).execute().use { res ->
-                res.code == 200 && res.body.string().contains("Home Assistant", ignoreCase = true)
-            }
-        }.getOrDefault(false)
-        return if (lanOk) lan else remote
-    }
+    private fun resolveActiveHaUrl(): String = WearHaGlanceBuilder.resolveActiveHaUrl(store, noRedirectHttp)
 
     private suspend fun validToken(activeBase: String): String = tokenMutex.withLock {
         store.llatToken()?.let { return it }
         accessToken?.let { tok ->
             if (System.currentTimeMillis() < accessExpiresAtMs - 60_000L) return tok
         }
-        val refresh = store.refreshToken() ?: throw IllegalStateException("Signed out")
-        val cfg = store.currentConfig
-        val authBase = cfg.haAuthBase.ifBlank { activeBase }
-        if (!WearUrlPolicy.isLocalAddress(authBase) && !authBase.startsWith("https://", ignoreCase = true)) {
-            throw IOException("Remote OAuth refresh requires HTTPS")
-        }
-        val body = FormBody.Builder()
-            .add("grant_type", "refresh_token")
-            .add("refresh_token", refresh)
-            .add("client_id", cfg.oauthClientId)
-            .build()
-        noRedirectHttp.newCall(Request.Builder().url("$authBase/auth/token").post(body).build()).execute().use { res ->
-            val text = res.body.string()
-            if (res.code == 400) {
-                store.clearCredentials()
-                throw IllegalStateException("Session expired — sync from phone")
-            }
-            if (!res.isSuccessful) throw IOException("Token refresh HTTP ${res.code}")
-            val obj = json.parseToJsonElement(text).jsonObject
-            val next = obj.str("access_token") ?: throw IOException("Missing access_token")
-            val expSec = obj["expires_in"]?.jsonPrimitive?.longOrNull ?: 1800L
-            accessToken = next
-            accessExpiresAtMs = System.currentTimeMillis() + expSec * 1000L
-            store.saveCachedAccessToken(next)
-            next
-        }
+        val (next, expiry) = WearHaGlanceBuilder.fetchAndRefreshToken(store, noRedirectHttp, json, activeBase)
+        accessToken = next
+        accessExpiresAtMs = expiry
+        next
     }
 
     private suspend fun runSession() {
@@ -569,80 +488,26 @@ class WearHaClient(
         // Load shared household config from HA Lovelace storage
         val shared = fetchSharedConfigOnly() ?: WearSharedHomeConfig(homeName = store.currentConfig.homeName)
 
-        // Load areas, devices, display entities, and labels (for adult/child roles)
-        rawAreas = runCatching {
-            callWs("config/area_registry/list").asArr().orEmpty().mapNotNull { el ->
-                val o = el.asObj() ?: return@mapNotNull null
-                val aid = o.str("area_id") ?: return@mapNotNull null
-                WearArea(aid, o.str("name") ?: aid, o.str("icon"))
-            }
-        }.getOrDefault(emptyList())
-
-        val devList = runCatching {
-            callWs("config/device_registry/list").asArr().orEmpty().mapNotNull { it.asObj() }
-        }.getOrDefault(emptyList())
-        val deviceArea = devList.mapNotNull { d ->
-            val id = d.str("id")
-            val areaId = d.str("area_id")
-            if (id != null && areaId != null) id to areaId else null
-        }.toMap()
-
-        val shown = runCatching {
-            callWs("config/entity_registry/list_for_display").asObj()?.get("entities")?.asArr().orEmpty().mapNotNull { it.asObj() }
-        }.getOrDefault(emptyList())
-
-        val excluded = shared.entities.excludedEntities.toSet()
-        val isHidden: (JsonObject) -> Boolean = { e -> e.str("hb").let { hb -> hb != null && hb != "false" && hb.isNotBlank() } }
-        rawHidden = shown.filter(isHidden).mapNotNull { it.str("ei") }.toSet() + excluded
-        rawAreaOf = shown.filter { !isHidden(it) && it.str("ei") !in excluded }
-            .mapNotNull { e ->
-                val ei = e.str("ei") ?: return@mapNotNull null
-                val area = e.str("ai") ?: e.str("di")?.let { deviceArea[it] }
-                area?.let { ei to it }
-            }.toMap()
-
-        val labelList = runCatching {
-            callWs("config/label_registry/list").asArr().orEmpty().mapNotNull { it.asObj() }
-        }.getOrDefault(emptyList())
-        val fullEntList = runCatching {
-            callWs("config/entity_registry/list").asArr().orEmpty().mapNotNull { it.asObj() }
-        }.getOrDefault(emptyList())
-        rawLabelsOf = com.houseconsole.core.ha.HaRegistryLabels.expandEntityLabels(labelList, devList, fullEntList.ifEmpty { shown })
-        val cfgObj = runCatching { callWs("get_config").asObj() }.getOrNull()
-        val parsedHomeZone = cfgObj?.str("time_zone")?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
-        val usObj = cfgObj?.get("unit_system") as? kotlinx.serialization.json.JsonObject
-        val haCountry = cfgObj?.str("country")?.uppercase().orEmpty()
-        val haTempU = (usObj?.get("temperature") as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
-        val haLenU = (usObj?.get("length") as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
-        val isFah = haTempU.contains("F", ignoreCase = true) || (haTempU.isBlank() && haCountry == "US")
-        val isImpDist = haLenU.equals("mi", ignoreCase = true) || (haLenU.isBlank() && haCountry in setOf("US", "GB", "UK"))
+        val reg = WearHaGlanceBuilder.loadRegistryAndUnits({ type, extra -> callWs(type, extra) }, shared)
+        rawAreas = reg.areas
+        rawHidden = reg.hidden
+        rawAreaOf = reg.areaOf
+        rawLabelsOf = reg.labelsOf
 
         _state.value = _state.value.copy(
             currentUser = user,
             sharedConfig = shared,
-            homeZone = parsedHomeZone,
-            isFahrenheit = isFah,
-            isImperialDistance = isImpDist,
+            homeZone = reg.homeZone,
+            isFahrenheit = reg.isFahrenheit,
+            isImperialDistance = reg.isImperialDistance,
             policyReady = user != null,
         )
         publishSnapshot(forceGlance = true)
         subscribeLiveConfigAndBrain()
     }
 
-    private suspend fun fetchSharedConfigOnly(): WearSharedHomeConfig? = runCatching {
-        val doc = callWs(
-            "lovelace/config",
-            buildJsonObject { put("url_path", WearSyncContract.HA_CONFIG_STORAGE_URL_PATH) },
-        ).asObj()
-        val raw = doc?.get("house_console_config")
-        when (raw) {
-            is JsonObject -> json.decodeFromString<WearSharedHomeConfig>(raw.toString())
-            is JsonPrimitive -> if (raw.isString && raw.content.isNotBlank()) {
-                json.decodeFromString<WearSharedHomeConfig>(raw.content)
-            } else null
-            else -> null
-        }
-    }.getOrNull()
+    private suspend fun fetchSharedConfigOnly(): WearSharedHomeConfig? =
+        WearHaGlanceBuilder.fetchSharedConfig({ type, extra -> callWs(type, extra) }, json)
 
     private suspend fun subscribeLiveConfigAndBrain() {
         val nextId = { ids.getAndIncrement() }
@@ -681,42 +546,8 @@ class WearHaClient(
     }
 
     private fun publishSnapshot(forceGlance: Boolean = false) {
-        val cur = _state.value
-        val user = cur.currentUser
-        val shared = cur.sharedConfig
-        val policy = WearAccessControl.resolveActivePolicy(
-            userId = user?.id,
-            userName = user?.name,
-            isAdmin = user?.isAdmin == true,
-            policies = shared.entities.userAccessPolicies,
-        )
-        val selfPersonId = rawEntities.values.firstOrNull { it.domain == "person" && it.str("user_id") == user?.id }?.id
-        val role = WearAccessControl.resolvePersonRole(selfPersonId, rawLabelsOf, rawEntities)
-        val isChild = user?.isAdmin != true && role == WearPersonRole.CHILD
-        val nonHidden = rawEntities.filterKeys { it !in rawHidden || it.startsWith("person.") }
-        val visibleEntities = if (user != null && !user.isAdmin && !cur.policyReady) {
-            emptyMap()
-        } else {
-            WearAccessControl.filterEntities(nonHidden, rawAreaOf, policy, isRestrictedChild = isChild)
-        }
-        val visibleAreas = if (user != null && !user.isAdmin && !cur.policyReady) {
-            emptyList()
-        } else {
-            WearAccessControl.filterAreas(rawAreas, policy)
-        }
-
-        val next = cur.copy(
-            entities = rawEntities,
-            visibleEntities = visibleEntities,
-            areas = rawAreas,
-            visibleAreas = visibleAreas,
-            areaOf = rawAreaOf,
-            labelsOf = rawLabelsOf,
-            activePolicy = policy,
-            personRole = role,
-        )
+        val next = WearHaGlanceBuilder.computeLiveSnapshot(_state.value, rawEntities, rawAreas, rawAreaOf, rawHidden, rawLabelsOf)
         _state.value = next
-
         val now = System.currentTimeMillis()
         if (forceGlance || now - lastGlanceUpdateMs > 20_000L) {
             lastGlanceUpdateMs = now
@@ -724,40 +555,7 @@ class WearHaClient(
         }
     }
 
-    private fun buildGlance(s: WearLiveState): WearGlanceSnapshot {
-        val cfg = s.sharedConfig.entities
-        val lights = s.visibleEntities.values.filter { it.domain == "light" && it.attrs["entity_id"] == null && it.available }
-        val sec = WearDomainResolver.security(s.visibleEntities, cfg)
-        val lock = sec.locks.firstOrNull()
-        val energy = WearDomainResolver.energy(s.entities, cfg)
-        val ev = WearDomainResolver.vehicles(s.entities, cfg).firstOrNull()
-        val fam = WearDomainResolver.family(s.entities, cfg)
-        return WearGlanceSnapshot(
-            homeName = s.homeName,
-            updatedAtMs = System.currentTimeMillis(),
-            isOnline = s.link == WearLinkState.Online,
-            lightsOn = lights.count { it.isOn },
-            lightsTotal = lights.size,
-            indoorTempC = WearDomainResolver.indoorTemp(s.visibleEntities, cfg),
-            weatherTempC = WearDomainResolver.weatherTemp(s.entities, cfg),
-            primaryLockId = lock?.id,
-            primaryLockName = lock?.name,
-            primaryLockLocked = lock?.let { it.state == "locked" },
-            alarmState = sec.alarm?.state,
-            solarKw = if (s.isRestricted) null else energy.solarKw,
-            loadKw = if (s.isRestricted) null else energy.loadKw,
-            batterySoc = if (s.isRestricted) null else energy.batterySoc,
-            batteryKw = if (s.isRestricted) null else energy.batteryKw,
-            gridKw = if (s.isRestricted) null else energy.netGridKw,
-            freePower = !s.isRestricted && energy.freePower,
-            evName = if (s.isRestricted) null else ev?.name,
-            evBatteryPct = if (s.isRestricted) null else ev?.batteryPct,
-            evRangeKm = if (s.isRestricted) null else ev?.rangeKm,
-            evState = if (s.isRestricted) null else ev?.stateLabel,
-            peopleHomeCount = fam.count { it.isHome },
-            isRestricted = s.isRestricted,
-        )
-    }
+    private fun buildGlance(s: WearLiveState): WearGlanceSnapshot = WearHaGlanceBuilder.buildGlance(s)
 
     private suspend fun callWs(type: String, extra: JsonObject = JsonObject(emptyMap()), timeoutMs: Long = 10_000L): JsonElement {
         val ws = socket ?: throw IOException("Not connected to Home Assistant")

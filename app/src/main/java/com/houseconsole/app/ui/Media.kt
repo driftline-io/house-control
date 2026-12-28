@@ -553,15 +553,15 @@ private fun YouTubeMusicCard(
             }
             if (media != null && controls != null) {
                 Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(42.dp).clip(CircleShape).background(t.sunken).border(1.dp, t.border, CircleShape).clickable { controls.skipToPrevious() }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(48.dp).clip(CircleShape).background(t.sunken).border(1.dp, t.border, CircleShape).clickable { controls.skipToPrevious() }, contentAlignment = Alignment.Center) {
                         MdiIcon("skip-previous", t.ink, Modifier.size(20.dp))
                     }
-                    Box(Modifier.size(46.dp).clip(CircleShape).background(t.ink).clickable {
+                    Box(Modifier.size(48.dp).clip(CircleShape).background(t.ink).clickable {
                         if (playing) controls.pause() else controls.play()
                     }, contentAlignment = Alignment.Center) {
                         MdiIcon(if (playing) "pause" else "play", if (t.dark) Color.Black else Color.White, Modifier.size(22.dp))
                     }
-                    Box(Modifier.size(42.dp).clip(CircleShape).background(t.sunken).border(1.dp, t.border, CircleShape).clickable { controls.skipToNext() }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(48.dp).clip(CircleShape).background(t.sunken).border(1.dp, t.border, CircleShape).clickable { controls.skipToNext() }, contentAlignment = Alignment.Center) {
                         MdiIcon("skip-next", t.ink, Modifier.size(20.dp))
                     }
                 }

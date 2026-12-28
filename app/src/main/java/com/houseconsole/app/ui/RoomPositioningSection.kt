@@ -357,7 +357,7 @@ fun RoomPositioningSection(
                     cal.visibleAps.take(6).forEach { ap ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                ap.bssid,
+                                com.houseconsole.core.ha.HardwareIdRedactor.maskMac(ap.bssid, LocalRedactHardwareIds.current),
                                 style = WcType.bodySm.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
                                 color = t.ink,
                                 modifier = Modifier.weight(1f),

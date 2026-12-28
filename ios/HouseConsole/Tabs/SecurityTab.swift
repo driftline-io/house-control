@@ -17,6 +17,7 @@ struct SecurityTab: View {
     @State private var securityEvents: [(entry: LogbookEntry, tag: String)] = []
     @State private var eventFilter: String = "All"
     @State private var loadingEvents = false
+    @State private var pendingDoctorPatch: EntityDoctorPatch? = nil
 
     private var alarm: Entity? {
         EntityResolver.primaryAlarm(entities: app.visibleEntities)
@@ -80,15 +81,25 @@ struct SecurityTab: View {
                         let doctorReport = EntityDoctorAdapter.scan(config: app.config.entities, entities: app.haState.entities, areaOf: app.haState.areaOf)
                         if doctorReport.totalIssues > 0 {
                             WcCard(padding: 16) {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    WcSectionHeader("Setup Doctor (Read-Only)", subtitle: "\(doctorReport.scannedRefs) configured mappings")
-                                    ForEach(Array((doctorReport.missingIssues + doctorReport.unavailableIssues).prefix(5))) { issue in
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text("\(issue.friendlyName) · \(issue.category)").font(WcFont.bodySmSemi).foregroundStyle(t.ink)
-                                            Text(issue.detail).font(WcFont.micro).foregroundStyle(t.inkMuted)
+                                VStack(alignment: .leading, spacing: 10) {
+                                    WcSectionHeader("Setup Doctor", subtitle: "\(doctorReport.scannedRefs) entities checked")
+                                    ForEach(Array((doctorReport.missingIssues + doctorReport.unavailableIssues + doctorReport.unassignedAreaIssues).prefix(6))) { issue in
+                                        HStack(alignment: .top, spacing: 10) {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text("\(issue.friendlyName) · \(issue.category)").font(WcFont.bodySmSemi).foregroundStyle(t.ink)
+                                                Text(issue.detail).font(WcFont.micro).foregroundStyle(t.inkMuted)
+                                            }
+                                            Spacer(minLength: 6)
+                                            if let patch = issue.patch {
+                                                Button("Review Fix") {
+                                                    pendingDoctorPatch = patch
+                                                }
+                                                .font(WcFont.micro)
+                                                .foregroundStyle(t.accent)
+                                            }
                                         }
                                     }
-                                    Text("Open Settings -> Configure Entities -> Check Setup to review fixes.")
+                                    Text("Open Settings -> Configure Entities -> Check Setup for the full scan.")
                                         .font(WcFont.micro)
                                         .foregroundStyle(t.inkDim)
                                 }
@@ -110,6 +121,25 @@ struct SecurityTab: View {
             FullscreenCameraSheet(camera: cam)
                 .environment(app)
                 .environment(\.wcTokens, t)
+        }
+        .confirmationDialog(
+            "Apply Entity Replacement?",
+            isPresented: Binding(get: { pendingDoctorPatch != nil }, set: { if !$0 { pendingDoctorPatch = nil } }),
+            titleVisibility: .visible
+        ) {
+            if let patch = pendingDoctorPatch {
+                Button("Apply Fix") {
+                    let fixed = EntityDoctorAdapter.applyPatch(config: app.config.entities, patch: patch)
+                    app.saveEntityConfig(fixed)
+                    app.showToast("Updated \(patch.slotLabel) to \(patch.toEntityId)")
+                    pendingDoctorPatch = nil
+                }
+            }
+            Button("Cancel", role: .cancel) { pendingDoctorPatch = nil }
+        } message: {
+            if let patch = pendingDoctorPatch {
+                Text("Replace missing \(patch.fromEntityId) in \(patch.slotLabel) with \(patch.toEntityId)?")
+            }
         }
     }
 
@@ -461,6 +491,12 @@ struct FullscreenCameraSheet: View {
     @State private var selectedClip: NvrEventClip? = nil
     @State private var clipPlayer: AVPlayer? = nil
     @State private var clipFallbackImage: Data? = nil
+    @State private var clipsError: String? = nil
+    @State private var clipPlaybackError: String? = nil
+    @State private var clipsReloadNonce: Int = 0
+    @State private var selectedHourBucket: Int? = nil
+    @State private var clipThumbnails: [String: Data] = [:]
+    @State private var confirmDoorUnlock = false
 
     private var isDoorbell: Bool {
         EntityResolver.doorbellCamera(config: app.config, entities: app.haState.entities)?.id == camera.id
@@ -482,7 +518,7 @@ struct FullscreenCameraSheet: View {
 
                         if clipMode {
                             Group {
-                                if let player = clipPlayer {
+                                if let player = clipPlayer, clipPlaybackError == nil {
                                     VideoPlayer(player: player)
                                 } else {
                                     ZStack {
@@ -490,11 +526,25 @@ struct FullscreenCameraSheet: View {
                                         if let imgData = clipFallbackImage, let uiImg = UIImage(data: imgData) {
                                             Image(uiImage: uiImg).resizable().scaledToFill()
                                         }
-                                        Text(selectedClip == nil ? "No recorded clips in last 24h" : "Loading recorded clip…")
+                                        VStack(spacing: 8) {
+                                            Text(
+                                                clipPlaybackError
+                                                    ?? (selectedClip == nil ? (clipsError ?? "No recorded clips in last 24h") : "Loading recorded clip…")
+                                            )
                                             .font(WcFont.bodySm)
-                                            .foregroundStyle(.white.opacity(0.85))
-                                            .padding(10)
-                                            .background(Color.black.opacity(0.65), in: Capsule())
+                                            .multilineTextAlignment(.center)
+                                            .foregroundStyle(.white.opacity(0.9))
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 8)
+                                            .background(Color.black.opacity(0.72), in: Capsule())
+                                            if clipPlaybackError != nil || clipsError != nil {
+                                                WcChip("Retry", symbol: "arrow.clockwise", active: true) {
+                                                    clipPlaybackError = nil
+                                                    clipsReloadNonce += 1
+                                                }
+                                            }
+                                        }
+                                        .padding(12)
                                     }
                                 }
                             }
@@ -552,23 +602,145 @@ struct FullscreenCameraSheet: View {
                                         ForEach([NvrEventKind.all, .person, .vehicle, .parcel, .pet], id: \.rawValue) { kind in
                                             WcChip(kind.label, active: clipFilter == kind) {
                                                 clipFilter = kind
+                                                selectedHourBucket = nil
                                                 let pool = kind == .all ? nvrClips : nvrClips.filter { $0.kind == kind }
                                                 if let sel = selectedClip, !pool.contains(sel) { selectedClip = pool.first }
                                             }
                                         }
                                     }
                                 }
-                                let shown = clipFilter == .all ? nvrClips : nvrClips.filter { $0.kind == clipFilter }
+                                let kindPool = clipFilter == .all ? nvrClips : nvrClips.filter { $0.kind == clipFilter }
+                                let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                                let buckets = NvrTimelineMath.bucketDensity(clips: kindPool, nowMs: nowMs, buckets: 24)
+                                let maxBucketCount = max(1, buckets.map(\.count).max() ?? 1)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(alignment: .bottom, spacing: 3) {
+                                        ForEach(0..<buckets.count, id: \.self) { idx in
+                                            let b = buckets[idx]
+                                            let active = selectedHourBucket == idx
+                                            let hFrac = b.count > 0 ? max(0.22, Double(b.count) / Double(maxBucketCount)) : 0.10
+                                            let barColor: Color = {
+                                                guard b.count > 0 else { return t.border.opacity(0.6) }
+                                                switch b.dominantKind {
+                                                case .person: return t.amber
+                                                case .vehicle: return t.accent
+                                                case .parcel: return Color(hex: 0x8B5CF6)
+                                                default: return t.accent2
+                                                }
+                                            }()
+                                            Button {
+                                                if selectedHourBucket == idx {
+                                                    selectedHourBucket = nil
+                                                } else {
+                                                    selectedHourBucket = idx
+                                                    let centerFrac = (b.startFrac + b.endFrac) * 0.5
+                                                    let targetMs = NvrTimelineMath.fractionToEpochMs(centerFrac, nowMs: nowMs)
+                                                    if let near = NvrTimelineMath.clipNearEpoch(clips: kindPool, targetMs: targetMs, toleranceMs: 90 * 60_000) {
+                                                        selectedClip = near
+                                                    }
+                                                }
+                                            } label: {
+                                                VStack {
+                                                    Spacer(minLength: 0)
+                                                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                                        .fill(active ? t.ink : barColor)
+                                                        .frame(height: CGFloat(hFrac) * 30.0)
+                                                }
+                                                .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 34)
+                                            }
+                                            .buttonStyle(.plain)
+                                            .accessibilityLabel("\(24 - idx) hours ago: \(b.count) events")
+                                        }
+                                    }
+                                    HStack {
+                                        Text("-24h").font(WcFont.micro).foregroundStyle(t.inkDim)
+                                        Spacer()
+                                        Text("-12h").font(WcFont.micro).foregroundStyle(t.inkDim)
+                                        Spacer()
+                                        Text(selectedHourBucket == nil ? "Now" : "Filtered")
+                                            .font(WcFont.micro)
+                                            .foregroundStyle(selectedHourBucket == nil ? t.inkDim : t.accent)
+                                    }
+                                }
+                                .padding(8)
+                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(t.sunken))
+
+                                if let clipsError {
+                                    HStack {
+                                        Text(clipsError)
+                                            .font(WcFont.bodySm)
+                                            .foregroundStyle(t.alert)
+                                        Spacer()
+                                        WcChip("Retry", symbol: "arrow.clockwise") {
+                                            clipsReloadNonce += 1
+                                        }
+                                    }
+                                }
+                                let shown: [NvrEventClip] = {
+                                    guard let bucketIdx = selectedHourBucket, bucketIdx < buckets.count else { return kindPool }
+                                    let b = buckets[bucketIdx]
+                                    let winStart = NvrTimelineMath.fractionToEpochMs(b.startFrac, nowMs: nowMs)
+                                    let winEnd = NvrTimelineMath.fractionToEpochMs(b.endFrac, nowMs: nowMs)
+                                    let sub = kindPool.filter { $0.startMs >= winStart - 30 * 60_000 && $0.startMs <= winEnd + 30 * 60_000 }
+                                    return sub.isEmpty ? kindPool : sub
+                                }()
                                 if shown.isEmpty {
-                                    Text("No matching clips recorded in the last 24 hours.")
-                                        .font(WcFont.bodySm)
-                                        .foregroundStyle(t.inkMuted)
+                                    HStack {
+                                        Text("No matching clips recorded in the last 24 hours.")
+                                            .font(WcFont.bodySm)
+                                            .foregroundStyle(t.inkMuted)
+                                        Spacer()
+                                        WcChip("Refresh", symbol: "arrow.clockwise") {
+                                            clipsReloadNonce += 1
+                                        }
+                                    }
                                 } else {
                                     ScrollView(.horizontal, showsIndicators: false) {
                                         HStack(spacing: 8) {
                                             ForEach(shown) { clip in
-                                                WcChip("\(clip.label) · \(Date(timeIntervalSince1970: Double(clip.startMs) / 1000.0).formatted(date: .omitted, time: .shortened))", active: selectedClip?.id == clip.id) {
+                                                let active = selectedClip?.id == clip.id
+                                                Button {
                                                     selectedClip = clip
+                                                } label: {
+                                                    VStack(alignment: .leading, spacing: 5) {
+                                                        ZStack {
+                                                            Color(hex: 0x0B0F17)
+                                                            if let data = clipThumbnails[clip.id], let img = UIImage(data: data) {
+                                                                Image(uiImage: img)
+                                                                    .resizable()
+                                                                    .scaledToFill()
+                                                            } else {
+                                                                Image(systemName: "film")
+                                                                    .font(.system(size: 15, weight: .medium))
+                                                                    .foregroundStyle(.white.opacity(0.45))
+                                                            }
+                                                        }
+                                                        .frame(width: 112, height: 64)
+                                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                                                        Text(clip.label)
+                                                            .font(WcFont.bodySmSemi)
+                                                            .foregroundStyle(active ? t.accent : t.ink)
+                                                            .lineLimit(1)
+                                                        Text(NvrTimelineMath.formatClipTime(clip.startMs))
+                                                            .font(WcFont.micro)
+                                                            .foregroundStyle(t.inkMuted)
+                                                            .lineLimit(1)
+                                                    }
+                                                    .frame(width: 112)
+                                                    .padding(6)
+                                                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(active ? t.accent.opacity(0.14) : t.sunken))
+                                                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(active ? t.accent : t.border, lineWidth: 1))
+                                                }
+                                                .buttonStyle(.plain)
+                                                .task(id: clip.id) {
+                                                    guard clipThumbnails[clip.id] == nil, !clip.snapshotUrl.isEmpty else { return }
+                                                    if let data = try? await app.ha.proxyImage(path: clip.snapshotUrl) {
+                                                        if clipThumbnails.count > 24, let drop = clipThumbnails.keys.first {
+                                                            clipThumbnails.removeValue(forKey: drop)
+                                                        }
+                                                        clipThumbnails[clip.id] = data
+                                                    }
                                                 }
                                             }
                                         }
@@ -606,13 +778,17 @@ struct FullscreenCameraSheet: View {
                             if allowDoorbellControls, let lock = EntityResolver.primaryLock(config: app.config, entities: app.haState.entities) {
                                 let locked = lock.state == "locked"
                                 WcChip(
-                                    locked ? "Unlock \(lock.name)" : "Lock \(lock.name)",
+                                    locked ? "Unlock \(lock.name)…" : "Lock \(lock.name)",
                                     symbol: locked ? "lock.fill" : "lock.open.fill",
                                     active: !locked,
                                     activeColor: t.alert
                                 ) {
                                     interacted = true
-                                    app.toggleEntity(lock)
+                                    if locked {
+                                        confirmDoorUnlock = true
+                                    } else {
+                                        app.toggleEntity(lock)
+                                    }
                                 }
                             }
 
@@ -695,28 +871,65 @@ struct FullscreenCameraSheet: View {
                     CameraStreamPool.shared.invalidate(camera.id)
                 }
             }
-            .task(id: camera.id) {
+            .confirmationDialog(
+                "Unlock Primary Door?",
+                isPresented: $confirmDoorUnlock,
+                titleVisibility: .visible
+            ) {
+                if let lock = EntityResolver.primaryLock(config: app.config, entities: app.haState.entities) {
+                    Button("Unlock \(lock.name)", role: .destructive) {
+                        interacted = true
+                        app.toggleEntity(lock)
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Confirm before unlocking the entry door.")
+            }
+            .task(id: "\(camera.id)_\(clipsReloadNonce)") {
                 clipsLoading = true
-                let loaded = await app.ha.loadNvrClips(cameraEntityId: camera.id, cameraName: camera.name)
-                nvrClips = loaded
-                if selectedClip == nil { selectedClip = loaded.first }
+                let res = await app.ha.loadNvrClipsResult(
+                    cameraEntityId: camera.id,
+                    cameraName: camera.name,
+                    pinnedFrigateUrl: app.config.entities.frigateUrl,
+                    forceRefresh: clipsReloadNonce > 0
+                )
+                nvrClips = res.clips
+                clipsError = res.error
+                if selectedClip == nil || !res.clips.contains(where: { $0.id == selectedClip?.id }) {
+                    selectedClip = res.clips.first
+                }
                 clipsLoading = false
             }
-            .task(id: "\(clipMode)_\(selectedClip?.id ?? "")") {
+            .task(id: "\(clipMode)_\(selectedClip?.id ?? "")_\(clipsReloadNonce)") {
                 clipPlayer?.pause()
                 clipPlayer = nil
                 clipFallbackImage = nil
+                clipPlaybackError = nil
                 guard clipMode, let clip = selectedClip, let url = URL(string: clip.clipUrl) else { return }
                 let headers = await app.ha.trustedMediaAuthHeaders(for: clip.clipUrl)
                 let asset = headers.isEmpty
                     ? AVURLAsset(url: url)
                     : AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
-                let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+                let item = AVPlayerItem(asset: asset)
+                let player = AVPlayer(playerItem: item)
                 player.isMuted = muted
                 player.play()
                 clipPlayer = player
                 if !clip.snapshotUrl.isEmpty, let snap = try? await app.ha.proxyImage(path: clip.snapshotUrl) {
                     clipFallbackImage = snap
+                }
+                while !Task.isCancelled && clipMode && selectedClip?.id == clip.id {
+                    if item.status == .failed {
+                        player.pause()
+                        clipPlayer = nil
+                        clipPlaybackError = item.error?.localizedDescription ?? "Clip playback unavailable — showing snapshot"
+                        break
+                    }
+                    if item.status == .readyToPlay {
+                        break
+                    }
+                    try? await Task.sleep(for: .milliseconds(150))
                 }
             }
             .onChange(of: muted) { _, nextMuted in
@@ -944,6 +1157,195 @@ struct FullscreenCameraSheet: View {
             onHangUp()
         } else {
             dismiss()
+        }
+    }
+}
+
+/// Home Today & Readiness sub-pane inside Security Space (parity with Android `HomeTodaySecuritySubPane`).
+struct HomeTodaySecuritySubPane: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.wcTokens) private var t
+    @State private var visitFilter: String = "all"
+    @State private var visitCamera: Entity? = nil
+
+    private var locks: [Entity] {
+        app.visibleEntities.values
+            .filter { $0.domain == "lock" && !EntityResolver.isEvEntity(config: app.config, entityId: $0.id) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private var openPerimeter: [Entity] {
+        SecurityClassifier.selectPerimeterSensors(
+            entities: app.visibleEntities,
+            labelsOf: app.haState.labelsOf,
+            config: app.config
+        ).sensors.filter { $0.isOn || $0.state == "open" || $0.state == "opening" }
+    }
+
+    private var lowBatteries: [HouseholdDFeatures.DeviceBatteryWatch] {
+        HouseholdDFeatures.scanLowBatteries(
+            entities: app.visibleEntities,
+            lowThreshold: app.config.entities.lowBatteryThresholdPct
+        )
+    }
+
+    var body: some View {
+        let ec = app.config.entities
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                WcCard(padding: 16) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        WcSectionHeader("Home Today & Readiness", subtitle: "Perimeter, bins, batteries, upkeep & front-door visits") {
+                            if !ec.batons.batons.isEmpty {
+                                WcChip("Care Log", symbol: "list.bullet.clipboard") {
+                                    app.showCareLogSheet = true
+                                }
+                            }
+                        }
+                        let unlocked = locks.filter { $0.state != "locked" }
+                        HStack(spacing: 10) {
+                            StatusBadge(
+                                text: unlocked.isEmpty ? "All \(locks.count) Locks Secured" : "\(unlocked.count) Unlocked",
+                                color: unlocked.isEmpty ? t.accent2 : t.amber
+                            )
+                            StatusBadge(
+                                text: openPerimeter.isEmpty ? "Perimeter Closed" : "\(openPerimeter.count) Open",
+                                color: openPerimeter.isEmpty ? t.accent2 : t.alert
+                            )
+                        }
+                        ForEach(openPerimeter.prefix(5)) { sensor in
+                            HStack {
+                                Image(systemName: "door.left.hand.open").foregroundStyle(t.alert)
+                                Text(sensor.name).font(WcFont.bodySmSemi).foregroundStyle(t.ink)
+                                Spacer()
+                                Text("Open").font(WcFont.micro).foregroundStyle(t.alert)
+                            }
+                        }
+                    }
+                }
+
+                if !ec.wasteBins.isEmpty {
+                    WcCard(padding: 16) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            WcSectionHeader("Waste & Bin Collection")
+                            ForEach(ec.wasteBins) { bin in
+                                HStack {
+                                    Circle().fill(Color(hex: UInt32(bin.colorHex & 0x00FF_FFFF))).frame(width: 10, height: 10)
+                                    Text(bin.label).font(WcFont.bodySmSemi).foregroundStyle(t.ink)
+                                    Spacer()
+                                    let val = !bin.entityId.isEmpty ? (app.visibleEntities[bin.entityId]?.state ?? bin.nextDateIso) : bin.nextDateIso
+                                    Text(val.isEmpty ? "Scheduled" : val).font(WcFont.micro).foregroundStyle(t.inkMuted)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if !lowBatteries.isEmpty {
+                    WcCard(padding: 16, activeTint: t.amber) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            WcSectionHeader("Low-Battery Device Watch", subtitle: "\(lowBatteries.count) sensor\(lowBatteries.count == 1 ? "" : "s") <= \(ec.lowBatteryThresholdPct)%")
+                            ForEach(lowBatteries) { item in
+                                HStack {
+                                    Image(systemName: item.isCritical ? "battery.0percent" : "battery.25percent")
+                                        .foregroundStyle(item.isCritical ? t.alert : t.amber)
+                                    Text(item.name).font(WcFont.bodySmSemi).foregroundStyle(t.ink)
+                                    Spacer()
+                                    Text("\(item.percent)%")
+                                        .font(WcFont.bodySmSemi)
+                                        .foregroundStyle(item.isCritical ? t.alert : t.amber)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                WcCard(padding: 16) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        WcSectionHeader("Upkeep & Maintenance", subtitle: ec.upkeepTasks.isEmpty ? "No recurring tasks logged" : "\(ec.upkeepTasks.count) tasks")
+                        if ec.upkeepTasks.isEmpty {
+                            Text("Add filter changes, smoke tests, or seasonal checks in Android or Config Sync.")
+                                .font(WcFont.bodySm)
+                                .foregroundStyle(t.inkMuted)
+                        } else {
+                            ForEach(ec.upkeepTasks) { task in
+                                let ageDays = task.lastDoneMs > 0 ? Int((nowMs - task.lastDoneMs) / 86_400_000) : nil
+                                let overdue = ageDays == nil || (ageDays ?? 0) >= max(task.intervalDays, 1)
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(task.title).font(WcFont.bodySmSemi).foregroundStyle(t.ink)
+                                        Text(ageDays.map { "\($0)d ago · every \(task.intervalDays)d" } ?? "Never logged · every \(task.intervalDays)d")
+                                            .font(WcFont.micro)
+                                            .foregroundStyle(overdue ? t.amber : t.inkMuted)
+                                    }
+                                    Spacer()
+                                    WcChip("Done", symbol: "checkmark", active: !overdue, activeColor: t.accent2) {
+                                        var copy = ec
+                                        copy.upkeepTasks = ec.upkeepTasks.map { cur in
+                                            guard cur.id == task.id else { return cur }
+                                            var updated = cur
+                                            updated.lastDoneMs = nowMs
+                                            return updated
+                                        }
+                                        app.saveEntityConfig(copy)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if !ec.frontDoorVisits.isEmpty {
+                    let filtered = visitFilter == "all"
+                        ? ec.frontDoorVisits
+                        : ec.frontDoorVisits.filter { $0.classification.lowercased() == visitFilter }
+                    WcCard(padding: 16) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            WcSectionHeader("Front Door Visits", subtitle: "\(filtered.count) recorded")
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(["all", "visitor", "delivery", "person", "vehicle"], id: \.self) { k in
+                                        WcChip(k.capitalized, active: visitFilter == k) { visitFilter = k }
+                                    }
+                                }
+                            }
+                            ForEach(Array(filtered.prefix(10))) { visit in
+                                Button {
+                                    if !visit.cameraEntity.isEmpty, let cam = app.visibleEntities[visit.cameraEntity] {
+                                        visitCamera = cam
+                                    }
+                                } label: {
+                                    HStack {
+                                        Image(systemName: visit.classification == "delivery" ? "shippingbox.fill" : "figure.walk")
+                                            .foregroundStyle(t.accent)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(visit.label).font(WcFont.bodySmSemi).foregroundStyle(t.ink)
+                                            Text(Date(timeIntervalSince1970: Double(visit.ts) / 1000.0).formatted(date: .abbreviated, time: .shortened))
+                                                .font(WcFont.micro)
+                                                .foregroundStyle(t.inkMuted)
+                                        }
+                                        Spacer()
+                                        if !visit.cameraEntity.isEmpty, app.visibleEntities[visit.cameraEntity] != nil {
+                                            Image(systemName: "play.circle.fill").foregroundStyle(t.accent)
+                                        }
+                                    }
+                                    .padding(.vertical, 4)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 90)
+        }
+        .sheet(item: $visitCamera) { cam in
+            FullscreenCameraSheet(camera: cam)
+                .environment(app)
+                .environment(\.wcTokens, t)
         }
     }
 }

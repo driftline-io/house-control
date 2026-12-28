@@ -550,11 +550,11 @@ final class WatchAppModel: NSObject {
                 }
             }, errorHandler: { _ in
                 Task { @MainActor [weak self] in
-                    self?.showToast("Open House Console on iPhone")
+                    self?.showToast("Open House Control on iPhone")
                 }
             })
         } else {
-            showToast("Open House Console on iPhone to sync")
+            showToast("Open House Control on iPhone to sync")
         }
     }
 

@@ -8,9 +8,14 @@ struct RootView: View {
     @Environment(AppState.self) private var app
     @Environment(\.colorScheme) private var systemScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var osReduceMotion
+
+    private var reduceMotion: Bool {
+        MotionLevel.resolve(pref: app.config.motionLevel, osReduced: osReduceMotion) != .full
+    }
 
     var body: some View {
+        let motionLevel = MotionLevel.resolve(pref: app.config.motionLevel, osReduced: osReduceMotion)
         let tokens = app.resolvedTokens(
             systemScheme: systemScheme,
             increasedContrast: colorSchemeContrast == .increased
@@ -72,6 +77,7 @@ struct RootView: View {
             }
         }
         .environment(\.wcTokens, tokens)
+        .environment(\.houseMotionLevel, motionLevel)
         .preferredColorScheme(app.themeMode == .auto ? nil : tokens.colorScheme)
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = app.keepScreenAwake
@@ -172,6 +178,58 @@ struct RootView: View {
                 .environment(app)
                 .environment(\.wcTokens, tokens)
         }
+        .sheet(isPresented: Binding(
+            get: { app.showCareLogSheet },
+            set: { app.showCareLogSheet = $0 }
+        )) {
+            CareLogSheet()
+                .environment(app)
+                .environment(\.wcTokens, tokens)
+        }
+        .sheet(isPresented: Binding(
+            get: { app.showWhoCanSeeMeSheet },
+            set: { app.showWhoCanSeeMeSheet = $0 }
+        )) {
+            WhoCanSeeMeSheet()
+                .environment(app)
+                .environment(\.wcTokens, tokens)
+        }
+        .sheet(isPresented: Binding(
+            get: { app.showSeniorScheduleSheet },
+            set: { app.showSeniorScheduleSheet = $0 }
+        )) {
+            SeniorScheduleSheet()
+                .environment(app)
+                .environment(\.wcTokens, tokens)
+        }
+        .sheet(item: Binding(
+            get: { app.explainEntityId.map { ExplainEntityTarget(id: $0) } },
+            set: { if $0 == nil { app.explainEntityId = nil } }
+        )) { item in
+            WhyDidThisHappenSheet(entityId: item.id)
+                .environment(app)
+                .environment(\.wcTokens, tokens)
+        }
+        .confirmationDialog(
+            "Recently Logged — Log Again?",
+            isPresented: Binding(
+                get: { app.pendingDoubleDoseBaton != nil },
+                set: { if !$0 { app.pendingDoubleDoseBaton = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let pending = app.pendingDoubleDoseBaton {
+                Button("Mark Done Again", role: .destructive) {
+                    app.confirmDoubleDoseBaton(pending)
+                }
+            }
+            Button("Cancel", role: .cancel) { app.pendingDoubleDoseBaton = nil }
+        } message: {
+            if let pending = app.pendingDoubleDoseBaton,
+               let warn = HouseholdDFeatures.evaluateDoubleDose(baton: pending.baton) {
+                Text("\(warn.itemTitle) was already logged by \(warn.lastActor) \(warn.minutesAgo) min ago.")
+            }
+        }
         .sheet(item: Binding(
             get: { app.activeDoorbellCallCamera },
             set: { next in
@@ -249,11 +307,13 @@ struct RootView: View {
                                 SpaceSubContainer(
                                     options: [
                                         (SpaceMigration.subviewSecurity, "Locks & Cams"),
+                                        (SpaceMigration.subviewHomeToday, "Home Today"),
                                         (SpaceMigration.subviewNetwork, "Network"),
                                     ].filter { app.allowedSubViews.contains($0.0) },
                                     selection: Binding(get: { app.securitySubView }, set: { app.securitySubView = $0 })
                                 ) { active in
                                     switch active {
+                                    case SpaceMigration.subviewHomeToday: HomeTodaySecuritySubPane()
                                     case SpaceMigration.subviewNetwork: NetworkTab()
                                     default: SecurityTab()
                                     }

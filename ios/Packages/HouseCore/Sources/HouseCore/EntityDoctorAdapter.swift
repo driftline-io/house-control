@@ -30,9 +30,38 @@ public enum EntityDoctorAdapter {
         addRef("field:doorbellTrigger", "Doorbell Trigger", "Security", cfg.doorbellTrigger, ["binary_sensor", "sensor"])
         addRef("field:doorbellLight", "Porch Light", "Security", cfg.doorbellLight, ["light", "switch"])
         addRef("field:doorbellSpeaker", "Doorbell Speaker", "Security", cfg.doorbellSpeaker, ["media_player"])
+        addRef("field:doorbellOpenerEntity", "Doorbell Opener", "Security", cfg.doorbellOpenerEntity, ["lock", "cover", "switch"])
         addRef("field:washerPower", "Washer Power", "Appliances", cfg.washerPower, ["sensor"])
         addRef("field:dryerRunning", "Dryer Running", "Appliances", cfg.dryerRunning, ["input_boolean", "binary_sensor"])
         addRef("field:dishwasherState", "Dishwasher State", "Appliances", cfg.dishwasherState, ["sensor"])
+        addRef("field:vacationModeEntity", "Vacation Mode", "Automation", cfg.vacationModeEntity, ["input_boolean", "switch"])
+        addRef("field:petSunsetLight", "Pet Guardian Sunset Light", "Pet Guardian", cfg.petGuardian.sunsetLightEntityId, ["light", "switch"])
+        addRef("field:petCamera", "Pet Guardian Camera", "Pet Guardian", cfg.petGuardian.petCameraId, ["camera"])
+        addRef("field:focusOfficePlug", "Focus Mode Office Plug", "Life Modes", cfg.lifeEventModes.focusOfficePlugId, ["switch"])
+        addRef("field:focusOnAirLight", "Focus Mode On-Air Light", "Life Modes", cfg.lifeEventModes.focusOnAirLightId, ["light", "switch"])
+        addRef("field:movieMediaPlayer", "Movie Dim Media Player", "Choreography", cfg.choreography.movieMediaPlayerId, ["media_player"])
+        addRef("field:tvPipCamera", "TV Doorbell PiP Camera", "Choreography", cfg.choreography.tvPipCameraEntityId, ["camera"])
+        for (idx, tid) in cfg.choreography.tvPipTriggerEntityIds.enumerated() {
+            addRef("choreoTrig:\(idx)", "TV PiP Trigger", "Choreography", tid, ["binary_sensor", "event"])
+        }
+        for b in cfg.batons.batons where !b.autoSensorEntityId.isBlank {
+            addRef("batonSensor:\(b.id)", "Baton '\(b.title)' sensor", "Pass the Baton", b.autoSensorEntityId)
+        }
+        for (idx, lid) in cfg.departureArrival.pathwayLightIds.enumerated() {
+            addRef("departPathway:\(idx)", "Late Arrival Pathway Light", "Departure & Arrival", lid, ["light", "switch"])
+        }
+        for (idx, lid) in cfg.departureArrival.welcomeLightIds.enumerated() {
+            addRef("departWelcome:\(idx)", "Welcome Home Light", "Departure & Arrival", lid, ["light", "switch"])
+        }
+        for (idx, claim) in cfg.sharedLiving.applianceClaims.enumerated() {
+            let label = claim.applianceName.isBlank ? claim.entityId : claim.applianceName
+            addRef("claim:\(idx)", "Shared Appliance '\(label)'", "Shared Living", claim.entityId)
+        }
+        for sm in cfg.sharedLiving.subMeters {
+            for (idx, eid) in sm.entityIds.enumerated() {
+                addRef("submeter:\(sm.id):\(idx)", "Sub-Meter '\(sm.name)'", "Shared Living", eid, ["sensor"])
+            }
+        }
         // EVs
         for (idx, ev) in cfg.resolvedEvs().enumerated() {
             let evTitle = ev.name.isBlank ? "EV \(idx + 1)" : ev.name
@@ -117,10 +146,65 @@ public enum EntityDoctorAdapter {
             case "doorbellTrigger": copy.doorbellTrigger = toId
             case "doorbellLight": copy.doorbellLight = toId
             case "doorbellSpeaker": copy.doorbellSpeaker = toId
+            case "doorbellOpenerEntity": copy.doorbellOpenerEntity = toId
             case "washerPower": copy.washerPower = toId
             case "dryerRunning": copy.dryerRunning = toId
             case "dishwasherState": copy.dishwasherState = toId
+            case "vacationModeEntity": copy.vacationModeEntity = toId
+            case "petSunsetLight": copy.petGuardian.sunsetLightEntityId = toId
+            case "petCamera": copy.petGuardian.petCameraId = toId
+            case "focusOfficePlug": copy.lifeEventModes.focusOfficePlugId = toId
+            case "focusOnAirLight": copy.lifeEventModes.focusOnAirLightId = toId
+            case "movieMediaPlayer": copy.choreography.movieMediaPlayerId = toId
+            case "tvPipCamera": copy.choreography.tvPipCameraEntityId = toId
             default: break
+            }
+            return copy
+        }
+        if k.hasPrefix("choreoTrig:") {
+            if let idx = Int(k.dropFirst("choreoTrig:".count)), copy.choreography.tvPipTriggerEntityIds.indices.contains(idx) {
+                copy.choreography.tvPipTriggerEntityIds[idx] = toId
+            }
+            return copy
+        }
+        if k.hasPrefix("batonSensor:") {
+            let bid = String(k.dropFirst("batonSensor:".count))
+            copy.batons.batons = copy.batons.batons.map { b in
+                guard b.id == bid else { return b }
+                var next = b
+                next.autoSensorEntityId = toId
+                return next
+            }
+            return copy
+        }
+        if k.hasPrefix("departPathway:") {
+            if let idx = Int(k.dropFirst("departPathway:".count)), copy.departureArrival.pathwayLightIds.indices.contains(idx) {
+                copy.departureArrival.pathwayLightIds[idx] = toId
+            }
+            return copy
+        }
+        if k.hasPrefix("departWelcome:") {
+            if let idx = Int(k.dropFirst("departWelcome:".count)), copy.departureArrival.welcomeLightIds.indices.contains(idx) {
+                copy.departureArrival.welcomeLightIds[idx] = toId
+            }
+            return copy
+        }
+        if k.hasPrefix("claim:") {
+            if let idx = Int(k.dropFirst("claim:".count)), copy.sharedLiving.applianceClaims.indices.contains(idx) {
+                copy.sharedLiving.applianceClaims[idx].entityId = toId
+            }
+            return copy
+        }
+        if k.hasPrefix("submeter:") {
+            let rest = String(k.dropFirst("submeter:".count))
+            if let sep = rest.lastIndex(of: ":"), let idx = Int(rest[rest.index(after: sep)...]) {
+                let smId = String(rest[..<sep])
+                copy.sharedLiving.subMeters = copy.sharedLiving.subMeters.map { sm in
+                    guard sm.id == smId, sm.entityIds.indices.contains(idx) else { return sm }
+                    var next = sm
+                    next.entityIds[idx] = toId
+                    return next
+                }
             }
             return copy
         }

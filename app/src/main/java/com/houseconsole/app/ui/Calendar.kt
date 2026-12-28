@@ -312,7 +312,7 @@ fun AgendaCard(
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 6.dp).widthIn(max = 68.dp).clip(RoundedCornerShape(50)).background(c.color.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 3.dp),
+                        modifier = Modifier.padding(start = 6.dp).widthIn(max = 124.dp).clip(RoundedCornerShape(50)).background(c.color.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
                 if (cals.size > 2) Text("+${cals.size - 2}", style = WcType.label.copy(fontSize = 10.5.sp), color = t.inkMuted, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp))

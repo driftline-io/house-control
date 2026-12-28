@@ -97,3 +97,18 @@ dependencies {
     implementation(libs.play.services.wearable)
     testImplementation(libs.junit)
 }
+
+kover {
+    reports {
+        filters {
+            excludes {
+                classes("*.BuildConfig", "*.R", "*.R$*", "*ComposableSingletons*")
+            }
+        }
+        verify {
+            rule {
+                minBound(16)
+            }
+        }
+    }
+}

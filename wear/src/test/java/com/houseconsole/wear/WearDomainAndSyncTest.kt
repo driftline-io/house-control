@@ -332,5 +332,37 @@ class WearDomainAndSyncTest {
             """{"sharedTimers":[{"id":"t9","label":"Tea","endEpochMs":1765000200000,"durationSec":240}]}""",
         )
         assertEquals(1765000200000L, decodedCfg.sharedTimers.single().endEpochMs)
+
+        // Schema v2 allowedSubViews fails closed even when allowedTabs is empty
+        val v2LightsOnly = WearUserAccessPolicy(
+            userId = "u-v2",
+            enabled = true,
+            allowedTabs = emptyList(),
+            allowedSubViews = listOf("lights"),
+            schemaVersion = 2,
+        )
+        assertTrue(WearAccessControl.isTabAllowed("Areas", v2LightsOnly))
+        assertFalse(WearAccessControl.isTabAllowed("Energy", v2LightsOnly))
+        assertFalse(WearAccessControl.isTabAllowed("Security", v2LightsOnly))
+        assertFalse(WearAccessControl.isTabAllowed("Vehicles", v2LightsOnly))
+
+        val overviewOnly = WearUserAccessPolicy(
+            userId = "u-home",
+            enabled = true,
+            allowedTabs = listOf("Overview"),
+        )
+        val homeEnts = mapOf(
+            "light.hall" to WearEntity("light.hall", "on"),
+            "lock.front" to WearEntity("lock.front", "locked"),
+            "switch.boiler" to WearEntity("switch.boiler", "off"),
+        )
+        val homeFiltered = WearAccessControl.filterEntities(
+            homeEnts,
+            mapOf("light.hall" to "hall", "switch.boiler" to "hall"),
+            overviewOnly,
+        )
+        assertFalse("light.hall" in homeFiltered)
+        assertFalse("lock.front" in homeFiltered)
+        assertFalse("switch.boiler" in homeFiltered)
     }
 }

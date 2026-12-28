@@ -121,11 +121,11 @@ struct HouseStatusSummaryIntent: AppIntent {
     }
 }
 
-// MARK: - Open Specific Screen in House Console
+// MARK: - Open Specific Screen in House Control
 
 struct OpenHouseConsoleIntent: AppIntent {
-    static let title: LocalizedStringResource = "Open House Console"
-    static let description = IntentDescription("Opens House Console to a specific tab.")
+    static let title: LocalizedStringResource = "Open House Control"
+    static let description = IntentDescription("Opens House Control to a specific tab.")
     static let openAppWhenRun: Bool = true
 
     @Parameter(title: "Destination", default: "overview")

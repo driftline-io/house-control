@@ -399,5 +399,24 @@ class MagicalHomeEnginesTest {
 
         // Reject public/non-LAN pairing URIs to prevent token exfiltration
         assertNull(com.houseconsole.app.ha.LanPairingManager.parsePairingInput("housepair://evil.example.com:8080/$salt"))
+
+        // Live P-256 ECDH + HKDF-SHA256 PAKE session succeeds with correct PIN and rejects wrong PIN
+        val session = com.houseconsole.app.ha.LanPairingManager.startSenderSession(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO), bundle) {}
+        if (session != null) {
+            try {
+                val client = okhttp3.OkHttpClient()
+                val wrong = kotlinx.coroutines.runBlocking {
+                    com.houseconsole.app.ha.LanPairingManager.receiveFromSession(session.uri, "000000", client)
+                }
+                assertTrue(wrong.isFailure)
+                val ok = kotlinx.coroutines.runBlocking {
+                    com.houseconsole.app.ha.LanPairingManager.receiveFromSession(session.uri, session.pin, client)
+                }
+                assertTrue(ok.isSuccess)
+                assertEquals(bundle, ok.getOrThrow())
+            } finally {
+                session.close()
+            }
+        }
     }
 }

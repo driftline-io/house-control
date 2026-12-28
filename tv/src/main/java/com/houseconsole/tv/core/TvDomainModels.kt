@@ -1,5 +1,10 @@
 package com.houseconsole.tv.core
 
+import com.houseconsole.core.ha.AccessEntityInfo
+import com.houseconsole.core.ha.AccessPersonRole
+import com.houseconsole.core.ha.AccessPolicyRule
+import com.houseconsole.core.ha.RoleAccessControl
+import com.houseconsole.core.ha.SpaceMigration
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -157,6 +162,7 @@ data class TvEntityConfig(
     val evLock: String = "",
     val evInsideTemp: String = "",
     val evClimate: String = "",
+    val frigateUrl: String = "",
     val excludedEntities: List<String> = emptyList(),
     val userAccessPolicies: List<TvUserAccessPolicy> = emptyList(),
 ) {
@@ -194,11 +200,28 @@ data class TvUserAccessPolicy(
     val displayName: String = "",
     val enabled: Boolean = true,
     val allowedTabs: List<String> = emptyList(),
+    val allowedSubViews: List<String> = emptyList(),
     val allowedAreaIds: List<String> = emptyList(),
     val allowedEntitiesByArea: Map<String, List<String>> = emptyMap(),
+    val uiMode: String = "",
     val hideExactGps: Boolean = false,
     val expiresAtMs: Long = 0L,
-)
+    val schemaVersion: Int = 1,
+) {
+    fun toCore(): AccessPolicyRule = AccessPolicyRule(
+        userId = userId,
+        displayName = displayName,
+        enabled = enabled,
+        allowedTabs = allowedTabs,
+        allowedSubViews = allowedSubViews,
+        allowedAreaIds = allowedAreaIds,
+        allowedEntitiesByArea = allowedEntitiesByArea,
+        uiMode = uiMode,
+        hideExactGps = hideExactGps,
+        expiresAtMs = expiresAtMs,
+        schemaVersion = schemaVersion,
+    )
+}
 
 @Serializable
 data class TvSharedHomeConfig(
@@ -216,17 +239,23 @@ enum class TvPersonRole { ADULT, CHILD, UNSPECIFIED }
 // MARK: - Access Control & Hold-to-Confirm Safety Policy
 
 object TvAccessControl {
-    val ADULT_LABELS = setOf("adult", "adults", "parent", "parents")
-    val CHILD_LABELS = setOf("child", "children", "kid", "kids")
-    const val UNASSIGNED_AREA_KEY = "_unassigned"
-    private const val EXPIRED_LOCKDOWN_AREA = "__expired_guest_pass__"
+    val ADULT_LABELS = RoleAccessControl.ADULT_LABELS
+    val CHILD_LABELS = RoleAccessControl.CHILD_LABELS
+    const val UNASSIGNED_AREA_KEY = RoleAccessControl.UNASSIGNED_AREA_KEY
 
-    private val SHARED_DOMAINS = setOf("person", "zone", "calendar", "weather", "sun")
-    private val RESTRICTED_CONTROLLABLE = setOf(
-        "light", "switch", "climate", "cover", "fan", "media_player", "lock", "camera",
-        "alarm_control_panel", "vacuum", "scene", "script", "button", "number", "select",
-        "input_boolean", "automation", "valve", "siren", "humidifier", "water_heater",
-    )
+    fun isEvEntity(cfg: TvEntityConfig, entityId: String): Boolean {
+        val slug = entityId.substringAfter('.').lowercase()
+        for (ev in cfg.resolvedEvConfigs()) {
+            if (entityId == ev.climate || entityId == ev.lock || entityId == ev.batteryLevel ||
+                entityId == ev.range || entityId == ev.resolvedCharging() || entityId == ev.power ||
+                entityId == ev.cable || entityId == ev.resolvedTracker() || entityId == ev.insideTemp ||
+                entityId == ev.chargePort || entityId == ev.frunk || entityId == ev.trunk || entityId == ev.wake
+            ) return true
+            val pref = ev.prefix.trim().lowercase()
+            if (pref.isNotBlank() && slug.startsWith(pref)) return true
+        }
+        return false
+    }
 
     fun resolveActivePolicy(
         userId: String?,
@@ -235,48 +264,44 @@ object TvAccessControl {
         policies: List<TvUserAccessPolicy>,
         nowMs: Long = System.currentTimeMillis(),
     ): TvUserAccessPolicy? {
-        if (isAdmin) return null
-        val uid = userId?.trim().orEmpty()
-        val uname = userName?.trim().orEmpty()
-        if (uid.isBlank() && uname.isBlank()) return null
-        val matched = policies.firstOrNull { it.enabled && uid.isNotBlank() && it.userId.equals(uid, ignoreCase = true) }
-            ?: policies.firstOrNull { it.enabled && it.userId.isBlank() && uname.isNotBlank() && it.displayName.equals(uname, ignoreCase = true) }
-            ?: return null
-        if (matched.expiresAtMs > 0L && nowMs >= matched.expiresAtMs) {
-            return matched.copy(
-                allowedTabs = emptyList(),
-                allowedAreaIds = listOf(EXPIRED_LOCKDOWN_AREA),
-                allowedEntitiesByArea = mapOf(EXPIRED_LOCKDOWN_AREA to emptyList()),
-            )
-        }
-        return matched.takeIf { hasAnyRestriction(it) }
+        val resolved = RoleAccessControl.resolveActivePolicy(
+            userId = userId,
+            userName = userName,
+            isAdmin = isAdmin,
+            policies = policies.map { it.toCore() },
+            nowMs = nowMs,
+        ) ?: return null
+        return TvUserAccessPolicy(
+            userId = resolved.userId,
+            displayName = resolved.displayName,
+            enabled = resolved.enabled,
+            allowedTabs = resolved.allowedTabs,
+            allowedSubViews = resolved.allowedSubViews,
+            allowedAreaIds = resolved.allowedAreaIds,
+            allowedEntitiesByArea = resolved.allowedEntitiesByArea,
+            uiMode = resolved.uiMode,
+            hideExactGps = resolved.hideExactGps,
+            expiresAtMs = resolved.expiresAtMs,
+            schemaVersion = resolved.schemaVersion,
+        )
     }
 
     fun isExpiredPolicy(policy: TvUserAccessPolicy?, nowMs: Long = System.currentTimeMillis()): Boolean =
-        policy != null && ((policy.expiresAtMs > 0L && nowMs >= policy.expiresAtMs) || EXPIRED_LOCKDOWN_AREA in policy.allowedAreaIds)
+        RoleAccessControl.isExpiredPolicy(policy?.toCore(), nowMs)
 
     fun hasAnyRestriction(policy: TvUserAccessPolicy): Boolean =
-        policy.allowedTabs.isNotEmpty() ||
-            policy.allowedAreaIds.isNotEmpty() ||
-            policy.allowedEntitiesByArea.values.any { it.isNotEmpty() } ||
-            policy.hideExactGps ||
-            policy.expiresAtMs > 0L
+        RoleAccessControl.hasAnyRestriction(policy.toCore())
 
     fun resolvePersonRole(
         personId: String?,
         labelsOf: Map<String, Set<String>>,
         entities: Map<String, TvEntity>,
     ): TvPersonRole {
-        if (personId.isNullOrBlank()) return TvPersonRole.UNSPECIFIED
-        val trackerId = entities[personId]?.str("source")?.takeIf { it.isNotBlank() }
-        val tokens = buildSet {
-            labelsOf[personId]?.forEach { add(it.trim().lowercase()) }
-            if (trackerId != null) labelsOf[trackerId]?.forEach { add(it.trim().lowercase()) }
-        }
-        return when {
-            tokens.any { it in CHILD_LABELS } -> TvPersonRole.CHILD
-            tokens.any { it in ADULT_LABELS } -> TvPersonRole.ADULT
-            else -> TvPersonRole.UNSPECIFIED
+        val linkedTracker = personId?.let { entities[it]?.str("source")?.takeIf { s -> s.isNotBlank() } }
+        return when (RoleAccessControl.resolvePersonRole(personId, linkedTracker, labelsOf)) {
+            AccessPersonRole.ADULT -> TvPersonRole.ADULT
+            AccessPersonRole.CHILD -> TvPersonRole.CHILD
+            AccessPersonRole.UNSPECIFIED -> TvPersonRole.UNSPECIFIED
         }
     }
 
@@ -297,39 +322,43 @@ object TvAccessControl {
         if (isAdmin) return all
         if (isExpiredPolicy(policy)) return emptySet()
         val childRestricted = personRole == TvPersonRole.CHILD
-        if (policy == null) {
+        if (policy == null || (policy.allowedTabs.isEmpty() && policy.allowedSubViews.isEmpty())) {
             return if (childRestricted) {
                 setOf("Home", "Rooms", "Climate", "Family", "Settings")
             } else {
                 all
             }
         }
-        if (policy.allowedTabs.isEmpty()) {
-            return if (childRestricted) {
-                setOf("Home", "Rooms", "Climate", "Family", "Settings")
-            } else {
-                all
-            }
-        }
-        val raw = policy.allowedTabs.map { it.trim().lowercase() }.toSet()
+        val subViews = RoleAccessControl.allowedSubViews(policy.toCore())
         return buildSet {
-            if ("overview" in raw || "home" in raw) add("Home")
-            if ("security" in raw || "cameras" in raw) add("Cameras")
-            if ("areas" in raw || "rooms" in raw || "lights" in raw || "covers" in raw || "media" in raw || "devices" in raw || "manage" in raw) add("Rooms")
-            if ("energy" in raw || "cars" in raw || "vehicles" in raw || "energy & ev" in raw) add("Energy")
-            if ("climate" in raw) add("Climate")
-            if ("family" in raw || "calendar" in raw) add("Family")
+            if (SpaceMigration.SUBVIEW_OVERVIEW in subViews) add("Home")
+            if (SpaceMigration.SUBVIEW_SECURITY in subViews && !childRestricted) add("Cameras")
+            if (
+                listOf(
+                    SpaceMigration.SUBVIEW_ROOMS,
+                    SpaceMigration.SUBVIEW_LIGHTS,
+                    SpaceMigration.SUBVIEW_COVERS,
+                    SpaceMigration.SUBVIEW_MEDIA,
+                    SpaceMigration.SUBVIEW_DEVICES,
+                    SpaceMigration.SUBVIEW_FLOWS,
+                ).any { it in subViews }
+            ) add("Rooms")
+            if (SpaceMigration.SUBVIEW_ENERGY in subViews || SpaceMigration.SUBVIEW_CARS in subViews) add("Energy")
+            if (SpaceMigration.SUBVIEW_CLIMATE in subViews) add("Climate")
+            if (SpaceMigration.SUBVIEW_FAMILY in subViews || SpaceMigration.SUBVIEW_CALENDAR in subViews) add("Family")
             if (isEmpty()) add("Home")
             add("Settings")
         }
     }
 
     fun isAreaAllowed(areaId: String, policy: TvUserAccessPolicy?): Boolean {
+        if (isExpiredPolicy(policy)) return false
         if (policy == null || policy.allowedAreaIds.isEmpty()) return true
         return areaId in policy.allowedAreaIds
     }
 
     fun filterAreas(areas: List<TvArea>, policy: TvUserAccessPolicy?): List<TvArea> {
+        if (isExpiredPolicy(policy)) return emptyList()
         if (policy == null || policy.allowedAreaIds.isEmpty()) return areas
         val allowed = policy.allowedAreaIds.toSet()
         return areas.filter { it.id in allowed }
@@ -341,79 +370,32 @@ object TvAccessControl {
         policy: TvUserAccessPolicy?,
         personTrackerIds: Set<String> = emptySet(),
         isRestrictedChild: Boolean = false,
-    ): Boolean {
-        if (isRestrictedChild && e.domain in setOf("lock", "alarm_control_panel", "siren", "valve", "automation", "script", "homeassistant")) {
-            return false
-        }
-        if (policy == null) {
-            if (isRestrictedChild && e.domain == "camera") return false
-            return true
-        }
-        val hasArea = policy.allowedAreaIds.isNotEmpty()
-        val hasEnt = policy.allowedEntitiesByArea.values.any { it.isNotEmpty() }
-        val hasTabs = policy.allowedTabs.isNotEmpty()
-        if (!hasArea && !hasEnt && !hasTabs) return true
-
-        val rawTabs = policy.allowedTabs.map { it.trim().lowercase() }.toSet()
-        val securityTabAllowed = !hasTabs || "security" in rawTabs || "cameras" in rawTabs
-        val energyTabAllowed = !hasTabs || "energy" in rawTabs || "vehicles" in rawTabs || "cars" in rawTabs || "energy & ev" in rawTabs || "overview" in rawTabs
-        val anyControlTab = !hasTabs || rawTabs.any {
-            it in setOf("overview", "home", "areas", "rooms", "lights", "climate", "covers", "media", "devices", "appliances", "security", "cameras", "energy", "vehicles", "cars", "energy & ev", "network")
-        }
-
-        val areaId = areaOf[e.id]
-        if (areaId != null) {
-            if (hasArea && areaId !in policy.allowedAreaIds) return false
-            val allowInArea = policy.allowedEntitiesByArea[areaId].orEmpty()
-            if (allowInArea.isNotEmpty()) {
-                return e.id in allowInArea
-            }
-            if (e.domain in setOf("lock", "alarm_control_panel", "siren", "camera") && !securityTabAllowed) {
-                return false
-            }
-            if (!anyControlTab && e.domain in RESTRICTED_CONTROLLABLE) {
-                return false
-            }
-            return true
-        }
-
-        val unassigned = policy.allowedEntitiesByArea[UNASSIGNED_AREA_KEY].orEmpty()
-        if (e.id in unassigned) return true
-        if (e.domain in SHARED_DOMAINS) return true
-        if (e.id.startsWith("sensor.house_console_") && e.id.endsWith("_location")) return true
-        if (e.domain == "device_tracker") return e.id in personTrackerIds
-        if (e.domain in RESTRICTED_CONTROLLABLE) {
-            if (!hasArea && !hasEnt && anyControlTab) {
-                if (e.domain in setOf("lock", "alarm_control_panel", "siren", "camera")) {
-                    return securityTabAllowed && !isRestrictedChild
-                }
-                return true
-            }
-            return false
-        }
-        if (e.domain == "sensor") {
-            val dc = e.str("device_class")?.lowercase().orEmpty()
-            val idLower = e.id.lowercase()
-            if (!energyTabAllowed && (dc in setOf("power", "energy", "current", "voltage", "monetary") || "solar" in idLower || "battery_power" in idLower || "grid_" in idLower || "tariff" in idLower)) {
-                return false
-            }
-            if (isRestrictedChild && ("pin" in idLower || "password" in idLower || "code" in idLower)) {
-                return false
-            }
-            return true
-        }
-        return false
-    }
+        config: TvEntityConfig = TvEntityConfig(),
+    ): Boolean = RoleAccessControl.isEntityAllowed(
+        entity = AccessEntityInfo(
+            id = e.id,
+            domain = e.domain,
+            areaId = areaOf[e.id],
+            deviceClass = e.str("device_class"),
+            isEv = isEvEntity(config, e.id),
+        ),
+        policy = policy?.toCore(),
+        personTrackerIds = personTrackerIds,
+        isRestrictedChild = isRestrictedChild,
+    )
 
     fun filterEntities(
         entities: Map<String, TvEntity>,
         areaOf: Map<String, String>,
         policy: TvUserAccessPolicy?,
         isRestrictedChild: Boolean = false,
+        config: TvEntityConfig = TvEntityConfig(),
     ): Map<String, TvEntity> {
         if (policy == null && !isRestrictedChild) return entities
         val trackers = personLinkedTrackers(entities)
-        return entities.filterValues { e -> isEntityAllowed(e, areaOf, policy, trackers, isRestrictedChild) }
+        return entities.filterValues { e ->
+            isEntityAllowed(e, areaOf, policy, trackers, isRestrictedChild, config)
+        }
     }
 }
 

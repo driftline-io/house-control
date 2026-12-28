@@ -288,11 +288,13 @@ fun FloorplanRewindBar(
 fun InviteToHomeLanDialog(
     onBuildBundle: (String) -> com.houseconsole.app.ha.LanPairingManager.PairingBundle?,
     onCopyText: (String) -> Unit,
+    haAccounts: List<com.houseconsole.app.ha.HaSocket.HaAccount> = emptyList(),
     onClose: () -> Unit,
 ) {
     val t = LocalWc.current
     val scope = rememberCoroutineScope()
     var selectedRole by remember { mutableStateOf(com.houseconsole.app.ha.LanPairingManager.ROLE_ADULT) }
+    var selectedAccountName by remember { mutableStateOf<String?>(null) }
     var session by remember { mutableStateOf<com.houseconsole.app.ha.LanPairingManager.ActiveSession?>(null) }
     var pairStatus by remember { mutableStateOf("Waiting for invitee on same Wi-Fi…") }
     var secondsLeft by remember { mutableStateOf(90) }
@@ -356,9 +358,31 @@ fun InviteToHomeLanDialog(
                     }
                 }
                 val isAdminClone = selectedRole == com.houseconsole.app.ha.LanPairingManager.ROLE_ADMIN_DEVICE
+                val activeAccounts = remember(haAccounts) { haAccounts.filter { it.isActive } }
+                if (!isAdminClone && activeAccounts.isNotEmpty()) {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        activeAccounts.forEach { acc ->
+                            val picked = selectedAccountName == acc.name
+                            Text(
+                                acc.name + if (acc.isOwner || acc.isAdmin) " (Admin)" else "",
+                                style = WcType.label.copy(fontSize = 11.sp),
+                                color = if (picked) t.onAccent else t.ink,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (picked) t.accent2 else t.sunken)
+                                    .border(1.dp, if (picked) t.accent2 else t.border, RoundedCornerShape(50))
+                                    .clickable { selectedAccountName = if (picked) null else acc.name }
+                                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
                 Text(
-                    if (isAdminClone) "Transfers your own Admin login & token — use only on another device you own."
-                    else "Role: ${com.houseconsole.app.ha.LanPairingManager.roleLabel(selectedRole)} · Shares Home URLs & UI preset safely. Invitee signs in with their own HA account (no admin key shared).",
+                    when {
+                        isAdminClone -> "Transfers your own Admin login & token — use only on another device you own."
+                        !selectedAccountName.isNullOrBlank() -> "Role: ${com.houseconsole.app.ha.LanPairingManager.roleLabel(selectedRole)} · Have $selectedAccountName sign in with their HA account after scanning (no admin key shared)."
+                        else -> "Role: ${com.houseconsole.app.ha.LanPairingManager.roleLabel(selectedRole)} · Shares Home URLs & UI preset safely. Invitee signs in with their own HA account (no admin key shared)."
+                    },
                     style = WcType.bodySm.copy(fontSize = 11.5.sp),
                     color = if (isAdminClone) WcTokens.Amber else t.inkMuted,
                 )
@@ -406,15 +430,46 @@ fun InviteToHomeLanDialog(
 fun LanPairingJoinCard(
     http: okhttp3.OkHttpClient,
     fieldColors: androidx.compose.material3.TextFieldColors,
+    onScannedHaUrl: ((url: String, token: String?) -> Unit)? = null,
     onReceived: (com.houseconsole.app.ha.LanPairingManager.PairingBundle) -> Unit,
 ) {
     val t = LocalWc.current
     val scope = rememberCoroutineScope()
     var showPairDialog by remember { mutableStateOf(false) }
+    var showQrScanner by remember { mutableStateOf(false) }
     var pairLinkInput by remember { mutableStateOf("") }
     var pairPinInput by remember { mutableStateOf("") }
     var pairBusy by remember { mutableStateOf(false) }
     var pairError by remember { mutableStateOf<String?>(null) }
+
+    if (showQrScanner) {
+        LanPairingQrScannerDialog(
+            onScanned = { raw ->
+                when (val parsed = com.houseconsole.app.core.QrDecoder.parseSetupQrPayload(raw)) {
+                    is com.houseconsole.app.core.QrDecoder.SetupQrResult.PairingLink -> {
+                        pairLinkInput = parsed.uri
+                        pairError = null
+                        showPairDialog = true
+                    }
+                    is com.houseconsole.app.core.QrDecoder.SetupQrResult.HaUrl -> {
+                        pairError = null
+                        showPairDialog = false
+                        onScannedHaUrl?.invoke(parsed.url, null)
+                    }
+                    is com.houseconsole.app.core.QrDecoder.SetupQrResult.CompanionJson -> {
+                        pairError = null
+                        showPairDialog = false
+                        onScannedHaUrl?.invoke(parsed.url, parsed.token)
+                    }
+                    is com.houseconsole.app.core.QrDecoder.SetupQrResult.Invalid -> {
+                        pairError = parsed.reason
+                        showPairDialog = true
+                    }
+                }
+            },
+            onClose = { showQrScanner = false },
+        )
+    }
 
     Spacer(Modifier.height(10.dp))
     Row(
@@ -431,8 +486,18 @@ fun LanPairingJoinCard(
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text("Have an invite or pairing link?", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.accent)
-            Text("Import Home URLs or device setup via 6-digit LAN PIN", style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted)
+            Text("Scan QR or import via 6-digit LAN PIN", style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted)
         }
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(50))
+                .background(t.accent)
+                .clickable { showQrScanner = true }
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            Text("Scan QR", style = WcType.label.copy(fontWeight = FontWeight.SemiBold), color = t.onAccent)
+        }
+        Spacer(Modifier.width(6.dp))
         MdiIcon(if (showPairDialog) "chevron-up" else "chevron-down", t.accent, Modifier.size(18.dp))
     }
     androidx.compose.animation.AnimatedVisibility(visible = showPairDialog) {

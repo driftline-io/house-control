@@ -14,19 +14,22 @@ public struct HAHTTPRequest: Sendable {
     public var headers: [String: String]
     public var body: Data?
     public var timeout: TimeInterval
+    public var followRedirects: Bool
 
     public init(
         url: URL,
         method: String = "GET",
         headers: [String: String] = [:],
         body: Data? = nil,
-        timeout: TimeInterval = 20
+        timeout: TimeInterval = 20,
+        followRedirects: Bool = false
     ) {
         self.url = url
         self.method = method
         self.headers = headers
         self.body = body
         self.timeout = timeout
+        self.followRedirects = followRedirects
     }
 }
 
@@ -49,11 +52,33 @@ public protocol HAHTTPTransport: Sendable {
     func send(_ request: HAHTTPRequest) async throws -> HAHTTPResponse
 }
 
-public final class URLSessionHTTPTransport: HAHTTPTransport, @unchecked Sendable {
-    private let session: URLSession
+private final class NoRedirectSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}
 
-    public init(session: URLSession = .shared) {
-        self.session = session
+public final class URLSessionHTTPTransport: HAHTTPTransport, @unchecked Sendable {
+    private let redirectSession: URLSession
+    private let noRedirectSession: URLSession
+    private let noRedirectDelegate: NoRedirectSessionDelegate
+
+    public init(session: URLSession? = nil) {
+        let del = NoRedirectSessionDelegate()
+        self.noRedirectDelegate = del
+        self.redirectSession = session ?? .shared
+        if let session {
+            self.noRedirectSession = session
+        } else {
+            let cfg = URLSessionConfiguration.default
+            self.noRedirectSession = URLSession(configuration: cfg, delegate: del, delegateQueue: nil)
+        }
     }
 
     public func send(_ request: HAHTTPRequest) async throws -> HAHTTPResponse {
@@ -63,7 +88,8 @@ public final class URLSessionHTTPTransport: HAHTTPTransport, @unchecked Sendable
         for (k, v) in request.headers {
             req.setValue(v, forHTTPHeaderField: k)
         }
-        let (data, response) = try await fetchData(for: req)
+        let chosenSession = request.followRedirects ? redirectSession : noRedirectSession
+        let (data, response) = try await fetchData(for: req, session: chosenSession)
         let http = response as? HTTPURLResponse
         var outHeaders: [String: String] = [:]
         if let all = http?.allHeaderFields {
@@ -71,14 +97,18 @@ public final class URLSessionHTTPTransport: HAHTTPTransport, @unchecked Sendable
                 outHeaders[String(describing: k)] = String(describing: v)
             }
         }
+        let code = http?.statusCode ?? 0
+        if !request.followRedirects && (300..<400).contains(code) {
+            throw URLError(.httpTooManyRedirects)
+        }
         return HAHTTPResponse(
-            statusCode: http?.statusCode ?? 0,
+            statusCode: code,
             data: data,
             headers: outHeaders
         )
     }
 
-    private func fetchData(for request: URLRequest) async throws -> (Data, URLResponse) {
+    private func fetchData(for request: URLRequest, session: URLSession) async throws -> (Data, URLResponse) {
         #if canImport(FoundationNetworking)
         return try await withCheckedThrowingContinuation { continuation in
             let task = session.dataTask(with: request) { data, response, error in

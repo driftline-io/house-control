@@ -26,14 +26,22 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import javax.crypto.Cipher
+import javax.crypto.KeyAgreement
+import javax.crypto.Mac
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /** Discovered Home Assistant instance announced via mDNS / Bonjour (`_home-assistant._tcp.`). */
 data class DiscoveredHaServer(
@@ -142,6 +150,7 @@ object LanPairingManager {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private const val PBKDF2_ITERS = 120_000
     private const val SESSION_TTL_MS = 90_000L
+    private const val MAX_PAKE_ATTEMPTS = 5
 
     const val ROLE_ADULT = "adult"
     const val ROLE_KID = "kid"
@@ -211,6 +220,20 @@ object LanPairingManager {
         val salt: String,
         val iv: String,
         val ciphertext: String,
+        val serverPub: String = "",
+    )
+
+    @Serializable
+    private data class PakeChallengeResponse(
+        val v: Int = 2,
+        val salt: String,
+        val serverPub: String,
+    )
+
+    @Serializable
+    private data class PakeExchangeRequest(
+        val clientPub: String,
+        val clientProof: String,
     )
 
     data class ActiveSession(
@@ -239,7 +262,11 @@ object LanPairingManager {
         val pin = "%06d".format(rng.nextInt(1_000_000))
         val saltBytes = ByteArray(12).also { rng.nextBytes(it) }
         val salt = saltBytes.joinToString("") { "%02x".format(it) }
-        val envelopeJson = json.encodeToString(encryptBundle(bundle, pin, salt))
+        val serverKp = KeyPairGenerator.getInstance("EC").apply {
+            initialize(ECGenParameterSpec("secp256r1"), rng)
+        }.generateKeyPair()
+        val serverPubB64 = Base64.getEncoder().encodeToString(serverKp.public.encoded)
+        val challengeJson = json.encodeToString(PakeChallengeResponse(v = 2, salt = salt, serverPub = serverPubB64))
 
         val server = runCatching { ServerSocket(0) }.getOrNull() ?: return null
         server.soTimeout = 2_000
@@ -249,8 +276,9 @@ object LanPairingManager {
 
         val job = scope.launch(Dispatchers.IO) {
             var consumed = false
+            var failedAttempts = 0
             try {
-                while (isActive && !consumed && System.currentTimeMillis() < expiresAt) {
+                while (isActive && !consumed && failedAttempts < MAX_PAKE_ATTEMPTS && System.currentTimeMillis() < expiresAt) {
                     val client = try {
                         server.accept()
                     } catch (_: SocketTimeoutException) {
@@ -259,6 +287,7 @@ object LanPairingManager {
                         break
                     }
                     client.use { sock ->
+                        sock.soTimeout = 4_000
                         val peerHost = sock.inetAddress?.hostAddress.orEmpty()
                         if (!Endpoints.isLocalAddress("http://$peerHost")) {
                             writeHttp(sock.getOutputStream(), 403, "Forbidden")
@@ -269,12 +298,68 @@ object LanPairingManager {
                         val parts = requestLine.split(' ')
                         val method = parts.getOrNull(0).orEmpty()
                         val path = parts.getOrNull(1).orEmpty().substringBefore('?')
-                        if (method == "GET" && MessageDigest.isEqual(path.toByteArray(), "/pair/$salt".toByteArray())) {
-                            consumed = true
-                            writeHttp(sock.getOutputStream(), 200, envelopeJson, contentType = "application/json")
-                            withContext(Dispatchers.Main) { onCompleted() }
-                        } else {
-                            writeHttp(sock.getOutputStream(), 404, "Not found")
+                        var contentLen = 0
+                        while (true) {
+                            val hdr = reader.readLine() ?: break
+                            if (hdr.isEmpty()) break
+                            if (hdr.startsWith("Content-Length:", ignoreCase = true)) {
+                                contentLen = hdr.substringAfter(':').trim().toIntOrNull()?.coerceIn(0, 16_384) ?: 0
+                            }
+                        }
+                        val challengePath = "/pair/$salt"
+                        val exchangePath = "/pair/$salt/exchange"
+                        when {
+                            method == "GET" && MessageDigest.isEqual(path.toByteArray(), challengePath.toByteArray()) -> {
+                                writeHttp(sock.getOutputStream(), 200, challengeJson, contentType = "application/json")
+                            }
+                            method == "POST" && MessageDigest.isEqual(path.toByteArray(), exchangePath.toByteArray()) -> {
+                                if (failedAttempts >= MAX_PAKE_ATTEMPTS) {
+                                    writeHttp(sock.getOutputStream(), 429, "Too many attempts")
+                                    return@use
+                                }
+                                val bodyBuf = CharArray(contentLen)
+                                var readTotal = 0
+                                while (readTotal < contentLen) {
+                                    val n = reader.read(bodyBuf, readTotal, contentLen - readTotal)
+                                    if (n <= 0) break
+                                    readTotal += n
+                                }
+                                val reqObj = runCatching {
+                                    json.decodeFromString<PakeExchangeRequest>(String(bodyBuf, 0, readTotal))
+                                }.getOrNull()
+                                if (reqObj == null || reqObj.clientPub.isBlank() || reqObj.clientProof.isBlank()) {
+                                    writeHttp(sock.getOutputStream(), 400, "Bad request")
+                                    return@use
+                                }
+                                val derived = runCatching {
+                                    val keyBytes = derivePakeKey(
+                                        ownPrivate = serverKp.private,
+                                        peerPublicB64 = reqObj.clientPub,
+                                        pin = pin,
+                                        salt = salt,
+                                        serverPubB64 = serverPubB64,
+                                        clientPubB64 = reqObj.clientPub,
+                                    )
+                                    val expectedProof = computeClientProof(keyBytes, salt)
+                                    val providedProof = runCatching { Base64.getDecoder().decode(reqObj.clientProof) }.getOrNull()
+                                    if (providedProof == null || !MessageDigest.isEqual(expectedProof, providedProof)) {
+                                        null
+                                    } else {
+                                        keyBytes
+                                    }
+                                }.getOrNull()
+                                if (derived == null) {
+                                    failedAttempts++
+                                    val status = if (failedAttempts >= MAX_PAKE_ATTEMPTS) 429 else 401
+                                    writeHttp(sock.getOutputStream(), status, "Invalid PIN")
+                                    return@use
+                                }
+                                consumed = true
+                                val envJson = json.encodeToString(encryptWithSessionKey(bundle, salt, derived, serverPubB64))
+                                writeHttp(sock.getOutputStream(), 200, envJson, contentType = "application/json")
+                                withContext(Dispatchers.Main) { onCompleted() }
+                            }
+                            else -> writeHttp(sock.getOutputStream(), 404, "Not found")
                         }
                     }
                 }
@@ -314,14 +399,112 @@ object LanPairingManager {
             val cleanPin = pin.trim().filter(Char::isDigit)
             require(cleanPin.length == 6) { "Enter the 6-digit PIN shown on the paired device." }
 
-            val req = Request.Builder().url("http://$host:$port/pair/$salt").get().build()
-            val body = http.newCall(req).execute().use { resp ->
+            val challengeReq = Request.Builder().url("http://$host:$port/pair/$salt").get().build()
+            val challengeBody = http.newCall(challengeReq).execute().use { resp ->
                 if (!resp.isSuccessful) error("Pairing refused (HTTP ${resp.code})")
                 resp.body.string()
             }
-            val env = json.decodeFromString<EncryptedEnvelope>(body)
+            val challenge = runCatching { json.decodeFromString<PakeChallengeResponse>(challengeBody) }.getOrNull()
+            if (challenge != null && challenge.v >= 2 && challenge.serverPub.isNotBlank()) {
+                val rng = SecureRandom()
+                val clientKp = KeyPairGenerator.getInstance("EC").apply {
+                    initialize(ECGenParameterSpec("secp256r1"), rng)
+                }.generateKeyPair()
+                val clientPubB64 = Base64.getEncoder().encodeToString(clientKp.public.encoded)
+                val keyBytes = derivePakeKey(
+                    ownPrivate = clientKp.private,
+                    peerPublicB64 = challenge.serverPub,
+                    pin = cleanPin,
+                    salt = challenge.salt,
+                    serverPubB64 = challenge.serverPub,
+                    clientPubB64 = clientPubB64,
+                )
+                val proofB64 = Base64.getEncoder().encodeToString(computeClientProof(keyBytes, challenge.salt))
+                val exchangeJson = json.encodeToString(PakeExchangeRequest(clientPub = clientPubB64, clientProof = proofB64))
+                val exchReq = Request.Builder()
+                    .url("http://$host:$port/pair/$salt/exchange")
+                    .post(exchangeJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+                val exchBody = http.newCall(exchReq).execute().use { resp ->
+                    if (resp.code == 401) error("Incorrect 6-digit PIN.")
+                    if (resp.code == 429) error("Pairing locked after too many wrong PIN attempts.")
+                    if (!resp.isSuccessful) error("Pairing refused (HTTP ${resp.code})")
+                    resp.body.string()
+                }
+                val env = json.decodeFromString<EncryptedEnvelope>(exchBody)
+                return@runCatching decryptWithSessionKey(env, keyBytes)
+            }
+            val env = json.decodeFromString<EncryptedEnvelope>(challengeBody)
             decryptEnvelope(env, cleanPin)
         }
+    }
+
+    internal fun encryptWithSessionKey(
+        bundle: PairingBundle,
+        salt: String,
+        keyBytes: ByteArray,
+        serverPub: String = "",
+    ): EncryptedEnvelope {
+        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(128, iv))
+        cipher.updateAAD("housepair-v2:$salt".toByteArray(Charsets.UTF_8))
+        val plaintext = json.encodeToString(bundle).toByteArray(Charsets.UTF_8)
+        val ct = cipher.doFinal(plaintext)
+        val b64 = Base64.getEncoder()
+        return EncryptedEnvelope(
+            v = 2,
+            salt = salt,
+            iv = b64.encodeToString(iv),
+            ciphertext = b64.encodeToString(ct),
+            serverPub = serverPub,
+        )
+    }
+
+    internal fun decryptWithSessionKey(env: EncryptedEnvelope, keyBytes: ByteArray): PairingBundle {
+        val b64 = Base64.getDecoder()
+        val iv = b64.decode(env.iv)
+        val ct = b64.decode(env.ciphertext)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(128, iv))
+        cipher.updateAAD("housepair-v2:${env.salt}".toByteArray(Charsets.UTF_8))
+        val plain = cipher.doFinal(ct).toString(Charsets.UTF_8)
+        return json.decodeFromString<PairingBundle>(plain)
+    }
+
+    private fun derivePakeKey(
+        ownPrivate: java.security.PrivateKey,
+        peerPublicB64: String,
+        pin: String,
+        salt: String,
+        serverPubB64: String,
+        clientPubB64: String,
+    ): ByteArray {
+        val peerBytes = Base64.getDecoder().decode(peerPublicB64)
+        val peerPub = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(peerBytes))
+        val ka = KeyAgreement.getInstance("ECDH")
+        ka.init(ownPrivate)
+        ka.doPhase(peerPub, true)
+        val sharedSecret = ka.generateSecret()
+        val hkdfSalt = MessageDigest.getInstance("SHA-256")
+            .digest("$salt|$serverPubB64|$clientPubB64".toByteArray(Charsets.UTF_8))
+        val prkMac = Mac.getInstance("HmacSHA256").apply {
+            init(SecretKeySpec(hkdfSalt, "HmacSHA256"))
+        }
+        val prk = prkMac.doFinal(sharedSecret)
+        val info = "house-control-pake-v2:$pin".toByteArray(Charsets.UTF_8)
+        val expandMac = Mac.getInstance("HmacSHA256").apply {
+            init(SecretKeySpec(prk, "HmacSHA256"))
+        }
+        expandMac.update(info)
+        expandMac.update(0x01.toByte())
+        return expandMac.doFinal().copyOf(32)
+    }
+
+    private fun computeClientProof(keyBytes: ByteArray, salt: String): ByteArray {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(keyBytes, "HmacSHA256"))
+        return mac.doFinal("client-proof:$salt".toByteArray(Charsets.UTF_8))
     }
 
     internal fun encryptBundle(bundle: PairingBundle, pin: String, salt: String): EncryptedEnvelope {

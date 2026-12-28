@@ -160,7 +160,7 @@ kover {
         }
         verify {
             rule {
-                minBound(20)
+                minBound(21)
             }
         }
     }

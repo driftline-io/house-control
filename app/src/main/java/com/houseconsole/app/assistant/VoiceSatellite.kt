@@ -5,7 +5,7 @@ import android.media.ToneGenerator
 import kotlinx.serialization.Serializable
 
 /**
- * Voice Assist configuration, optional identity-match policy, and local confirmation chime.
+ * Voice Assist configuration and local confirmation chime.
  */
 @Serializable
 data class VoiceSatelliteConfig(
@@ -30,17 +30,6 @@ data class VoiceSatelliteConfig(
     }
 }
 
-@Serializable
-data class IdentityMatchProfile(
-    val personId: String,
-    val displayName: String,
-    val voiceTag: String = "",
-    val visionTag: String = "",
-    val preferredTheme: String = "auto",
-    val preferredTab: String = "overview",
-    val kidMode: Boolean = false,
-)
-
 /** Soft, non-intrusive audio ack beep when enabled (never throws on headless/muted devices). */
 object VoiceAckCue {
     fun playAckBeep(enabled: Boolean): Boolean {
@@ -54,37 +43,5 @@ object VoiceAckCue {
             }
             true
         }.getOrDefault(false)
-    }
-}
-
-object VoiceSatellitePolicy {
-    fun matchesWakeWord(transcript: String, wakeWord: String): Boolean {
-        val cleanT = transcript.trim().lowercase()
-        val cleanW = wakeWord.trim().lowercase()
-        if (cleanW.isEmpty()) return false
-        return cleanT.startsWith(cleanW) || cleanT.contains(" $cleanW")
-    }
-
-    fun stripWakeWord(transcript: String, wakeWord: String): String {
-        val cleanW = wakeWord.trim()
-        if (cleanW.isEmpty()) return transcript.trim()
-        return transcript.trim()
-            .replace(Regex("^${Regex.escape(cleanW)}[,\\s:]*", RegexOption.IGNORE_CASE), "")
-            .trim()
-    }
-
-    /** Matches an incoming speaker/camera identity label to a household profile. */
-    fun matchIdentity(
-        profiles: List<IdentityMatchProfile>,
-        voiceTag: String? = null,
-        visionTag: String? = null,
-    ): IdentityMatchProfile? {
-        if (!voiceTag.isNullOrBlank()) {
-            profiles.firstOrNull { it.voiceTag.equals(voiceTag.trim(), ignoreCase = true) }?.let { return it }
-        }
-        if (!visionTag.isNullOrBlank()) {
-            profiles.firstOrNull { it.visionTag.equals(visionTag.trim(), ignoreCase = true) }?.let { return it }
-        }
-        return null
     }
 }

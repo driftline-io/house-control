@@ -343,42 +343,53 @@ class WearSyncBridge(private val app: HouseApp) {
         }
         val indoorTemps = climates.mapNotNull { it.double("current_temperature") }
         val indoorAvg = if (indoorTemps.isEmpty()) null else indoorTemps.average()
-        val lock = EntityResolver.primaryLock(cfg, visible)
-        val alarm = EntityResolver.primaryAlarm(visible)
-        val peopleHome = EntityResolver.people(allEntities).count { it.state.equals("home", ignoreCase = true) }
+        val allowSecurity = !isRestricted && com.houseconsole.app.core.UserAccessControl.isSubViewAllowed(com.houseconsole.core.ha.SpaceMigration.SUBVIEW_SECURITY, policy)
+        val allowEnergy = !isRestricted && com.houseconsole.app.core.UserAccessControl.isSubViewAllowed(com.houseconsole.core.ha.SpaceMigration.SUBVIEW_ENERGY, policy)
+        val allowEv = !isRestricted && com.houseconsole.app.core.UserAccessControl.isSubViewAllowed(com.houseconsole.core.ha.SpaceMigration.SUBVIEW_CARS, policy)
+        val allowWeather = com.houseconsole.app.core.UserAccessControl.isSubViewAllowed(com.houseconsole.core.ha.SpaceMigration.SUBVIEW_WEATHER, policy)
+
+        val lock = if (allowSecurity) EntityResolver.primaryLock(cfg, visible) else null
+        val alarm = if (allowSecurity) EntityResolver.primaryAlarm(visible) else null
+        val peopleHome = EntityResolver.people(visible).count { it.state.equals("home", ignoreCase = true) }
 
         fun powerKw(id: String): Double? {
             if (id.isBlank()) return null
-            val e = allEntities[id]?.takeIf { it.available } ?: return null
+            val e = visible[id]?.takeIf { it.available } ?: return null
             val v = e.state.toDoubleOrNull() ?: return null
             val unit = e.str("unit_of_measurement")?.trim()?.lowercase().orEmpty()
             return if (unit == "w") v / 1000.0 else v
         }
         val ec = cfg.entities
-        val solarKw = powerKw(ec.pvPower)
-        val loadKw = powerKw(ec.loadPower)
-        val batKw = powerKw(ec.batteryPower)
-        val impKw = powerKw(ec.gridImportPower)
-        val expKw = powerKw(ec.gridExportPower)
+        val solarKw = if (allowEnergy) powerKw(ec.pvPower) else null
+        val loadKw = if (allowEnergy) powerKw(ec.loadPower) else null
+        val batKw = if (allowEnergy) powerKw(ec.batteryPower) else null
+        val impKw = if (allowEnergy) powerKw(ec.gridImportPower) else null
+        val expKw = if (allowEnergy) powerKw(ec.gridExportPower) else null
         val gridKw = when {
             impKw != null -> impKw - (expKw ?: 0.0)
             expKw != null -> -expKw
             else -> null
         }
-        val batSoc = ec.batterySoc.takeIf { it.isNotBlank() }?.let { allEntities[it]?.takeIf { e -> e.available }?.state?.toDoubleOrNull() }
-        val freePower = (solarKw != null && loadKw != null && solarKw > loadKw + 0.15) ||
-            (expKw != null && expKw > 0.1) ||
-            (batSoc != null && batSoc >= 95.0 && (solarKw ?: 0.0) > 0.3)
+        val batSoc = if (allowEnergy) ec.batterySoc.takeIf { it.isNotBlank() }?.let { visible[it]?.takeIf { e -> e.available }?.state?.toDoubleOrNull() } else null
+        val freePower = allowEnergy && (
+            (solarKw != null && loadKw != null && solarKw > loadKw + 0.15) ||
+                (expKw != null && expKw > 0.1) ||
+                (batSoc != null && batSoc >= 95.0 && (solarKw ?: 0.0) > 0.3)
+            )
 
-        val primaryEv = ec.resolvedEvs().firstOrNull { ev ->
-            ev.batteryLevel.takeIf { it.isNotBlank() }?.let { allEntities[it]?.state?.toDoubleOrNull() } != null ||
-                ev.range.takeIf { it.isNotBlank() }?.let { allEntities[it]?.state?.toDoubleOrNull() } != null
+        val primaryEv = if (allowEv) {
+            ec.resolvedEvs().firstOrNull { ev ->
+                ev.batteryLevel.takeIf { it.isNotBlank() }?.let { visible[it]?.state?.toDoubleOrNull() } != null ||
+                    ev.range.takeIf { it.isNotBlank() }?.let { visible[it]?.state?.toDoubleOrNull() } != null
+            }
+        } else {
+            null
         }
-        val evBat = primaryEv?.batteryLevel?.takeIf { it.isNotBlank() }?.let { allEntities[it]?.state?.toDoubleOrNull() }
-        val evRange = primaryEv?.range?.takeIf { it.isNotBlank() }?.let { allEntities[it]?.state?.toDoubleOrNull() }
+        val evBat = primaryEv?.batteryLevel?.takeIf { it.isNotBlank() }?.let { visible[it]?.state?.toDoubleOrNull() }
+        val evRange = primaryEv?.range?.takeIf { it.isNotBlank() }?.let { visible[it]?.state?.toDoubleOrNull() }
         val evState = primaryEv?.let { ev ->
-            val chargingStr = ev.charging.takeIf { it.isNotBlank() }?.let { allEntities[it]?.state?.lowercase() }.orEmpty()
-            val driving = EntityResolver.isEvDriving(ev, allEntities)
+            val chargingStr = ev.charging.takeIf { it.isNotBlank() }?.let { visible[it]?.state?.lowercase() }.orEmpty()
+            val driving = EntityResolver.isEvDriving(ev, visible)
             when {
                 driving -> "Driving"
                 chargingStr == "on" || chargingStr == "charging" -> "Charging"
@@ -397,7 +408,7 @@ class WearSyncBridge(private val app: HouseApp) {
             hasUrgentAlert = urgentAlert,
             hasOpenEntry = openEntry,
             isSomeoneArrivingSoon = false,
-            hasFreeSolarSurplus = !isRestricted && freePower,
+            hasFreeSolarSurplus = allowEnergy && freePower,
         )
 
         return WearGlanceSnapshot(
@@ -407,22 +418,22 @@ class WearSyncBridge(private val app: HouseApp) {
             lightsOn = lights.count { it.on },
             lightsTotal = lights.size,
             indoorTempC = indoorAvg,
-            weatherTempC = EntityResolver.currentWeatherTemp(cfg, allEntities),
-            weatherCondition = EntityResolver.currentWeatherCondition(cfg, allEntities),
+            weatherTempC = if (allowWeather) EntityResolver.currentWeatherTemp(cfg, visible) else null,
+            weatherCondition = if (allowWeather) EntityResolver.currentWeatherCondition(cfg, visible) else null,
             primaryLockId = lock?.id,
             primaryLockName = lock?.name,
             primaryLockLocked = lock?.let { it.state == "locked" },
             alarmState = alarm?.state,
-            solarKw = if (isRestricted) null else solarKw,
-            loadKw = if (isRestricted) null else loadKw,
-            batterySoc = if (isRestricted) null else batSoc,
-            batteryKw = if (isRestricted) null else batKw,
-            gridKw = if (isRestricted) null else gridKw,
-            freePower = !isRestricted && freePower,
-            evName = if (isRestricted) null else primaryEv?.name?.ifBlank { "EV" },
-            evBatteryPct = if (isRestricted) null else evBat,
-            evRangeKm = if (isRestricted) null else evRange,
-            evState = if (isRestricted) null else evState,
+            solarKw = solarKw,
+            loadKw = loadKw,
+            batterySoc = batSoc,
+            batteryKw = batKw,
+            gridKw = gridKw,
+            freePower = freePower,
+            evName = primaryEv?.name?.ifBlank { "EV" },
+            evBatteryPct = evBat,
+            evRangeKm = evRange,
+            evState = evState,
             peopleHomeCount = peopleHome,
             isRestricted = isRestricted,
             pulseCode = pulseState.state.code,

@@ -1,13 +1,12 @@
 package com.houseconsole.app
 
-import com.houseconsole.app.assistant.IdentityMatchProfile
-import com.houseconsole.app.assistant.VoiceSatellitePolicy
+import com.houseconsole.app.assistant.VoiceAckCue
+import com.houseconsole.app.assistant.VoiceSatelliteConfig
 import com.houseconsole.app.core.AlarmAndTimerPolicy
 import com.houseconsole.app.core.HomeAlarm
 import com.houseconsole.app.core.HomeTimer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
@@ -33,16 +32,11 @@ class KioskSatelliteFeaturesTest {
     }
 
     @Test
-    fun voiceSatelliteAndIdentityMatch_workCleanly() {
-        assertTrue(VoiceSatellitePolicy.matchesWakeWord("Hey house, turn on kitchen lights", "hey house"))
-        assertEquals("turn on kitchen lights", VoiceSatellitePolicy.stripWakeWord("Hey house, turn on kitchen lights", "hey house"))
-
-        val profiles = listOf(
-            IdentityMatchProfile("person.alice", "Alice", voiceTag = "alice_v1", visionTag = "alice_face"),
-            IdentityMatchProfile("person.kid", "Sam", voiceTag = "sam_v1", kidMode = true),
-        )
-        assertEquals("person.alice", VoiceSatellitePolicy.matchIdentity(profiles, voiceTag = "alice_v1")?.personId)
-        assertTrue(VoiceSatellitePolicy.matchIdentity(profiles, voiceTag = "sam_v1")?.kidMode == true)
-        assertNull(VoiceSatellitePolicy.matchIdentity(profiles, voiceTag = "unknown"))
+    fun voiceSatelliteConfigAndAckCue_behaveCleanly() {
+        val cfg = VoiceSatelliteConfig()
+        assertEquals(VoiceSatelliteConfig.PRESET_SIMPLE, cfg.setupPreset)
+        assertTrue(cfg.ackBeepEnabled)
+        assertTrue(cfg.micMutedIndicator)
+        assertFalse(VoiceAckCue.playAckBeep(enabled = false))
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -109,9 +110,10 @@ internal fun AmbientEnergyOrbitalNode(
     active: Boolean = true,
 ) {
     val halfPx = (diameter.value * density) * 0.5f
+    val isStill = LocalMotionLevel.current == MotionLevel.STILL
     val animatedRing by animateFloatAsState(
         targetValue = (ringFraction ?: 0f).coerceIn(0f, 1f),
-        animationSpec = Motion.SpringSettle,
+        animationSpec = if (isStill) androidx.compose.animation.core.snap() else Motion.SpringSettle,
         label = "orbital_ring_${label}",
     )
     Box(
@@ -240,6 +242,8 @@ internal fun AmbientEnergyConduitCanvas(
     conduitAnimator: EnergyConduitAnimator,
     enReduced: Boolean,
 ) {
+    val reusableGuidePath = remember { Path() }
+    val reusableSubPath = remember { Path() }
     Canvas(Modifier.fillMaxSize()) {
         val activeFrame = conduitFrameTick
         val pulse = 0.5f + 0.5f * sin(breathe.toDouble()).toFloat()
@@ -279,12 +283,11 @@ internal fun AmbientEnergyConduitCanvas(
         ) {
             if (activeFrame < 0L) return
             if (drawDormantGuide) {
-                val guidePath = Path().apply {
-                    moveTo(from.x, from.y)
-                    cubicTo(ctrl1.x, ctrl1.y, ctrl2.x, ctrl2.y, to.x, to.y)
-                }
+                reusableGuidePath.rewind()
+                reusableGuidePath.moveTo(from.x, from.y)
+                reusableGuidePath.cubicTo(ctrl1.x, ctrl1.y, ctrl2.x, ctrl2.y, to.x, to.y)
                 drawPath(
-                    path = guidePath,
+                    path = reusableGuidePath,
                     color = Color.White.copy(alpha = 0.065f),
                     style = Stroke(width = 1.1.dp.toPx(), cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 7.dp.toPx()))),
                 )
@@ -292,25 +295,25 @@ internal fun AmbientEnergyConduitCanvas(
             val ch = conduitAnimator.channel(id)
             if (!ch.hasVisibleState) return
             val lineBrush = Brush.linearGradient(colors = listOf(startCol, endCol), start = from, end = to)
+            val glowBrush = Brush.linearGradient(colors = listOf(startCol.copy(alpha = 0.22f), endCol.copy(alpha = 0.22f)), start = from, end = to)
 
             for (seg in ch.segments) {
                 val span = seg.headT - seg.tailT
                 if (span <= 0.002f) continue
                 val sub = sliceCubicBezier(from, ctrl1, ctrl2, to, seg.tailT, seg.headT)
-                val subPath = Path().apply {
-                    moveTo(sub.p0.x, sub.p0.y)
-                    cubicTo(sub.c1.x, sub.c1.y, sub.c2.x, sub.c2.y, sub.p3.x, sub.p3.y)
-                }
+                reusableSubPath.rewind()
+                reusableSubPath.moveTo(sub.p0.x, sub.p0.y)
+                reusableSubPath.cubicTo(sub.c1.x, sub.c1.y, sub.c2.x, sub.c2.y, sub.p3.x, sub.p3.y)
                 val intensity = seg.intensity
                 val coreW = (1.5f + 2.5f * intensity).dp.toPx()
                 val glowW = coreW * 3.4f
-                val glowAlpha = 0.14f + 0.12f * intensity
                 drawPath(
-                    path = subPath,
-                    brush = Brush.linearGradient(colors = listOf(startCol.copy(alpha = glowAlpha), endCol.copy(alpha = glowAlpha)), start = from, end = to),
+                    path = reusableSubPath,
+                    brush = glowBrush,
+                    alpha = (0.64f + 0.55f * intensity).coerceIn(0.4f, 1f),
                     style = Stroke(width = glowW, cap = StrokeCap.Round),
                 )
-                drawPath(path = subPath, brush = lineBrush, style = Stroke(width = coreW, cap = StrokeCap.Round))
+                drawPath(path = reusableSubPath, brush = lineBrush, style = Stroke(width = coreW, cap = StrokeCap.Round))
                 if (seg.headT < 0.995f) {
                     val tipCol = lerpColor(startCol, endCol, seg.headT)
                     drawCircle(tipCol.copy(alpha = 0.34f), radius = coreW * 2.1f, center = sub.p3)

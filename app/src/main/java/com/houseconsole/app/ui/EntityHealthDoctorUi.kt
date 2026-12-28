@@ -91,7 +91,7 @@ fun EntityHealthDoctorSection(
             Icon(Icons.Filled.Build, null, tint = t.accent, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(
-                "SETUP DOCTOR (${report.scannedRefs} CONFIGURED REFS · READ-ONLY)",
+                "SETUP DOCTOR (${report.scannedRefs} ${if (report.scannedRefs == 1) "ENTITY" else "ENTITIES"} CHECKED)",
                 style = WcType.label.copy(fontSize = 10.5.sp, letterSpacing = 0.8.sp),
                 color = t.accent,
             )
@@ -220,16 +220,32 @@ fun SetupDoctorIconAndModal(
 ) {
     val t = LocalWc.current
     var open by remember { mutableStateOf(false) }
-    val report = remember(open, config, entities, areaOf) {
-        if (!open) null else EntityDoctorAdapter.scan(config, entities, areaOf)
+    val report = remember(config, entities, areaOf) {
+        EntityDoctorAdapter.scan(config, entities, areaOf)
     }
     Box(
-        Modifier.size(44.dp).clip(CircleShape).background(t.sunken).clickable { open = true },
+        Modifier.size(48.dp).clip(CircleShape).background(t.sunken).clickable { open = true },
         contentAlignment = Alignment.Center,
     ) {
         Icon(Icons.Filled.Build, "Setup Doctor", tint = t.ink, modifier = Modifier.size(19.dp))
+        if (report.totalIssues > 0) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .clip(CircleShape)
+                    .background(if (report.missingIssues.isNotEmpty()) t.alert else WcTokens.Amber)
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    report.totalIssues.coerceAtMost(99).toString(),
+                    style = WcType.label.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                )
+            }
+        }
     }
-    if (open && report != null) {
+    if (open) {
         SetupDoctorDialog(
             report = report,
             onApplyPatch = { patch -> onApplyConfig(EntityDoctorAdapter.applyPatch(config, patch)) },

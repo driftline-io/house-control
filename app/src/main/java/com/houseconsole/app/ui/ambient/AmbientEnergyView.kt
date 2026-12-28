@@ -92,7 +92,8 @@ internal fun AmbientEnergyView(
     pillBorder: Color,
     wide: Boolean,
 ) {
-    val enReduced = LocalReducedMotion.current
+    val isStill = LocalMotionLevel.current == MotionLevel.STILL
+    val enReduced = LocalReducedMotion.current || isStill
     val enInf = if (!enReduced) rememberInfiniteTransition(label = "ambient_energy") else null
     val breathe = if (enInf != null) enInf.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(11_000, easing = LinearEasing), RepeatMode.Restart), label = "energy_breathe").value else 0f
     val auraDrift = if (enInf != null) enInf.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(42_000, easing = LinearEasing), RepeatMode.Restart), label = "energy_aura_drift").value else 0f
@@ -169,7 +170,7 @@ internal fun AmbientEnergyView(
             imp > 0.2 -> Color(0xFF4DB6F2)
             else -> colHome
         },
-        animationSpec = tween(1600, easing = FastOutSlowInEasing),
+        animationSpec = tween(if (isStill) 0 else 1600, easing = FastOutSlowInEasing),
         label = "energy_primary_aura",
     )
     val secondaryAura by animateColorAsState(
@@ -178,12 +179,12 @@ internal fun AmbientEnergyView(
             exp > 0.25 -> colSolar
             else -> Color(0xFF588DFF)
         },
-        animationSpec = tween(1600, easing = FastOutSlowInEasing),
+        animationSpec = tween(if (isStill) 0 else 1600, easing = FastOutSlowInEasing),
         label = "energy_secondary_aura",
     )
     val animatedSoc by animateFloatAsState(
         targetValue = ((energy.soc ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f),
-        animationSpec = tween(900, easing = FastOutSlowInEasing),
+        animationSpec = tween(if (isStill) 0 else 900, easing = FastOutSlowInEasing),
         label = "energy_soc_arc",
     )
 

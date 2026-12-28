@@ -1,5 +1,37 @@
 import SwiftUI
 
+/// Explicit user-selectable motion tier matching Android `MotionLevel` (`Full`, `Reduced`, `Still`).
+enum MotionLevel: String, CaseIterable, Sendable {
+    case full = "full"
+    case reduced = "reduced"
+    case still = "still"
+
+    var label: String {
+        switch self {
+        case .full: return "Full"
+        case .reduced: return "Reduced"
+        case .still: return "Still"
+        }
+    }
+
+    static func resolve(pref: String, osReduced: Bool) -> MotionLevel {
+        let raw = pref.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let chosen = MotionLevel(rawValue: raw) ?? .full
+        return (osReduced && chosen == .full) ? .reduced : chosen
+    }
+}
+
+private struct HouseMotionLevelKey: EnvironmentKey {
+    static let defaultValue: MotionLevel = .full
+}
+
+extension EnvironmentValues {
+    var houseMotionLevel: MotionLevel {
+        get { self[HouseMotionLevelKey.self] }
+        set { self[HouseMotionLevelKey.self] = newValue }
+    }
+}
+
 /// Unified cross-platform motion tokens matching Android `Motion.kt`, Google TV, and Wear OS.
 enum HouseMotion {
     static let micro: Double = 0.12

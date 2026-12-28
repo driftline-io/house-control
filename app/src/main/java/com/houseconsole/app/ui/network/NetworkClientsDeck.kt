@@ -179,7 +179,11 @@ internal fun ObsidianClientRow(c: NetworkClient, apName: String?, wide: Boolean 
         c.totalRxMb != null || c.totalTxMb != null -> "↓ ${formatTransferVolumeGb((c.totalRxMb ?: 0.0) / 1024.0)} · ↑ ${formatTransferVolumeGb((c.totalTxMb ?: 0.0) / 1024.0)}"
         else -> null
     }
-    val rightLine = listOfNotNull(c.ip, c.linkSpeedMbps?.let { formatLinkSpeed(it) }).joinToString(" · ")
+    val redact = LocalRedactHardwareIds.current
+    val rightLine = listOfNotNull(
+        com.houseconsole.core.ha.HardwareIdRedactor.maskIp(c.ip, redact).takeIf { it.isNotBlank() },
+        c.linkSpeedMbps?.let { formatLinkSpeed(it) },
+    ).joinToString(" · ")
     val tag = if (c.isGuest) "Guest" else c.essid ?: if (c.radioBand == RadioBand.WIRED) "Ethernet" else null
     val meta = listOfNotNull(c.radioBand.shortLabel, wifiGen, apName, c.vendor?.take(16)).joinToString(" · ")
 

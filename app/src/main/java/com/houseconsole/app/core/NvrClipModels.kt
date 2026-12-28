@@ -1,24 +1,18 @@
 package com.houseconsole.app.core
 
 import com.houseconsole.app.ha.HaSocket
+import com.houseconsole.core.ha.CoreFrigateParser
+import com.houseconsole.core.ha.CoreNvrEventClip
+import com.houseconsole.core.ha.CoreNvrEventKind
+import com.houseconsole.core.ha.CoreNvrTimelineMath
 import com.houseconsole.core.ha.HaUrlPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.net.URI
 import java.net.URLEncoder
-import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 
 enum class NvrEventKind(val label: String, val icon: String) {
@@ -52,126 +46,87 @@ data class NvrTimelineBucket(
     val dominantKind: NvrEventKind?,
 )
 
+data class NvrClipsLoadResult(
+    val clips: List<NvrEventClip>,
+    val error: String? = null,
+    val hadSuccessfulSource: Boolean = false,
+)
+
+private fun CoreNvrEventKind.toAppKind(): NvrEventKind =
+    NvrEventKind.entries.firstOrNull { it.name == name } ?: NvrEventKind.MOTION
+
+private fun NvrEventKind.toCoreKind(): CoreNvrEventKind =
+    CoreNvrEventKind.entries.firstOrNull { it.name == name } ?: CoreNvrEventKind.MOTION
+
+internal fun CoreNvrEventClip.toAppClip(): NvrEventClip = NvrEventClip(
+    id = id,
+    cameraEntityId = cameraEntityId,
+    frigateCamera = frigateCamera,
+    label = label,
+    kind = kind.toAppKind(),
+    startMs = startMs,
+    endMs = endMs,
+    clipUrl = clipUrl,
+    snapshotUrl = snapshotUrl,
+    score = score,
+    zone = zone,
+    source = source,
+)
+
+private fun NvrEventClip.toCoreClip(): CoreNvrEventClip = CoreNvrEventClip(
+    id = id,
+    cameraEntityId = cameraEntityId,
+    frigateCamera = frigateCamera,
+    label = label,
+    kind = kind.toCoreKind(),
+    startMs = startMs,
+    endMs = endMs,
+    clipUrl = clipUrl,
+    snapshotUrl = snapshotUrl,
+    score = score,
+    zone = zone,
+    source = source,
+)
+
 object NvrTimelineMath {
-    const val WINDOW_MS: Long = 24L * 3_600_000L
+    const val WINDOW_MS: Long = CoreNvrTimelineMath.WINDOW_MS
 
-    fun fractionToEpochMs(frac: Float, nowMs: Long): Long {
-        val clamped = frac.coerceIn(0f, 1f)
-        val startMs = nowMs - WINDOW_MS
-        return startMs + (clamped * WINDOW_MS).toLong()
-    }
+    fun fractionToEpochMs(frac: Float, nowMs: Long): Long =
+        CoreNvrTimelineMath.fractionToEpochMs(frac, nowMs)
 
-    fun epochMsToFraction(epochMs: Long, nowMs: Long): Float {
-        val startMs = nowMs - WINDOW_MS
-        return ((epochMs - startMs).toFloat() / WINDOW_MS.toFloat()).coerceIn(0f, 1f)
-    }
+    fun epochMsToFraction(epochMs: Long, nowMs: Long): Float =
+        CoreNvrTimelineMath.epochMsToFraction(epochMs, nowMs)
 
     fun bucketDensity(
         clips: List<NvrEventClip>,
         nowMs: Long,
         buckets: Int = 48,
-    ): List<NvrTimelineBucket> {
-        val n = buckets.coerceIn(4, 96)
-        val counts = IntArray(n)
-        val dominants = arrayOfNulls<NvrEventKind>(n)
-        val startMs = nowMs - WINDOW_MS
-        for (clip in clips) {
-            if (clip.startMs > nowMs || clip.endMs < startMs) continue
-            val frac = epochMsToFraction(clip.startMs, nowMs)
-            val idx = (frac * n).toInt().coerceIn(0, n - 1)
-            counts[idx]++
-            val cur = dominants[idx]
-            if (cur == null || priorityOf(clip.kind) > priorityOf(cur)) {
-                dominants[idx] = clip.kind
-            }
+    ): List<NvrTimelineBucket> =
+        CoreNvrTimelineMath.bucketDensity(clips.map { it.toCoreClip() }, nowMs, buckets).map { b ->
+            NvrTimelineBucket(b.startFrac, b.endFrac, b.count, b.dominantKind?.toAppKind())
         }
-        return (0 until n).map { i ->
-            NvrTimelineBucket(
-                startFrac = i.toFloat() / n.toFloat(),
-                endFrac = (i + 1).toFloat() / n.toFloat(),
-                count = counts[i],
-                dominantKind = dominants[i],
-            )
-        }
-    }
 
     fun clipNearEpoch(
         clips: List<NvrEventClip>,
         targetMs: Long,
         toleranceMs: Long = 45L * 60_000L,
-    ): NvrEventClip? {
-        if (clips.isEmpty()) return null
-        clips.firstOrNull { targetMs in (it.startMs - 5_000L)..(it.endMs + 15_000L) }?.let { return it }
-        return clips.minByOrNull { kotlin.math.abs(it.startMs - targetMs) }
-            ?.takeIf { kotlin.math.abs(it.startMs - targetMs) <= toleranceMs }
-    }
+    ): NvrEventClip? =
+        CoreNvrTimelineMath.clipNearEpoch(clips.map { it.toCoreClip() }, targetMs, toleranceMs)
+            ?.let { matched -> clips.firstOrNull { it.id == matched.id } ?: matched.toAppClip() }
 
-    fun classifyLabel(raw: String): NvrEventKind {
-        val k = raw.trim().lowercase()
-        return when {
-            k.contains("person") || k.contains("human") || k.contains("face") -> NvrEventKind.PERSON
-            k.contains("package") || k.contains("parcel") || k.contains("box") || k.contains("delivery") -> NvrEventKind.PACKAGE
-            k.contains("car") || k.contains("vehicle") || k.contains("truck") || k.contains("bus") || k.contains("bike") || k.contains("motorcycle") -> NvrEventKind.VEHICLE
-            k.contains("dog") || k.contains("cat") || k.contains("pet") || k.contains("animal") || k.contains("bird") -> NvrEventKind.PET
-            else -> NvrEventKind.MOTION
-        }
-    }
+    fun classifyLabel(raw: String): NvrEventKind =
+        CoreNvrTimelineMath.classifyLabel(raw).toAppKind()
 
     fun formatClockTime(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
-        runCatching {
-            DateTimeFormatter.ofPattern("HH:mm").withZone(zone).format(Instant.ofEpochMilli(epochMs))
-        }.getOrDefault("--:--")
-
-    private fun priorityOf(kind: NvrEventKind): Int = when (kind) {
-        NvrEventKind.PERSON -> 5
-        NvrEventKind.PACKAGE -> 4
-        NvrEventKind.VEHICLE -> 3
-        NvrEventKind.PET -> 2
-        else -> 1
-    }
+        CoreNvrTimelineMath.formatClockTime(epochMs, zone)
 }
 
 object FrigateApiParser {
-    private val JSON = Json { ignoreUnknownKeys = true; isLenient = true }
-
-    /**
-     * Validates and normalizes clip/snapshot URLs:
-     * rejects credentials (`user:pass@`), non-HTTP(S) schemes (`file://`, `javascript:`, `content://`),
-     * and any origin outside [haBaseUrl] or an explicit LAN/HTTPS [pinnedFrigateBaseUrl].
-     */
     fun normalizeClipUrl(
         rawUrl: String,
         haBaseUrl: String,
         pinnedFrigateBaseUrl: String = "",
-    ): String? {
-        val trimmed = rawUrl.trim()
-        if (trimmed.isEmpty()) return null
-        val lower = trimmed.lowercase()
-        if (lower.startsWith("file:") || lower.startsWith("content:") || lower.startsWith("javascript:") || lower.startsWith("data:")) {
-            return null
-        }
-        val baseHa = HaUrlPolicy.normalizeUrl(haBaseUrl, defaultHttps = false)
-        val resolved = when {
-            trimmed.startsWith("/") -> {
-                if (baseHa.isBlank()) return null
-                "${baseHa.trimEnd('/')}$trimmed"
-            }
-            lower.startsWith("http://") || lower.startsWith("https://") -> trimmed
-            else -> return null
-        }
-        val uri = runCatching { URI(resolved) }.getOrNull() ?: return null
-        if (!uri.rawUserInfo.isNullOrEmpty() || uri.host.isNullOrBlank()) return null
-        val scheme = uri.scheme?.lowercase() ?: return null
-        if (scheme != "http" && scheme != "https") return null
-        if (baseHa.isNotBlank() && HaUrlPolicy.isSameOrigin(resolved, baseHa)) {
-            return resolved
-        }
-        val pinned = HaUrlPolicy.normalizeUrl(pinnedFrigateBaseUrl, defaultHttps = false)
-        if (pinned.isNotBlank() && HaUrlPolicy.isSameOrigin(resolved, pinned)) {
-            if (scheme == "https" || HaUrlPolicy.isLocalAddress(resolved)) return resolved
-        }
-        return null
-    }
+    ): String? = CoreFrigateParser.normalizeClipUrl(rawUrl, haBaseUrl, pinnedFrigateBaseUrl)
 
     fun parseEventsJson(
         rawJson: String,
@@ -179,91 +134,21 @@ object FrigateApiParser {
         haBaseUrl: String,
         pinnedFrigateBaseUrl: String = "",
         nowMs: Long = System.currentTimeMillis(),
-    ): List<NvrEventClip> {
-        val arr = runCatching { JSON.parseToJsonElement(rawJson) as? JsonArray }.getOrNull() ?: return emptyList()
-        val camSlug = cameraEntityId.substringAfter('.').lowercase()
-        val baseHa = HaUrlPolicy.normalizeUrl(haBaseUrl, defaultHttps = false)
-        val pinned = HaUrlPolicy.normalizeUrl(pinnedFrigateBaseUrl, defaultHttps = false)
-        val cutoffMs = nowMs - NvrTimelineMath.WINDOW_MS
-        val out = mutableListOf<NvrEventClip>()
+    ): List<NvrEventClip> =
+        CoreFrigateParser.parseEventsJson(rawJson, cameraEntityId, haBaseUrl, pinnedFrigateBaseUrl, nowMs)
+            .map { it.toAppClip() }
 
-        for (el in arr.take(120)) {
-            val o = el as? JsonObject ?: continue
-            val id = (o["id"] as? JsonPrimitive)?.content?.trim().orEmpty()
-            if (id.isEmpty() || !id.all { it.isLetterOrDigit() || it in setOf('-', '_', '.') }) continue
-            val eventCam = (o["camera"] as? JsonPrimitive)?.content?.trim().orEmpty()
-            if (eventCam.isNotEmpty() && !matchesCameraSlug(eventCam, camSlug)) continue
-            val hasClip = (o["has_clip"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: true
-            if (!hasClip) continue
-            val startSec = (o["start_time"] as? JsonPrimitive)?.doubleOrNull ?: continue
-            val endSec = (o["end_time"] as? JsonPrimitive)?.doubleOrNull ?: (startSec + 12.0)
-            val startMs = (startSec * 1000.0).toLong()
-            val endMs = (endSec * 1000.0).toLong().coerceAtLeast(startMs + 2_000L)
-            if (endMs < cutoffMs) continue
+    internal fun matchesCameraSlug(frigateCamera: String, entitySlug: String): Boolean =
+        CoreFrigateParser.matchesCameraSlug(frigateCamera, entitySlug)
 
-            val rawLabel = (o["label"] as? JsonPrimitive)?.content?.trim().orEmpty().ifBlank { "motion" }
-            val explicitClip = (o["clip_url"] as? JsonPrimitive)?.content.orEmpty()
-            val explicitSnap = (o["thumbnail"] as? JsonPrimitive)?.content.orEmpty()
-            val defaultClip = if (pinned.isNotBlank() && (pinned.startsWith("https://") || HaUrlPolicy.isLocalAddress(pinned))) {
-                "${pinned.trimEnd('/')}/api/events/$id/clip.mp4"
-            } else {
-                "/api/frigate/notifications/$id/clip.mp4"
-            }
-            val defaultSnap = if (pinned.isNotBlank() && (pinned.startsWith("https://") || HaUrlPolicy.isLocalAddress(pinned))) {
-                "${pinned.trimEnd('/')}/api/events/$id/thumbnail.jpg"
-            } else {
-                "/api/frigate/notifications/$id/thumbnail.jpg"
-            }
-            val clipUrl = normalizeClipUrl(explicitClip.ifBlank { defaultClip }, baseHa, pinned) ?: continue
-            val snapUrl = normalizeClipUrl(explicitSnap.ifBlank { defaultSnap }, baseHa, pinned).orEmpty()
-            val score = (o["top_score"] as? JsonPrimitive)?.doubleOrNull ?: 0.0
-            val zone = (o["zones"] as? JsonArray)
-                ?.firstOrNull()
-                ?.let { (it as? JsonPrimitive)?.content }
-                .orEmpty()
-
-            out += NvrEventClip(
-                id = id,
-                cameraEntityId = cameraEntityId,
-                frigateCamera = eventCam.ifBlank { camSlug },
-                label = rawLabel.replaceFirstChar { it.uppercase() },
-                kind = NvrTimelineMath.classifyLabel(rawLabel),
-                startMs = startMs,
-                endMs = endMs,
-                clipUrl = clipUrl,
-                snapshotUrl = snapUrl,
-                score = score,
-                zone = zone,
-                source = "frigate",
-            )
-        }
-        return out.sortedByDescending { it.startMs }
-    }
-
-    internal fun matchesCameraSlug(frigateCamera: String, entitySlug: String): Boolean {
-        val f = frigateCamera.trim().lowercase()
-        val s = entitySlug.trim().lowercase()
-        return f == s || s.contains(f) || f.contains(s)
-    }
-
-    internal fun collectMediaSourceItems(node: JsonObject, cameraSlug: String, cameraName: String, depth: Int = 0, out: MutableList<Triple<String, String, String?>>) {
-        if (depth > 3 || out.size >= 40) return
-        val title = (node["title"] as? JsonPrimitive)?.content.orEmpty()
-        val mediaId = (node["media_content_id"] as? JsonPrimitive)?.content.orEmpty()
-        val mediaType = (node["media_content_type"] as? JsonPrimitive)?.content.orEmpty().lowercase()
-        val canPlay = (node["can_play"] as? JsonPrimitive)?.content == "true"
-        val thumb = (node["thumbnail"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
-        if (canPlay && mediaId.isNotBlank() && (mediaType.contains("video") || mediaId.endsWith(".mp4", true) || mediaId.contains("frigate", true))) {
-            val hay = "$title $mediaId".lowercase()
-            if (cameraSlug.isBlank() || hay.contains(cameraSlug) || (cameraName.length >= 3 && hay.contains(cameraName.lowercase()))) {
-                out += Triple(mediaId, title, thumb)
-            }
-        }
-        val children = (node["children"] as? JsonArray).orEmpty()
-        for (childEl in children.take(40)) {
-            val child = childEl as? JsonObject ?: continue
-            collectMediaSourceItems(child, cameraSlug, cameraName, depth + 1, out)
-        }
+    internal fun collectMediaSourceItems(
+        node: kotlinx.serialization.json.JsonObject,
+        cameraSlug: String,
+        cameraName: String,
+        depth: Int = 0,
+        out: MutableList<Triple<String, String, String?>>,
+    ) {
+        CoreFrigateParser.collectMediaSourceItems(node, cameraSlug, cameraName, depth, out)
     }
 }
 
@@ -271,9 +156,10 @@ object NvrClipRepository {
     private const val MAX_CAMERAS = 16
     private const val MAX_SNAPSHOTS = 40
     private const val CACHE_TTL_MS = 180_000L
+    private const val EMPTY_CACHE_TTL_MS = 10_000L
     private const val MAX_SNAPSHOT_BYTES = 4 * 1024 * 1024
 
-    private data class CachedClips(val loadedAtMs: Long, val clips: List<NvrEventClip>)
+    private data class CachedClips(val loadedAtMs: Long, val ttlMs: Long, val clips: List<NvrEventClip>)
 
     private val lock = Any()
     private val clipsCache = LinkedHashMap<String, CachedClips>(16, 0.75f, true)
@@ -303,11 +189,27 @@ object NvrClipRepository {
         cameraName: String,
         pinnedFrigateUrl: String = "",
         nowMs: Long = System.currentTimeMillis(),
-    ): List<NvrEventClip> {
+        forceRefresh: Boolean = false,
+    ): List<NvrEventClip> =
+        loadClipsForCameraResult(ha, cameraEntityId, cameraName, pinnedFrigateUrl, nowMs, forceRefresh).clips
+
+    suspend fun loadClipsForCameraResult(
+        ha: HaSocket,
+        cameraEntityId: String,
+        cameraName: String,
+        pinnedFrigateUrl: String = "",
+        nowMs: Long = System.currentTimeMillis(),
+        forceRefresh: Boolean = false,
+    ): NvrClipsLoadResult {
         ha.enforceCameraAllowed(cameraEntityId)
-        synchronized(lock) {
-            clipsCache[cameraEntityId]?.let { cached ->
-                if (nowMs - cached.loadedAtMs < CACHE_TTL_MS) return cached.clips
+        val cacheKey = "${cameraEntityId}|${pinnedFrigateUrl.trim()}"
+        if (!forceRefresh) {
+            synchronized(lock) {
+                clipsCache[cacheKey]?.let { cached ->
+                    if (nowMs - cached.loadedAtMs < cached.ttlMs) {
+                        return NvrClipsLoadResult(cached.clips, error = null, hadSuccessfulSource = true)
+                    }
+                }
             }
         }
         val client = ha.buildMediaDataSourceClient()
@@ -316,6 +218,8 @@ object NvrClipRepository {
         val encodedSlug = withContext(Dispatchers.IO) { URLEncoder.encode(camSlug, "UTF-8") }
         val afterSec = ((nowMs - NvrTimelineMath.WINDOW_MS) / 1000L).coerceAtLeast(0L)
         val merged = linkedMapOf<String, NvrEventClip>()
+        var hadSuccess = false
+        var firstError: String? = null
 
         if (!ha.isRestrictedOrChildSession()) {
             // 1. Optional LAN/HTTPS Frigate direct API (without HA Bearer token)
@@ -328,60 +232,79 @@ object NvrClipRepository {
                             .build()
                         noAuthNoRedirectHttp.newCall(req).execute().use { res ->
                             if (res.isSuccessful) {
+                                hadSuccess = true
                                 val raw = res.body.string()
                                 FrigateApiParser.parseEventsJson(raw, cameraEntityId, haBaseUrl, cleanPinned, nowMs)
                                     .forEach { merged[it.id] = it }
+                            } else if (firstError == null) {
+                                firstError = "Frigate HTTP ${res.code}"
                             }
                         }
-                    }
+                    }.onFailure { err -> if (firstError == null) firstError = err.message }
                 }
             }
             // 2. Home Assistant Frigate proxy endpoint (authenticated & redirect-disabled)
             runCatching {
                 val rawEl: JsonElement = ha.rest("frigate/notifications/events?cameras=$encodedSlug&limit=40&after=$afterSec")
+                hadSuccess = true
                 FrigateApiParser.parseEventsJson(rawEl.toString(), cameraEntityId, haBaseUrl, "", nowMs)
                     .forEach { merged.putIfAbsent(it.id, it) }
-            }
+            }.onFailure { err -> if (firstError == null) firstError = err.message }
         }
 
-        // 3. Home Assistant `media_source/browse_media` (Frigate/NVR media integration)
-        runCatching {
-            val res = ha.call("media_source/browse_media", buildJsonObject { put("media_content_id", "media-source://frigate") }) as? JsonObject
-            if (res != null) {
-                val items = mutableListOf<Triple<String, String, String?>>()
-                FrigateApiParser.collectMediaSourceItems(res, camSlug, cameraName, 0, items)
-                for ((idx, item) in items.take(20).withIndex()) {
-                    val (mediaId, title, thumb) = item
-                    val resolvedUrl = ha.resolveMediaUrl(mediaId)?.let { FrigateApiParser.normalizeClipUrl(it, haBaseUrl, pinnedFrigateUrl) } ?: continue
-                    val safeThumb = thumb?.let { FrigateApiParser.normalizeClipUrl(it, haBaseUrl, pinnedFrigateUrl) }.orEmpty()
-                    val startApprox = nowMs - (idx + 1) * 180_000L
-                    merged.putIfAbsent(
-                        "ms_$mediaId",
-                        NvrEventClip(
-                            id = "ms_${mediaId.hashCode()}",
-                            cameraEntityId = cameraEntityId,
-                            frigateCamera = camSlug,
-                            label = title.ifBlank { "Recorded Clip" },
-                            kind = NvrTimelineMath.classifyLabel(title),
-                            startMs = startApprox,
-                            endMs = startApprox + 15_000L,
-                            clipUrl = resolvedUrl,
-                            snapshotUrl = safeThumb,
-                            source = "media_source",
-                        ),
-                    )
+        // 3. Home Assistant Media Source fallback (`media-source://frigate`, then `media-source://camera/<slug>`)
+        val sourceRoots = listOf("media-source://frigate", "media-source://camera/$camSlug")
+        for (rootId in sourceRoots) {
+            if (rootId != "media-source://frigate" && merged.isNotEmpty()) break
+            runCatching {
+                val browse = ha.browseMediaSource(rootId)
+                if (browse != null) {
+                    hadSuccess = true
+                    val items = mutableListOf<Triple<String, String, String?>>()
+                    FrigateApiParser.collectMediaSourceItems(browse, camSlug, cameraName, 0, items)
+                    for ((mediaId, title, thumb) in items.take(20)) {
+                        val resolvedUrl = ha.resolveMediaUrl(mediaId)?.let { FrigateApiParser.normalizeClipUrl(it, haBaseUrl, pinnedFrigateUrl) } ?: continue
+                        val safeThumb = thumb?.let { FrigateApiParser.normalizeClipUrl(it, haBaseUrl, pinnedFrigateUrl) }.orEmpty()
+                        val realStartMs = CoreFrigateParser.extractMediaSourceEpochMs(mediaId, title)
+                        val realEndMs = if (realStartMs > 0L) realStartMs + 15_000L else 0L
+                        val clipId = CoreFrigateParser.stableMediaSourceClipId(mediaId)
+                        merged.putIfAbsent(
+                            clipId,
+                            NvrEventClip(
+                                id = clipId,
+                                cameraEntityId = cameraEntityId,
+                                frigateCamera = camSlug,
+                                label = title.ifBlank { "Recorded Clip" },
+                                kind = NvrTimelineMath.classifyLabel(title),
+                                startMs = realStartMs,
+                                endMs = realEndMs,
+                                clipUrl = resolvedUrl,
+                                snapshotUrl = safeThumb,
+                                source = "media_source",
+                            ),
+                        )
+                    }
                 }
-            }
+            }.onFailure { err -> if (firstError == null) firstError = err.message }
         }
 
-        val sorted = merged.values.sortedByDescending { it.startMs }
-        synchronized(lock) {
-            if (clipsCache.size >= MAX_CAMERAS) {
-                clipsCache.keys.firstOrNull()?.let { clipsCache.remove(it) }
+        val sorted = merged.values.sortedWith(
+            compareByDescending<NvrEventClip> { if (it.startMs > 0L) it.startMs else Long.MIN_VALUE },
+        )
+        if (hadSuccess) {
+            val ttl = if (sorted.isNotEmpty()) CACHE_TTL_MS else EMPTY_CACHE_TTL_MS
+            synchronized(lock) {
+                if (clipsCache.size >= MAX_CAMERAS) {
+                    clipsCache.keys.firstOrNull()?.let { clipsCache.remove(it) }
+                }
+                clipsCache[cacheKey] = CachedClips(nowMs, ttl, sorted)
             }
-            clipsCache[cameraEntityId] = CachedClips(nowMs, sorted)
         }
-        return sorted
+        return NvrClipsLoadResult(
+            clips = sorted,
+            error = if (!hadSuccess) firstError ?: "Could not load recorded clips" else null,
+            hadSuccessfulSource = hadSuccess,
+        )
     }
 
     suspend fun loadSnapshotBytes(

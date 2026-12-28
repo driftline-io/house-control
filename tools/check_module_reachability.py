@@ -50,6 +50,9 @@ STRICT_NON_REGISTRY = {
     "EntityHealthDoctor",
     "EntityDoctorAdapter",
     "NvrClipRepository",
+    "CoreBleProximity",
+    "CoreFleetHealth",
+    "CoreHaDeltaSync",
 }
 
 

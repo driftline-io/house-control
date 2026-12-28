@@ -417,31 +417,12 @@ class TvHaClient(
     /** No-redirect OkHttpClient for TV Media3 playback enforcing local-cleartext and origin controls. */
     fun buildMediaDataSourceClient(): OkHttpClient = noRedirectHttp
 
-    private suspend fun selectReachableBaseUrl(cfg: TvConnectionConfig, token: String): String? {
-        val candidates = listOf(cfg.haLocalUrl, cfg.haRemoteUrl).filter { it.isNotBlank() }.distinct()
-        for (url in candidates) {
-            if (!TvUrlPolicy.isLocalAddress(url) && !url.startsWith("https://", ignoreCase = true)) continue
-            val manifestOk = runCatching {
-                val manifestReq = Request.Builder().url("$url/manifest.json").build()
-                noRedirectHttp.newCall(manifestReq).execute().use { resp ->
-                    resp.isSuccessful && TvUrlPolicy.isValidHaManifest(
-                        resp.header("Content-Type"),
-                        resp.body.string(),
-                    )
-                }
-            }.getOrDefault(false)
-            if (!manifestOk) continue
-            val apiOk = runCatching {
-                val req = Request.Builder()
-                    .url("$url/api/")
-                    .header("Authorization", "Bearer $token")
-                    .build()
-                noRedirectHttp.newCall(req).execute().use { it.isSuccessful || it.code == 401 }
-            }.getOrDefault(false)
-            if (apiOk) return url
-        }
-        return candidates.firstOrNull { TvUrlPolicy.isLocalAddress(it) || it.startsWith("https://", ignoreCase = true) }
-    }
+    /** Same-origin authenticated no-redirect OkHttpClient for NVR clip streams hosted behind Home Assistant. */
+    fun buildClipDataSourceClient(): OkHttpClient =
+        TvHaDataFetchers.buildClipDataSourceClient(_state.value.activeUrl, store.llatToken(), noRedirectHttp)
+
+    private fun selectReachableBaseUrl(cfg: TvConnectionConfig, token: String): String? =
+        TvHaDataFetchers.selectReachableBaseUrl(cfg, token, noRedirectHttp)
 
     private suspend fun rpc(ws: WebSocket, type: String, extra: Map<String, JsonElement> = emptyMap()): JsonElement {
         val id = ids.getAndIncrement()
@@ -456,33 +437,8 @@ class TvHaClient(
         return withTimeout(10_000L) { deferred.await() }
     }
 
-    private suspend fun fetchSharedConfigWithStatus(ws: WebSocket): Pair<TvSharedHomeConfig, Boolean> {
-        val result = runCatching {
-            rpc(ws, "lovelace/config", mapOf("url_path" to JsonPrimitive("house-console-config")))
-        }
-        val errMsg = result.exceptionOrNull()?.message.orEmpty()
-        val missingDashboard = errMsg.contains("Unable to find", ignoreCase = true) ||
-            errMsg.contains("config_not_found", ignoreCase = true) ||
-            errMsg.contains("not found", ignoreCase = true)
-        if (result.isFailure) {
-            return TvSharedHomeConfig() to missingDashboard
-        }
-        val res = result.getOrNull() as? JsonObject ?: return TvSharedHomeConfig() to true
-        val cfgEl = res["house_console_config"]
-        if (cfgEl is JsonObject) {
-            val decoded = runCatching { json.decodeFromJsonElement<TvSharedHomeConfig>(cfgEl) }.getOrDefault(TvSharedHomeConfig())
-            return decoded to true
-        }
-        val raw = (cfgEl as? JsonPrimitive)?.content
-            ?: (res["views"] as? JsonArray)?.firstOrNull()?.let { v ->
-                ((v as? JsonObject)?.get("cards") as? JsonArray)?.firstOrNull()?.let { c ->
-                    ((c as? JsonObject)?.get("content") as? JsonPrimitive)?.content
-                }
-            }
-            ?: return TvSharedHomeConfig() to true
-        val decoded = runCatching { json.decodeFromString<TvSharedHomeConfig>(raw) }.getOrDefault(TvSharedHomeConfig())
-        return decoded to true
-    }
+    private suspend fun fetchSharedConfigWithStatus(ws: WebSocket): Pair<TvSharedHomeConfig, Boolean> =
+        TvHaDataFetchers.fetchSharedConfigWithStatus(json) { t, ex -> rpc(ws, t, ex) }
 
     private fun parseRegistries(
         areasEl: JsonElement?,
@@ -502,158 +458,38 @@ class TvHaClient(
     private fun parseUser(el: JsonElement?): TvHaUser? = TvHaRegistryParser.parseUser(el)
 
     private fun applyCompressedEntityEvent(ev: JsonObject) {
-        val next = if (replaceOnNextEntityEvent) HashMap<String, TvEntity>() else HashMap(rawEntities)
+        val rawBase = if (replaceOnNextEntityEvent) {
+            emptyMap()
+        } else {
+            rawEntities.mapValues { (id, e) -> com.houseconsole.core.ha.RawDeltaEntity(id, e.state, e.attrs, e.lastChangedSec) }
+        }
+        val replaceAll = replaceOnNextEntityEvent
         replaceOnNextEntityEvent = false
-
-        // Added ("a")
-        (ev["a"] as? JsonObject)?.forEach { (eid, value) ->
-            val obj = value as? JsonObject ?: return@forEach
-            val st = (obj["s"] as? JsonPrimitive)?.content ?: "unknown"
-            val attrs = obj["a"] as? JsonObject ?: JsonObject(emptyMap())
-            val lc = (obj["lc"] as? JsonPrimitive)?.doubleOrNull ?: 0.0
-            next[eid] = TvEntity(eid, st, attrs, lc)
-        }
-        // Removed ("r")
-        (ev["r"] as? JsonArray)?.forEach { el ->
-            (el as? JsonPrimitive)?.content?.let { next.remove(it) }
-        }
-        // Changed ("c")
-        (ev["c"] as? JsonObject)?.forEach { (eid, value) ->
-            val diff = value as? JsonObject ?: return@forEach
-            val cur = next[eid] ?: TvEntity(eid, "unknown")
-            val plus = diff["+"] as? JsonObject
-            val minus = diff["-"] as? JsonObject
-            var st = cur.state
-            var lc = cur.lastChangedSec
-            val attrsMap = LinkedHashMap<String, JsonElement>(cur.attrs)
-            if (plus != null) {
-                (plus["s"] as? JsonPrimitive)?.content?.let { st = it }
-                (plus["lc"] as? JsonPrimitive)?.doubleOrNull?.let { lc = it }
-                (plus["a"] as? JsonObject)?.forEach { (k, v) -> attrsMap[k] = v }
-            }
-            if (minus != null) {
-                (minus["a"] as? JsonArray)?.forEach { kEl ->
-                    (kEl as? JsonPrimitive)?.content?.let { attrsMap.remove(it) }
-                }
-            }
-            next[eid] = TvEntity(eid, st, JsonObject(attrsMap), lc)
-        }
-
-        rawEntities = next
+        val updated = com.houseconsole.core.ha.CoreHaDeltaSync.applyCompressedDelta(rawBase, ev, replaceAll = replaceAll)
+        rawEntities = updated.mapValues { (id, r) -> TvEntity(id, r.state, r.attrs, r.lastChangedSec) }
         publishVisibleState()
     }
 
     private fun publishVisibleState() {
-        val cur = _state.value
-        val user = cur.currentUser
-        val cfg = cur.sharedConfig
-        val policy = TvAccessControl.resolveActivePolicy(
-            userId = user?.id,
-            userName = user?.name,
-            isAdmin = user?.isAdmin == true,
-            policies = cfg.resolvedUserAccessPolicies(),
-        )
-        val personId = rawEntities.values.firstOrNull {
-            it.domain == "person" && user != null && (it.str("user_id") == user.id || it.name.equals(user.name, true))
-        }?.id
-        val role = TvAccessControl.resolvePersonRole(personId, rawLabelsOf, rawEntities)
-        val isChild = user?.isAdmin != true && role == TvPersonRole.CHILD
-
-        val unhidden = rawEntities.filterKeys { it !in rawHidden || it.startsWith("person.") }
-        val visibleEntities = if (user == null || (!user.isAdmin && !cur.policyReady)) {
-            emptyMap()
-        } else {
-            TvAccessControl.filterEntities(unhidden, rawAreaOf, policy, isRestrictedChild = isChild)
-        }
-        val visibleAreas = if (user == null || (!user.isAdmin && !cur.policyReady)) {
-            emptyList()
-        } else {
-            TvAccessControl.filterAreas(rawAreas, policy)
-        }
-
-        _state.value = cur.copy(
-            entities = rawEntities,
-            visibleEntities = visibleEntities,
-            areas = rawAreas,
-            visibleAreas = visibleAreas,
-            areaOf = rawAreaOf,
-            labelsOf = rawLabelsOf,
-            activePolicy = policy,
-            personRole = role,
-        )
+        _state.value = TvHaDataFetchers.computeVisibleState(_state.value, rawEntities, rawAreas, rawAreaOf, rawHidden, rawLabelsOf)
     }
 
     private suspend fun refreshForecasts(ws: WebSocket) {
         val weatherId = _state.value.sharedConfig.entities.weatherEntity.takeIf { it.isNotBlank() }
             ?: rawEntities.values.firstOrNull { it.domain == "weather" }?.id
             ?: return
-        val res = runCatching {
-            rpc(
-                ws,
-                "call_service",
-                mapOf(
-                    "domain" to JsonPrimitive("weather"),
-                    "service" to JsonPrimitive("get_forecasts"),
-                    "target" to buildJsonObject { put("entity_id", weatherId) },
-                    "service_data" to buildJsonObject { put("type", "daily") },
-                    "return_response" to JsonPrimitive(true),
-                ),
-            )
-        }.getOrNull() as? JsonObject ?: return
-        val resp = (res["response"] as? JsonObject)?.get(weatherId) as? JsonObject ?: return
-        val list = (resp["forecast"] as? JsonArray).orEmpty().mapNotNull { el ->
-            val obj = el as? JsonObject ?: return@mapNotNull null
-            TvForecastDay(
-                datetime = (obj["datetime"] as? JsonPrimitive)?.content ?: return@mapNotNull null,
-                condition = (obj["condition"] as? JsonPrimitive)?.content ?: "sunny",
-                highC = (obj["temperature"] as? JsonPrimitive)?.doubleOrNull,
-                lowC = (obj["templow"] as? JsonPrimitive)?.doubleOrNull,
-                precipPct = (obj["precipitation_probability"] as? JsonPrimitive)?.doubleOrNull?.toInt(),
-            )
-        }
+        val list = TvHaDataFetchers.fetchForecasts(weatherId) { t, ex -> rpc(ws, t, ex) }
         if (list.isNotEmpty()) {
             _state.value = _state.value.copy(forecasts = list)
         }
     }
 
-    private suspend fun refreshCalendars(baseUrl: String, token: String) {
+    private fun refreshCalendars(baseUrl: String, token: String) {
         val calIds = rawEntities.values.filter { it.domain == "calendar" }.map { it.id }.take(3)
         if (calIds.isEmpty()) return
-        val now = ZonedDateTime.now(_state.value.homeZone)
-        val startIso = DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(now)
-        val endIso = DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(now.plusDays(2))
-        val timeFmt = DateTimeFormatter.ofPattern("h:mma", Locale.getDefault())
-        val out = ArrayList<TvCalendarEvent>()
-        for (cid in calIds) {
-            runCatching {
-                val url = "$baseUrl/api/calendars/$cid?start=$startIso&end=$endIso"
-                if (!TvUrlPolicy.sameOrigin(url, baseUrl)) return@runCatching
-                val req = Request.Builder().url(url).header("Authorization", "Bearer $token").build()
-                noRedirectHttp.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use
-                    val arr = json.parseToJsonElement(resp.body.string()).jsonArray
-                    for (el in arr) {
-                        val obj = el as? JsonObject ?: continue
-                        val summary = (obj["summary"] as? JsonPrimitive)?.content ?: continue
-                        val sObj = obj["start"] as? JsonObject
-                        val eObj = obj["end"] as? JsonObject
-                        val sIso = (sObj?.get("dateTime") as? JsonPrimitive)?.content
-                            ?: (sObj?.get("date") as? JsonPrimitive)?.content.orEmpty()
-                        val eIso = (eObj?.get("dateTime") as? JsonPrimitive)?.content
-                            ?: (eObj?.get("date") as? JsonPrimitive)?.content.orEmpty()
-                        val loc = (obj["location"] as? JsonPrimitive)?.content
-                        val label = runCatching {
-                            val z = ZonedDateTime.parse(sIso).withZoneSameInstant(now.zone)
-                            val prefix = if (z.toLocalDate() == now.toLocalDate()) "Today" else z.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }
-                            "$prefix · ${timeFmt.format(z).lowercase()}"
-                        }.getOrDefault("Upcoming")
-                        out += TvCalendarEvent(summary, sIso, eIso, loc, label)
-                    }
-                }
-            }
-        }
-        if (out.isNotEmpty()) {
-            _state.value = _state.value.copy(calendarEvents = out.distinctBy { it.summary + it.startIso }.take(5))
+        val events = TvHaDataFetchers.fetchCalendars(calIds, baseUrl, token, _state.value.homeZone, noRedirectHttp, json)
+        if (events.isNotEmpty()) {
+            _state.value = _state.value.copy(calendarEvents = events)
         }
     }
 
@@ -661,11 +497,12 @@ class TvHaClient(
         val st = _state.value
         if (st.isAdmin) return true
         if (!st.policyReady) return false
-        if (st.forcedKidMode && st.activePolicy == null) return false
+        if (st.forcedKidMode) return false
         val policy = st.activePolicy ?: return true
         if (TvAccessControl.isExpiredPolicy(policy)) return false
+        val hasTabRules = policy.allowedTabs.isNotEmpty() || policy.allowedSubViews.isNotEmpty()
         val tabs = TvAccessControl.allowedTabKeys(policy, st.personRole, isAdmin = false)
-        if ("Cameras" !in tabs && policy.allowedTabs.isNotEmpty()) return false
+        if ("Cameras" !in tabs && hasTabRules) return false
         return cameraEntityId in st.visibleEntities
     }
 
@@ -676,86 +513,42 @@ class TvHaClient(
         entityId: String? = null,
         data: Map<String, JsonElement> = emptyMap(),
     ): Boolean = withContext(Dispatchers.IO) {
-        val st = _state.value
-        if (!st.isAdmin && !st.policyReady) return@withContext false
-        val targetId = entityId?.trim().orEmpty()
-        val explicitlyAllowed = targetId.isNotEmpty() &&
-            st.activePolicy?.allowedEntitiesByArea?.values?.any { targetId in it } == true
-        if (TvSensitiveActionPolicy.isBlockedForRestrictedSession(domain, service, st.isRestricted, explicitlyAllowed)) {
-            return@withContext false
-        }
-        if (st.isRestricted) {
-            if (targetId.equals("all", ignoreCase = true)) return@withContext false
-            if (targetId.isEmpty() && domain != "tts") return@withContext false
-            if (targetId.isNotEmpty() && targetId !in st.visibleEntities) return@withContext false
-        }
         val ws = socket ?: return@withContext false
-        val extra = LinkedHashMap<String, JsonElement>()
-        extra["domain"] = JsonPrimitive(domain)
-        extra["service"] = JsonPrimitive(service)
-        if (targetId.isNotEmpty()) {
-            extra["target"] = buildJsonObject { put("entity_id", targetId) }
-        }
-        if (data.isNotEmpty()) {
-            extra["service_data"] = JsonObject(data)
-        }
-        runCatching {
-            rpc(ws, "call_service", extra)
-            true
-        }.getOrDefault(false)
+        TvHaDataFetchers.callService(_state.value, domain, service, entityId, data, hasWs = true) { t, ex -> rpc(ws, t, ex) }
     }
 
     /** Fetches an image (camera snapshot or media album artwork) strictly from the active HA origin. */
     suspend fun proxyImage(path: String): ByteArray? = withContext(Dispatchers.IO) {
-        val base = _state.value.activeUrl.trimEnd('/')
-        val token = store.llatToken() ?: return@withContext null
-        if (base.isBlank() || path.isBlank()) return@withContext null
-        val camMatch = Regex("""/api/camera_proxy(?:_stream)?/(camera\.[a-zA-Z0-9_]+)""").find(path)
-        if (camMatch != null && !isCameraAllowed(camMatch.groupValues[1])) {
-            return@withContext null
-        }
-        val fullUrl = when {
-            path.startsWith("http://", true) || path.startsWith("https://", true) -> {
-                if (!TvUrlPolicy.sameOrigin(path, base)) return@withContext null
-                path
-            }
-            path.startsWith("/") -> "$base$path"
-            else -> "$base/$path"
-        }
-        runCatching {
-            val req = Request.Builder()
-                .url(fullUrl)
-                .header("Authorization", "Bearer $token")
-                .build()
-            noRedirectHttp.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                resp.body.bytes()
-            }
-        }.getOrNull()
+        TvHaDataFetchers.proxyImage(_state.value.activeUrl, store.llatToken(), path, ::isCameraAllowed, noRedirectHttp)
     }
 
     /** Requests a live HLS stream URL for a camera from Home Assistant (`camera/stream`). */
     suspend fun fetchCameraHlsUrl(cameraEntityId: String): String? = withContext(Dispatchers.IO) {
         if (!isCameraAllowed(cameraEntityId)) return@withContext null
         val ws = socket ?: return@withContext null
-        val base = _state.value.activeUrl.trimEnd('/')
-        if (base.isBlank()) return@withContext null
-        val res = runCatching {
-            rpc(
-                ws,
-                "camera/stream",
-                mapOf(
-                    "entity_id" to JsonPrimitive(cameraEntityId),
-                    "format" to JsonPrimitive("hls"),
-                ),
-            )
-        }.getOrNull() as? JsonObject ?: return@withContext null
-        val relUrl = (res["url"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() } ?: return@withContext null
-        if (relUrl.startsWith("http://", true) || relUrl.startsWith("https://", true)) {
-            relUrl.takeIf { TvUrlPolicy.sameOrigin(it, base) }
-        } else {
-            "$base/${relUrl.trimStart('/')}"
-        }
+        TvHaDataFetchers.fetchCameraHlsUrl(cameraEntityId, _state.value.activeUrl) { t, ex -> rpc(ws, t, ex) }
+    }
+
+    /** Loads 24h NVR / Frigate recorded clips for an allowed camera on Google TV. */
+    suspend fun loadNvrClips(
+        cameraEntityId: String,
+        cameraName: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): List<com.houseconsole.core.ha.CoreNvrEventClip> = withContext(Dispatchers.IO) {
+        if (!isCameraAllowed(cameraEntityId)) return@withContext emptyList()
+        val st = _state.value
+        TvHaDataFetchers.loadNvrClips(
+            cameraEntityId = cameraEntityId,
+            cameraName = cameraName,
+            haBase = st.activeUrl.trimEnd('/'),
+            token = store.llatToken(),
+            frigateUrlRaw = st.sharedConfig.entities.frigateUrl,
+            isRestricted = st.isRestricted,
+            noRedirectHttp = noRedirectHttp,
+            hasWs = socket != null,
+            rpc = { t, ex -> rpc(socket!!, t, ex) },
+            nowMs = nowMs,
+        )
     }
 
     private companion object {

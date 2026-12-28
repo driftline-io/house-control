@@ -55,6 +55,8 @@ public enum HouseControlProtocol {
     public struct DeltaEvent: Equatable, Sendable {
         public var version: Int64
         public var updatedAtMs: Int64
+        public var batonsUpdatedAtMs: Int64?
+        public var claimsUpdatedAtMs: Int64?
         public var changed: [String]
         public var batons: [String: BatonEntry]?
         public var applianceClaims: [String: ApplianceClaimEntry]?
@@ -62,12 +64,16 @@ public enum HouseControlProtocol {
         public init(
             version: Int64 = 0,
             updatedAtMs: Int64 = 0,
+            batonsUpdatedAtMs: Int64? = nil,
+            claimsUpdatedAtMs: Int64? = nil,
             changed: [String] = [],
             batons: [String: BatonEntry]? = nil,
             applianceClaims: [String: ApplianceClaimEntry]? = nil
         ) {
             self.version = version
             self.updatedAtMs = updatedAtMs
+            self.batonsUpdatedAtMs = batonsUpdatedAtMs
+            self.claimsUpdatedAtMs = claimsUpdatedAtMs
             self.changed = changed
             self.batons = batons
             self.applianceClaims = applianceClaims
@@ -77,6 +83,8 @@ public enum HouseControlProtocol {
     public struct StateSnapshot: Codable, Equatable, Sendable {
         public var version: Int64
         public var updatedAtMs: Int64
+        public var batonsUpdatedAtMs: Int64?
+        public var claimsUpdatedAtMs: Int64?
         public var batons: [String: BatonEntry]
         public var applianceClaims: [String: ApplianceClaimEntry]
         public var promiseCount: Int
@@ -85,6 +93,8 @@ public enum HouseControlProtocol {
         public init(
             version: Int64 = 0,
             updatedAtMs: Int64 = 0,
+            batonsUpdatedAtMs: Int64? = nil,
+            claimsUpdatedAtMs: Int64? = nil,
             batons: [String: BatonEntry] = [:],
             applianceClaims: [String: ApplianceClaimEntry] = [:],
             promiseCount: Int = 0,
@@ -92,6 +102,8 @@ public enum HouseControlProtocol {
         ) {
             self.version = version
             self.updatedAtMs = updatedAtMs
+            self.batonsUpdatedAtMs = batonsUpdatedAtMs
+            self.claimsUpdatedAtMs = claimsUpdatedAtMs
             self.batons = batons
             self.applianceClaims = applianceClaims
             self.promiseCount = promiseCount
@@ -166,6 +178,8 @@ public enum HouseControlProtocol {
     public static func parseDeltaEvent(_ obj: JSONObject) -> DeltaEvent {
         let version = obj.int64("version") ?? 0
         let updatedAtMs = obj.int64("updated_at_ms") ?? 0
+        let batonsUpdatedAtMs = obj.int64("batons_updated_at_ms")
+        let claimsUpdatedAtMs = obj.int64("claims_updated_at_ms")
         var seen: Set<String> = []
         var changed: [String] = []
         for s in obj.arr("changed")?.compactMap(\.stringValue) ?? [] {
@@ -179,6 +193,8 @@ public enum HouseControlProtocol {
         return DeltaEvent(
             version: version,
             updatedAtMs: updatedAtMs,
+            batonsUpdatedAtMs: batonsUpdatedAtMs,
+            claimsUpdatedAtMs: claimsUpdatedAtMs,
             changed: changed,
             batons: batons,
             applianceClaims: claims
@@ -190,6 +206,8 @@ public enum HouseControlProtocol {
         return StateSnapshot(
             version: st.int64("version") ?? 0,
             updatedAtMs: st.int64("updated_at_ms") ?? 0,
+            batonsUpdatedAtMs: st.int64("batons_updated_at_ms"),
+            claimsUpdatedAtMs: st.int64("claims_updated_at_ms"),
             batons: st.obj("batons").map(parseBatonsMap) ?? [:],
             applianceClaims: st.obj("appliance_claims").map(parseClaimsMap) ?? [:],
             promiseCount: st.arr("promises")?.count ?? 0,
@@ -197,10 +215,21 @@ public enum HouseControlProtocol {
         )
     }
 
+    private static func maxOptionalInt64(_ a: Int64?, _ b: Int64?) -> Int64? {
+        switch (a, b) {
+        case (.some(let lhs), .some(let rhs)): return max(lhs, rhs)
+        case (.some(let lhs), .none): return lhs
+        case (.none, .some(let rhs)): return rhs
+        case (.none, .none): return nil
+        }
+    }
+
     public static func applyDelta(current: StateSnapshot, delta: DeltaEvent) -> StateSnapshot {
         StateSnapshot(
             version: max(current.version, delta.version),
             updatedAtMs: max(current.updatedAtMs, delta.updatedAtMs),
+            batonsUpdatedAtMs: maxOptionalInt64(current.batonsUpdatedAtMs, delta.batonsUpdatedAtMs),
+            claimsUpdatedAtMs: maxOptionalInt64(current.claimsUpdatedAtMs, delta.claimsUpdatedAtMs),
             batons: delta.batons ?? current.batons,
             applianceClaims: delta.applianceClaims ?? current.applianceClaims,
             promiseCount: current.promiseCount,
@@ -220,7 +249,7 @@ public enum HouseControlProtocol {
         if entry.doneAtMs > 0 && entry.doneAtMs >= localDoneAtMs {
             return (entry.doneAtMs, entry.doneBy.isEmpty ? localDoneBy : entry.doneBy)
         }
-        if entry.doneAtMs == 0, let snap = snapshot, snap.updatedAtMs > localDoneAtMs {
+        if entry.doneAtMs == 0, let snap = snapshot, (snap.batonsUpdatedAtMs ?? snap.updatedAtMs) > localDoneAtMs {
             return (0, "")
         }
         return (localDoneAtMs, localDoneBy)
@@ -237,7 +266,7 @@ public enum HouseControlProtocol {
         if entry.claimedAtMs > 0 && entry.claimedAtMs >= localClaimedAtMs {
             return (entry.claimedBy.isEmpty ? localClaimedBy : entry.claimedBy, entry.claimedAtMs)
         }
-        if entry.claimedAtMs == 0, let snap = snapshot, snap.updatedAtMs > localClaimedAtMs {
+        if entry.claimedAtMs == 0, let snap = snapshot, (snap.claimsUpdatedAtMs ?? snap.updatedAtMs) > localClaimedAtMs {
             return ("", 0)
         }
         return (localClaimedBy, localClaimedAtMs)

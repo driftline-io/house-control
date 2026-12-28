@@ -24,6 +24,7 @@ struct SettingsView: View {
     @State private var syncing = false
     @State private var telemetryEndpointDraft = ""
     @State private var telemetryStatus: String?
+    @State private var frigateUrlDraft = ""
 
     private var searchTokens: [String] {
         searchQuery
@@ -57,7 +58,7 @@ struct SettingsView: View {
                         if showCatItem("kiosk", "ambient wall awake sleep night movie dim whisper") {
                             ambientAndWallSection
                         }
-                        if showCatItem("rooms", "doorbell video intercom camera quick replies talk") && !app.isRestrictedSession && !app.forcedKidMode {
+                        if showCatItem("intercom", "doorbell video intercom camera quick replies talk frigate nvr") && !app.isRestrictedSession && !app.forcedKidMode {
                             doorbellIntercomSection
                         }
                         if showCatItem("ai", "home assistant brain dual mode sync promises thermostats") && !app.isRestrictedSession && !app.forcedKidMode {
@@ -66,7 +67,7 @@ struct SettingsView: View {
                         if showCatItem("ai", "choreography movie dim focus fridge todo") && !app.isRestrictedSession && !app.forcedKidMode && app.haState.isAdmin {
                             choreographyLivingCard
                         }
-                        if showCatItem("appearance", "navigation overview menu layout device") {
+                        if showCatItem("appearance", "navigation overview menu layout device motion") {
                             navigationSection
                         }
                         if showCatItem("rooms", "connection home server 3d ota update url") {
@@ -78,13 +79,13 @@ struct SettingsView: View {
                         if showCatItem("household", "apple watch companion sync complications") && app.watchBridge.isSupported && !app.forcedKidMode {
                             appleWatchSection
                         }
-                        if showCatItem("rooms", "household config sync entities auto detect json") {
+                        if showCatItem("advanced", "household config sync entities auto detect json redact privacy") {
                             sharedConfigSection
                         }
                         if showCatItem("household", "account sign out version build") {
                             accountSection
                         }
-                        if showCatItem("household", "crash telemetry diagnostics logs sentry webhook support bundle bug") && !app.forcedKidMode {
+                        if showCatItem("advanced", "crash telemetry diagnostics logs sentry webhook support bundle bug redact hardware ids mac") && app.haState.isAdmin && !app.isRestrictedSession && !app.forcedKidMode {
                             diagnosticsAndTelemetrySection
                         }
                     }
@@ -96,6 +97,7 @@ struct SettingsView: View {
             .onAppear {
                 otaDraft = app.config.otaUrl
                 telemetryEndpointDraft = app.config.crashTelemetryEndpoint
+                frigateUrlDraft = app.config.entities.frigateUrl
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -174,10 +176,12 @@ struct SettingsView: View {
                                 ForEach([
                                     ("hub", "Categories", "square.grid.2x2"),
                                     ("appearance", "Appearance", "paintbrush.fill"),
+                                    ("intercom", "Intercom", "video.doorbell.fill"),
                                     ("rooms", "Rooms & Sync", "house.fill"),
                                     ("ai", "AI & Scenes", "sparkles"),
                                     ("household", "Household", "person.2.fill"),
                                     ("kiosk", "Wall & Ambient", "moon.stars.fill"),
+                                    ("advanced", "Advanced", "wrench.and.screwdriver.fill"),
                                     ("all", "Show All", "list.bullet"),
                                 ], id: \.0) { catId, label, sym in
                                     WcChip(label, symbol: sym, active: activeCategory == catId) {
@@ -190,11 +194,13 @@ struct SettingsView: View {
 
                     if activeCategory == "hub" {
                         ForEach([
-                            ("appearance", "Appearance & Layout", "Theme, Living Modes, Overview Cards & Menu Order", "paintbrush.fill"),
-                            ("rooms", "Rooms, Entities & Sync", "Connection, Configure Entities, Doorbell & OTA", "house.fill"),
+                            ("appearance", "Appearance & Layout", "Theme, Motion Level, Scheduled Dim, Living Modes & Menu", "paintbrush.fill"),
+                            ("intercom", "Doorbell, Intercom & Quiet Hours", "Doorbell Camera, Live Talk, Replies & Frigate NVR", "video.doorbell.fill"),
+                            ("rooms", "Rooms, Entities & Sync", "Connection, Configure Entities & OTA", "house.fill"),
                             ("ai", "Scenes, Choreography & Fridge", "Movie Night Dim, TV PiP, Focus Call & Shopping Todo", "sparkles"),
                             ("household", "Household, Kids & Access", "User Permissions, Watch Companion & Account", "person.2.fill"),
                             ("kiosk", "Wall Display & Ambient", "Screen Awake, Night Ambient Clock & Quiet Mode", "moon.stars.fill"),
+                            ("advanced", "Advanced, Privacy & Diagnostics", "Hide Hardware IDs, Config JSON & Telemetry Logs", "wrench.and.screwdriver.fill"),
                         ], id: \.0) { catId, title, sub, sym in
                             Button {
                                 Haptics.selection()
@@ -293,6 +299,87 @@ struct SettingsView: View {
                             WcChip(label, symbol: "circle.lefthalf.filled", active: app.config.highContrastMode == id) {
                                 app.configStore.update { $0.highContrastMode = id }
                             }
+                        }
+                    }
+                }
+                Divider().overlay(t.border)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("MOTION LEVEL")
+                        .font(WcFont.micro)
+                        .foregroundStyle(t.inkDim)
+                    Text("Still freezes ambient starfields, energy particles, and UI transitions completely.")
+                        .font(WcFont.bodySm)
+                        .foregroundStyle(t.inkMuted)
+                    WcFlowLayout(spacing: 8, lineSpacing: 8) {
+                        ForEach([
+                            ("full", "Full"),
+                            ("reduced", "Reduced"),
+                            ("still", "Still"),
+                        ], id: \.0) { id, label in
+                            WcChip(label, symbol: id == "still" ? "pause.circle" : "sparkles", active: app.config.motionLevel == id) {
+                                app.setMotionLevel(id)
+                            }
+                        }
+                    }
+                }
+                Divider().overlay(t.border)
+                Toggle(isOn: Binding(
+                    get: { app.config.dimScheduleEnabled },
+                    set: { on in
+                        app.configStore.update { $0.dimScheduleEnabled = on }
+                        app.config = app.configStore.current
+                    }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Scheduled Night Dim").font(WcFont.bodyMedium).foregroundStyle(t.ink)
+                        Text("Switch to ultra-low OLED Dim palette between selected hours")
+                            .font(WcFont.bodySm)
+                            .foregroundStyle(t.inkMuted)
+                    }
+                }
+                .tint(t.accent)
+                if app.config.dimScheduleEnabled {
+                    HStack(spacing: 12) {
+                        Stepper("Start: \(app.config.dimStartHour):00", value: Binding(
+                            get: { app.config.dimStartHour },
+                            set: { h in app.configStore.update { $0.dimStartHour = h }; app.config = app.configStore.current }
+                        ), in: 0...23)
+                        .font(WcFont.bodySm)
+                        Stepper("End: \(app.config.dimEndHour):00", value: Binding(
+                            get: { app.config.dimEndHour },
+                            set: { h in app.configStore.update { $0.dimEndHour = h }; app.config = app.configStore.current }
+                        ), in: 0...23)
+                        .font(WcFont.bodySm)
+                    }
+                }
+                if app.themeMode == .auto {
+                    Toggle(isOn: Binding(
+                        get: { app.config.themeScheduleEnabled },
+                        set: { on in
+                            app.configStore.update { $0.themeScheduleEnabled = on }
+                            app.config = app.configStore.current
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Scheduled Light / Dark").font(WcFont.bodyMedium).foregroundStyle(t.ink)
+                            Text("Override sun elevation with fixed Dark and Light hours")
+                                .font(WcFont.bodySm)
+                                .foregroundStyle(t.inkMuted)
+                        }
+                    }
+                    .tint(t.accent)
+                    if app.config.themeScheduleEnabled {
+                        HStack(spacing: 12) {
+                            Stepper("Dark: \(app.config.darkStartHour):00", value: Binding(
+                                get: { app.config.darkStartHour },
+                                set: { h in app.configStore.update { $0.darkStartHour = h }; app.config = app.configStore.current }
+                            ), in: 0...23)
+                            .font(WcFont.bodySm)
+                            Stepper("Light: \(app.config.lightStartHour):00", value: Binding(
+                                get: { app.config.lightStartHour },
+                                set: { h in app.configStore.update { $0.lightStartHour = h }; app.config = app.configStore.current }
+                            ), in: 0...23)
+                            .font(WcFont.bodySm)
                         }
                     }
                 }
@@ -501,6 +588,28 @@ struct SettingsView: View {
                     if resolvedCam != nil {
                         WcChip("Test Doorbell Call", symbol: "phone.badge.waveform.fill", active: true, activeColor: t.accent2) {
                             app.triggerTestDoorbellCall()
+                        }
+                    }
+                }
+
+                if app.haState.isAdmin {
+                    Divider().overlay(t.border)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("FRIGATE / NVR BASE URL (OPTIONAL)")
+                            .font(WcFont.micro)
+                            .foregroundStyle(t.inkDim)
+                        HStack(spacing: 8) {
+                            TextField("http://192.168.x.x:5000 or https://...", text: $frigateUrlDraft)
+                                .textFieldStyle(.roundedBorder)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            WcChip("Save", active: frigateUrlDraft != app.config.entities.frigateUrl) {
+                                let norm = AppConfig.normalizeUrl(frigateUrlDraft, defaultHttps: false)
+                                let safe = (norm.lowercased().hasPrefix("https://") || Endpoints.isLocalAddress(norm)) ? norm : ""
+                                frigateUrlDraft = safe
+                                app.updateEntityConfig { $0.frigateUrl = safe }
+                                syncStatus = safe.isEmpty ? "Cleared Frigate URL." : "Saved Frigate NVR URL."
+                            }
                         }
                     }
                 }
@@ -842,9 +951,24 @@ struct SettingsView: View {
         return WcCard(padding: 18) {
             VStack(alignment: .leading, spacing: 12) {
                 WcSectionHeader(
-                    "Diagnostics & Crash Telemetry",
+                    "Diagnostics & Privacy",
                     subtitle: "\(telemetry.reports.count) local report(s) · tokens, URLs & GPS are redacted"
                 )
+
+                Toggle(isOn: Binding(
+                    get: { app.config.redactHardwareIds },
+                    set: { enabled in app.setRedactHardwareIds(enabled) }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Hide Hardware IDs (Screen-Share Mode)")
+                            .font(WcFont.bodyMedium)
+                            .foregroundStyle(t.ink)
+                        Text("Masks LAN IPs, MAC/BSSID addresses & coordinates across screens and logs")
+                            .font(WcFont.bodySm)
+                            .foregroundStyle(t.inkMuted)
+                    }
+                }
+                .tint(t.accent)
 
                 Toggle(isOn: Binding(
                     get: { app.config.crashTelemetryEnabled },

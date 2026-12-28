@@ -11,6 +11,7 @@ struct OverviewTab: View {
     @State private var showSaveMoodAlert = false
     @State private var newMoodName = ""
     @State private var editMode = false
+    @State private var highlightsExpanded = true
 
     private var people: [Entity] {
         EntityResolver.people(entities: app.haState.entities)
@@ -95,23 +96,72 @@ struct OverviewTab: View {
                     .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(t.accent.opacity(0.10)))
                     .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(t.accent.opacity(0.38), lineWidth: 1))
                 }
-                if !app.forcedKidMode,
-                   let brief = MorningWhisperEngine.evaluate(
-                       config: app.config,
-                       entities: app.visibleEntities,
-                       areas: app.visibleAreas,
-                       areaOf: app.haState.areaOf,
-                       unitPrefs: app.unitPrefs
-                   ) {
-                    WcCard(padding: 16, activeTint: t.amber) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Label(brief.headline, systemImage: "sunrise.fill")
-                                .font(WcFont.title)
-                                .foregroundStyle(t.ink)
-                            ForEach(brief.bullets, id: \.self) { b in
-                                Text("• \(b)")
-                                    .font(WcFont.bodySm)
-                                    .foregroundStyle(t.inkMuted)
+                if !app.forcedKidMode {
+                    let brief = MorningWhisperEngine.evaluate(
+                        config: app.config,
+                        entities: app.visibleEntities,
+                        areas: app.visibleAreas,
+                        areaOf: app.haState.areaOf,
+                        unitPrefs: app.unitPrefs
+                    )
+                    let nowHour = Calendar.current.component(.hour, from: Date())
+                    let wallMoments = HouseholdDFeatures.activeWallMoments(
+                        config: app.config,
+                        entities: app.visibleEntities,
+                        hourOfDay: nowHour
+                    )
+                    let lowBats = HouseholdDFeatures.scanLowBatteries(
+                        entities: app.visibleEntities,
+                        lowThreshold: app.config.entities.lowBatteryThresholdPct
+                    )
+                    if brief != nil || !lowBats.isEmpty {
+                        WcCard(padding: 16, activeTint: t.amber) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Button {
+                                    withAnimation(.easeOut(duration: 0.2)) { highlightsExpanded.toggle() }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Label(brief?.headline ?? "Today's Highlights", systemImage: "sunrise.fill")
+                                            .font(WcFont.title)
+                                            .foregroundStyle(t.ink)
+                                        Spacer()
+                                        Image(systemName: highlightsExpanded ? "chevron.up" : "chevron.down")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(t.inkMuted)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                if highlightsExpanded {
+                                    ForEach(brief?.bullets ?? [], id: \.self) { b in
+                                        Text("• \(b)")
+                                            .font(WcFont.bodySm)
+                                            .foregroundStyle(t.inkMuted)
+                                    }
+                                    if !lowBats.isEmpty {
+                                        Text("• \(lowBats.count) device battery\(lowBats.count == 1 ? "" : "s") low (lowest: \(lowBats.first?.name ?? "") \(lowBats.first?.percent ?? 0)%)")
+                                            .font(WcFont.bodySm)
+                                            .foregroundStyle(t.amber)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !wallMoments.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 10) {
+                                ForEach(wallMoments) { moment in
+                                    WcCard(padding: 12, cornerRadius: 16, activeTint: t.accent2) {
+                                        HStack(spacing: 10) {
+                                            Image(systemName: moment.symbol)
+                                                .font(.system(size: 16, weight: .semibold))
+                                                .foregroundStyle(t.accent2)
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(moment.title).font(WcFont.bodySmSemi).foregroundStyle(t.ink)
+                                                Text(moment.subtitle).font(WcFont.micro).foregroundStyle(t.inkMuted)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -785,6 +835,11 @@ struct OverviewTab: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
+            Button {
+                app.explainEntityId = entity.id
+            } label: {
+                Label("Why did this happen?", systemImage: "questionmark.circle")
+            }
             Button(role: .destructive) {
                 app.togglePinnedFavorite(entity.id)
             } label: {
