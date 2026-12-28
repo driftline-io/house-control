@@ -53,6 +53,19 @@ class HouseApp : Application() {
     val assistant by lazy { com.houseconsole.app.assistant.AssistantEngine(this) }
     val familyLocator by lazy { com.houseconsole.app.family.FamilyLocatorManager(this) }
     val wearSync by lazy { com.houseconsole.wear.WearSyncBridge(this) }
+    val wled by lazy { com.houseconsole.app.ha.WledControllerCoordinator(this) }
+    val volumeCoordinator by lazy {
+        com.houseconsole.app.core.MediaControlEngine.MediaVolumeCoordinator(scope) { entityId, level ->
+            ha.callService(
+                "media_player",
+                "volume_set",
+                entityId,
+                kotlinx.serialization.json.buildJsonObject {
+                    put("volume_level", kotlinx.serialization.json.JsonPrimitive(level.toDouble()))
+                },
+            )
+        }
+    }
     @Volatile var isUiForeground: Boolean = false
         private set
 
@@ -92,6 +105,7 @@ class HouseApp : Application() {
                     isUiForeground = true
                     nxtpaperBridge.syncDemand()
                     assistant.onForegroundChanged(true)
+                    wled.startDiscovery()
                     com.houseconsole.app.core.CrashTelemetry.addBreadcrumb("lifecycle", "Foregrounded ${a::class.java.simpleName}")
                 }
                 startedActivities++
@@ -103,6 +117,8 @@ class HouseApp : Application() {
                 if (startedActivities == 0) {
                     isUiForeground = false
                     nxtpaperBridge.syncDemand()
+                    wled.stopDiscovery()
+                    wled.stopMusicSync()
                     com.houseconsole.app.core.CrashTelemetry.addBreadcrumb("lifecycle", "Backgrounded cleanly")
                     com.houseconsole.app.core.CrashTelemetry.markCleanBackground()
                 }

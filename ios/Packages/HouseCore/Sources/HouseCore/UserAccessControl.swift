@@ -131,10 +131,11 @@ public enum UserAccessControl {
             || policy.expiresAtMs > 0
     }
 
-    public static func allowedSubViews(policy: UserAccessPolicy?) -> Set<String> {
+    public static func allowedSubViews(policy: UserAccessPolicy?, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> Set<String> {
         guard let policy else {
             return Set(SpaceMigration.subViewsBySpace.values.flatMap { $0 })
         }
+        if isExpiredPolicy(policy, nowMs: nowMs) { return [] }
         return SpaceMigration.resolveAllowedSubViews(
             allowedTabs: policy.allowedTabs,
             allowedSubViews: policy.allowedSubViews,
@@ -146,7 +147,8 @@ public enum UserAccessControl {
         allowedSubViews(policy: policy).contains(subView.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
     }
 
-    public static func allowedSpaces(policy: UserAccessPolicy?) -> Set<String> {
+    public static func allowedSpaces(policy: UserAccessPolicy?, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> Set<String> {
+        if isExpiredPolicy(policy, nowMs: nowMs) { return [] }
         guard let policy, !policy.allowedTabs.isEmpty || !policy.allowedSubViews.isEmpty else {
             return Set(SpaceMigration.canonicalSpaces)
         }

@@ -36,9 +36,12 @@ public actor Endpoints {
         return us == bs && uh == bh && up == bp
     }
 
-    /// True when `urlString` targets a private RFC1918 / CGNAT / ULA / link-local / loopback / `.local` address.
+    /// True when `urlString` targets a strict RFC1918 / ULA / link-local / loopback / `.local` address without `user:pass@`.
     public static func isLocalAddress(_ urlString: String) -> Bool {
-        guard let hostRaw = URLComponents(string: urlString)?.host?.lowercased() else { return false }
+        guard let comps = URLComponents(string: urlString),
+              (comps.user ?? "").isEmpty,
+              (comps.password ?? "").isEmpty,
+              let hostRaw = comps.host?.lowercased() else { return false }
         let host = hostRaw.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         if host == "localhost" || host == "127.0.0.1" || host == "::1"
             || host.hasSuffix(".local") || host.hasSuffix(".lan") || host.hasSuffix(".home") || host.hasSuffix(".internal")
@@ -54,7 +57,6 @@ public actor Endpoints {
             if a == 10 || a == 127 { return true }
             if a == 192 && b == 168 { return true }
             if a == 172 && (16...31).contains(b) { return true }
-            if a == 100 && (64...127).contains(b) { return true }
         }
         return false
     }

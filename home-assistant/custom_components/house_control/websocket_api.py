@@ -89,6 +89,8 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_configure_presence)
     websocket_api.async_register_command(hass, ws_record_presence_spot)
     websocket_api.async_register_command(hass, ws_ingest_ble_sightings)
+    websocket_api.async_register_command(hass, ws_configure_tv_rooms)
+    websocket_api.async_register_command(hass, ws_tv_command)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "house_control/ping"})
@@ -121,6 +123,9 @@ def ws_ping(
                 "presence_fusion",
                 "repairs_audit",
                 "lux_calibration",
+                "tv_rooms",
+                "tv_sleep_timers",
+                "mood_sync",
             ],
         },
     )
@@ -1115,3 +1120,160 @@ async def ws_ingest_ble_sightings(
             "version": runtime["state"].data["version"],
         },
     )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/configure_tv_rooms",
+        vol.Required("config"): dict,
+    }
+)
+@websocket_api.async_response
+async def ws_configure_tv_rooms(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    try:
+        async with runtime["lock"]:
+            cfg = runtime["state"].configure_tv_rooms(msg["config"])
+            await runtime["save"]()
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    runtime["notify"](["tv_rooms"])
+    from .repairs import async_sync_repairs
+
+    await async_sync_repairs(hass, runtime["state"].data)
+    connection.send_result(msg["id"], {"tv_rooms": cfg, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/tv_command",
+        vol.Required("room_id"): str,
+        vol.Required("action"): str,
+        vol.Optional("param"): vol.Any(str, int, float, bool),
+    }
+)
+@websocket_api.async_response
+async def ws_tv_command(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    from .tv_rooms import TvRoomManager, resolve_bookmark_by_query, resolve_room_favorites, tv_power_truth
+
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    rid = str(msg["room_id"]).strip()[:64]
+    action = str(msg["action"]).strip().lower()
+    param = msg.get("param")
+    tv_cfg = runtime["state"].data.get("tv_rooms") or {}
+    room = next((r for r in (tv_cfg.get("rooms") or []) if r.get("room_id") == rid), None)
+    if room is None:
+        connection.send_error(msg["id"], "not_found", f"TV room '{rid}' not found")
+        return
+
+    tv_mgr = runtime.get("tv_manager") or TvRoomManager(
+        call_service=lambda d, s, data: hass.services.async_call(d, s, data, blocking=False),
+        get_state=lambda eid: (
+            (lambda st: {"state": st.state, "attributes": dict(st.attributes)} if st else None)(hass.states.get(eid))
+        ),
+    )
+
+    if action == "sleep_timer":
+        mins = max(1, min(240, int(param or 30)))
+        async with runtime["lock"]:
+            entry = runtime["state"].arm_tv_sleep_timer(rid, mins, actor=_actor_name(connection))
+            await runtime["save"]()
+        runtime["notify"](["tv_sleep_timers"])
+        connection.send_result(msg["id"], {"ok": True, "sleep_timer": entry, "version": runtime["state"].data["version"]})
+        return
+
+    if action == "clear_sleep_timer":
+        async with runtime["lock"]:
+            cleared = runtime["state"].clear_tv_sleep_timer(rid)
+            if cleared:
+                await runtime["save"]()
+        if cleared:
+            runtime["notify"](["tv_sleep_timers"])
+        connection.send_result(msg["id"], {"ok": True, "cleared": cleared, "version": runtime["state"].data["version"]})
+        return
+
+    if action == "key":
+        ok = await tv_mgr.send_key(room, str(param or ""))
+        connection.send_result(msg["id"], {"ok": ok, "action": "key"})
+        return
+
+    if action == "volume":
+        clamped = await tv_mgr.set_volume_capped(room, float(param or 0))
+        connection.send_result(msg["id"], {"ok": True, "clamped_volume_pct": clamped})
+        return
+
+    if action == "mute":
+        audio_eid = str(room.get("audio_entity") or room.get("tv_entity") or room.get("streamer_media") or "").strip()
+        if audio_eid:
+            await hass.services.async_call("media_player", "volume_mute", {"entity_id": audio_eid, "is_volume_muted": bool(param)}, blocking=False)
+        connection.send_result(msg["id"], {"ok": bool(audio_eid)})
+        return
+
+    if action == "source":
+        tv_eid = str(room.get("tv_entity") or room.get("streamer_media") or "").strip()
+        if tv_eid and param:
+            await hass.services.async_call("media_player", "select_source", {"entity_id": tv_eid, "source": str(param)[:64]}, blocking=False)
+        connection.send_result(msg["id"], {"ok": bool(tv_eid and param)})
+        return
+
+    if action == "power_off":
+        await tv_mgr.power_off_room(room)
+        connection.send_result(msg["id"], {"ok": True, "action": "power_off"})
+        return
+
+    if action == "power_on":
+        tv_eid = str(room.get("tv_entity") or room.get("streamer_media") or "").strip()
+        if bool(room.get("tv_wake_via_streamer_cec")):
+            woke = await tv_mgr.wake_via_cec(room)
+            connection.send_result(msg["id"], {"ok": woke, "action": "cec_wake"})
+            return
+        if tv_eid:
+            await hass.services.async_call("media_player", "turn_on", {"entity_id": tv_eid}, blocking=False)
+        connection.send_result(msg["id"], {"ok": bool(tv_eid), "action": "power_on"})
+        return
+
+    if action == "favorite":
+        favs = resolve_room_favorites(room, list(tv_cfg.get("household_favorites") or []))
+        bm = resolve_bookmark_by_query(str(param or ""), favs)
+        if not bm:
+            connection.send_error(msg["id"], "not_found", "TV bookmark not found")
+            return
+        media_eid = str(room.get("streamer_media") or room.get("tv_entity") or "").strip()
+        if media_eid:
+            if bm["kind"] == "youtube":
+                await hass.services.async_call(
+                    "media_player",
+                    "play_media",
+                    {"entity_id": media_eid, "media_content_id": f"https://www.youtube.com/watch?v={bm['target']}", "media_content_type": "url"},
+                    blocking=False,
+                )
+            elif bm["kind"] == "app":
+                await hass.services.async_call("media_player", "select_source", {"entity_id": media_eid, "source": bm["target"]}, blocking=False)
+            else:
+                await hass.services.async_call(
+                    "media_player",
+                    "play_media",
+                    {"entity_id": media_eid, "media_content_id": bm["target"], "media_content_type": "channel"},
+                    blocking=False,
+                )
+        ha_states = {st.entity_id: {"state": st.state} for st in hass.states.async_all()}
+        connection.send_result(msg["id"], {"ok": bool(media_eid), "bookmark": bm, "truth": tv_power_truth(room, ha_states)})
+        return
+
+    connection.send_error(msg["id"], "invalid_format", f"Unsupported tv_command action: {action!r}")

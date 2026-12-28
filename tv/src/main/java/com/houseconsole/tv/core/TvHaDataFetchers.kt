@@ -141,7 +141,7 @@ internal object TvHaDataFetchers {
             }.getOrDefault(false)
             if (apiOk) return url
         }
-        return candidates.firstOrNull { TvUrlPolicy.isLocalAddress(it) || it.startsWith("https://", ignoreCase = true) }
+        return null
     }
 
     suspend fun fetchSharedConfigWithStatus(
@@ -181,22 +181,30 @@ internal object TvHaDataFetchers {
         noRedirectHttp: OkHttpClient,
     ): ByteArray? {
         val base = baseUrl.trimEnd('/')
-        if (base.isBlank() || token.isNullOrBlank() || path.isBlank()) return null
-        val camMatch = Regex("""/api/camera_proxy(?:_stream)?/(camera\.[a-zA-Z0-9_]+)""").find(path)
+        val cleanPath = path.trim()
+        if (base.isBlank() || token.isNullOrBlank() || cleanPath.isBlank()) return null
+        val camMatch = Regex("""/api/camera_proxy(?:_stream)?/(camera\.[a-zA-Z0-9_]+)""").find(cleanPath)
         if (camMatch != null && !isCameraAllowed(camMatch.groupValues[1])) return null
         val fullUrl = when {
-            path.startsWith("http://", true) || path.startsWith("https://", true) -> {
-                if (!TvUrlPolicy.sameOrigin(path, base)) return null
-                path
+            cleanPath.startsWith("http://", true) || cleanPath.startsWith("https://", true) -> {
+                if (!TvUrlPolicy.sameOrigin(cleanPath, base)) return null
+                cleanPath
             }
-            path.startsWith("/") -> "$base$path"
-            else -> "$base/$path"
+            cleanPath.startsWith("/") -> {
+                val allowed = cleanPath.startsWith("/api/") || cleanPath.startsWith("/local/") || cleanPath.startsWith("/media/")
+                if (!allowed) return null
+                "$base$cleanPath"
+            }
+            else -> return null
         }
         return runCatching {
             val req = Request.Builder().url(fullUrl).header("Authorization", "Bearer $token").build()
             noRedirectHttp.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
-                resp.body.bytes()
+                val len = resp.body.contentLength()
+                if (len > 20L * 1024L * 1024L) return@use null
+                val bytes = resp.body.bytes()
+                if (bytes.size > 20 * 1024 * 1024) null else bytes
             }
         }.getOrNull()
     }

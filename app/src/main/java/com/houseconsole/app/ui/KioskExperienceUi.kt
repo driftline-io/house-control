@@ -314,7 +314,10 @@ class ClapStateMachine(
             lastClapMs = nowMs
         } else if (!isSharpClap) {
             inSpike = false
-            noiseFloor = (noiseFloor * 0.95 + rms * 0.05).coerceIn(250.0, 5000.0)
+            // Freeze baseline adaptation during silence so quiet rooms never drift noiseFloor down toward 0.
+            if (rms > 120.0) {
+                noiseFloor = (noiseFloor * 0.95 + rms * 0.05).coerceIn(250.0, 5000.0)
+            }
         }
         return false
     }

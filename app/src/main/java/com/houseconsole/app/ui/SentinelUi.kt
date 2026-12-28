@@ -331,9 +331,11 @@ internal fun SentinelAndConnectivitySettingsCard(
                     }
                 }
                 SentinelPillButton("Send Test Alert", t.accent2) {
-                    scope.launch {
-                        val res = app.ha.configureSentinel("test")
-                        statusNote = if (res != null) "Synthetic test alert published to Security -> Network." else "Failed to send test alert."
+                    onRunProtected {
+                        scope.launch {
+                            val res = app.ha.configureSentinel("test")
+                            statusNote = if (res != null) "Synthetic test alert published to Security -> Network." else "Failed to send test alert."
+                        }
                     }
                 }
             }

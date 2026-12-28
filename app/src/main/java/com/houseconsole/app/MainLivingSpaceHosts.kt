@@ -92,6 +92,8 @@ internal fun AreasSpaceHost(
                             env.runHa("lights $service") { env.app.ha.callService("light", service, ids, data) }
                         }
                     },
+                    areas = env.areas,
+                    isAdmin = env.isHaAdmin,
                 )
                 "covers" -> CoversTab(
                     entities = entities,

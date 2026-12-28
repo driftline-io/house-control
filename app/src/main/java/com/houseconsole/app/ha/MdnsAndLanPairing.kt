@@ -76,6 +76,7 @@ class HaMdnsDiscovery(context: Context) {
             }
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                if (_servers.value.size >= 64) return
                 if (!serviceInfo.serviceType.contains("_home-assistant", ignoreCase = true)) return
                 resolveService(mgr, serviceInfo)
             }
@@ -106,13 +107,16 @@ class HaMdnsDiscovery(context: Context) {
                         val internalRaw = attrs["internal_url"]?.decodeToString()?.trim().orEmpty()
                         val baseRaw = attrs["base_url"]?.decodeToString()?.trim().orEmpty()
                         val verRaw = attrs["version"]?.decodeToString()?.trim().orEmpty()
+                        val fallbackUrl = if (":" in hostAddr) "http://[$hostAddr]:$port" else "http://$hostAddr:$port"
                         val candidateUrl = when {
                             internalRaw.isNotBlank() && Endpoints.isLocalAddress(internalRaw) -> AppConfig.normalizeUrl(internalRaw)
                             baseRaw.isNotBlank() && Endpoints.isLocalAddress(baseRaw) -> AppConfig.normalizeUrl(baseRaw)
-                            ":" in hostAddr -> "http://[$hostAddr]:$port"
-                            else -> "http://$hostAddr:$port"
+                            Endpoints.isLocalAddress(fallbackUrl) -> fallbackUrl
+                            else -> ""
                         }
                         if (candidateUrl.isBlank()) return
+                        val current = _servers.value.filterNot { it.localUrl == candidateUrl }
+                        if (current.size >= 64) return
                         val entry = DiscoveredHaServer(
                             serviceName = resolved.serviceName?.trim()?.ifBlank { "Home Assistant" } ?: "Home Assistant",
                             host = hostAddr,
@@ -120,7 +124,7 @@ class HaMdnsDiscovery(context: Context) {
                             localUrl = candidateUrl,
                             version = verRaw,
                         )
-                        _servers.value = (_servers.value.filterNot { it.localUrl == entry.localUrl } + entry)
+                        _servers.value = (current + entry)
                             .sortedBy { it.serviceName.lowercase() }
                     }
                 },
@@ -405,37 +409,36 @@ object LanPairingManager {
                 resp.body.string()
             }
             val challenge = runCatching { json.decodeFromString<PakeChallengeResponse>(challengeBody) }.getOrNull()
-            if (challenge != null && challenge.v >= 2 && challenge.serverPub.isNotBlank()) {
-                val rng = SecureRandom()
-                val clientKp = KeyPairGenerator.getInstance("EC").apply {
-                    initialize(ECGenParameterSpec("secp256r1"), rng)
-                }.generateKeyPair()
-                val clientPubB64 = Base64.getEncoder().encodeToString(clientKp.public.encoded)
-                val keyBytes = derivePakeKey(
-                    ownPrivate = clientKp.private,
-                    peerPublicB64 = challenge.serverPub,
-                    pin = cleanPin,
-                    salt = challenge.salt,
-                    serverPubB64 = challenge.serverPub,
-                    clientPubB64 = clientPubB64,
-                )
-                val proofB64 = Base64.getEncoder().encodeToString(computeClientProof(keyBytes, challenge.salt))
-                val exchangeJson = json.encodeToString(PakeExchangeRequest(clientPub = clientPubB64, clientProof = proofB64))
-                val exchReq = Request.Builder()
-                    .url("http://$host:$port/pair/$salt/exchange")
-                    .post(exchangeJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
-                    .build()
-                val exchBody = http.newCall(exchReq).execute().use { resp ->
-                    if (resp.code == 401) error("Incorrect 6-digit PIN.")
-                    if (resp.code == 429) error("Pairing locked after too many wrong PIN attempts.")
-                    if (!resp.isSuccessful) error("Pairing refused (HTTP ${resp.code})")
-                    resp.body.string()
-                }
-                val env = json.decodeFromString<EncryptedEnvelope>(exchBody)
-                return@runCatching decryptWithSessionKey(env, keyBytes)
+            if (challenge == null || challenge.v < 2 || challenge.serverPub.isBlank()) {
+                error("Pairing server must support encrypted PAKE v2.")
             }
-            val env = json.decodeFromString<EncryptedEnvelope>(challengeBody)
-            decryptEnvelope(env, cleanPin)
+            val rng = SecureRandom()
+            val clientKp = KeyPairGenerator.getInstance("EC").apply {
+                initialize(ECGenParameterSpec("secp256r1"), rng)
+            }.generateKeyPair()
+            val clientPubB64 = Base64.getEncoder().encodeToString(clientKp.public.encoded)
+            val keyBytes = derivePakeKey(
+                ownPrivate = clientKp.private,
+                peerPublicB64 = challenge.serverPub,
+                pin = cleanPin,
+                salt = challenge.salt,
+                serverPubB64 = challenge.serverPub,
+                clientPubB64 = clientPubB64,
+            )
+            val proofB64 = Base64.getEncoder().encodeToString(computeClientProof(keyBytes, challenge.salt))
+            val exchangeJson = json.encodeToString(PakeExchangeRequest(clientPub = clientPubB64, clientProof = proofB64))
+            val exchReq = Request.Builder()
+                .url("http://$host:$port/pair/$salt/exchange")
+                .post(exchangeJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            val exchBody = http.newCall(exchReq).execute().use { resp ->
+                if (resp.code == 401) error("Incorrect 6-digit PIN.")
+                if (resp.code == 429) error("Pairing locked after too many wrong PIN attempts.")
+                if (!resp.isSuccessful) error("Pairing refused (HTTP ${resp.code})")
+                resp.body.string()
+            }
+            val env = json.decodeFromString<EncryptedEnvelope>(exchBody)
+            decryptWithSessionKey(env, keyBytes)
         }
     }
 

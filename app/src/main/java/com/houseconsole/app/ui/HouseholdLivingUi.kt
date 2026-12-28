@@ -467,8 +467,9 @@ fun AdaptiveHomeScreen(
     onOpenGuestGuide: () -> Unit,
     onCallFamily: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenFamilyChat: (() -> Unit)? = null,
-    onOpenSchedule: (() -> Unit)? = null,
+    onOpenFamilyChat: (() -> Unit)? = null, onOpenSchedule: (() -> Unit)? = null,
+    tvRoomsState: com.houseconsole.core.ha.CoreTvAndMediaControl.TvRoomsState = com.houseconsole.core.ha.CoreTvAndMediaControl.TvRoomsState(),
+    onTvCommand: ((com.houseconsole.core.ha.CoreTvAndMediaControl.TvRoomSpec, String, kotlinx.serialization.json.JsonPrimitive?) -> Unit)? = null,
 ) {
     val t = LocalWc.current
     val isSenior = mode == AppConfig.UI_MODE_SENIOR
@@ -577,16 +578,9 @@ fun AdaptiveHomeScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (onOpenFamilyChat != null) {
                                 Row(
-                                    Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 68.dp)
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(t.surface)
-                                        .border(2.dp, t.border, RoundedCornerShape(18.dp))
-                                        .clickable(onClick = onOpenFamilyChat)
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
+                                    Modifier.weight(1f).heightIn(min = 68.dp).clip(RoundedCornerShape(18.dp)).background(t.surface)
+                                        .border(2.dp, t.border, RoundedCornerShape(18.dp)).clickable(onClick = onOpenFamilyChat).padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
                                 ) {
                                     MdiIcon("message", t.accent, Modifier.size(24.dp))
                                     Spacer(Modifier.width(8.dp))
@@ -595,16 +589,9 @@ fun AdaptiveHomeScreen(
                             }
                             if (onOpenSchedule != null) {
                                 Row(
-                                    Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 68.dp)
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(t.surface)
-                                        .border(2.dp, t.border, RoundedCornerShape(18.dp))
-                                        .clickable(onClick = onOpenSchedule)
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
+                                    Modifier.weight(1f).heightIn(min = 68.dp).clip(RoundedCornerShape(18.dp)).background(t.surface)
+                                        .border(2.dp, t.border, RoundedCornerShape(18.dp)).clickable(onClick = onOpenSchedule).padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
                                 ) {
                                     MdiIcon("calendar-month", t.accent, Modifier.size(24.dp))
                                     Spacer(Modifier.width(8.dp))
@@ -832,7 +819,15 @@ fun AdaptiveHomeScreen(
             }
         }
 
-        if (lightRooms.isEmpty() && climates.isEmpty() && batonStatuses.isEmpty() && playing == null) {
+        if (tvRoomsState.rooms.isNotEmpty() && onTvCommand != null) {
+            tvRoomsState.rooms.take(2).forEach { r ->
+                item(key = "adapt_tv_${r.roomId}") {
+                    val tr = com.houseconsole.core.ha.CoreTvAndMediaControl.resolveTvPowerTruth(r, entities[r.tvEntity]?.state, entities[r.streamerMedia]?.state)
+                    TvQuickCompactCard(r, tr, com.houseconsole.core.ha.CoreTvAndMediaControl.effectiveFavorites(r, tvRoomsState.householdFavorites), { act, p -> onTvCommand(r, act, p) })
+                }
+            }
+        }
+        if (lightRooms.isEmpty() && climates.isEmpty() && batonStatuses.isEmpty() && playing == null && tvRoomsState.rooms.isEmpty()) {
             item(key = "adapt_empty") {
                 WcCard(padding = 24.dp) {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -854,13 +849,7 @@ fun AdaptiveHomeScreen(
         if (playing != null) {
             item(key = "adapt_media") {
                 Row(
-                    Modifier
-                        .rise()
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(t.surface)
-                        .border(1.5.dp, t.border, RoundedCornerShape(20.dp))
-                        .padding(18.dp),
+                    Modifier.rise().fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(t.surface).border(1.5.dp, t.border, RoundedCornerShape(20.dp)).padding(18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     MdiIcon("music-note", t.accent, Modifier.size(if (isSenior) 30.dp else 22.dp))

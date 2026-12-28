@@ -256,11 +256,12 @@ private suspend fun fetchTvSyncedLyrics(title: String, artist: String): List<Pai
 internal val TV_NP_EASE = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 internal fun extractTvArtworkAccent(bytes: ByteArray): Color = runCatching {
+    val defaultWarmGlow = Color(0xFFF0C694)
     val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return@runCatching TvColors.Pink
+    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return@runCatching defaultWarmGlow
     val small = android.graphics.Bitmap.createScaledBitmap(bmp, 16, 16, true)
     var bestScore = -1f
-    var bestColor = TvColors.Pink
+    var bestColor = defaultWarmGlow
     val hsv = FloatArray(3)
     for (y in 0 until 16) {
         for (x in 0 until 16) {
@@ -271,14 +272,18 @@ internal fun extractTvArtworkAccent(bytes: ByteArray): Color = runCatching {
                 bestScore = score
                 hsv[1] = hsv[1].coerceIn(0.45f, 0.88f)
                 hsv[2] = hsv[2].coerceIn(0.58f, 0.92f)
-                bestColor = Color(android.graphics.Color.HSVToColor(hsv))
+                val argb = android.graphics.Color.HSVToColor(hsv)
+                val (gr, gg, gb) = com.houseconsole.core.ha.CoreWledAndAudioDsp.lowLumaConfidenceGlow(
+                    (argb ushr 16) and 0xFF, (argb ushr 8) and 0xFF, argb and 0xFF,
+                )
+                bestColor = Color(gr, gg, gb)
             }
         }
     }
     if (small !== bmp) small.recycle()
     bmp.recycle()
     bestColor
-}.getOrDefault(TvColors.Pink)
+}.getOrDefault(Color(0xFFF0C694))
 
 internal fun createTvBlurredBackdrop(bytes: ByteArray, targetSize: Int = 96, radius: Int = 5, passes: Int = 3): ImageBitmap? = runCatching {
     val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
@@ -336,10 +341,13 @@ internal fun TvAmbientNowPlayingContent(
     media: TvMediaSummary,
     proxyImage: suspend (String) -> ByteArray?,
 ) {
+    val motionLevel = rememberTvMotionLevel()
+    val npReduced = motionLevel != TvMotionLevel.FULL
+    val isStill = motionLevel == TvMotionLevel.STILL
     var art by remember(media.artworkPath) { mutableStateOf<ImageBitmap?>(null) }
     var blurredArt by remember(media.artworkPath) { mutableStateOf<ImageBitmap?>(null) }
-    var targetAccent by remember(media.artworkPath) { mutableStateOf(TvColors.Pink) }
-    val accentColor by animateColorAsState(targetAccent, tween(900, easing = TV_NP_EASE), label = "tv_np_accent")
+    var targetAccent by remember(media.artworkPath) { mutableStateOf(Color(0xFFF0C694)) }
+    val accentColor by animateColorAsState(targetAccent, tween(if (isStill) 0 else 900, easing = TV_NP_EASE), label = "tv_np_accent")
     var lyrics by remember(media.title, media.artist) { mutableStateOf<List<Pair<Long, String>>>(emptyList()) }
     var posMs by remember(media.title, media.artist) { mutableStateOf(0L) }
 
@@ -356,18 +364,23 @@ internal fun TvAmbientNowPlayingContent(
         }
         art = loaded?.first
         blurredArt = loaded?.second
-        targetAccent = loaded?.third ?: TvColors.Pink
+        targetAccent = loaded?.third ?: Color(0xFFF0C694)
     }
     LaunchedEffect(media.title, media.artist) {
         lyrics = fetchTvSyncedLyrics(media.title, media.artist)
     }
-    LaunchedEffect(media.entity.state, media.entity.dbl("media_position"), media.entity.str("media_position_updated_at"), media.title) {
-        while (true) {
-            val baseSec = media.entity.dbl("media_position") ?: 0.0
-            val updatedMs = media.entity.str("media_position_updated_at")?.let {
-                runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull()
-            }
+    LaunchedEffect(media.entity.state, media.entity.dbl("media_position"), media.entity.str("media_position_updated_at"), media.title, isStill) {
+        val baseSec = media.entity.dbl("media_position") ?: 0.0
+        val updatedMs = media.entity.str("media_position_updated_at")?.let {
+            runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull()
+        }
+        if (isStill || !media.isPlaying) {
             val elapsed = if (media.isPlaying && updatedMs != null) (System.currentTimeMillis() - updatedMs).coerceIn(0L, 3_600_000L) else 0L
+            posMs = (baseSec * 1000.0).toLong() + elapsed
+            return@LaunchedEffect
+        }
+        while (true) {
+            val elapsed = if (updatedMs != null) (System.currentTimeMillis() - updatedMs).coerceIn(0L, 3_600_000L) else 0L
             posMs = (baseSec * 1000.0).toLong() + elapsed
             delay(150L)
         }
@@ -381,9 +394,6 @@ internal fun TvAmbientNowPlayingContent(
     val eq0: Float
     val eq1: Float
     val eq2: Float
-    val motionLevel = rememberTvMotionLevel()
-    val npReduced = motionLevel != TvMotionLevel.FULL
-    val isStill = motionLevel == TvMotionLevel.STILL
     if (media.isPlaying && !npReduced) {
         val inf = rememberInfiniteTransition(label = "tv_np_motion")
         bgScale = inf.animateFloat(1.14f, 1.26f, infiniteRepeatable(tween(20_000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "tv_bg_scale").value
@@ -460,7 +470,8 @@ internal fun TvAmbientNowPlayingContent(
                     AnimatedContent(
                         targetState = art to media.title,
                         transitionSpec = {
-                            (fadeIn(tween(520, easing = TV_NP_EASE)) +
+                            if (isStill) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            else (fadeIn(tween(520, easing = TV_NP_EASE)) +
                                 scaleIn(tween(560, easing = TV_NP_EASE), initialScale = 0.92f) +
                                 slideInHorizontally(tween(560, easing = TV_NP_EASE)) { (it * 0.10f).roundToInt() }) togetherWith
                                 (fadeOut(tween(340)) +
@@ -481,7 +492,7 @@ internal fun TvAmbientNowPlayingContent(
                     Text("NOW PLAYING", style = TvType.eyebrow, color = accentColor)
                     Row(Modifier.height(14.dp), horizontalArrangement = Arrangement.spacedBy(2.5.dp), verticalAlignment = Alignment.Bottom) {
                         listOf(eq0, eq1, eq2).forEach { lvl ->
-                            val bh by animateFloatAsState(if (media.isPlaying) lvl else 0.22f, tween(if (media.isPlaying) 160 else 360), label = "tv_eq_h")
+                            val bh by animateFloatAsState(if (media.isPlaying) lvl else 0.22f, tween(if (isStill) 0 else if (media.isPlaying) 160 else 360), label = "tv_eq_h")
                             Box(Modifier.width(3.dp).height((13f * bh).dp).clip(RoundedCornerShape(50)).background(accentColor))
                         }
                     }
@@ -490,7 +501,8 @@ internal fun TvAmbientNowPlayingContent(
                 AnimatedContent(
                     targetState = media.title to media.artist,
                     transitionSpec = {
-                        (fadeIn(tween(420, easing = TV_NP_EASE)) + slideInVertically(tween(420, easing = TV_NP_EASE)) { (it * 0.22f).roundToInt() }) togetherWith
+                        if (isStill) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                        else (fadeIn(tween(420, easing = TV_NP_EASE)) + slideInVertically(tween(420, easing = TV_NP_EASE)) { (it * 0.22f).roundToInt() }) togetherWith
                             (fadeOut(tween(220)) + slideOutVertically(tween(220)) { -(it * 0.18f).roundToInt() })
                     },
                     label = "tv_meta_swap",

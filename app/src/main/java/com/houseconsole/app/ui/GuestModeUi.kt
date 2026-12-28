@@ -289,6 +289,8 @@ fun GuestModeOverlay(
     onClimateToggle: (Entity) -> Unit,
     onExitGuestMode: () -> Unit,
     onOpenWelcomePack: (() -> Unit)? = null,
+    tvRoomsState: com.houseconsole.core.ha.CoreTvAndMediaControl.TvRoomsState = com.houseconsole.core.ha.CoreTvAndMediaControl.TvRoomsState(),
+    onTvCommand: ((com.houseconsole.core.ha.CoreTvAndMediaControl.TvRoomSpec, String, kotlinx.serialization.json.JsonPrimitive?) -> Unit)? = null,
 ) {
     val t = LocalWc.current
     val now = Instant.ofEpochMilli(clockMinute()).atZone(LocalHomeZone.current)
@@ -476,7 +478,16 @@ fun GuestModeOverlay(
                     }
                 }
             }
-            if (visibleAreas.isEmpty() && visibleClimates.isEmpty()) {
+            val guestTvRooms = remember(tvRoomsState, state.allowedAreaIds) {
+                tvRoomsState.rooms.filter { state.allowedAreaIds.isEmpty() || it.areaId in state.allowedAreaIds }
+            }
+            if (guestTvRooms.isNotEmpty() && onTvCommand != null) {
+                guestTvRooms.take(2).forEach { r ->
+                    val tr = com.houseconsole.core.ha.CoreTvAndMediaControl.resolveTvPowerTruth(r, entities[r.tvEntity]?.state, entities[r.streamerMedia]?.state)
+                    TvQuickCompactCard(r, tr, com.houseconsole.core.ha.CoreTvAndMediaControl.effectiveFavorites(r, tvRoomsState.householdFavorites), { act, p -> onTvCommand(r, act, p) })
+                }
+            }
+            if (visibleAreas.isEmpty() && visibleClimates.isEmpty() && guestTvRooms.isEmpty()) {
                 WcCard(padding = 20.dp, enter = false) {
                     Text(
                         "No guest rooms or climate controls have been shared yet. Ask the host to enable rooms in Guest Mode settings.",
@@ -497,39 +508,16 @@ fun GuestModeOverlay(
                 return
             }
             when (val res = onVerifyPin(entered)) {
-                GuestPinResult.Success -> {
-                    entered = ""
-                    pinError = null
-                    showPinDialog = false
-                    onExitGuestMode()
-                }
-                is GuestPinResult.Wrong -> {
-                    entered = ""
-                    pinError = if (res.attemptsRemainingBeforeLockout > 0) {
-                        "Incorrect PIN (${res.attemptsRemainingBeforeLockout} tries left)"
-                    } else {
-                        "Incorrect PIN"
-                    }
-                }
-                is GuestPinResult.Locked -> {
-                    entered = ""
-                    pinError = "Too many attempts. Try again in ${res.remainingSeconds}s"
-                }
+                GuestPinResult.Success -> { entered = ""; pinError = null; showPinDialog = false; onExitGuestMode() }
+                is GuestPinResult.Wrong -> { entered = ""; pinError = if (res.attemptsRemainingBeforeLockout > 0) "Incorrect PIN (${res.attemptsRemainingBeforeLockout} tries left)" else "Incorrect PIN" }
+                is GuestPinResult.Locked -> { entered = ""; pinError = "Too many attempts. Try again in ${res.remainingSeconds}s" }
             }
         }
         Dialog(onDismissRequest = { showPinDialog = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable { showPinDialog = false }.padding(20.dp),
-                contentAlignment = Alignment.Center,
-            ) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable { showPinDialog = false }.padding(20.dp), contentAlignment = Alignment.Center) {
                 Column(
-                    Modifier
-                        .widthIn(max = 360.dp)
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(t.surface)
-                        .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}
-                        .padding(20.dp),
+                    Modifier.widthIn(max = 360.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(t.surface)
+                        .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}.padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text("Enter PIN to Exit Guest Mode", style = WcType.headlineSm, color = t.ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center)

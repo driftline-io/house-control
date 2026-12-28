@@ -92,7 +92,8 @@ class AssistantEngine(private val app: HouseApp) {
     private val referee = ComfortReferee()
     private val arrivalTracker = HouseholdMagic.ArrivalTracker()
     private val plugTracker = HouseholdMagic.SmartPlugCycleTracker()
-    private val movieChoreoTracker = com.houseconsole.app.core.ChoreographyEngine.MovieChoreographyTracker()
+    private val movieChoreoTracker = com.houseconsole.app.core.ChoreographyEngine.MovieChoreographyTracker(confirmSamples = 2)
+    private val musicMoodSyncTracker = com.houseconsole.app.core.MediaControlEngine.MusicMoodSyncTracker()
     private val flowEngine = FlowEngine()
     val circadianEngine = CircadianEngine()
     private val vacationSimulator = VacationSimulator().apply {
@@ -518,31 +519,21 @@ class AssistantEngine(private val app: HouseApp) {
                 runAutonomy(items, ents, cfg, areas, areaOf, nowMs)
                 runPlan(ents, cfg, areas, areaOf, now, lightIds)
                 if (ec.choreography.movieDimEnabled) {
-                    val movieStep = movieChoreoTracker.step(
-                        config = cfg,
-                        entities = ents,
-                        areas = areas,
-                        areaOf = areaOf,
-                        nowMs = nowMs,
-                        zoneId = zone,
-                    )
+                    val movieStep = movieChoreoTracker.step(cfg, ents, areas, areaOf, nowMs, zone, app.ha.labelsOf.value)
                     if (movieStep != null && movieStep.calls.isNotEmpty()) {
                         runCatching { app.ha.executeServiceCalls(movieStep.calls) }
                         addLog(
-                            kind = "movie_choreography",
-                            title = movieStep.actionTitle,
-                            saved = 0.0,
+                            kind = "movie_choreography", title = movieStep.actionTitle, saved = 0.0,
                             dedupeId = "movie_choreo:${movieStep.actionTitle}:${nowMs / 60_000L}",
                             reason = "Automatic theater choreography while watching TV after dusk.",
-                            actions = listOf(movieStep.actionTitle),
-                            entityIds = movieStep.calls.map { it.entityId }.distinct(),
-                            autonomous = true,
-                            mirrorLogbook = true,
+                            actions = listOf(movieStep.actionTitle), entityIds = movieStep.calls.map { it.entityId }.distinct(),
+                            autonomous = true, mirrorLogbook = true,
                         )
                     }
-                } else {
-                    movieChoreoTracker.reset()
-                }
+                } else movieChoreoTracker.reset()
+                if (ec.musicMoodSyncAreaIds.isNotEmpty()) {
+                    musicMoodSyncTracker.step(ec.musicMoodSyncAreaIds.toSet(), ec.fixtureRoles, app.ha.labelsOf.value, ents, areaOf, setOfNotNull(movieChoreoTracker.activeAreaId()), { pic -> app.ha.proxyImage(pic) }) { calls -> runCatching { app.ha.executeServiceCalls(calls) } }
+                } else musicMoodSyncTracker.reset()
             }
             // Visual / natural-language flows (prune expired 3-day Ghost Automation trials automatically)
             val expiredFlows = ec.flows.filter { it.expiresAtMs > 0L && nowMs >= it.expiresAtMs }

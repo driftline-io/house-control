@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -161,10 +162,12 @@ fun MediaProgressBar(e: Entity, accent: Color, modifier: Modifier = Modifier) {
         }
     }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(playing, e.id, basePos, updatedAtMs) {
+    val motionLevel = LocalMotionLevel.current
+    LaunchedEffect(playing, e.id, basePos, updatedAtMs, motionLevel) {
         nowMs = System.currentTimeMillis()
+        if (motionLevel == MotionLevel.STILL) return@LaunchedEffect
         while (playing) {
-            kotlinx.coroutines.delay(250)
+            kotlinx.coroutines.delay(if (motionLevel == MotionLevel.REDUCED) 1000L else 250L)
             nowMs = System.currentTimeMillis()
         }
     }
@@ -243,7 +246,7 @@ fun MediaProgressBar(e: Entity, accent: Color, modifier: Modifier = Modifier) {
     }
 }
 
-private fun cleanMediaStr(raw: String?): String? =
+internal fun cleanMediaStr(raw: String?): String? =
     raw?.trim()?.takeIf {
         it.isNotEmpty() &&
             !it.equals("undefined", true) &&
@@ -268,9 +271,17 @@ fun MediaTab(
     onBrowseLibrary: ((String?) -> Unit)? = null,
     areas: List<com.houseconsole.app.ha.Area> = emptyList(),
     onFlickThrowAudio: ((srcSpeakerId: String, dstSpeakerId: String, dstAreaId: String, dstAreaName: String) -> Unit)? = null,
+    tvRoomsState: com.houseconsole.core.ha.CoreTvAndMediaControl.TvRoomsState = com.houseconsole.core.ha.CoreTvAndMediaControl.TvRoomsState(),
+    tvSleepTimers: Map<String, com.houseconsole.core.ha.CoreTvAndMediaControl.TvSleepTimerState> = emptyMap(),
+    uiMode: String = com.houseconsole.app.core.AppConfig.UI_MODE_STANDARD,
+    isAdmin: Boolean = false,
+    onSaveTvRooms: ((com.houseconsole.core.ha.CoreTvAndMediaControl.TvRoomsState) -> Unit)? = null,
+    onTvCommand: ((com.houseconsole.core.ha.CoreTvAndMediaControl.TvRoomSpec, String, JsonPrimitive?) -> Unit)? = null,
 ) {
     val t = LocalWc.current
     var showThrowRing by remember { mutableStateOf(false) }
+    var activeTvRoom by remember { mutableStateOf<com.houseconsole.core.ha.CoreTvAndMediaControl.TvRoomSpec?>(null) }
+    var showTvConfigDialog by remember { mutableStateOf(false) }
     val ytMedia by com.houseconsole.app.kiosk.KioskMediaMonitorService.mediaState.collectAsState()
     val ytControls by com.houseconsole.app.kiosk.KioskMediaMonitorService.transportControls.collectAsState()
     val sorted = remember(devices, entities) {
@@ -280,11 +291,33 @@ fun MediaTab(
                 .thenBy { it.name.lowercase() },
         )
     }
-    val displayDevices = rememberDelayedOrder(sorted, keyOf = { it.id })
+    val configuredTvEntityIds = remember(tvRoomsState) {
+        tvRoomsState.rooms.flatMap { listOf(it.tvEntity, it.streamerMedia) }.filter { it.isNotBlank() }.toSet()
+    }
+    val displayDevices = rememberDelayedOrder(
+        sorted.filterNot { it.id in configuredTvEntityIds },
+        keyOf = { it.id },
+    )
     val playingCount = sorted.count { entities[it.id]?.state == "playing" } + if (ytMedia?.isPlaying == true) 1 else 0
     val hasYouTube = (kioskEnabled && onLaunchYouTubeMusic != null) || ytMedia != null
+    val allowAnimate = !LocalReducedMotion.current
     TabGrid(360.dp, 14.dp) {
-        if (displayDevices.isEmpty() && !hasYouTube) {
+        if (tvRoomsState.rooms.isNotEmpty() || isAdmin) {
+            item(span = FullLine, key = "tv_rooms_section") {
+                TvRoomsOverviewSection(
+                    rooms = tvRoomsState.rooms,
+                    householdFavorites = tvRoomsState.householdFavorites,
+                    sleepTimers = tvSleepTimers,
+                    entities = entities,
+                    uiMode = uiMode,
+                    isAdmin = isAdmin,
+                    onOpenRemote = { activeTvRoom = it },
+                    onQuickCommand = { room, actName, param -> onTvCommand?.invoke(room, actName, param) },
+                    onOpenConfig = { showTvConfigDialog = true },
+                )
+            }
+        }
+        if (displayDevices.isEmpty() && !hasYouTube && tvRoomsState.rooms.isEmpty()) {
             item(span = FullLine, key = "media_empty") {
                 WcCard(padding = 24.dp) {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -303,59 +336,75 @@ fun MediaTab(
             }
         } else {
             item(span = FullLine) {
-                Row(Modifier.rise().fillMaxWidth().padding(top = 4.dp, start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "MEDIA PLAYERS",
-                        style = WcType.label.copy(fontSize = 11.5.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.SemiBold),
-                        color = t.inkMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    if (onFlickThrowAudio != null && sorted.any { entities[it.id]?.state == "playing" } && sorted.size >= 2) {
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(t.accent.copy(alpha = 0.14f))
-                                .clickable { showThrowRing = true }
-                                .padding(horizontal = 12.dp, vertical = 5.dp),
-                        ) {
+                val showThrow = onFlickThrowAudio != null && sorted.any { entities[it.id]?.state == "playing" } && sorted.size >= 2
+                val showBrowse = onBrowseLibrary != null && sorted.isNotEmpty()
+                val playingLbl = if (playingCount == 0) "IDLE" else "$playingCount PLAYING"
+                val throwChip: @Composable () -> Unit = {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(t.accent.copy(alpha = 0.14f))
+                            .clickable { showThrowRing = true }
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            "Flick to Room",
+                            style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
+                            color = t.accent,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+                val browseChip: @Composable () -> Unit = {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(t.ev.copy(alpha = 0.14f))
+                            .clickable { onBrowseLibrary?.invoke(sorted.firstOrNull()?.id) }
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            "Browse Library",
+                            style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
+                            color = t.ev,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+                BoxWithConstraints(Modifier.rise().fillMaxWidth().padding(top = 4.dp, start = 4.dp, end = 4.dp)) {
+                    val compactHeader = maxWidth < 520.dp && (showThrow || showBrowse)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                "Flick to Room",
-                                style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
-                                color = t.accent,
+                                "MEDIA PLAYERS",
+                                style = WcType.label.copy(fontSize = 11.5.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.SemiBold),
+                                color = t.inkMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (!compactHeader) {
+                                if (showThrow) { Spacer(Modifier.width(8.dp)); throwChip() }
+                                if (showBrowse) { Spacer(Modifier.width(8.dp)); browseChip() }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                playingLbl,
+                                style = WcType.label.copy(fontSize = 10.5.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold),
+                                color = if (playingCount > 0) t.ev else t.inkMuted,
                                 maxLines = 1,
                                 softWrap = false,
                             )
                         }
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    if (onBrowseLibrary != null && sorted.isNotEmpty()) {
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(Color(0xFFCE4D69).copy(alpha = 0.14f))
-                                .clickable { onBrowseLibrary(sorted.firstOrNull()?.id) }
-                                .padding(horizontal = 12.dp, vertical = 5.dp),
-                        ) {
-                            Text(
-                                "Browse Library",
-                                style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFCE4D69),
-                                maxLines = 1,
-                                softWrap = false,
-                            )
+                        if (compactHeader) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (showThrow) throwChip()
+                                if (showBrowse) browseChip()
+                            }
                         }
-                        Spacer(Modifier.width(8.dp))
                     }
-                    Text(
-                        if (playingCount == 0) "IDLE" else "$playingCount PLAYING",
-                        style = WcType.label.copy(fontSize = 10.5.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold),
-                        color = if (playingCount > 0) Color(0xFFCE4D69) else t.inkMuted,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
                 }
             }
             if (hasYouTube) {
@@ -378,18 +427,43 @@ fun MediaTab(
                 }
             }
             items(displayDevices, key = { it.id }) { d ->
-                Box(
+                val itemMod = if (allowAnimate) {
                     Modifier.animateItem(
                         placementSpec = androidx.compose.animation.core.spring(
                             dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
                             stiffness = androidx.compose.animation.core.Spring.StiffnessLow,
                         ),
-                    ),
-                ) {
+                    )
+                } else Modifier
+                Box(itemMod) {
                     MediaCard(entities[d.id] ?: return@Box, d, act, image, onOpen?.let { fn -> { fn(d.id) } })
                 }
             }
         }
+    }
+    activeTvRoom?.let { room ->
+        TvRemoteSheet(
+            room = room,
+            householdFavorites = tvRoomsState.householdFavorites,
+            sleepTimer = tvSleepTimers[room.roomId],
+            entities = entities,
+            isAdmin = isAdmin,
+            onDismiss = { activeTvRoom = null },
+            onUpdateFavorites = if (isAdmin && onSaveTvRooms != null) ({ nextFavs ->
+                val updated = room.copy(customFavorites = nextFavs, favoritesMode = if (room.favoritesMode == "inherit") "extend" else room.favoritesMode)
+                activeTvRoom = updated
+                onSaveTvRooms(tvRoomsState.copy(rooms = tvRoomsState.rooms.map { if (it.roomId == room.roomId) updated else it }))
+            }) else null,
+        )
+    }
+    if (showTvConfigDialog && isAdmin && onSaveTvRooms != null) {
+        TvRoomConfigDialog(
+            state = tvRoomsState,
+            areas = areas,
+            entities = entities,
+            onSave = { onSaveTvRooms(it) },
+            onDismiss = { showTvConfigDialog = false },
+        )
     }
     if (showThrowRing && onFlickThrowAudio != null) {
         val activePlayer = sorted.firstOrNull { entities[it.id]?.state == "playing" } ?: sorted.firstOrNull()
@@ -420,113 +494,6 @@ fun MediaTab(
     }
 }
 
-/** Inline YouTube Music card with blurred artwork glass backdrop. */
-@Composable
-private fun YouTubeMusicCard(
-    media: com.houseconsole.app.kiosk.KioskMediaMonitorService.MediaSnapshot?,
-    controls: android.media.session.MediaController.TransportControls?,
-    onLaunch: (() -> Unit)?,
-) {
-    val t = LocalWc.current
-    val playing = media?.isPlaying == true
-    val artBmp = remember(media?.artwork) { media?.artwork?.asImageBitmap() }
-    val blurredBmp by androidx.compose.runtime.produceState<ImageBitmap?>(null, media?.artwork) {
-        val src = media?.artwork ?: return@produceState
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            createBlurredBackdrop(src, targetSize = 80, radius = 4, passes = 3)
-        }
-    }
-    val shape = RoundedCornerShape(24.dp)
-    Box(
-        Modifier.rise().fillMaxWidth().clip(shape).background(t.surface).border(1.dp, t.border, shape),
-    ) {
-        if (blurredBmp != null) {
-            Image(blurredBmp!!, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop, alpha = if (t.dark) 0.42f else 0.22f)
-            Box(
-                Modifier.matchParentSize().background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            if (t.dark) Color(0xCC0D1119) else Color(0xDDFFFFFF),
-                            if (t.dark) Color(0x990D1119) else Color(0xAAFFFFFF),
-                        ),
-                    ),
-                ),
-            )
-        }
-        Column(
-            Modifier.fillMaxWidth()
-                .then(
-                    if (onLaunch != null) Modifier.clickable(
-                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                        indication = androidx.compose.material3.ripple(bounded = true, color = t.ink),
-                        onClick = onLaunch,
-                    ) else Modifier
-                )
-                .padding(18.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(54.dp).clip(RoundedCornerShape(14.dp))
-                        .background(if (playing) Color(0xFFCE4D69).copy(alpha = 0.16f) else t.sunken),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (artBmp != null) Image(artBmp, "YouTube Music", Modifier.size(54.dp), contentScale = ContentScale.Crop)
-                    else MdiIcon("youtube-music", if (playing) t.ink else t.inkMuted, Modifier.size(22.dp))
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "YOUTUBE MUSIC",
-                        style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.SemiBold),
-                        color = if (playing) Color(0xFFCE4D69) else t.inkMuted,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        cleanMediaStr(media?.title) ?: "YouTube Music",
-                        style = WcType.body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
-                        color = t.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val sub = cleanMediaStr(media?.artist) ?: if (playing) "Playing on this tablet" else "Tap to open"
-                    Text(sub, style = WcType.bodySm.copy(fontSize = 12.5.sp), color = t.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (onLaunch != null) {
-                    Spacer(Modifier.width(10.dp))
-                    Box(
-                        Modifier.clip(RoundedCornerShape(50)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(50))
-                            .clickable(onClick = onLaunch).padding(horizontal = 12.dp, vertical = 7.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "Open",
-                            style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                            color = t.ink,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
-            }
-            if (media != null && controls != null) {
-                Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(48.dp).clip(CircleShape).background(t.sunken).border(1.dp, t.border, CircleShape).clickable { controls.skipToPrevious() }, contentAlignment = Alignment.Center) {
-                        MdiIcon("skip-previous", t.ink, Modifier.size(20.dp))
-                    }
-                    Box(Modifier.size(48.dp).clip(CircleShape).background(t.ink).clickable {
-                        if (playing) controls.pause() else controls.play()
-                    }, contentAlignment = Alignment.Center) {
-                        MdiIcon(if (playing) "pause" else "play", if (t.dark) Color.Black else Color.White, Modifier.size(22.dp))
-                    }
-                    Box(Modifier.size(48.dp).clip(CircleShape).background(t.sunken).border(1.dp, t.border, CircleShape).clickable { controls.skipToNext() }, contentAlignment = Alignment.Center) {
-                        MdiIcon("skip-next", t.ink, Modifier.size(20.dp))
-                    }
-                }
-            }
-        }
-    }
-}
-
 /** A media device's Tunet-style Bento card with blurred album art when active. */
 @Composable
 fun MediaCard(
@@ -545,7 +512,7 @@ fun MediaCard(
     val shape = RoundedCornerShape(24.dp)
     val title = a("media_title") ?: a("app_name") ?: a("source")
     val artist = a("media_artist")
-    val mediaTint = if (playing) Color(0xFFCE4D69) else if (on) t.accent else t.inkMuted
+    val mediaTint = if (playing) t.ev else if (on) t.accent else t.inkMuted
 
     Box(
         Modifier.rise().fillMaxWidth().clip(shape).background(t.surface).border(1.dp, t.border, shape),
@@ -782,8 +749,8 @@ fun MediaSheet(
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(if (showLyrics) Color(0xFFCE4D69) else t.sunken)
-                            .border(1.dp, if (showLyrics) Color(0xFFCE4D69) else t.border, RoundedCornerShape(50))
+                            .background(if (showLyrics) t.ev else t.sunken)
+                            .border(1.dp, if (showLyrics) t.ev else t.border, RoundedCornerShape(50))
                             .clickable { showLyrics = !showLyrics }
                             .padding(horizontal = 16.dp, vertical = 7.dp),
                     ) {

@@ -113,6 +113,7 @@ class LanPeerIntercomManager(
     private var acceptJob: Job? = null
     private var frameJob: Job? = null
     private var listenPort: Int = LanPeerCallProtocol.DEFAULT_PEER_PORT
+    private val inboundSlots = java.util.concurrent.Semaphore(8)
     private val frameChannel = Channel<Pair<ActiveLanCall, ByteArray>>(Channel.CONFLATED)
     private val lanHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -139,12 +140,18 @@ class LanPeerIntercomManager(
                 supervisorScope {
                     while (isActive && !ss.isClosed) {
                         val sock = runCatching { ss.accept() }.getOrNull() ?: break
+                        if (!inboundSlots.tryAcquire()) {
+                            runCatching { sock.close() }
+                            continue
+                        }
                         launch(Dispatchers.IO) {
                             try {
                                 handleInbound(sock)
                             } catch (ce: CancellationException) {
                                 throw ce
                             } catch (_: Throwable) {
+                            } finally {
+                                inboundSlots.release()
                             }
                         }
                     }
@@ -270,11 +277,16 @@ class LanPeerIntercomManager(
             val method = parts[0]
             val path = parts[1].substringBefore('?')
             val headers = HashMap<String, String>()
-            while (true) {
+            while (headers.size < MAX_HEADERS) {
                 val line = readAsciiLine(ins) ?: break
                 if (line.isEmpty()) break
                 val idx = line.indexOf(':')
                 if (idx > 0) headers[line.substring(0, idx).trim().lowercase()] = line.substring(idx + 1).trim()
+            }
+            val rawHost = headers["host"]?.substringBefore(':')?.trim().orEmpty()
+            if (rawHost.isNotBlank() && !LanPeerCallProtocol.isAllowedLanAddress(rawHost) && rawHost !in setOf("localhost", "127.0.0.1")) {
+                writeHttp(s, 403, "Forbidden", """{"error":"invalid_host"}""")
+                return
             }
             val len = (headers["content-length"]?.toIntOrNull() ?: 0).coerceIn(0, LanPeerCallProtocol.MAX_FRAME_BYTES)
             val body = ByteArray(len)
@@ -323,7 +335,7 @@ class LanPeerIntercomManager(
                         SignalType.ACCEPT -> {
                             var matchedCall = false
                             _activeCall.update { cur ->
-                                if (cur != null && cur.callId == sig.callId) {
+                                if (cur != null && cur.callId == sig.callId && (cur.peerHost.isBlank() || cur.peerHost == peerIp)) {
                                     matchedCall = true
                                     cur.copy(
                                         peerName = sig.fromName.ifBlank { cur.peerName },
@@ -340,7 +352,7 @@ class LanPeerIntercomManager(
                         SignalType.DECLINE, SignalType.BUSY, SignalType.HANGUP -> {
                             var cleared = false
                             _activeCall.update { cur ->
-                                if (cur?.callId == sig.callId) {
+                                if (cur?.callId == sig.callId && (cur.peerHost.isBlank() || cur.peerHost == peerIp)) {
                                     cleared = true
                                     null
                                 } else cur
@@ -467,5 +479,6 @@ class LanPeerIntercomManager(
 
     companion object {
         private const val TAG = "LanPeerIntercom"
+        private const val MAX_HEADERS = 64
     }
 }

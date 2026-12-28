@@ -279,11 +279,11 @@ fun TvDashboardScreen(
                         }
                     }
 
-                    // All Lights Off
+                    // All Lights Off (hold-to-confirm prevents accidental blackouts during movie night)
                     if (lightsOn > 0) {
                         item {
-                            TvFocusCard(
-                                onClick = {
+                            TvHoldToConfirmCard(
+                                onConfirmed = {
                                     scope.launch {
                                         live.visibleEntities.values
                                             .filter { it.domain == "light" && it.isOn }
@@ -291,14 +291,19 @@ fun TvDashboardScreen(
                                     }
                                 },
                                 accent = TvColors.Amber,
-                                active = true,
-                                modifier = Modifier.width(196.dp).height(86.dp),
-                            ) {
+                                modifier = Modifier.width(204.dp).height(86.dp),
+                            ) { _, holding, _ ->
                                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                                     Icon(Icons.Filled.PowerSettingsNew, null, tint = TvColors.Amber, modifier = Modifier.size(26.dp))
                                     Column {
                                         Text("All Lights Off", style = TvType.h3, color = TvColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("$lightsOn lights currently on", style = TvType.bodySm, color = TvColors.Amber, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            if (holding) "Keep holding OK…" else "$lightsOn on · Hold OK",
+                                            style = TvType.bodySm,
+                                            color = TvColors.Amber,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                 }
                             }

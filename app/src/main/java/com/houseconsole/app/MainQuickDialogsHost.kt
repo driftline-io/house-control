@@ -1,6 +1,7 @@
 package com.houseconsole.app
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.launch
 import com.houseconsole.app.assistant.FeedItem
@@ -88,6 +89,7 @@ internal fun ConsoleQuickDialogsHost(
     if (openSearch) {
         val unlockedOps = env.activeAccessPolicy == null && !env.forcedKidMode && !env.guestActive
         val voiceCfg = appConfig.entities.voiceSatellite
+        val detectedRoomAreaId = env.app.positioning.detectedRoom.collectAsState().value?.areaId
         QuickSearchDialog(
             areas = env.summaries,
             entities = entities,
@@ -141,6 +143,7 @@ internal fun ConsoleQuickDialogsHost(
             quietHoursActive = env.quietHoursActive,
             onRunAiAction = { call -> env.runHa(call.entityId) { env.app.ha.executeServiceCalls(listOf(call)) } },
             areaOf = env.areaOf,
+            detectedAreaId = detectedRoomAreaId,
             onRunCompoundPlan = if (unlockedOps) ({ plan -> env.cmd.executeCompoundPlan(plan, entities) }) else null,
             onSaveCompoundAsFlow = if (unlockedOps) ({ plan ->
                 val firstDirect = plan.steps.singleOrNull()

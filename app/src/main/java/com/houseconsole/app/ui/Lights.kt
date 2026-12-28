@@ -413,11 +413,11 @@ internal fun cohesiveSliderFillColor(t: WcTokens, lampTint: Color?): Color {
     val maxC = maxOf(lampTint.red, lampTint.green, lampTint.blue)
     val minC = minOf(lampTint.red, lampTint.green, lampTint.blue)
     val sat = if (maxC > 0.01f) (maxC - minC) / maxC else 0f
-    // Preserve native Amber identity for white/warm lamps; smoothly reflect vivid RGB colours
-    return if (sat > 0.45f) {
-        lerp(WcTokens.Amber, lampTint, 0.72f).copy(alpha = if (t.dark) 0.76f else 0.80f)
+    // Preserve pastel bulb identity (sage, lavender, rose) instead of overriding with heavy Amber
+    return if (sat > 0.18f) {
+        lerp(WcTokens.Amber, lampTint, 0.82f).copy(alpha = if (t.dark) 0.78f else 0.82f)
     } else {
-        lerp(WcTokens.Amber, lampTint, 0.24f).copy(alpha = if (t.dark) 0.74f else 0.78f)
+        lerp(WcTokens.Amber, lampTint, 0.36f).copy(alpha = if (t.dark) 0.74f else 0.78f)
     }
 }
 
@@ -426,7 +426,7 @@ internal fun cohesiveIconTint(t: WcTokens, lampTint: Color?): Color {
     val maxC = maxOf(lampTint.red, lampTint.green, lampTint.blue)
     val minC = minOf(lampTint.red, lampTint.green, lampTint.blue)
     val sat = if (maxC > 0.01f) (maxC - minC) / maxC else 0f
-    return if (sat > 0.45f) lampTint else WcTokens.Amber
+    return if (sat > 0.18f) lampTint else WcTokens.Amber
 }
 
 private fun isDimTheme(t: WcTokens): Boolean = t.isDim
@@ -983,14 +983,21 @@ fun LightTunePanel(
             }
         }
         if (effects.isNotEmpty() && onEffect != null) {
+            var showFxSheet by remember { mutableStateOf(false) }
+            val gentleEffects = remember(effects) {
+                com.houseconsole.core.ha.CoreWledAndAudioDsp.groupGentleEffects(effects).values.flatten()
+            }
             Spacer(Modifier.height(14.dp))
-            Text("EFFECT", style = WcType.label.copy(fontSize = 10.5.sp), color = t.inkMuted)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("EFFECT", style = WcType.label.copy(fontSize = 10.5.sp), color = t.inkMuted, modifier = Modifier.weight(1f))
+                Text("All FX", style = WcType.label.copy(fontSize = 10.5.sp), color = t.lights, modifier = Modifier.clickable { showFxSheet = true }.padding(4.dp))
+            }
             Spacer(Modifier.height(8.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                effects.take(12).forEach { eff ->
+                gentleEffects.take(10).forEach { eff ->
                     val active = eff == currentEffect
                     val chipBg = if (active) (if (t.dark) Color(0xFFE7E9EF) else Color(0xFF434750)) else t.sunken
                     val chipFg = if (active) t.onLights else t.ink
@@ -1006,6 +1013,9 @@ fun LightTunePanel(
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
+            }
+            if (showFxSheet) {
+                CategorizedWledEffectsSheet(effects = effects, currentEffect = currentEffect, onSelect = onEffect) { showFxSheet = false }
             }
         }
     }
@@ -1735,6 +1745,8 @@ fun CohesiveLightsTab(
     onLightData: (Entity, JsonObject) -> Unit,
     onActivateScene: ((Entity) -> Unit)? = null,
     onLightCall: ((String, List<String>, JsonObject) -> Unit)? = null,
+    areas: List<Area> = emptyList(),
+    isAdmin: Boolean = false,
 ) {
     val t = LocalWc.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -1757,6 +1769,24 @@ fun CohesiveLightsTab(
         } else {
             lights.filter { it.available }.forEach { onLightData(it, payload) }
         }
+    }
+    val fadeToggle: (Entity) -> Unit = { e -> sendLightService(if (e.on) "turn_off" else "turn_on", listOf(e)) }
+    val fadeBri: (Entity, Int) -> Unit = { e, pct -> sendLightService("turn_on", listOf(e), JsonObject(mapOf("brightness_pct" to JsonPrimitive(pct.coerceIn(1, 100))))) }
+    val fadeData: (Entity, JsonObject) -> Unit = { e, data -> sendLightService("turn_on", listOf(e), data) }
+    val fadeGroupBri: (String, List<Entity>, Int) -> Unit = { scopeLbl, ls, pct ->
+        if (onLightCall != null) sendLightService("turn_on", LightsModel.groupBrightnessTargets(ls), JsonObject(mapOf("brightness_pct" to JsonPrimitive(pct.coerceIn(1, 100)))))
+        else onGroupBrightness(scopeLbl, ls, pct)
+    }
+    val fadeGroupKelvin: (String, List<Entity>, Int) -> Unit = { scopeLbl, ls, k ->
+        val targets = LightsModel.groupPresetTargets(ls, preferLitOnly = true).filter { LightsModel.hasKelvin(it) }
+        if (onLightCall != null && targets.isNotEmpty()) sendLightService("turn_on", targets, JsonObject(mapOf("color_temp_kelvin" to JsonPrimitive(k))))
+        else onGroupKelvin(scopeLbl, ls, k)
+    }
+    val fadeGroupRgb: (String, List<Entity>, Triple<Int, Int, Int>) -> Unit = { scopeLbl, ls, rgb ->
+        val targets = LightsModel.groupPresetTargets(ls, preferLitOnly = true).filter { LightsModel.hasColor(it) }
+        if (onLightCall != null && targets.isNotEmpty()) {
+            sendLightService("turn_on", targets, JsonObject(mapOf("rgb_color" to JsonArray(listOf(JsonPrimitive(rgb.first), JsonPrimitive(rgb.second), JsonPrimitive(rgb.third))))))
+        } else onGroupRgb(scopeLbl, ls, rgb)
     }
 
     val roomsWithLights = remember(summaries) { summaries.filter { it.lights > 0 } }
@@ -1816,6 +1846,7 @@ fun CohesiveLightsTab(
     }
 
     val allVisibleExpanded = orderedSummaries.isNotEmpty() && orderedSummaries.all { expandedRooms[it.area.id] == true }
+    val allowAnim = !LocalReducedMotion.current
 
     TabGrid(340.dp, 14.dp) {
         // 1. Native House Console Summary Hero Card + Master Dimmer + Scenes Strip
@@ -1907,7 +1938,7 @@ fun CohesiveLightsTab(
                             modifier = Modifier.weight(1f),
                             onCommit = { pct ->
                                 val scopeName = if (selectedFilter == "all" || selectedFilter == "on") "Lights" else selectedFilter
-                                onGroupBrightness(scopeName, scopedLights, pct)
+                                fadeGroupBri(scopeName, scopedLights, pct)
                             },
                         )
                         if (orderedSummaries.isNotEmpty()) {
@@ -1942,8 +1973,8 @@ fun CohesiveLightsTab(
                             minKelvin = minK,
                             maxKelvin = maxK,
                             currentRgb = scopedLights.firstOrNull { it.on }?.let { LightsModel.rgbOf(it) },
-                            onKelvin = { k -> onGroupKelvin(scopeName, scopedLights, k) },
-                            onRgb = { rgb -> onGroupRgb(scopeName, scopedLights, rgb) },
+                            onKelvin = { k -> fadeGroupKelvin(scopeName, scopedLights, k) },
+                            onRgb = { rgb -> fadeGroupRgb(scopeName, scopedLights, rgb) },
                         )
                     }
                     if (scopedHasColor || globalHaScenes.isNotEmpty()) {
@@ -2180,7 +2211,13 @@ fun CohesiveLightsTab(
                 }
             }
         } else {
-            // 5. Cohesive Expandable Room Light Cards (Image 2 style)
+            // 5. Cohesive Expandable Room Light Cards + WLED/Roles/Mood Sync
+            item(key = "lights_fade_row", span = FullLine) {
+                LightFadeBar(fadeSec = fadeSec, onSelectFade = { sec -> fadeSec = sec; protoPrefs.edit().putInt("fade_sec", sec).apply() })
+            }
+            item(key = "wled_roles_mood_sync", span = FullLine) {
+                RoomFixtureRoleAndMusicSyncCard(areas = areas, entities = entities, areaOf = areaOf, isAdmin = isAdmin)
+            }
             items(orderedSummaries, key = { it.area.id }) { s ->
                 val roomLights = remember(s.lightIds, entities) {
                     s.lightIds.mapNotNull { entities[it] }.sortedBy { it.name.lowercase() }
@@ -2199,20 +2236,20 @@ fun CohesiveLightsTab(
                     iconName = s.area.icon,
                     expanded = isExp,
                     onToggleExpanded = { expandedRooms[s.area.id] = !isExp },
-                    onToggleAll = { onToggleArea(s) },
-                    onGroupBrightness = { pct -> onGroupBrightness(s.area.name, roomLights, pct) },
-                    onGroupKelvin = { k -> onGroupKelvin(s.area.name, roomLights, k) },
-                    onGroupRgb = { rgb -> onGroupRgb(s.area.name, roomLights, rgb) },
-                    onToggleLight = onToggleLight,
-                    onLightBrightness = onLightBrightness,
-                    onLightData = onLightData,
+                    onToggleAll = {
+                        if (onLightCall != null) {
+                            val turnOff = roomLights.any { it.on }
+                            sendLightService(if (turnOff) "turn_off" else "turn_on", if (turnOff) roomLights.filter { it.on } else roomLights)
+                        } else onToggleArea(s)
+                    },
+                    onGroupBrightness = { pct -> fadeGroupBri(s.area.name, roomLights, pct) },
+                    onGroupKelvin = { k -> fadeGroupKelvin(s.area.name, roomLights, k) },
+                    onGroupRgb = { rgb -> fadeGroupRgb(s.area.name, roomLights, rgb) },
+                    onToggleLight = fadeToggle,
+                    onLightBrightness = fadeBri,
+                    onLightData = fadeData,
                     onOpenRoom = { onArea(s) },
-                    modifier = Modifier.animateItem(
-                        placementSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessLow,
-                        ),
-                    ),
+                    modifier = if (allowAnim) Modifier.animateItem(placementSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow)) else Modifier,
                 )
             }
         }
@@ -2234,120 +2271,18 @@ fun CohesiveLightsTab(
                     if (turnOff) sendLightService("turn_off", roomLights.filter { it.on })
                     else sendLightService("turn_on", roomLights)
                 },
-                onGroupBrightness = { pct ->
-                    pinnedRooms[rid] = true
-                    onGroupBrightness(summary.area.name, roomLights, pct)
-                },
+                onGroupBrightness = { pct -> pinnedRooms[rid] = true; fadeGroupBri(summary.area.name, roomLights, pct) },
                 onApplyPreset = { preset -> onApplyPreset(summary.area.name, roomLights, preset, true) },
                 onActivateHaScene = onActivateScene,
-                onGroupKelvin = { k ->
-                    pinnedRooms[rid] = true
-                    onGroupKelvin(summary.area.name, roomLights, k)
-                },
-                onGroupRgb = { rgb -> onGroupRgb(summary.area.name, roomLights, rgb) },
-                onToggleLight = onToggleLight,
-                onLightBrightness = onLightBrightness,
-                onLightData = onLightData,
+                onGroupKelvin = { k -> pinnedRooms[rid] = true; fadeGroupKelvin(summary.area.name, roomLights, k) },
+                onGroupRgb = { rgb -> fadeGroupRgb(summary.area.name, roomLights, rgb) },
+                onToggleLight = fadeToggle,
+                onLightBrightness = fadeBri,
+                onLightData = fadeData,
                 onDismiss = { sheetRoomId = null },
             )
         } else {
             sheetRoomId = null
         }
     }
-}
-
-@Composable
-private fun LightsFilterPill(
-    label: String,
-    selected: Boolean,
-    accentDot: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val t = LocalWc.current
-    val activeBg = WcTokens.Amber.copy(alpha = if (t.dark) 0.20f else 0.14f)
-    val activeFg = WcTokens.Amber
-    val bg by animateColorAsState(if (selected) activeBg else t.surface, tween(160), label = "lfp_bg")
-    val fg by animateColorAsState(if (selected) activeFg else t.inkMuted, tween(160), label = "lfp_fg")
-    val borderCol by animateColorAsState(if (selected) WcTokens.Amber.copy(alpha = 0.45f) else t.border, tween(160), label = "lfp_bdr")
-    val shape = RoundedCornerShape(50)
-
-    Row(
-        modifier = Modifier
-            .clip(shape)
-            .background(bg)
-            .border(1.dp, borderCol, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (accentDot) {
-            Box(
-                Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(WcTokens.Amber),
-            )
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(
-            text = label,
-            style = WcType.bodySm.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
-            color = fg,
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
-}
-
-/* ========================================================================== */
-/* COMPATIBILITY WRAPPERS (LightsScreen / LightRow)                           */
-/* ========================================================================== */
-
-@Composable
-fun LightsScreen(
-    rooms: List<Room>,
-    focus: String?,
-    contentPadding: PaddingValues,
-    onToggle: (Entity) -> Unit,
-    onBrightness: (Entity, Int) -> Unit,
-    onLightData: ((Entity, JsonObject) -> Unit)? = null,
-) {
-    val shown = if (focus != null) rooms.filter { it.id == focus }.ifEmpty { rooms } else rooms
-    val t = LocalWc.current
-    LazyColumn(contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        shown.forEach { room ->
-            item(key = "h-${room.id}") {
-                val on = room.lights.count { it.on }
-                Row(
-                    Modifier
-                        .rise()
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 20.dp, top = 14.dp),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    Text(room.name, style = WcType.headlineSm, color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (on > 0) {
-                        Spacer(Modifier.width(8.dp))
-                        Text("$on of ${room.lights.size} on", color = t.inkMuted, style = WcType.bodySm, maxLines = 1, softWrap = false)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    room.floor?.let {
-                        Spacer(Modifier.width(8.dp))
-                        Text(it.uppercase(), color = t.inkMuted, style = WcType.label, maxLines = 1, softWrap = false)
-                    }
-                }
-            }
-            items(room.lights, key = { it.id }) { LightRow(it, onToggle, onBrightness, onLightData) }
-        }
-    }
-}
-
-@Composable
-internal fun LightRow(
-    e: Entity,
-    onToggle: (Entity) -> Unit,
-    onBrightness: (Entity, Int) -> Unit,
-    onLightData: ((Entity, JsonObject) -> Unit)? = null,
-) {
-    Box(Modifier.padding(horizontal = 16.dp)) { LightCard(e, onToggle, onBrightness, onLightData) }
 }

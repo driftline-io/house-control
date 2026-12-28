@@ -1,0 +1,66 @@
+import XCTest
+@testable import HouseCore
+
+final class TvRoomsAndLightingTests: XCTestCase {
+    func testTvPowerTruthAndPlaybackGuard() {
+        let appleTv = TvRoomsAndLighting.TvRoomSpec(
+            roomId: "living_tv",
+            areaId: "living",
+            name: "Living Room TV",
+            streamerType: "apple_tv",
+            tvEntity: "media_player.lg_oled",
+            streamerMedia: "media_player.apple_tv"
+        )
+        let truth = TvRoomsAndLighting.resolveTvPowerTruth(room: appleTv, screenState: "off", streamerState: "idle")
+        XCTAssertEqual(truth.isOn, false)
+        XCTAssertTrue(truth.streamerAwakeWhileTvOff)
+        XCTAssertEqual(truth.statusLabel, "TV off · Streamer awake")
+
+        var guardObj = TvRoomsAndLighting.ApplePlaybackGuard(monitorSeconds: 0.0, resumeLimit: 2, resumeCooldown: 6.0)
+        XCTAssertEqual(guardObj.observe(state: "paused", nowSec: 1.0, appActive: true), "wait")
+        XCTAssertEqual(guardObj.observe(state: "paused", nowSec: 2.0, appActive: true), "resume")
+        XCTAssertEqual(guardObj.observe(state: "paused", nowSec: 3.0, appActive: true), "wait")
+        XCTAssertEqual(guardObj.observe(state: "paused", nowSec: 4.0, appActive: true), "wait") // cooldown enforced
+        XCTAssertEqual(guardObj.resumeCount, 1)
+    }
+
+    func testVoiceRoutingAndWledHardeningAndNightMinGlow() {
+        let living = TvRoomsAndLighting.TvRoomSpec(roomId: "living", areaId: "living", name: "Living Room TV")
+        let bed = TvRoomsAndLighting.TvRoomSpec(roomId: "bed", areaId: "bedroom", name: "Bedroom TV")
+        let amb = TvRoomsAndLighting.resolveTvVoiceCommand(utterance: "turn off the tv", rooms: [living, bed], occupiedAreaIds: ["living", "bedroom"])
+        XCTAssertEqual(amb?.ok, false)
+
+        let det = TvRoomsAndLighting.resolveTvVoiceCommand(utterance: "pause tv", rooms: [living, bed], detectedAreaId: "bedroom")
+        XCTAssertEqual(det?.ok, true)
+        XCTAssertEqual(det?.roomId, "bed")
+
+        XCTAssertTrue(TvRoomsAndLighting.isStrictPrivateIPv4("192.168.1.44"))
+        XCTAssertFalse(TvRoomsAndLighting.isStrictPrivateIPv4("100.64.0.10"))
+        XCTAssertFalse(TvRoomsAndLighting.isStrictPrivateIPv4("127.0.0.1"))
+        XCTAssertEqual(TvRoomsAndLighting.resolveWledReachability(powerOn: false, reachable: false), .offlineUnreachable)
+        XCTAssertFalse(TvRoomsAndLighting.isGentleWledEffect("Police Strobe"))
+        XCTAssertEqual(TvRoomsAndLighting.computeNightMinStep(currentPct: 10, deltaPct: -10, minFloorPct: 3), 3)
+        XCTAssertEqual(TvRoomsAndLighting.computeNightMinStep(currentPct: 3, deltaPct: -10, minFloorPct: 3), 0)
+
+        let darkGlow = TvRoomsAndLighting.lowLumaConfidenceGlow(r: 2, g: 2, b: 2)
+        XCTAssertEqual(darkGlow.0, 240)
+        XCTAssertEqual(darkGlow.1, 198)
+        XCTAssertEqual(darkGlow.2, 148)
+    }
+
+    func testSecurityHardeningOnEndpointsAndExpiredAccessPolicy() {
+        XCTAssertFalse(Endpoints.isLocalAddress("http://100.64.10.2:8123"))
+        XCTAssertFalse(Endpoints.isLocalAddress("http://user:pass@192.168.1.20:8123"))
+        XCTAssertTrue(Endpoints.isLocalAddress("http://192.168.1.20:8123"))
+
+        let expired = UserAccessPolicy(
+            userId: "u_guest",
+            enabled: true,
+            allowedTabs: ["Lights"],
+            expiresAtMs: 1_000,
+            allowedSubViews: ["lights"]
+        )
+        XCTAssertTrue(UserAccessControl.allowedSubViews(policy: expired, nowMs: 2_000).isEmpty)
+        XCTAssertTrue(HouseControlProtocol.expectedCapabilities.contains("tv_rooms"))
+    }
+}

@@ -268,10 +268,11 @@ class ConsoleCommandHelper(
     ) {
         val src = entities[sourceSpeakerId] ?: return
         val dst = entities[targetSpeakerId] ?: return
-        val plan = ChoreographyEngine.buildAudioHandoff(src, dst, targetPlatform = targetPlatform) ?: return
-        if (plan.calls.isEmpty()) return
-        runHa("Throw audio to ${plan.targetName}") { app.ha.executeServiceCalls(plan.calls) }
-        onActionInfo("Moved ${plan.mediaTitle} to ${plan.targetName}")
+        val mediaTitle = src.str("media_title")?.takeIf { it.isNotBlank() } ?: src.name
+        runHa("Throw audio to ${dst.name}") {
+            MediaControlEngine.executeVerifiedAudioHandoff(app.ha, src, dst, targetPlatform).getOrThrow()
+        }
+        onActionInfo("Moved $mediaTitle to ${dst.name}")
     }
 
     fun executeCompoundPlan(plan: CompoundConciergeEngine.CompoundPlan, entities: Map<String, Entity>) {
@@ -307,6 +308,22 @@ class ConsoleCommandHelper(
                 is CompoundConciergeEngine.ConciergeStep.DirectServiceStep -> {
                     directCalls += step.calls
                     affectedIds += step.calls.map { it.entityId }
+                }
+                is CompoundConciergeEngine.ConciergeStep.TvVoiceStep -> {
+                    val room = HaTvRoomClient.effectiveTvRooms(app.config.current, app.ha)
+                        .rooms.firstOrNull { it.roomId == step.roomId }
+                    if (room == null) {
+                        onActionInfo(step.speech)
+                    } else {
+                        runHa("TV ${room.name}: ${step.action}") {
+                            HaTvRoomClient.dispatchTvCommand(
+                                app.ha,
+                                room,
+                                step.action,
+                                step.param.takeIf { it.isNotBlank() }?.let(::JsonPrimitive),
+                            ).getOrThrow()
+                        }
+                    }
                 }
             }
         }

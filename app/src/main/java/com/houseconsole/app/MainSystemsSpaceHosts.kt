@@ -211,6 +211,10 @@ internal fun DevicesSpaceHost(
             when (activeManageSub) {
                 "media" -> {
                     val detRoom by env.app.positioning.detectedRoom.collectAsState()
+                    val brainState by env.app.ha.haBrainState.collectAsState()
+                    val scope = androidx.compose.runtime.rememberCoroutineScope()
+                    val effectiveTvRooms = com.houseconsole.app.core.HaTvRoomClient.effectiveTvRooms(env.appConfig, env.app.ha)
+                    val tvTimers = brainState?.tvSleepTimers.orEmpty()
                     MediaTab(
                         entities,
                         remember(entities.keys, env.deviceOf) { mediaDevices(entities, env.deviceOf) },
@@ -225,7 +229,7 @@ internal fun DevicesSpaceHost(
                         onBrowseLibrary = onOpenMediaLibrary,
                         areas = env.areas,
                         onFlickThrowAudio = { src, dst, dstAreaId, dstAreaName ->
-                            env.cmd.handoffAudio(src, dst, entities)
+                            env.cmd.handoffAudio(src, dst, entities, env.platformOf[dst])
                             if (dstAreaId.isNotBlank()) {
                                 val roomLights = entities.values.filter { areaOf[it.id] == dstAreaId && it.domain == "light" && it.available && !it.on }
                                 if (roomLights.isNotEmpty()) {
@@ -237,6 +241,20 @@ internal fun DevicesSpaceHost(
                                         env.app.ha.callService("light", "turn_on", roomLights.map { it.id }, payload)
                                     }
                                 }
+                            }
+                        },
+                        tvRoomsState = effectiveTvRooms,
+                        tvSleepTimers = tvTimers,
+                        uiMode = env.appConfig.uiMode,
+                        isAdmin = env.isHaAdmin,
+                        onSaveTvRooms = { next ->
+                            scope.launch {
+                                com.houseconsole.app.core.HaTvRoomClient.saveTvRoomsConfig(env.app.ha, env.app.config, next)
+                            }
+                        },
+                        onTvCommand = { room, actName, param ->
+                            scope.launch {
+                                com.houseconsole.app.core.HaTvRoomClient.dispatchTvCommand(env.app.ha, room, actName, param)
                             }
                         },
                     )

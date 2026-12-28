@@ -60,6 +60,8 @@ object HouseControlProtocol {
         "wall_panels",
         "sentinel_incidents",
         "presence_state",
+        "tv_rooms",
+        "tv_sleep_timers",
     )
 
     val EXPECTED_CAPABILITIES = setOf(
@@ -74,7 +76,7 @@ object HouseControlProtocol {
         "kept_quiet",
         "wall_panels",
         "sentinel",
-    ) + HouseControlLatterProtocol.LATTER_CAPABILITIES
+    ) + HouseControlLatterProtocol.LATTER_CAPABILITIES + CoreTvAndMediaControl.TV_CAPABILITIES
 
     @Serializable
     data class BatonEntry(
@@ -139,6 +141,8 @@ object HouseControlProtocol {
         val sentinelIncidents: List<SentinelIncidentSnapshot>? = null,
         val sentinelConfigured: Boolean? = null,
         val presenceState: HouseControlLatterProtocol.PresenceStateSnapshot? = null,
+        val tvRooms: CoreTvAndMediaControl.TvRoomsState? = null,
+        val tvSleepTimers: Map<String, CoreTvAndMediaControl.TvSleepTimerState>? = null,
     )
 
     @Serializable
@@ -153,6 +157,8 @@ object HouseControlProtocol {
         val sentinelIncidents: List<SentinelIncidentSnapshot> = emptyList(),
         val sentinelConfigured: Boolean = false,
         val presenceState: HouseControlLatterProtocol.PresenceStateSnapshot = HouseControlLatterProtocol.PresenceStateSnapshot(),
+        val tvRooms: CoreTvAndMediaControl.TvRoomsState = CoreTvAndMediaControl.TvRoomsState(),
+        val tvSleepTimers: Map<String, CoreTvAndMediaControl.TvSleepTimerState> = emptyMap(),
         val promiseCount: Int = 0,
         val thermostatCount: Int = 0,
         val lightScheduleCount: Int = 0,
@@ -344,6 +350,8 @@ object HouseControlProtocol {
         val incidents = (obj["sentinel_incidents"] as? JsonArray)?.let(::parseSentinelList)
         val sConf = (obj["sentinel_configured"] as? JsonPrimitive)?.booleanOrNull
         val pState = (obj["presence_state"] as? JsonObject)?.let(HouseControlLatterProtocol::parsePresenceState)
+        val tvR = (obj["tv_rooms"] as? JsonObject)?.let(CoreTvAndMediaControl::parseTvRoomsState)
+        val tvTimers = (obj["tv_sleep_timers"] as? JsonObject)?.let(CoreTvAndMediaControl::parseTvSleepTimers)
         return DeltaEvent(
             version = version,
             updatedAtMs = updatedAtMs,
@@ -356,6 +364,8 @@ object HouseControlProtocol {
             sentinelIncidents = incidents,
             sentinelConfigured = sConf,
             presenceState = pState,
+            tvRooms = tvR,
+            tvSleepTimers = tvTimers,
         )
     }
 
@@ -372,6 +382,8 @@ object HouseControlProtocol {
             sentinelIncidents = (stateObj["sentinel_incidents"] as? JsonArray)?.let(::parseSentinelList) ?: emptyList(),
             sentinelConfigured = (stateObj["sentinel_configured"] as? JsonPrimitive)?.booleanOrNull == true,
             presenceState = HouseControlLatterProtocol.parsePresenceState(stateObj["presence_state"] as? JsonObject),
+            tvRooms = CoreTvAndMediaControl.parseTvRoomsState(stateObj["tv_rooms"] as? JsonObject),
+            tvSleepTimers = CoreTvAndMediaControl.parseTvSleepTimers(stateObj["tv_sleep_timers"] as? JsonObject),
             promiseCount = (stateObj["promises"] as? JsonArray)?.size ?: 0,
             thermostatCount = (stateObj["thermostats"] as? JsonArray)?.size ?: 0,
             lightScheduleCount = (stateObj["light_schedules"] as? JsonArray)?.size ?: 0,
@@ -416,6 +428,8 @@ object HouseControlProtocol {
             sentinelIncidents = delta.sentinelIncidents ?: current.sentinelIncidents,
             sentinelConfigured = delta.sentinelConfigured ?: current.sentinelConfigured,
             presenceState = delta.presenceState ?: current.presenceState,
+            tvRooms = delta.tvRooms ?: current.tvRooms,
+            tvSleepTimers = delta.tvSleepTimers ?: current.tvSleepTimers,
         )
 
     private fun parseSentinelList(arr: JsonArray): List<SentinelIncidentSnapshot> = arr.mapNotNull { el ->

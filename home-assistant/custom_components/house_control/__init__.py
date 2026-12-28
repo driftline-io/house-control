@@ -34,6 +34,7 @@ from .ha_runtime import LightScheduleCoordinator
 from .push_hub import HouseControlPushHub
 from .repairs import async_sync_repairs
 from .store import HouseControlState
+from .tv_rooms import TvRoomManager
 from .websocket_api import SentinelGrafanaWebhookView, async_register_websocket
 
 _LOGGER = logging.getLogger(__name__)
@@ -67,6 +68,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     light_coord = LightScheduleCoordinator(hass, state, _save, _notify, lock)
     light_coord.start()
+    tv_manager = TvRoomManager(
+        call_service=lambda d, s, data: hass.services.async_call(d, s, data, blocking=False),
+        get_state=lambda eid: (
+            (lambda st: {"state": st.state, "attributes": dict(st.attributes)} if st else None)(hass.states.get(eid))
+        ),
+    )
 
     async def _tick(_now: Any) -> None:
         pending_calls: list[tuple[str, str, dict[str, Any]]] = []
@@ -138,11 +145,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             if light_coord.pop_dirty_schedule_changes():
                 state._bump()
                 changed_keys.append("light_schedules")
+            due_sleep_rooms = state.pop_due_tv_sleep_timers()
+            if due_sleep_rooms:
+                changed_keys.append("tv_sleep_timers")
             if changed_keys:
                 await _save()
 
         if changed_keys:
             _notify(changed_keys)
+
+        for rid in due_sleep_rooms:
+            room_obj = next((r for r in (state.data.get("tv_rooms") or {}).get("rooms") or [] if r.get("room_id") == rid), None)
+            if room_obj:
+                try:
+                    await tv_manager.power_off_room(room_obj)
+                except Exception as err:
+                    _LOGGER.warning("TV sleep timer power off failed for %s: %s", rid, err)
 
         for domain, service, data in pending_calls:
             try:
@@ -170,6 +188,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "unsub": unsub,
         "lock": lock,
         "light_coord": light_coord,
+        "tv_manager": tv_manager,
         "trigger_schedule": _trigger_schedule,
     }
     async_register_websocket(hass)

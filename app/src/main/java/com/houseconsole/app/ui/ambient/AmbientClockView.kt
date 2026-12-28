@@ -319,7 +319,7 @@ internal fun AmbientClockView(
 
 @Composable
 internal fun AnalogAmbientClock(now: ZonedDateTime, primaryInk: Color, mutedInk: Color, modifier: Modifier) {
-    val liveNow = Instant.ofEpochMilli(clockNow()).atZone(LocalHomeZone.current)
+    val liveNow = if (LocalMotionLevel.current == MotionLevel.FULL) Instant.ofEpochMilli(clockNow()).atZone(LocalHomeZone.current) else now
     Canvas(modifier) {
         val cx = size.width / 2f
         val cy = size.height / 2f

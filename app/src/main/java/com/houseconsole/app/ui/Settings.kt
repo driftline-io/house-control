@@ -481,7 +481,7 @@ fun SettingsPage(
             item(key = "lan_audio_and_peer_calls") {
                 val lanCtx = androidx.compose.ui.platform.LocalContext.current.house
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TabletAudioEndpointCard(enabled = appConfig.entities.audioEndpointEnabled, endpoint = lanCtx.audioEndpoint) { on -> runWithAdminPinIfSet { onUpdateEntityConfig(appConfig.entities.copy(audioEndpointEnabled = on)) } }
+                    TabletAudioEndpointCard(enabled = appConfig.entities.audioEndpointEnabled, endpoint = lanCtx.audioEndpoint, onRunProtected = ::runWithAdminPinIfSet) { on -> runWithAdminPinIfSet { onUpdateEntityConfig(appConfig.entities.copy(audioEndpointEnabled = on)) } }
                     LanPeerDiscoveryCard(enabled = appConfig.entities.lanPeerCallsEnabled, manager = lanCtx.lanPeers) { on -> runWithAdminPinIfSet { onUpdateEntityConfig(appConfig.entities.copy(lanPeerCallsEnabled = on)) } }
                 }
             }
@@ -691,26 +691,25 @@ fun SettingsPage(
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (pushSnap.enabled) {
                                 Chip("bell-off", "Disconnect Push") {
-                                    com.houseconsole.app.doorbell.DoorbellPushClient.unregister(dCtx)
-                                    pushSnap = com.houseconsole.app.doorbell.DoorbellPushPrefs.load(dCtx, pushApp.secrets)
+                                    runWithAdminPinIfSet {
+                                        com.houseconsole.app.doorbell.DoorbellPushClient.unregister(dCtx)
+                                        pushSnap = com.houseconsole.app.doorbell.DoorbellPushPrefs.load(dCtx, pushApp.secrets)
+                                    }
                                 }
                                 Chip("content-copy", if (pushCopied) "Copied HA YAML" else "Copy HA Push YAML", active = pushCopied) {
-                                    val triggerId = ec.doorbellTrigger.ifBlank {
-                                        com.houseconsole.app.core.EntityResolver.doorbellTriggerCandidates(entities).firstOrNull()?.id.orEmpty()
+                                    runWithAdminPinIfSet {
+                                        val triggerId = ec.doorbellTrigger.ifBlank { com.houseconsole.app.core.EntityResolver.doorbellTriggerCandidates(entities).firstOrNull()?.id.orEmpty() }
+                                        val yaml = com.houseconsole.app.doorbell.UnifiedPushContract.buildHomeAssistantYaml(endpointUrl = pushSnap.endpointUrl, payloadSecret = pushSnap.payloadSecret, triggerEntityId = triggerId)
+                                        dCtx.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("HA Doorbell Push YAML", yaml))
+                                        pushCopied = true
                                     }
-                                    val yaml = com.houseconsole.app.doorbell.UnifiedPushContract.buildHomeAssistantYaml(
-                                        endpointUrl = pushSnap.endpointUrl,
-                                        payloadSecret = pushSnap.payloadSecret,
-                                        triggerEntityId = triggerId,
-                                    )
-                                    val cm = dCtx.getSystemService(android.content.ClipboardManager::class.java)
-                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("HA Doorbell Push YAML", yaml))
-                                    pushCopied = true
                                 }
                                 Chip("key-change", "Rotate Secret") {
-                                    com.houseconsole.app.doorbell.DoorbellPushPrefs.rotatePayloadSecret(pushApp.secrets)
-                                    pushSnap = com.houseconsole.app.doorbell.DoorbellPushPrefs.load(dCtx, pushApp.secrets)
-                                    pushCopied = false
+                                    runWithAdminPinIfSet {
+                                        com.houseconsole.app.doorbell.DoorbellPushPrefs.rotatePayloadSecret(pushApp.secrets)
+                                        pushSnap = com.houseconsole.app.doorbell.DoorbellPushPrefs.load(dCtx, pushApp.secrets)
+                                        pushCopied = false
+                                    }
                                 }
                             } else {
                                 distributors.forEach { dist ->
@@ -790,7 +789,7 @@ fun SettingsPage(
         if (showCatItem("ai", "gemma on device ai local llm model voice intelligence") && gemmaManager != null && !isRestrictedSession && !forcedKidMode) {
             item { OnDeviceAiSettingsCard(gemmaManager, configStore) }
         }
-        if (showCatItem("advanced", "mcp local tool gateway ai server bearer token api advanced developer labs") && !isRestrictedSession && !forcedKidMode) {
+        if (isHaAdmin && (appConfig.showDeveloperTools || qTokens.isNotEmpty()) && showCatItem("advanced", "mcp local tool gateway ai server bearer token api advanced developer labs") && !isRestrictedSession && !forcedKidMode) {
             item(key = "local_mcp_gateway") {
                 val mcpCtx = androidx.compose.ui.platform.LocalContext.current
                 val mcpApp = mcpCtx.house

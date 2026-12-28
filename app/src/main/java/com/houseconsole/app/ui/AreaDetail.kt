@@ -436,7 +436,7 @@ fun AreaDetail(
                 head("NOW PLAYING")
                 item(key = "area_now_playing_${playing.id}") { NowPlaying(mapOf(playing.id to playing), image) { onOpenMedia?.invoke(playing.id) } }
             }
-            head("MUSIC")
+            head(if (players.any { it.kind == "tv" }) "MEDIA & TV" else "MUSIC")
             items(players, key = { it.id }) { d -> entities[d.id]?.let { MediaCard(it, d, media, image, onOpenMedia?.let { fn -> { fn(d.id) } }) } }
         }
         val hasAnySection = lights.isNotEmpty() || climates.isNotEmpty() || roomMouldRisk != null ||

@@ -195,9 +195,10 @@ fun HouseTvRoot(
                 BackHandler { activeTab = TvNavTab.Home }
             }
 
+            val tvStill = LocalTvMotionLevel.current == TvMotionLevel.STILL
             val railWidth by animateDpAsState(
                 targetValue = if (railFocused) 186.dp else 68.dp,
-                animationSpec = tween(200),
+                animationSpec = tween(if (tvStill) 0 else 200),
                 label = "tv_rail_width",
             )
 
@@ -207,7 +208,10 @@ fun HouseTvRoot(
                 Box(Modifier.fillMaxSize().padding(start = 68.dp)) {
                     AnimatedContent(
                         targetState = activeTab,
-                        transitionSpec = { fadeIn(tween(260, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f))) togetherWith fadeOut(tween(160)) },
+                        transitionSpec = {
+                            if (tvStill) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            else fadeIn(tween(260, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f))) togetherWith fadeOut(tween(160))
+                        },
                         label = "tv_tab_content",
                     ) { tab ->
                         when (tab) {

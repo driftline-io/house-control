@@ -462,6 +462,10 @@ class HaSocket(
             }
         }
 
+        if (domain == "remote" && !_isAdmin.value && service !in SAFE_REMOTE_SERVICES) {
+            throw SecurityException("Remote service $domain.$service is restricted to administrators")
+        }
+
         val policy = activeAccessPolicy ?: return
         enforcePolicyOnTargets(domain, service, entityIds, policy)
     }
@@ -2375,10 +2379,8 @@ class HaSocket(
         private const val MAX_PROXY_IMAGE_BYTES = 20L * 1024L * 1024L
         private const val MAX_RELAY_AUDIO_BYTES = 2_500_000
         private val GUEST_SAFE_DOMAINS = setOf("light", "climate", "media_player", "fan", "cover", "switch")
-        private val CHILD_BLOCKED_DOMAINS = setOf(
-            "lock", "alarm_control_panel", "siren", "valve", "automation", "script",
-            "homeassistant", "camera", "scene", "button", "remote",
-        )
+        private val CHILD_BLOCKED_DOMAINS = setOf("lock", "alarm_control_panel", "siren", "valve", "automation", "script", "homeassistant", "camera", "scene", "button", "remote")
+        private val SAFE_REMOTE_SERVICES = setOf("send_command", "turn_on", "turn_off", "toggle")
         private val CHILD_ALLOWLIST_ONLY_DOMAINS = setOf("switch", "input_boolean")
         private val RESTRICTED_COVER_SERVICES = setOf(
             "open_cover", "set_cover_position", "toggle", "open_cover_tilt", "set_cover_tilt_position",

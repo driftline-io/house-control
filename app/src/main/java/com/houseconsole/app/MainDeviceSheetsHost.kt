@@ -188,7 +188,7 @@ internal fun ConsoleDeviceSheetsHost(
                 act = media,
                 image = { p -> env.app.ha.proxyImage(p) },
                 handoffTargets = targets,
-                onHandoff = { target -> env.cmd.handoffAudio(e.id, target.id, entities) },
+                onHandoff = { target -> env.cmd.handoffAudio(e.id, target.id, entities, env.platformOf[target.id]) },
             ) { onDismissMedia() }
         }
     }

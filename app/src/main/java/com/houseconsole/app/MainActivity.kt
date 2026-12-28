@@ -718,7 +718,8 @@ class MainActivity : ComponentActivity() {
         // #1 Predictive "Right Now" learning store + #3 Life-Event Modes + #4 Movie Choreography + #6 Fridge Board + #8 Mood Painter
         val predictiveStore = remember { com.houseconsole.app.core.PredictiveActionStore(this@MainActivity) }
         var predictiveLearning by remember { mutableStateOf(predictiveStore.load()) }
-        val movieChoreoTracker = remember { com.houseconsole.app.core.ChoreographyEngine.MovieChoreographyTracker() }
+        val movieChoreoTracker = remember { com.houseconsole.app.core.ChoreographyEngine.MovieChoreographyTracker(confirmSamples = 2) }
+        val redrawWatchdog = remember { com.houseconsole.app.kiosk.WakeRedrawWatchdog() }
         var activateLifeModeKind by remember { mutableStateOf<String?>(null) }
         var showStormSurvivalDialog by remember { mutableStateOf(false) }
         var moodPainterAreaId by remember { mutableStateOf<String?>(null) }
@@ -1628,8 +1629,16 @@ class MainActivity : ComponentActivity() {
         }
 
         // Keep MotionWakeService & HA tablet sensor publisher synced with Ambient state and live presence events
+        androidx.compose.runtime.LaunchedEffect(entities) {
+            redrawWatchdog.markDataReloaded(ambientActive.value)
+        }
         androidx.compose.runtime.LaunchedEffect(ambientActive.value, ambientPreview.value) {
             if (ambientActive.value) ambientEnteredAtMs = System.currentTimeMillis()
+            else if (redrawWatchdog.consumeNeedsRedrawOnWake()) {
+                androidx.compose.runtime.withFrameNanos { }
+                window?.decorView?.postInvalidate()
+                redrawWatchdog.confirmRedrawn()
+            }
             com.houseconsole.app.kiosk.MotionWakeService.setAmbientOverlayActive(ambientActive.value && !ambientPreview.value)
             app.tabletSensors.setScreenActive(!ambientActive.value)
         }
@@ -1872,7 +1881,9 @@ class MainActivity : ComponentActivity() {
         val media = remember(scope) { object : com.houseconsole.app.ui.MediaActions {
             fun go(label: String, b: suspend () -> Unit) = runHa(label, b)
             override fun call(id: String, service: String) = go("media $service $id") { app.ha.callService("media_player", service, id) }
-            override fun volume(id: String, v: Float) = go("volume $id") { app.ha.callService("media_player", "volume_set", id, kotlinx.serialization.json.JsonObject(mapOf("volume_level" to kotlinx.serialization.json.JsonPrimitive(v)))) }
+            override fun volume(id: String, v: Float) {
+                app.volumeCoordinator.enqueueVolume(id, v)
+            }
             override fun mute(id: String, muted: Boolean) = go("mute $id") { app.ha.callService("media_player", "volume_mute", id, kotlinx.serialization.json.JsonObject(mapOf("is_volume_muted" to kotlinx.serialization.json.JsonPrimitive(muted)))) }
             override fun selectSource(id: String, source: String) = go("source $id") { app.ha.callService("media_player", "select_source", id, kotlinx.serialization.json.JsonObject(mapOf("source" to kotlinx.serialization.json.JsonPrimitive(source)))) }
             override fun selectSoundMode(id: String, mode: String) = go("sound mode $id") { app.ha.callService("media_player", "select_sound_mode", id, kotlinx.serialization.json.JsonObject(mapOf("sound_mode" to kotlinx.serialization.json.JsonPrimitive(mode)))) }
@@ -2678,6 +2689,8 @@ class MainActivity : ComponentActivity() {
                     guestState = exited
                 },
                 onOpenWelcomePack = { openGuestWelcomePack = true },
+                tvRoomsState = com.houseconsole.app.core.HaTvRoomClient.effectiveTvRooms(appConfig, app.ha),
+                onTvCommand = { room, actName, param -> scope.launch { com.houseconsole.app.core.HaTvRoomClient.dispatchTvCommand(app.ha, room, actName, param) } },
             )
         }
 
@@ -2744,6 +2757,8 @@ class MainActivity : ComponentActivity() {
                 onOpenSettings = { navigateTo(tab, newSettings = true) },
                 onOpenFamilyChat = if (!guestState.active && ("family" in allowedSubViews || com.houseconsole.app.ui.Tab.Family in allowedTabSet)) ({ openSeniorChat = true }) else null,
                 onOpenSchedule = if ("calendar" in allowedSubViews || com.houseconsole.app.ui.Tab.Family in allowedTabSet) ({ openSeniorSchedule = true }) else null,
+                tvRoomsState = com.houseconsole.app.core.HaTvRoomClient.effectiveTvRooms(appConfig, app.ha),
+                onTvCommand = { room, actName, param -> scope.launch { com.houseconsole.app.core.HaTvRoomClient.dispatchTvCommand(app.ha, room, actName, param) } },
             )
             }
         }

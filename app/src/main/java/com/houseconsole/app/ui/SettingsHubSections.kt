@@ -183,6 +183,17 @@ fun MotionAndScheduleSection(appConfig: AppConfig, configStore: AppConfigStore) 
             onCheckedChange = { on -> configStore.update { it.copy(themeScheduleEnabled = on) } },
         )
     }
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Show developer tools", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
+            Text("Reveal local MCP gateway and developer diagnostics (admin only)", style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted)
+        }
+        Switch(
+            checked = appConfig.showDeveloperTools,
+            onCheckedChange = { on -> configStore.update { it.copy(showDeveloperTools = on) } },
+        )
+    }
 }
 
 @Composable

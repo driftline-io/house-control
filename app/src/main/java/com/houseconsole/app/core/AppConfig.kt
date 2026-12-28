@@ -325,6 +325,11 @@ data class EntityConfig(
     val energyWatch: EnergyWatchConfig = EnergyWatchConfig(),
     /** ha-latter #4–#5 Whole-home BLE occupancy fusion, carry priority & Follow-Me audio handoff. */
     val presenceFusion: PresenceFusionConfig = PresenceFusionConfig(),
+    /** CHaRM #1–#5 & Ambilight #1–#4: TV room bundles, fixture roles, music mood sync & local WLED IPs. */
+    val tvRooms: com.houseconsole.core.ha.CoreTvAndMediaControl.TvRoomsState = com.houseconsole.core.ha.CoreTvAndMediaControl.TvRoomsState(),
+    val fixtureRoles: Map<String, String> = emptyMap(),
+    val musicMoodSyncAreaIds: List<String> = emptyList(),
+    val wledControllers: List<String> = emptyList(),
 ) {
     /** Returns all configured EVs (falling back to legacy single-EV fields if `evs` is empty). */
     fun resolvedEvs(): List<EvConfig> {
@@ -355,6 +360,7 @@ data class EntityConfig(
         evs = evs.map { it.sanitizedForSharedSync() },
         guestStay = guestStay.copy(wifiPassword = ""),
         presenceFusion = presenceFusion.sanitizedForSharedSync(),
+        wledControllers = wledControllers.filter { com.houseconsole.core.ha.CoreWledAndAudioDsp.isStrictPrivateIpv4(it) },
         frigateUrl = frigateUrl.trim().let { u ->
             val norm = com.houseconsole.core.ha.HaUrlPolicy.normalizeUrl(u, defaultHttps = false)
             if (norm.startsWith("https://", ignoreCase = true) || com.houseconsole.core.ha.HaUrlPolicy.isLocalAddress(norm)) norm else ""
@@ -449,6 +455,8 @@ data class AppConfig(
     val preferHaBrain: Boolean = true,
     /** Opt-in screen-share / screenshot privacy mode masking MACs, BSSIDs, LAN IPs & GPS coords on this device. */
     val redactHardwareIds: Boolean = false,
+    /** Unified developer-tools gate (diagnostic benchmarks, debug actions, local MCP & raw entity inspection). */
+    val showDeveloperTools: Boolean = false,
 ) {
     val hasHaUrl: Boolean get() = haLocalUrl.isNotBlank() || haRemoteUrl.isNotBlank()
     val hasHouseUrl: Boolean get() = houseLocalUrl.isNotBlank() || houseRemoteUrl.isNotBlank()

@@ -126,7 +126,10 @@
       "portable_backup",
       "presence_fusion",
       "repairs_audit",
-      "lux_calibration"
+      "lux_calibration",
+      "tv_rooms",
+      "tv_sleep_timers",
+      "mood_sync"
     ],
     "trackedSections": [
       "shared_config",
@@ -141,7 +144,9 @@
       "automation_respect",
       "wall_panels",
       "sentinel_incidents",
-      "presence_state"
+      "presence_state",
+      "tv_rooms",
+      "tv_sleep_timers"
     ],
     "allowedPromiseDomains": [
       "light",
@@ -317,5 +322,53 @@
       110.0
     ],
     "backupSchema": "house_control.backup.v1"
+  },
+  "charmAmbilightContract": {
+    "tvCapabilities": [
+      "tv_rooms",
+      "tv_sleep_timers",
+      "mood_sync"
+    ],
+    "volumeClamp": {
+      "requested": 95,
+      "limit": 75,
+      "expected": 75
+    },
+    "nightStep": {
+      "currentPct": 10,
+      "deltaPct": -10,
+      "minFloorPct": 3,
+      "expected": 3
+    },
+    "strictPrivateIpv4Cases": [
+      {
+        "ip": "192.168.1.40",
+        "valid": true
+      },
+      {
+        "ip": "10.0.0.22",
+        "valid": true
+      },
+      {
+        "ip": "172.16.5.9",
+        "valid": true
+      },
+      {
+        "ip": "127.0.0.1",
+        "valid": false
+      },
+      {
+        "ip": "169.254.169.254",
+        "valid": false
+      },
+      {
+        "ip": "100.64.0.1",
+        "valid": false
+      },
+      {
+        "ip": "010.0.0.1",
+        "valid": false
+      }
+    ]
   }
 }

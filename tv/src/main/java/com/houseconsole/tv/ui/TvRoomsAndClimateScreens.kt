@@ -271,7 +271,7 @@ private fun TvRoomDetailView(
                                     }
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         TvStepPill("−", TvColors.Amber, Modifier.weight(1f)) {
-                                            val next = (pct - 10).coerceAtLeast(0)
+                                            val next = com.houseconsole.core.ha.CoreWledAndAudioDsp.computeNightMinStep(pct, -10, minFloorPct = 3)
                                             scope.launch {
                                                 if (next <= 0) ha.callService("light", "turn_off", light.id)
                                                 else ha.callService("light", "turn_on", light.id, mapOf("brightness_pct" to JsonPrimitive(next)))
@@ -374,6 +374,36 @@ private fun TvRoomDetailView(
                                 }
                             }
                             repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Media Players & TVs in Room (OK Play/Pause · Vol−/Vol+ · Power)
+        if (room.mediaPlayers.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("MEDIA & TV IN ROOM", style = TvType.eyebrow, color = TvColors.Pink)
+                    room.mediaPlayers.forEach { mp ->
+                        val isPlaying = mp.state == "playing"
+                        val isOn = mp.state !in setOf("off", "standby", "unavailable")
+                        val curVol = ((mp.dbl("volume_level") ?: 0.35) * 100.0).roundToInt().coerceIn(0, 100)
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(TvColors.Surface)
+                                .border(1.dp, if (isPlaying) TvColors.Pink.copy(alpha = 0.5f) else TvColors.Border, RoundedCornerShape(16.dp)).padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(mp.name, style = TvType.h3, color = TvColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val sub = mp.str("media_title") ?: mp.str("app_name") ?: mp.state.replaceFirstChar { it.uppercase() }
+                                Text("$sub · Vol $curVol%", style = TvType.bodySm, color = TvColors.InkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            TvStepPill(if (isPlaying) "Pause" else "Play", TvColors.Pink) { scope.launch { ha.callService("media_player", "media_play_pause", mp.id) } }
+                            TvStepPill("Vol −", TvColors.Sky) { scope.launch { ha.callService("media_player", "volume_set", mp.id, mapOf("volume_level" to JsonPrimitive(((curVol - 5).coerceIn(0, 75)) / 100.0))) } }
+                            TvStepPill("Vol +", TvColors.Sky) { scope.launch { ha.callService("media_player", "volume_set", mp.id, mapOf("volume_level" to JsonPrimitive(((curVol + 5).coerceIn(0, 75)) / 100.0))) } }
+                            TvStepPill(if (isOn) "Off" else "On", TvColors.Amber) { scope.launch { ha.callService("media_player", if (isOn) "turn_off" else "turn_on", mp.id) } }
                         }
                     }
                 }

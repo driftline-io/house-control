@@ -53,16 +53,24 @@ object ChoreographyEngine {
      * Stateful lightweight tracker for Movie Dim & Pause-to-Pathway Glow.
      * Call [step] periodically from the Wall Tablet Brain (or active console) when `choreography.movieDimEnabled` is true.
      */
-    class MovieChoreographyTracker {
+    class MovieChoreographyTracker(private val confirmSamples: Int = 1) {
         private var lastMediaState: String? = null
+        private var pendingState: String? = null
+        private var pendingCount: Int = 0
         private var movieDimActive: Boolean = false
+        private var activeMovieAreaId: String? = null
         private var pausePathwayActive: Boolean = false
         private var preMovieLights: List<CapturedEntityState> = emptyList()
         private var prePausePathwayLights: List<CapturedEntityState> = emptyList()
 
+        fun activeAreaId(): String? = if (movieDimActive) activeMovieAreaId else null
+
         fun reset() {
             lastMediaState = null
+            pendingState = null
+            pendingCount = 0
             movieDimActive = false
+            activeMovieAreaId = null
             pausePathwayActive = false
             preMovieLights = emptyList()
             prePausePathwayLights = emptyList()
@@ -75,6 +83,7 @@ object ChoreographyEngine {
             areaOf: Map<String, String>,
             nowMs: Long = System.currentTimeMillis(),
             zoneId: ZoneId = ZoneId.systemDefault(),
+            labelsOf: Map<String, Set<String>> = emptyMap(),
         ): MovieStepResult? {
             val ch = config.entities.choreography
             if (!ch.movieDimEnabled) {
@@ -83,9 +92,26 @@ object ChoreographyEngine {
             }
             val tv = resolveMoviePlayer(ch, entities, areas, areaOf) ?: return null
             val state = tv.state.lowercase()
+            if (state in setOf("buffering", "unknown")) return null
+            if (lastMediaState == null) {
+                lastMediaState = state
+                return null
+            }
+            if (state == lastMediaState) {
+                pendingState = null; pendingCount = 0
+                return null
+            }
+            if (confirmSamples > 1) {
+                if (pendingState != state) {
+                    pendingState = state; pendingCount = 1
+                    return null
+                }
+                pendingCount++
+                if (pendingCount < confirmSamples) return null
+            }
             val prev = lastMediaState
             lastMediaState = state
-            if (prev == null || prev == state) return null
+            pendingState = null; pendingCount = 0
 
             val hour = Instant.ofEpochMilli(nowMs).atZone(zoneId).hour
             val sun = entities["sun.sun"]
@@ -109,13 +135,21 @@ object ChoreographyEngine {
                     if (litRoomLights.isNotEmpty()) {
                         preMovieLights = SceneSnapshotter.captureAll(litRoomLights)
                         movieDimActive = true
+                        activeMovieAreaId = movieAreaId
                         litRoomLights.forEach { l ->
+                            val role = com.houseconsole.core.ha.CoreWledAndAudioDsp.inferFixtureRole(l.id, l.name, labelsOf[l.id].orEmpty(), config.entities.fixtureRoles)
+                            val targetPct = when (role) {
+                                com.houseconsole.core.ha.CoreWledAndAudioDsp.FixtureRole.TV_BIAS,
+                                com.houseconsole.core.ha.CoreWledAndAudioDsp.FixtureRole.STRIP_ACCENT,
+                                -> maxOf(ch.movieDimBrightnessPct, 32).coerceIn(10, 45)
+                                else -> ch.movieDimBrightnessPct.coerceIn(5, 45)
+                            }
                             calls += ServiceCallSpec(
                                 "light",
                                 "turn_on",
                                 l.id,
                                 buildJsonObject {
-                                    put("brightness_pct", ch.movieDimBrightnessPct.coerceIn(5, 45))
+                                    put("brightness_pct", targetPct)
                                     put("transition", 2)
                                 },
                             )

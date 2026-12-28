@@ -56,7 +56,8 @@ object HaUrlPolicy {
     }
 
     fun isLocalHost(hostRaw: String): Boolean {
-        val h = hostRaw.trim().trim('[', ']').lowercase()
+        val clean = hostRaw.trim().trim('[', ']').lowercase()
+        val h = if (clean.startsWith("::ffff:") && '.' in clean) clean.removePrefix("::ffff:") else clean
         if (h.isBlank() || h.any { it.isWhitespace() }) return false
         if (h == "localhost" || h == "::1" || h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".home") || h.endsWith(".internal")) {
             return true
@@ -65,7 +66,10 @@ object HaUrlPolicy {
         if (isLocalIpv6Host(h)) return true
         val parts = h.split('.')
         if (parts.size == 4) {
-            val octets = parts.map { it.toIntOrNull() }
+            val octets = parts.map { p ->
+                if (p.isEmpty() || p.length > 3 || (p.length > 1 && p.startsWith('0'))) return@map null
+                p.toIntOrNull()
+            }
             if (octets.all { it != null && it in 0..255 }) {
                 val a = octets[0]!!
                 val b = octets[1]!!

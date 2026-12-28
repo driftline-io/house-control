@@ -47,8 +47,13 @@ enum CohesiveLightStyle {
     }
 
     static func iconTint(tokens t: WcTokens, lampTint: Color?) -> Color {
-        guard lampTint != nil else { return t.inkMuted }
-        return t.amber
+        guard let lampTint else { return t.inkMuted }
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(lampTint).getRed(&r, green: &g, blue: &b, alpha: &a)
+        let maxC = max(r, max(g, b))
+        let minC = min(r, min(g, b))
+        let sat = maxC > 0.01 ? (maxC - minC) / maxC : 0
+        return sat > 0.18 ? lampTint : t.amber
     }
 
     static func sceneGradient(_ scene: Entity) -> [Color] {

@@ -144,7 +144,7 @@ fun SpeakerGroupingCard(
 
     WcCard(padding = 18.dp) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.SpeakerGroup, null, tint = Color(0xFFCE4D69), modifier = Modifier.size(20.dp))
+            Icon(Icons.Filled.SpeakerGroup, null, tint = t.ev, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text("Multi-room speakers", style = WcType.headlineSm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
@@ -160,7 +160,7 @@ fun SpeakerGroupingCard(
         // "Music follow me" 1-tap transfer to the room you're physically standing in
         if (roomSpeaker != null && currentRoomName != null && leader.state == "playing" && roomSpeaker.id !in groupMembers) {
             Spacer(Modifier.height(10.dp))
-            SecChip("Move music to $currentRoomName", Color(0xFFCE4D69), Color.White, null) {
+            SecChip("Move music to $currentRoomName", t.ev, Color.White, null) {
                 onJoin(leader.id, listOf(roomSpeaker.id))
             }
         }
@@ -192,13 +192,18 @@ fun SpeakerGroupingCard(
                         Text(
                             if (isLeader) "Leader" else if (inGroup) "Grouped" else "${(vol * 100).roundToInt()}%",
                             style = WcType.bodySm.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                            color = if (inGroup) Color(0xFFCE4D69) else t.inkMuted,
+                            color = if (inGroup) t.ev else t.inkMuted,
                         )
                     }
                     if (inGroup) {
+                        var dragVol by remember(sp.id) { mutableStateOf<Float?>(null) }
                         Slider(
-                            value = vol,
-                            onValueChange = { onVolume(sp.id, it) },
+                            value = dragVol ?: vol,
+                            onValueChange = { next ->
+                                dragVol = next
+                                onVolume(sp.id, next)
+                            },
+                            onValueChangeFinished = { dragVol = null },
                             modifier = Modifier.fillMaxWidth().height(26.dp),
                         )
                     }

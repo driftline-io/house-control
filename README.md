@@ -53,15 +53,15 @@
 
 | Wall Tablet (Light) | Phone (Dark) |
 | :---: | :---: |
-| ![Tablet walkthrough](docs/screenshots/demo-tablet.gif)<br>*Overview · 2D Floorplan · Lights & Moods · Energy Flow · Climate* · [HD MP4 (1.3 MB)](docs/screenshots/demo-tablet.mp4) | ![Phone walkthrough](docs/screenshots/demo-phone.gif)<br>*Floating Dock · 2D Floorplan · Gesture Pads · Energy · Climate* · [HD MP4 (1.4 MB)](docs/screenshots/demo-phone.mp4) |
+| ![Tablet walkthrough](docs/screenshots/demo-tablet.gif)<br>*Overview · 2D Floorplan · Lights · TV Rooms & Remote · Energy* · [HD MP4 (592 KB)](docs/screenshots/demo-tablet.mp4) | ![Phone walkthrough](docs/screenshots/demo-phone.gif)<br>*Floating Dock · 2D Floorplan · Lights · Media & TV Remote · Security* · [HD MP4 (689 KB)](docs/screenshots/demo-phone.mp4) |
 
 ### Ambient Mode · Google TV · Wear OS
 
 <table>
 <tr>
-<td align="center" width="42%"><img src="docs/screenshots/demo-ambient.gif" width="100%" alt="Ambient modes walkthrough" /><br/><sub><strong>Ambient Mode (Wall Tablet)</strong><br/>Clock · Ken Burns Photos · Weather · Night Sky · Energy · Now Playing<br/><a href="docs/screenshots/demo-ambient.mp4">HD MP4 (1.3 MB)</a></sub></td>
-<td align="center" width="40%"><img src="docs/screenshots/demo-tv.gif" width="100%" alt="Google TV walkthrough" /><br/><sub><strong>Google TV / Android TV (1080p)</strong><br/>Home · Rooms · Energy &amp; EV · Climate · Cameras · Screensaver<br/><a href="docs/screenshots/demo-tv.mp4">HD MP4 (733 KB)</a></sub></td>
-<td align="center" width="18%"><img src="docs/screenshots/demo-wear.gif" width="100%" alt="Wear OS walkthrough" /><br/><sub><strong>Wear OS (OLED)</strong><br/>Hub · Lights · Dial · EV · Energy<br/><a href="docs/screenshots/demo-wear.mp4">HD MP4 (448 KB)</a></sub></td>
+<td align="center" width="42%"><img src="docs/screenshots/demo-ambient.gif" width="100%" alt="Ambient modes walkthrough" /><br/><sub><strong>Ambient Mode (Wall Tablet)</strong><br/>Clock · Ken Burns Photos · Weather · Night Sky · Energy · Now Playing<br/><a href="docs/screenshots/demo-ambient.mp4">HD MP4 (648 KB)</a></sub></td>
+<td align="center" width="40%"><img src="docs/screenshots/demo-tv.gif" width="100%" alt="Google TV walkthrough" /><br/><sub><strong>Google TV / Android TV (1080p)</strong><br/>Home · Cameras · Rooms &amp; Night Glow · Energy &amp; EV · Climate · Ambient<br/><a href="docs/screenshots/demo-tv.mp4">HD MP4 (925 KB)</a></sub></td>
+<td align="center" width="18%"><img src="docs/screenshots/demo-wear.gif" width="100%" alt="Wear OS walkthrough" /><br/><sub><strong>Wear OS (OLED)</strong><br/>Hub · Lights · Dial · EV · Energy<br/><a href="docs/screenshots/demo-wear.mp4">HD MP4 (447 KB)</a></sub></td>
 </tr>
 </table>
 
@@ -83,6 +83,8 @@
 | **Wall Tablet & Ambient** | Burn-in shift, Lock Task kiosk mode, front-camera motion/face wake, Wi-Fi room positioning, offline alarms, optional LAN audio sync & peer kiosk calls, and 6 morphing Ambient screensavers (plus doorbell pop-in). |
 | **BLE Occupancy Fusion &amp; Follow-Me Audio** | Multi-scanner Kalman + 3-sample median BLE &amp; IRK occupancy fusion across 5 per-area modes, per-person carry priority (`wearable > phone > handheld > docked`), `occupied_areas` room-aware Intercom targeting, and dwell-gated (`3–60s`) Follow-Me Music Assistant playback handoff. |
 | **Panel Calibration, Repairs &amp; Backup** | 7-day HA Recorder illuminance auto-calibration for wall panels, native HA Repairs registry audit (`house_control`), secret-free `house_control.backup.v1` portable backup/restore, 8s Voice follow-up window, 6s WAN hysteresis waterfall, and read-only Grafana Sentinel alerts. |
+| **Unified Room TV &amp; Voice Control** | Admin-configured Room TV bundles (`TV + Streamer + Remote + AVR + HDMI`), Observed/Inferred/Hybrid power truth flagging `"TV off · Streamer awake"`, dual-mode `house_control` RPCs + sleep timers, 3-mode / dual-pane Remote &amp; Favorites sheet, 80 ms debounced capped volume, and fail-closed presence-routed TV voice commands. |
+| **Role-Aware Lighting, WLED &amp; Mood Sync** | Fixture Roles (`OVERHEAD`, `TV_BIAS`, `STRIP_ACCENT`, `PATHWAY`, `TASK`), uniform `fadeSec` fades, `_wled._tcp.` strict-RFC1918 discovery with Identify &amp; categorized gentle effects, session-only silence-frozen Music Sync DDP (`:4048`), album-art Music Mood Sync, and `MotionLevel.STILL` / developer-tools gating. |
 
 ## Every Screen in the House
 
@@ -188,6 +190,7 @@ For extra features, see the full guide in **[`home-assistant/README.md`](home-as
 | ![Tablet Weather Light](docs/screenshots/tablet-weather.png)<br>*Weather* | ![Tablet Weather Dark](docs/screenshots/tablet-weather-dark.png)<br>*Weather* |
 | ![Tablet Climate Light](docs/screenshots/tablet-climate.png)<br>*Climate Intelligence* | ![Tablet Climate Dark](docs/screenshots/tablet-climate-dark.png)<br>*Climate Intelligence* |
 | ![Tablet Lights Light](docs/screenshots/tablet-lights.png)<br>*Lights* | ![Tablet Lights Dark](docs/screenshots/tablet-lights-dark.png)<br>*Lights* |
+| ![Tablet Media &amp; TV Rooms Light](docs/screenshots/tablet-media.png)<br>*Media &amp; TV Rooms* | ![Tablet Media &amp; TV Rooms Dark](docs/screenshots/tablet-media-dark.png)<br>*Media &amp; TV Rooms* |
 | ![Tablet Gesture Pads Light](docs/screenshots/tablet-lights-gestures.png)<br>*Gesture Lighting Pads* | ![Tablet Gesture Pads Dark](docs/screenshots/tablet-lights-gestures-dark.png)<br>*Gesture Lighting Pads* |
 
 </details>
@@ -241,6 +244,10 @@ For extra features, see the full guide in **[`home-assistant/README.md`](home-as
 | :---: | :---: |
 | ![Mobile BLE Occupancy Fusion Settings](docs/screenshots/mobile-settings-kiosk-latter-light.png) | ![Mobile Portable Backup &amp; Repairs Settings](docs/screenshots/mobile-settings-rooms-light.png) |
 
+| Media &amp; Unified TV Rooms | TV Remote Sheet | Appearance, Motion &amp; Developer Gate |
+| :---: | :---: | :---: |
+| ![Mobile Media &amp; TV Rooms](docs/screenshots/mobile-media.png) | ![Mobile TV Remote Sheet](docs/screenshots/mobile-tv-remote.png) | ![Mobile Appearance &amp; Motion Level](docs/screenshots/mobile-settings-appearance-light.png) |
+
 </details>
 
 <details>
@@ -267,9 +274,9 @@ For extra features, see the full guide in **[`home-assistant/README.md`](home-as
 | :---: | :---: | :---: | :---: |
 | ![Mobile Cars Dark](docs/screenshots/mobile-cars-dark.png) | ![Mobile Gesture Pads Dark](docs/screenshots/mobile-lights-gestures-dark.png) | ![Mobile Weather Dark](docs/screenshots/mobile-weather-dark.png) | ![Mobile 2D Floorplan Dark](docs/screenshots/mobile-floorplan-dark.png) |
 
-| Flows | Living Modes | Settings |
-| :---: | :---: | :---: |
-| ![Mobile Flows Dark](docs/screenshots/mobile-flows-dark.png) | ![Mobile Living Modes Dark](docs/screenshots/mobile-living-dark.png) | ![Mobile Settings Dark](docs/screenshots/mobile-settings-dark.png) |
+| Flows | Living Modes | Media &amp; TV | Settings |
+| :---: | :---: | :---: | :---: |
+| ![Mobile Flows Dark](docs/screenshots/mobile-flows-dark.png) | ![Mobile Living Modes Dark](docs/screenshots/mobile-living-dark.png) | ![Mobile Media Dark](docs/screenshots/mobile-media-dark.png) | ![Mobile Settings Dark](docs/screenshots/mobile-settings-dark.png) |
 
 </details>
 

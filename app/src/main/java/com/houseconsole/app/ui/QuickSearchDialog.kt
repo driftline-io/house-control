@@ -104,6 +104,7 @@ fun QuickSearchDialog(
     micMutedOrSilenced: Boolean = false,
     onRunAiAction: ((com.houseconsole.app.core.ServiceCallSpec) -> Unit)? = null,
     areaOf: Map<String, String> = emptyMap(),
+    detectedAreaId: String? = null,
     onRunCompoundPlan: ((com.houseconsole.app.core.CompoundConciergeEngine.CompoundPlan) -> Unit)? = null,
     onSaveCompoundAsFlow: ((com.houseconsole.app.core.CompoundConciergeEngine.CompoundPlan) -> Unit)? = null,
     onClose: () -> Unit,
@@ -124,7 +125,7 @@ fun QuickSearchDialog(
     val assistScope = androidx.compose.runtime.rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    val compoundPlan = remember(query, areas, entities, areaOf) {
+    val compoundPlan = remember(query, areas, entities, areaOf, detectedAreaId) {
         if (onRunCompoundPlan == null || query.trim().length < 5) {
             null
         } else {
@@ -134,6 +135,7 @@ fun QuickSearchDialog(
                 entities = entities,
                 areas = areas.map { it.area },
                 areaOf = areaOf,
+                detectedAreaId = detectedAreaId,
             ).takeIf { it.steps.isNotEmpty() }
         }
     }

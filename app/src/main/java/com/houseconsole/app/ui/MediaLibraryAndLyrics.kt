@@ -344,24 +344,25 @@ fun LyricsPanel(
                         i < activeIdx -> -4f
                         else -> 4f
                     }
+                    val isStillLyrics = LocalMotionLevel.current == MotionLevel.STILL
                     val scale by animateFloatAsState(
                         targetValue = targetScale,
-                        animationSpec = tween(480, easing = LYRIC_EASE),
+                        animationSpec = tween(if (isStillLyrics) 0 else 480, easing = LYRIC_EASE),
                         label = "lyric_scale_$i",
                     )
                     val alpha by animateFloatAsState(
                         targetValue = targetAlpha,
-                        animationSpec = tween(440, easing = LYRIC_EASE),
+                        animationSpec = tween(if (isStillLyrics) 0 else 440, easing = LYRIC_EASE),
                         label = "lyric_alpha_$i",
                     )
                     val liftDp by animateFloatAsState(
                         targetValue = targetLiftDp,
-                        animationSpec = tween(520, easing = LYRIC_EASE),
+                        animationSpec = tween(if (isStillLyrics) 0 else 520, easing = LYRIC_EASE),
                         label = "lyric_lift_$i",
                     )
                     val lineColor by animateColorAsState(
                         targetValue = if (active) fg else fgMuted,
-                        animationSpec = tween(400, easing = LYRIC_EASE),
+                        animationSpec = tween(if (isStillLyrics) 0 else 400, easing = LYRIC_EASE),
                         label = "lyric_color_$i",
                     )
                     val lineProgress = if (active) {

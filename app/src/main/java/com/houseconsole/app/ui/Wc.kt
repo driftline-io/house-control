@@ -379,14 +379,15 @@ fun SliderValueBubble(
 ) {
     var lastText by remember { mutableStateOf(text) }
     if (visible && text.isNotEmpty()) lastText = text
+    val isStillBubble = LocalMotionLevel.current == MotionLevel.STILL
     val alpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(durationMillis = if (visible) 100 else 150),
+        animationSpec = tween(durationMillis = if (isStillBubble) 0 else if (visible) 100 else 150),
         label = "bubbleAlpha",
     )
     val scale by animateFloatAsState(
         targetValue = if (visible) 1f else 0.78f,
-        animationSpec = tween(durationMillis = if (visible) 110 else 150),
+        animationSpec = tween(durationMillis = if (isStillBubble) 0 else if (visible) 110 else 150),
         label = "bubbleScale",
     )
     if (alpha <= 0.01f || trackWidthPx <= 0 || !fraction.isFinite()) return

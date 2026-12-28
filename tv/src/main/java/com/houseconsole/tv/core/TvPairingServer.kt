@@ -360,7 +360,7 @@ $nonceField
                 add("127.0.0.1:${session.port}")
                 add("localhost:${session.port}")
             }
-            if (host != null && host !in expectedHosts) return false
+            if (host == null || host !in expectedHosts) return false
             val origin = headers["origin"]?.trim()?.lowercase()
             if (origin != null && expectedHosts.none { origin == "http://$it" }) return false
             return true

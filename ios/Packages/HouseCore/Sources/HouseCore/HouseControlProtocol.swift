@@ -34,6 +34,8 @@ public enum HouseControlProtocol {
     public static let cmdConfigurePresence = "house_control/configure_presence"
     public static let cmdRecordPresenceSpot = "house_control/record_presence_spot"
     public static let cmdIngestBleSightings = "house_control/ingest_ble_sightings"
+    public static let cmdConfigureTvRooms = "house_control/configure_tv_rooms"
+    public static let cmdTvCommand = "house_control/tv_command"
 
     public static let eventChanged = "house_control_changed"
     public static let trackedSections: Set<String> = [
@@ -50,6 +52,8 @@ public enum HouseControlProtocol {
         "wall_panels",
         "sentinel_incidents",
         "presence_state",
+        "tv_rooms",
+        "tv_sleep_timers",
     ]
     public static let expectedCapabilities: Set<String> = [
         "promises",
@@ -67,6 +71,9 @@ public enum HouseControlProtocol {
         "presence_fusion",
         "repairs_audit",
         "lux_calibration",
+        "tv_rooms",
+        "tv_sleep_timers",
+        "mood_sync",
     ]
 
     public struct BatonEntry: Codable, Equatable, Hashable, Sendable {

@@ -82,6 +82,17 @@ STRICT_NON_REGISTRY = {
     "FollowMeAudioCoordinator",
     "PresenceFusionCard",
     "PortableBackupSettingsCard",
+    "MediaVolumeCoordinator",
+    "HaTvRoomClient",
+    "WledControllerCoordinator",
+    "TvRoomsOverviewSection",
+    "TvRemoteSheet",
+    "TvRoomConfigDialog",
+    "CategorizedWledEffectsSheet",
+    "RoomFixtureRoleAndMusicSyncCard",
+    "CoreTvAndMediaControl",
+    "CoreWledAndAudioDsp",
+    "WakeRedrawWatchdog",
 }
 
 

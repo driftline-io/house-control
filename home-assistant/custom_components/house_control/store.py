@@ -24,6 +24,10 @@ ALLOWED_SHARED_CONFIG_KEYS: frozenset[str] = frozenset(
         "quietHoursActive",
         "entity_health_summary",
         "entityHealthSummary",
+        "fixture_roles",
+        "fixtureRoles",
+        "music_mood_sync_areas",
+        "musicMoodSyncAreas",
     }
 )
 
@@ -174,6 +178,8 @@ def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, A
             "sentinel_configured": bool(data.get("sentinel_secret_sha256")),
             "presence_config": dict(data.get("presence_config") or {"areas": [], "devices": [], "scanners": {}}),
             "presence_state": sanitize_presence_state(data.get("presence_state"), True),
+            "tv_rooms": dict(data.get("tv_rooms") or {"rooms": [], "household_favorites": []}),
+            "tv_sleep_timers": dict(data.get("tv_sleep_timers") or {}),
         }
     non_admin_cfg = {
         k: v for k, v in raw_cfg.items()
@@ -199,6 +205,8 @@ def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, A
         "sentinel_incidents": [],
         "sentinel_configured": False,
         "presence_state": sanitize_presence_state(data.get("presence_state"), False),
+        "tv_rooms": dict(data.get("tv_rooms") or {"rooms": [], "household_favorites": []}),
+        "tv_sleep_timers": dict(data.get("tv_sleep_timers") or {}),
     }
 
 
@@ -208,7 +216,7 @@ def sanitize_delta_for_user(delta: dict[str, Any], is_admin: bool) -> dict[str, 
         return dict(delta)
     allowed_changed = [
         k for k in (delta.get("changed") or [])
-        if k in ("batons", "appliance_claims", "shared_config", "energy_watch", "presence_state")
+        if k in ("batons", "appliance_claims", "shared_config", "energy_watch", "presence_state", "tv_rooms", "tv_sleep_timers")
     ]
     if not allowed_changed:
         return None
@@ -227,6 +235,10 @@ def sanitize_delta_for_user(delta: dict[str, Any], is_admin: bool) -> dict[str, 
         out["energy_watch"] = dict(delta["energy_watch"] or {})
     if "presence_state" in delta:
         out["presence_state"] = sanitize_presence_state(delta.get("presence_state"), False)
+    if "tv_rooms" in delta:
+        out["tv_rooms"] = dict(delta.get("tv_rooms") or {"rooms": [], "household_favorites": []})
+    if "tv_sleep_timers" in delta:
+        out["tv_sleep_timers"] = dict(delta.get("tv_sleep_timers") or {})
     if "shared_config" in delta:
         raw_cfg = delta.get("shared_config") or {}
         out["shared_config"] = {
@@ -259,6 +271,8 @@ def default_state() -> dict[str, Any]:
         "presence_config": {"areas": [], "devices": [], "scanners": {}},
         "presence_state": {"areas": {}, "people": {}, "updated_at_ms": 0},
         "presence_runtime": {},
+        "tv_rooms": {"rooms": [], "household_favorites": []},
+        "tv_sleep_timers": {},
     }
 
 
@@ -598,6 +612,7 @@ class HouseControlState:
             "energy_watch": dict(self.data.get("energy_watch") or {}),
             "wall_panels": panels_pref,
             "presence_config": dict(self.data.get("presence_config") or {"areas": [], "devices": [], "scanners": {}}),
+            "tv_rooms": dict(self.data.get("tv_rooms") or {"rooms": [], "household_favorites": []}),
         }
 
     def restore_backup(self, envelope: Any, now_ms: int | None = None) -> list[str]:
@@ -664,6 +679,12 @@ class HouseControlState:
             self.data["presence_runtime"] = {}
             changed.append("presence_state")
 
+        if "tv_rooms" in envelope:
+            from .tv_rooms import normalize_tv_rooms_config
+
+            self.data["tv_rooms"] = normalize_tv_rooms_config(envelope["tv_rooms"])
+            changed.append("tv_rooms")
+
         if not changed:
             self._bump(ts)
         return sorted(dict.fromkeys(changed))
@@ -728,3 +749,54 @@ class HouseControlState:
         self.data["presence_state"] = next_state
         self._bump(ts)
         return next_state, filtered
+
+    def configure_tv_rooms(self, raw_cfg: Any, now_ms: int | None = None) -> dict[str, Any]:
+        from .tv_rooms import normalize_tv_rooms_config
+
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        cfg = normalize_tv_rooms_config(raw_cfg)
+        self.data["tv_rooms"] = cfg
+        self._bump(ts)
+        return cfg
+
+    def arm_tv_sleep_timer(
+        self,
+        room_id: str,
+        minutes: int,
+        actor: str = "Family",
+        now_ms: int | None = None,
+    ) -> dict[str, Any]:
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        mins = max(1, min(240, int(minutes)))
+        timers = dict(self.data.get("tv_sleep_timers") or {})
+        entry = {
+            "room_id": room_id,
+            "fire_at_ms": ts + mins * 60_000,
+            "minutes": mins,
+            "actor": str(actor or "Family")[:64],
+        }
+        timers[room_id] = entry
+        self.data["tv_sleep_timers"] = timers
+        self._bump(ts)
+        return entry
+
+    def clear_tv_sleep_timer(self, room_id: str, now_ms: int | None = None) -> bool:
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        timers = dict(self.data.get("tv_sleep_timers") or {})
+        if room_id not in timers:
+            return False
+        timers.pop(room_id, None)
+        self.data["tv_sleep_timers"] = timers
+        self._bump(ts)
+        return True
+
+    def pop_due_tv_sleep_timers(self, now_ms: int | None = None) -> list[str]:
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        timers = dict(self.data.get("tv_sleep_timers") or {})
+        due = [rid for rid, info in timers.items() if int((info or {}).get("fire_at_ms", 0)) <= ts]
+        if due:
+            for rid in due:
+                timers.pop(rid, None)
+            self.data["tv_sleep_timers"] = timers
+            self._bump(ts)
+        return due

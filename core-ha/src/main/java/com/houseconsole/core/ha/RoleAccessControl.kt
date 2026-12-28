@@ -92,6 +92,9 @@ object RoleAccessControl {
         "homeassistant",
     )
 
+    /** Child-restricted domains aligned with HaSocket (`remote` stays permitted for non-child Media access). */
+    val CHILD_RESTRICTED_EXTRA_DOMAINS = setOf("camera", "scene", "button", "remote")
+
     val SHARED_HOUSEHOLD_DOMAINS = setOf(
         "person",
         "zone",
@@ -203,11 +206,10 @@ object RoleAccessControl {
         enforceUnrestrictedEntityPass: Boolean = true,
         nowMs: Long = System.currentTimeMillis(),
     ): Boolean {
-        if (isRestrictedChild && entity.domain in CHILD_HARD_BLOCKED_DOMAINS) {
+        if (isRestrictedChild && (entity.domain in CHILD_HARD_BLOCKED_DOMAINS || entity.domain in CHILD_RESTRICTED_EXTRA_DOMAINS)) {
             return false
         }
         if (policy == null) {
-            if (isRestrictedChild && entity.domain == "camera") return false
             return true
         }
         if (isExpiredPolicy(policy, nowMs)) return false

@@ -184,6 +184,24 @@ def find_repair_issues(
                     f"Wall panel '{pname}' has not reported telemetry for {hrs}h",
                 )
 
+    # 7. TV room configured entities referencing deleted entities
+    tv_cfg = state_data.get("tv_rooms") or {}
+    if isinstance(tv_cfg, dict):
+        for r in tv_cfg.get("rooms") or []:
+            if not isinstance(r, dict):
+                continue
+            rname = str(r.get("name") or r.get("room_id") or "TV Room")
+            for k in ("tv_entity", "streamer_media", "streamer_remote", "audio_entity"):
+                eid = str(r.get(k) or "").strip()
+                if eid and eid not in entity_ids:
+                    _add_issue(
+                        f"missing_tv_room_{r.get('room_id')}_{k}_{eid}",
+                        "missing_entity_ref",
+                        "warning",
+                        {"feature": f"TV Room '{rname}'", "entity_id": eid},
+                        f"TV Room '{rname}' ({k}) references missing entity {eid}",
+                    )
+
     return issues
 
 

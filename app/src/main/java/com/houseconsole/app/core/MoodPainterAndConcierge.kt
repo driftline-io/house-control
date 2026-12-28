@@ -252,6 +252,18 @@ object CompoundConciergeEngine {
         ) : ConciergeStep {
             override val kindBadge: String = "CONTROL"
         }
+
+        data class TvVoiceStep(
+            override val id: String,
+            override val title: String,
+            override val detail: String,
+            val roomId: String,
+            val action: String,
+            val param: String,
+            val speech: String,
+        ) : ConciergeStep {
+            override val kindBadge: String = "TV"
+        }
     }
 
     data class CompoundPlan(
@@ -290,6 +302,7 @@ object CompoundConciergeEngine {
         areaOf: Map<String, String>,
         nowMs: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault(),
+        detectedAreaId: String? = null,
     ): CompoundPlan {
         val trimmed = query.trim()
         val whisper = shouldWhisperNow(config, entities, nowMs, zoneId)
@@ -299,7 +312,7 @@ object CompoundConciergeEngine {
         val steps = mutableListOf<ConciergeStep>()
 
         clauses.forEachIndexed { idx, clause ->
-            parseClause(idx, clause, config, entities, areas, areaOf, nowMs)?.let { steps += it }
+            parseClause(idx, clause, config, entities, areas, areaOf, nowMs, detectedAreaId)?.let { steps += it }
         }
         return CompoundPlan(rawQuery = trimmed, steps = steps, whisperRecommended = whisper)
     }
@@ -312,6 +325,7 @@ object CompoundConciergeEngine {
         areas: List<Area>,
         areaOf: Map<String, String>,
         nowMs: Long,
+        detectedAreaId: String? = null,
     ): ConciergeStep? {
         val low = clause.lowercase()
 
@@ -448,6 +462,23 @@ object CompoundConciergeEngine {
                     calls = calls,
                 )
             }
+        }
+
+        // 5b. Presence-routed Room TV voice control ("turn off TV", "pause", "watch YouTube in living room")
+        com.houseconsole.core.ha.CoreTvAndMediaControl.resolveTvVoiceCommand(
+            utterance = clause,
+            tvRooms = config.entities.tvRooms,
+            detectedAreaId = detectedAreaId,
+        )?.let { tvRes ->
+            return ConciergeStep.TvVoiceStep(
+                id = "cc_tv_$idx",
+                title = tvRes.speech.ifBlank { "TV ${tvRes.action}" },
+                detail = if (tvRes.ok) tvRes.roomId else "Say the room name to clarify",
+                roomId = tvRes.roomId,
+                action = tvRes.action,
+                param = tvRes.param,
+                speech = tvRes.speech,
+            )
         }
 
         // 6. Direct device control ("turn on/off X", "close X", "open X", "lock X")

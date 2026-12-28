@@ -80,7 +80,7 @@ import kotlin.math.roundToInt
 /* FULL-SCREEN NOW PLAYING AMBIENT VIEW (ARTWORK + CONTROLS + LYRICS)         */
 /* -------------------------------------------------------------------------- */
 
-private val NOW_PLAYING_DEFAULT_ACCENT = Color(0xFFEC6E8A)
+private val NOW_PLAYING_DEFAULT_ACCENT = Color(0xFFF0C694)
 
 private fun extractArtworkAccentColor(bytes: ByteArray): Color {
     return runCatching {
@@ -103,7 +103,11 @@ private fun extractArtworkAccentColor(bytes: ByteArray): Color {
                     bestScore = score
                     hsv[1] = sat.coerceIn(0.45f, 0.88f)
                     hsv[2] = valB.coerceIn(0.58f, 0.92f)
-                    bestColor = Color(android.graphics.Color.HSVToColor(hsv))
+                    val argb = android.graphics.Color.HSVToColor(hsv)
+                    val (gr, gg, gb) = com.houseconsole.core.ha.CoreWledAndAudioDsp.lowLumaConfidenceGlow(
+                        (argb ushr 16) and 0xFF, (argb ushr 8) and 0xFF, argb and 0xFF,
+                    )
+                    bestColor = Color(gr, gg, gb)
                 }
             }
         }

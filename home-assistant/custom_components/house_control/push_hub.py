@@ -20,6 +20,8 @@ TRACKED_SECTIONS = (
     "wall_panels",
     "sentinel_incidents",
     "presence_state",
+    "tv_rooms",
+    "tv_sleep_timers",
 )
 
 

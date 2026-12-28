@@ -379,6 +379,26 @@ class TvDomainAndPairingTest {
             assertTrue(com.houseconsole.tv.core.TvAccessControl.isExpiredPolicy(expiredPass, nowMs = 5_000L))
             assertTrue(com.houseconsole.tv.core.TvAccessControl.allowedTabKeys(expiredPass, isAdmin = false).isEmpty())
             assertFalse(TvUrlPolicy.isLocalAddress("http://100.64.10.20:8123"))
+
+            // Security & Lighting parity checks
+            assertEquals(3, com.houseconsole.core.ha.CoreWledAndAudioDsp.computeNightMinStep(10, -10, minFloorPct = 3))
+            assertNull(
+                com.houseconsole.tv.core.TvHaDataFetchers.proxyImage(
+                    baseUrl = "http://192.168.1.20:8123",
+                    token = "tok",
+                    path = "/etc/passwd",
+                    isCameraAllowed = { true },
+                    noRedirectHttp = okhttp3.OkHttpClient(),
+                ),
+            )
+            assertNull(
+                com.houseconsole.tv.core.TvHaDataFetchers.selectReachableBaseUrl(
+                    com.houseconsole.tv.core.TvConnectionConfig(haLocalUrl = "http://127.0.0.1:9"),
+                    token = "tok",
+                    noRedirectHttp = okhttp3.OkHttpClient(),
+                ),
+            )
+            assertFalse(TvPairingServer.isAllowedRequestOrigin(emptyMap(), rotated))
         } finally {
             server.stop()
             scope.cancel()

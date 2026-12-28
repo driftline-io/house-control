@@ -48,6 +48,7 @@ import com.houseconsole.app.intercom.LanPeerIntercomManager
 fun TabletAudioEndpointCard(
     enabled: Boolean,
     endpoint: TabletAudioEndpoint,
+    onRunProtected: ((() -> Unit) -> Unit) = { it() },
     onToggle: (Boolean) -> Unit,
 ) {
     val t = LocalWc.current
@@ -92,8 +93,10 @@ fun TabletAudioEndpointCard(
                         .clip(RoundedCornerShape(12.dp))
                         .background(t.accent.copy(alpha = 0.14f))
                         .clickable {
-                            clip.setText(AnnotatedString(endpoint.ensureBearerToken()))
-                            copied = true
+                            onRunProtected {
+                                clip.setText(AnnotatedString(endpoint.ensureBearerToken()))
+                                copied = true
+                            }
                         }
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                     contentAlignment = Alignment.Center,
@@ -111,8 +114,10 @@ fun TabletAudioEndpointCard(
                         .background(t.sunken)
                         .border(1.dp, t.border, RoundedCornerShape(12.dp))
                         .clickable {
-                            endpoint.rotateToken()
-                            copied = false
+                            onRunProtected {
+                                endpoint.rotateToken()
+                                copied = false
+                            }
                         }
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                 ) {
