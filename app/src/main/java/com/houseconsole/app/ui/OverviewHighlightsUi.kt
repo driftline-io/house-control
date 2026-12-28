@@ -29,9 +29,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.houseconsole.app.core.ChoreSlipstreamEngine
-import com.houseconsole.app.core.EmpathyPulseEngine
-import com.houseconsole.app.core.HouseRunwayEngine
 import com.houseconsole.app.core.MorningWhisperEngine
 
 /** Returns the curated Calm Family preset for Overview without noisy telemetry cards. */
@@ -43,9 +40,8 @@ fun calmFamilyOverviewLayout(): OverviewLayout = OverviewLayout(
 )
 
 /**
- * Single calm collapsible card combining non-urgent top Overview highlights
- * (Morning Brief, House Runway, Chore Slipstream cues, and Rest-Day Empathy Pulse)
- * so the Hero Header leads cleanly on phones instead of stacking four competing banners.
+ * Single calm collapsible card for the Morning Brief highlight
+ * so the Hero Header leads cleanly on phones instead of stacking competing banners.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -53,33 +49,14 @@ fun TodaysHighlightsCard(
     todayKey: String,
     isTablet: Boolean,
     morningBrief: MorningWhisperEngine.MorningBrief?,
-    runwayPlan: HouseRunwayEngine.RunwayPlan?,
-    slipstreamCues: List<ChoreSlipstreamEngine.SlipstreamCue>,
-    empathyPlan: EmpathyPulseEngine.EmpathyPlan?,
-    empathyApplied: Boolean,
     onListenMorning: (String) -> Unit,
     onDismissMorning: () -> Unit,
-    onPrepRunway: () -> Unit,
-    onDismissRunway: () -> Unit,
-    onTriggerSlipstream: (ChoreSlipstreamEngine.SlipstreamCue) -> Unit,
-    onDismissSlipstream: (String) -> Unit,
-    onApplyEmpathy: () -> Unit,
-    onUndoEmpathy: () -> Unit,
-    onDismissEmpathy: () -> Unit,
 ) {
-    val count = (if (morningBrief != null) 1 else 0) +
-        (if (runwayPlan != null) 1 else 0) +
-        slipstreamCues.size +
-        (if (empathyPlan != null) 1 else 0)
-    if (count == 0) return
+    val brief = morningBrief ?: return
 
     val t = LocalWc.current
     var expanded by rememberSaveable(todayKey, isTablet) { mutableStateOf(isTablet) }
-    val leadSummary = morningBrief?.headline
-        ?: runwayPlan?.headline
-        ?: slipstreamCues.firstOrNull()?.title
-        ?: empathyPlan?.headline
-        ?: "House highlights"
+    val leadSummary = brief.headline
 
     @Composable
     fun HighlightPill(label: String, bg: Color, fg: Color, onClick: () -> Unit) {
@@ -106,7 +83,7 @@ fun TodaysHighlightsCard(
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    "TODAY'S HIGHLIGHTS · $count",
+                    "TODAY'S HIGHLIGHTS",
                     style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold),
                     color = t.accent,
                 )
@@ -121,57 +98,12 @@ fun TodaysHighlightsCard(
         if (expanded) {
             Spacer(Modifier.height(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                morningBrief?.let { brief ->
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(t.sunken).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(brief.headline, style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
-                        brief.bullets.take(3).forEach { b -> Text("• $b", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted) }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            HighlightPill("Listen", t.accent.copy(alpha = 0.14f), t.accent) { onListenMorning(brief.spokenSummary) }
-                            HighlightPill("Dismiss", t.surface, t.inkMuted, onDismissMorning)
-                        }
-                    }
-                }
-                runwayPlan?.let { rp ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(t.sunken).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(rp.headline, style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
-                            Text(rp.detail, style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            HighlightPill("Prep EV", t.accent.copy(alpha = 0.14f), t.accent, onPrepRunway)
-                            HighlightPill("Hide", t.surface, t.inkMuted, onDismissRunway)
-                        }
-                    }
-                }
-                slipstreamCues.forEach { cue ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(t.sunken).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(cue.title, style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
-                            Text(cue.detail, style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (cue.targetAreaId != null && !cue.whisperOnly) {
-                                HighlightPill("Light Path", t.lights.copy(alpha = 0.18f), t.ink) { onTriggerSlipstream(cue) }
-                            }
-                            HighlightPill("Dismiss", t.surface, t.inkMuted) { onDismissSlipstream(cue.id) }
-                        }
-                    }
-                }
-                empathyPlan?.let { emp ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(t.sunken).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(emp.headline, style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
-                            Text(emp.detail, style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            HighlightPill(if (empathyApplied) "Undo Dim" else "Gentle Dim", t.accent.copy(alpha = 0.14f), t.accent) {
-                                if (empathyApplied) onUndoEmpathy() else onApplyEmpathy()
-                            }
-                            HighlightPill("Dismiss", t.surface, t.inkMuted, onDismissEmpathy)
-                        }
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(t.sunken).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(brief.headline, style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+                    brief.bullets.take(3).forEach { b -> Text("• $b", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted) }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        HighlightPill("Listen", t.accent.copy(alpha = 0.14f), t.accent) { onListenMorning(brief.spokenSummary) }
+                        HighlightPill("Dismiss", t.surface, t.inkMuted, onDismissMorning)
                     }
                 }
             }

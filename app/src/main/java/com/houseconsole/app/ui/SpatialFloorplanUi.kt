@@ -50,7 +50,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -165,7 +164,6 @@ fun SpatialFloorplanView(
     detectedAreaId: String? = null,
     loadHistory: (suspend (List<String>, Long, Long) -> Map<String, List<kotlinx.serialization.json.JsonObject>>)? = null,
     onApplyHorizonHour: ((Double) -> Unit)? = null,
-    onToggleGlareGuard: ((String) -> Unit)? = null,
     onSelectArea: (String) -> Unit,
 ) {
     val t = LocalWc.current
@@ -186,38 +184,6 @@ fun SpatialFloorplanView(
         java.time.ZonedDateTime.now(homeZone).minusHours(hoursAgo.toLong())
     }
     val effectiveHourFloat = horizonHourOverride ?: (nowZdt.hour + nowZdt.minute / 60.0)
-    val homeLat = remember(entities) { entities["zone.home"]?.double("latitude") ?: -33.87 }
-    val energyNow = remember(entities, config) { com.houseconsole.app.core.EnergyNow(entities, config) }
-    val sp = remember(ctx) { ctx.getSharedPreferences("heliotwin_prefs", Context.MODE_PRIVATE) }
-    var storedPeakKw by remember { mutableStateOf(6.0) }
-    androidx.compose.runtime.LaunchedEffect(sp) {
-        storedPeakKw = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            sp.getFloat("peak_solar_kw", 6.0f).toDouble()
-        }
-    }
-    val liveSolarKw = energyNow.solarKw ?: 0.0
-    androidx.compose.runtime.LaunchedEffect(sp, liveSolarKw, storedPeakKw) {
-        if (liveSolarKw > storedPeakKw) {
-            storedPeakKw = liveSolarKw
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                sp.edit().putFloat("peak_solar_kw", liveSolarKw.toFloat()).commit()
-            }
-        }
-    }
-    val calibratedPeakKw = remember(liveSolarKw, storedPeakKw) {
-        maxOf(liveSolarKw, storedPeakKw).coerceAtLeast(2.0)
-    }
-    val skyTelemetry = remember(energyNow.solarKw, energyNow.pv1Kw, energyNow.pv2Kw, calibratedPeakKw, nowZdt.dayOfYear, effectiveHourFloat, homeLat) {
-        com.houseconsole.app.core.HelioTwinEngine.skyTelemetry(
-            solarKw = energyNow.solarKw,
-            pv1Kw = energyNow.pv1Kw,
-            pv2Kw = energyNow.pv2Kw,
-            calibratedPeakKw = calibratedPeakKw,
-            dayOfYear = nowZdt.dayOfYear,
-            hourFloat = effectiveHourFloat,
-            latDeg = homeLat,
-        )
-    }
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val targetFloor = pendingUploadFloor
@@ -315,36 +281,6 @@ fun SpatialFloorplanView(
                 onSetRewind = { on -> rewindMode = on; if (!on) hoursAgo = 0 },
                 onHoursChange = { hoursAgo = it },
             )
-            if (skyTelemetry.elevationDeg > 2.0) {
-                val skyPct = (skyTelemetry.transmittance * 100.0).roundToInt()
-                val skyLabel = if (skyTelemetry.isCloudyDip) {
-                    "CLOUDY · $skyPct% SUN · +${skyTelemetry.cloudCompensationBoostPct}% indoor"
-                } else {
-                    "SOLAR SKY · $skyPct% SUN"
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    MdiIcon("white-balance-sunny", if (skyTelemetry.isCloudyDip) t.inkMuted else t.lights, Modifier.size(13.dp))
-                    Text(
-                        skyLabel,
-                        style = WcType.label.copy(fontSize = 9.5.sp, letterSpacing = 0.9.sp, fontWeight = FontWeight.SemiBold),
-                        color = if (skyTelemetry.isCloudyDip) t.inkMuted else t.lights,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (onToggleGlareGuard != null && detectedAreaId != null) {
-                        val guarded = detectedAreaId in config.entities.glareGuardedRoomIds
-                        Text(
-                            if (guarded) "Glare Guard ON" else "Pin Glare Guard",
-                            style = WcType.label.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
-                            color = if (guarded) t.onLights else t.inkMuted,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(if (guarded) t.lights else t.sunken)
-                                .clickable { onToggleGlareGuard(detectedAreaId) }
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                    }
-                }
-            }
             if (config.entities.horizonSunArcEnabled) {
                 HorizonSunArcControl(effectiveHourFloat, { h -> horizonHourOverride = h }, { h -> horizonHourOverride = null; onApplyHorizonHour?.invoke(h) })
             }
@@ -445,8 +381,6 @@ fun SpatialFloorplanView(
                                         floor = floor,
                                         overlay = overlay,
                                         detectedAreaId = detectedAreaId,
-                                        sky = skyTelemetry,
-                                        glareGuardedRoomIds = config.entities.glareGuardedRoomIds,
                                         onSelectArea = onSelectArea,
                                     )
                                 }
@@ -476,8 +410,6 @@ private fun ArchitecturalFloorplanCanvas(
     floor: FloorplanLayoutEngine.FloorLayout,
     overlay: FloorplanLayoutEngine.FloorplanOverlay,
     detectedAreaId: String?,
-    sky: com.houseconsole.app.core.HelioTwinEngine.SkyTelemetry,
-    glareGuardedRoomIds: Set<String>,
     onSelectArea: (String) -> Unit,
 ) {
     val t = LocalWc.current
@@ -566,28 +498,6 @@ private fun ArchitecturalFloorplanCanvas(
                 // Active location outline highlight
                 if (detectedAreaId == room.areaId) {
                     drawRect(t.accent, topLeft = rect.topLeft, size = rect.size, style = Stroke(width = 2.5.dp.toPx()))
-                }
-            }
-
-            // 2b. HelioTwin live analytical window sun-shafts (faded by rooftop PV sky transmittance)
-            if (sky.elevationDeg > 2.0 && sky.transmittance > 0.05) {
-                val shafts = com.houseconsole.app.core.HelioTwinEngine.computeWindowSunShafts(
-                    blocks = floor.blocks,
-                    sky = sky,
-                    glareGuardedRoomIds = glareGuardedRoomIds,
-                )
-                shafts.forEach { shaft ->
-                    if (shaft.quad.size == 4) {
-                        val poly = Path().apply {
-                            moveTo(shaft.quad[0].first * size.width, shaft.quad[0].second * size.height)
-                            lineTo(shaft.quad[1].first * size.width, shaft.quad[1].second * size.height)
-                            lineTo(shaft.quad[2].first * size.width, shaft.quad[2].second * size.height)
-                            lineTo(shaft.quad[3].first * size.width, shaft.quad[3].second * size.height)
-                            close()
-                        }
-                        val beamCol = if (shaft.isGlareGuarded) Color(0xFFDF840C) else Color(0xFFF2AE30)
-                        drawPath(poly, color = beamCol.copy(alpha = (0.10f + 0.24f * shaft.intensity).coerceAtMost(0.38f)))
-                    }
                 }
             }
 

@@ -109,7 +109,6 @@ fun AreasGrid(
     onThrowAudio: ((sourceSpeakerId: String, targetSpeakerId: String, targetAreaName: String) -> Unit)? = null,
     loadHistory: (suspend (List<String>, Long, Long) -> Map<String, List<kotlinx.serialization.json.JsonObject>>)? = null,
     onApplyHorizonHour: ((Double) -> Unit)? = null,
-    onToggleGlareGuard: ((String) -> Unit)? = null,
     fusedPresence: com.houseconsole.core.ha.HouseControlLatterProtocol.PresenceStateSnapshot? = null,
     onArea: (String) -> Unit,
 ) {
@@ -197,7 +196,6 @@ fun AreasGrid(
                     detectedAreaId = detectedAreaId,
                     loadHistory = loadHistory,
                     onApplyHorizonHour = onApplyHorizonHour,
-                    onToggleGlareGuard = onToggleGlareGuard,
                     onSelectArea = onArea,
                 )
             }

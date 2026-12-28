@@ -28,7 +28,6 @@ import kotlin.math.sqrt
  *  - 2.1 Emergency Choreography (smoke, CO, gas, water leak, alarm triggered)
  *  - 2.2 "That's Unusual" Sentinel (fridge spike, oven >2h, late garage, night water/power)
  *  - 2.3 Dumb Appliances Become Smart (smart-plug power signature cycle tracker)
- *  - 3.4 Solar Soiling Detector (clear-day actual vs Forecast.Solar rolling trend)
  *  - 4.1 Targeted Calling (occupied rooms speakers + flash lights for headphones)
  *  - 4.3 Daily Brief & Evening Wrap (calendar, bins/deliveries, solar, security)
  *  - 4.4 Gentle Wind-Down for Bedrooms (dim lights, close blinds, sleep temp, pause media)
@@ -609,81 +608,6 @@ object HouseholdMagic {
                     PlugApplianceCycle(id, st.name, st.icon, st.lastWatts, running = false, finished = true, startedAtMs = st.startedAtMs, finishedAtMs = st.finishedAtMs)
                 } else null
             }.sortedByDescending { it.running }
-        }
-    }
-
-    /* ------------------------------------------------------------------ */
-    /* 3.4 SOLAR SOILING DETECTOR                                         */
-    /* ------------------------------------------------------------------ */
-
-    @Serializable
-    data class ClearDaySolarSample(
-        val dateIso: String,
-        val actualKwh: Double,
-        val forecastKwh: Double,
-        val ratio: Double,
-    )
-
-    data class SolarSoilingReport(
-        val dropPercent: Int,
-        val sampleDays: Int,
-        val avgRatio: Double,
-        val message: String,
-    )
-
-    object SolarSoilingAnalyzer {
-        private val json = Json { ignoreUnknownKeys = true }
-
-        fun isClearCondition(condition: String?): Boolean {
-            val c = condition?.lowercase()?.trim().orEmpty()
-            return c in setOf("sunny", "clear", "clear-night", "partlycloudy", "partly_cloudy", "partly cloudy", "mostly_sunny", "mostly sunny")
-        }
-
-        fun evaluate(samples: List<ClearDaySolarSample>): SolarSoilingReport? {
-            val recent = samples.sortedBy { it.dateIso }.takeLast(14)
-            if (recent.size < 4) return null
-            val avg = recent.map { it.ratio }.average()
-            val last3 = recent.takeLast(3)
-            val dropPct = ((1.0 - avg) * 100.0).roundToInt()
-            if (dropPct >= 12 && last3.all { it.ratio <= 0.90 }) {
-                return SolarSoilingReport(
-                    dropPercent = dropPct,
-                    sampleDays = recent.size,
-                    avgRatio = avg,
-                    message = "Clear-day solar yield is averaging ${dropPct}% below Forecast.Solar over the last ${recent.size} sunny days — panels may benefit from a rinse or check.",
-                )
-            }
-            return null
-        }
-
-        fun loadSamples(context: Context): List<ClearDaySolarSample> {
-            val raw = context.getSharedPreferences("solar_soiling", Context.MODE_PRIVATE).getString("samples", null) ?: return emptyList()
-            return runCatching { json.decodeFromString<List<ClearDaySolarSample>>(raw) }.getOrDefault(emptyList())
-        }
-
-        fun recordIfEligible(
-            context: Context,
-            actualKwh: Double?,
-            forecastKwh: Double?,
-            condition: String?,
-            now: ZonedDateTime = ZonedDateTime.now(),
-        ): List<ClearDaySolarSample> {
-            val current = loadSamples(context)
-            if (now.hour < 16) return current
-            if (actualKwh == null || forecastKwh == null || forecastKwh < 10.0 || actualKwh < 3.0) return current
-            if (!isClearCondition(condition)) return current
-            val ratio = (actualKwh / forecastKwh).coerceIn(0.3, 1.3)
-            val today = now.toLocalDate().toString()
-            val updated = (current.filterNot { it.dateIso == today } + ClearDaySolarSample(today, actualKwh, forecastKwh, ratio))
-                .sortedBy { it.dateIso }
-                .takeLast(21)
-            context.getSharedPreferences("solar_soiling", Context.MODE_PRIVATE)
-                .edit().putString("samples", json.encodeToString(updated)).apply()
-            return updated
-        }
-
-        fun markCleaned(context: Context) {
-            context.getSharedPreferences("solar_soiling", Context.MODE_PRIVATE).edit().remove("samples").apply()
         }
     }
 

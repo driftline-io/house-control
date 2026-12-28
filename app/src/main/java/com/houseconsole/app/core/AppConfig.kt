@@ -286,12 +286,8 @@ data class EntityConfig(
     val chameleonVeilEnabled: Boolean = false,
     /** 6.1 Horizon Sun Arc (user-optional, OFF by default): drag-arc sun handle across 2D floorplan to scrub room lighting & blinds. */
     val horizonSunArcEnabled: Boolean = false,
-    /** 2.2 Attention Gravity: routes doorbell & handoff alerts to the closest active surface when room confidence is high. */
-    val attentionGravityEnabled: Boolean = true,
     /** 6.2 House Pulse: subtle 4dp peripheral edge aura and tap-to-feel haptic chords. */
     val housePulseEnabled: Boolean = true,
-    /** 4.3 HelioTwin: room IDs pinned for automatic glare-guard shade recommendations. */
-    val glareGuardedRoomIds: Set<String> = emptySet(),
     /** Optional LAN-only synchronized audio receiver endpoint (OFF by default). */
     val audioEndpointEnabled: Boolean = false,
     /** Optional LAN auto-discovery & direct peer-to-peer tablet calls (OFF by default). */

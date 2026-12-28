@@ -30,7 +30,7 @@ object SignOutScopeManifest {
         PrefsEntry("doorbell_lock_screen", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("doorbell_unifiedpush", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("energy_arbiter_prefs", Scope.SESSION_OR_HOUSEHOLD),
-        PrefsEntry("energy_savings_prefs", Scope.SESSION_OR_HOUSEHOLD),
+        PrefsEntry("energy_savings_prefs", Scope.SESSION_OR_HOUSEHOLD), // legacy cleanup
         PrefsEntry("energy_savings_ticker", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("entity_recency", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("family_chat_reads", Scope.SESSION_OR_HOUSEHOLD),
@@ -40,7 +40,7 @@ object SignOutScopeManifest {
         PrefsEntry("gemma_ai_prefs", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("ghost_automations", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("guest_mode", Scope.SESSION_OR_HOUSEHOLD),
-        PrefsEntry("heliotwin_prefs", Scope.SESSION_OR_HOUSEHOLD),
+        PrefsEntry("heliotwin_prefs", Scope.SESSION_OR_HOUSEHOLD), // legacy cleanup
         PrefsEntry("intercom_broadcast_prefs", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("intercom_history", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("kiosk_prefs", Scope.DEVICE_UI),
@@ -50,7 +50,7 @@ object SignOutScopeManifest {
         PrefsEntry("overview_layout", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("predictive_actions", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("secrets", Scope.SESSION_OR_HOUSEHOLD),
-        PrefsEntry("solar_soiling", Scope.SESSION_OR_HOUSEHOLD),
+        PrefsEntry("solar_soiling", Scope.SESSION_OR_HOUSEHOLD), // legacy cleanup
     )
 
     val FILES_DIRS_TO_DELETE: List<String> = listOf(

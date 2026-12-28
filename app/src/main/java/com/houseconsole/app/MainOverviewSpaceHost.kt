@@ -35,24 +35,18 @@ import com.houseconsole.app.assistant.FeedAction
 import com.houseconsole.app.assistant.FeedItem
 import com.houseconsole.app.assistant.OneButtonSuggestion
 import com.houseconsole.app.core.ActiveLifeEventMode
-import com.houseconsole.app.core.ChoreSlipstreamEngine
-import com.houseconsole.app.core.EmpathyPulseEngine
-import com.houseconsole.app.core.EnergyNow
 import com.houseconsole.app.core.EntityResolver
 import com.houseconsole.app.core.HouseIntelligence
 import com.houseconsole.app.core.HomeProfile
-import com.houseconsole.app.core.HouseRunwayEngine
 import com.houseconsole.app.core.HouseholdDFeatures
 import com.houseconsole.app.core.HouseholdLivingEngine
 import com.houseconsole.app.core.HousingModesEngine
 import com.houseconsole.app.core.LifeEventModesEngine
-import com.houseconsole.app.core.LightDynamics
 import com.houseconsole.app.core.MorningWhisperEngine
 import com.houseconsole.app.core.PredictiveActionEngine
 import com.houseconsole.app.core.PredictiveActionStore
 import com.houseconsole.app.core.SafetyAndTruthHelpers
 import com.houseconsole.app.core.SavedScene
-import com.houseconsole.app.core.SceneSnapshotter
 import com.houseconsole.app.core.ScrapbookEntry
 import com.houseconsole.app.core.SnapshotScrapbook
 import com.houseconsole.app.ha.Entity
@@ -63,7 +57,6 @@ import com.houseconsole.app.ui.AttentionStrip
 import com.houseconsole.app.ui.BroadcastHistoryEntry
 import com.houseconsole.app.ui.ConsoleSettings
 import com.houseconsole.app.ui.DEFAULT_OVERVIEW_CARDS
-import com.houseconsole.app.ui.Event
 import com.houseconsole.app.ui.FullLine
 import com.houseconsole.app.ui.HomeHeroHeader
 import com.houseconsole.app.ui.IntercomPlaybackEngine
@@ -80,7 +73,6 @@ import com.houseconsole.app.ui.RecordedVoiceClip
 import com.houseconsole.app.ui.RenterSafetyAlertBanner
 import com.houseconsole.app.ui.Tab
 import com.houseconsole.app.ui.TodaysHighlightsCard
-import com.houseconsole.app.ui.UndoAction
 import com.houseconsole.app.ui.VacationModeBanner
 import com.houseconsole.app.ui.WallMomentStrip
 import com.houseconsole.app.ui.WcType
@@ -94,8 +86,6 @@ import com.houseconsole.app.ui.isBedtimeNow
 import com.houseconsole.app.ui.rainWarning
 import com.houseconsole.app.ui.rise
 import com.houseconsole.app.ui.solarThermalAdvice
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
 import java.time.Instant
 import java.time.ZonedDateTime
 
@@ -106,7 +96,6 @@ internal fun OverviewSpaceHost(
     env: MainConsoleEnv,
     consoleSettings: ConsoleSettings,
     onSaveConsoleSettings: (ConsoleSettings) -> Unit,
-    upcomingEvents: List<Event>,
     weatherFacts: WeatherFacts?,
     topWeatherTemp: Double?,
     dayPlan: DayPlan?,
@@ -136,8 +125,6 @@ internal fun OverviewSpaceHost(
     onSendIntercomText: suspend (IntercomTarget, String) -> String,
     onSendIntercomVoice: suspend (IntercomTarget, RecordedVoiceClip) -> String,
     media: MediaActions,
-    pendingUndo: UndoAction?,
-    onClearPendingUndo: () -> Unit,
     overviewLayout: OverviewLayout,
     overviewLayoutStore: OverviewLayoutStore,
     onOverviewLayoutChange: (OverviewLayout) -> Unit,
@@ -174,48 +161,6 @@ internal fun OverviewSpaceHost(
     val activeBrainState = if (env.useHaBrain) env.haBrainState else null
     val batonStatuses = remember(appConfig, entities, homeZone, activeBrainState, livingNowMs / 60_000L) {
         HouseholdLivingEngine.evaluateBatons(config = appConfig, entities = entities, nowMs = livingNowMs, zone = homeZone, haBrainState = activeBrainState)
-    }
-    var runwayDismissedKey by remember { mutableStateOf("") }
-    val nextTimedEvent = remember(upcomingEvents, livingNowMs) {
-        upcomingEvents.firstOrNull { !it.allDay && it.start.toInstant().toEpochMilli() > livingNowMs }
-    }
-    val runwayPlan = remember(nextTimedEvent, entities, appConfig, livingNowMs, homeZone) {
-        val evObj = nextTimedEvent ?: return@remember null
-        val en = EnergyNow(entities, appConfig)
-        HouseRunwayEngine.evaluate(
-            HouseRunwayEngine.RunwayInput(
-                eventTitle = evObj.summary,
-                eventStartMs = evObj.start.toInstant().toEpochMilli(),
-                weatherCondition = EntityResolver.currentWeatherCondition(appConfig, entities),
-                ev = en.primaryEv,
-                nowMs = livingNowMs,
-                homeZone = homeZone,
-            ),
-        )
-    }
-    var dismissedSlipIds by remember { mutableStateOf(emptySet<String>()) }
-    val slipstreamCues = remember(batonStatuses, fridgeTodoEntity?.state, appConfig.entities.lifeEventModes, livingNowMs, homeZone, dismissedSlipIds, entities) {
-        val overdueBaton = batonStatuses.firstOrNull { it.isOverdue && !it.isDone }?.baton?.title
-        val openShop = fridgeTodoEntity?.state?.toIntOrNull() ?: 0
-        val muted = LifeEventModesEngine.mutedAreaIds(appConfig, livingNowMs)
-        val anyPlayerPaused = entities.values.any { it.domain == "media_player" && it.state == "paused" }
-        val nowSec = livingNowMs / 1000.0
-        val recentArrival = entities.values.any {
-            it.domain == "person" && it.state.equals("home", ignoreCase = true) && (nowSec - it.lastChanged) in 0.0..1200.0
-        }
-        ChoreSlipstreamEngine.evaluate(
-            ChoreSlipstreamEngine.SlipstreamInput(
-                movieJustPaused = anyPlayerPaused, justArrivedHome = recentArrival,
-                overdueEveningBatonLabel = overdueBaton, openShoppingCount = openShop,
-                mutedAreaIds = muted, nowMs = livingNowMs, homeZone = homeZone,
-            ),
-        ).filterNot { it.id in dismissedSlipIds }
-    }
-    var empathyApplied by remember { mutableStateOf(false) }
-    var empathyDismissed by remember { mutableStateOf(false) }
-    val empathyPlan = remember(appConfig.entities.lifeEventModes, livingNowMs, homeZone) {
-        val sickActive = LifeEventModesEngine.activeModes(appConfig, livingNowMs).any { it.kind == LifeEventModesEngine.KIND_SICK_DAY }
-        EmpathyPulseEngine.evaluate(EmpathyPulseEngine.EmpathyInput(sickOrRestDayActive = sickActive, nowMs = livingNowMs, homeZone = homeZone))
     }
     val safetyPlugAlerts = remember(appConfig, entities, livingNowMs / 60_000L) {
         HousingModesEngine.evaluateSafetyPlugs(appConfig, entities, livingNowMs)
@@ -344,54 +289,14 @@ internal fun OverviewSpaceHost(
             }
         }
         val activeMorning = morningBrief?.takeIf { morningDismissedDate != todayMorningKey }
-        val activeRunway = runwayPlan?.takeIf { "${nextTimedEvent?.summary}_${nextTimedEvent?.start}" != runwayDismissedKey }
-        val activeEmpathy = empathyPlan?.takeIf { !empathyDismissed }
-        if (activeMorning != null || activeRunway != null || slipstreamCues.isNotEmpty() || activeEmpathy != null) {
+        if (activeMorning != null) {
             item(key = "overview_todays_highlights", span = FullLine) {
                 TodaysHighlightsCard(
-                    todayKey = todayMorningKey, isTablet = env.isTabletMode, morningBrief = activeMorning,
-                    runwayPlan = activeRunway, slipstreamCues = slipstreamCues, empathyPlan = activeEmpathy, empathyApplied = empathyApplied,
-                    onListenMorning = { intercomPlayer.speakText(it) }, onDismissMorning = { morningDismissedDate = todayMorningKey },
-                    onPrepRunway = {
-                        appConfig.entities.resolvedEvs().firstOrNull()?.climate?.takeIf { it.isNotBlank() }?.let { evClim ->
-                            env.runHa("Pre-condition EV") { env.app.ha.callService("climate", "turn_on", evClim) }
-                        }
-                        runwayDismissedKey = "${nextTimedEvent?.summary}_${nextTimedEvent?.start}"
-                    },
-                    onDismissRunway = { runwayDismissedKey = "${nextTimedEvent?.summary}_${nextTimedEvent?.start}" },
-                    onTriggerSlipstream = { cue ->
-                        val aid = cue.targetAreaId ?: return@TodaysHighlightsCard
-                        val roomLights = entities.values.filter { areaOf[it.id] == aid && it.domain == "light" && it.available }
-                        if (roomLights.isNotEmpty()) {
-                            val payload = LightDynamics.withTransition(buildJsonObject { put("brightness_pct", JsonPrimitive(cue.cueGlowPct)); put("color_temp_kelvin", JsonPrimitive(cue.cueKelvin)) }, 3)
-                            env.runHa("Slipstream path") { env.app.ha.callService("light", "turn_on", roomLights.map { it.id }, payload) }
-                        }
-                    },
-                    onDismissSlipstream = { cid -> dismissedSlipIds = dismissedSlipIds + cid },
-                    onApplyEmpathy = {
-                        val lit = entities.values.filter { it.domain == "light" && it.on && it.available && it.attrs["entity_id"] == null }
-                        if (lit.isNotEmpty()) {
-                            env.recordUndo("Rested mode lighting", lit)
-                            val payload = LightDynamics.withTransition(
-                                buildJsonObject {
-                                    put("brightness_pct", JsonPrimitive(activeEmpathy?.pathwayDimPct ?: 35))
-                                    put("color_temp_kelvin", JsonPrimitive(activeEmpathy?.pathwayKelvin ?: 2700))
-                                },
-                                activeEmpathy?.fadeSec ?: 3,
-                            )
-                            env.runHa("Rested mode") { env.app.ha.callService("light", "turn_on", lit.map { it.id }, payload) }
-                        }
-                        empathyApplied = true
-                    },
-                    onUndoEmpathy = {
-                        empathyApplied = false
-                        pendingUndo?.let { u ->
-                            val restore = SceneSnapshotter.buildRestoreCalls(u.states)
-                            if (restore.isNotEmpty()) env.runHa("Undo rested mode") { env.app.ha.executeServiceCalls(restore) }
-                            onClearPendingUndo()
-                        }
-                    },
-                    onDismissEmpathy = { empathyDismissed = true },
+                    todayKey = todayMorningKey,
+                    isTablet = env.isTabletMode,
+                    morningBrief = activeMorning,
+                    onListenMorning = { intercomPlayer.speakText(it) },
+                    onDismissMorning = { morningDismissedDate = todayMorningKey },
                 )
             }
         }

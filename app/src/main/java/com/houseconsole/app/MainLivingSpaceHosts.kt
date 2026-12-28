@@ -222,11 +222,6 @@ internal fun AreasSpaceHost(
                             env.runHa("Horizon · ${target.phaseLabel}") { env.app.ha.callService("light", "turn_on", litLights.map { it.id }, payload) }
                         }
                     },
-                    onToggleGlareGuard = { areaId ->
-                        val cur = appConfig.entities.glareGuardedRoomIds
-                        val next = if (areaId in cur) cur - areaId else cur + areaId
-                        env.saveAndSyncEntityConfig(appConfig.entities.copy(glareGuardedRoomIds = next))
-                    },
                 ) { env.onNavigateToArea(it) }
             }
         }

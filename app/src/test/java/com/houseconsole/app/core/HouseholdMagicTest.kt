@@ -219,27 +219,6 @@ class HouseholdMagicTest {
     }
 
     @Test
-    fun solarSoilingDetectorFlagsSustainedClearDayDrop() {
-        val cleanSamples = listOf(
-            HouseholdMagic.ClearDaySolarSample("2026-12-01", 28.0, 30.0, 0.93),
-            HouseholdMagic.ClearDaySolarSample("2026-12-02", 29.0, 30.0, 0.97),
-            HouseholdMagic.ClearDaySolarSample("2026-12-03", 28.5, 30.0, 0.95),
-            HouseholdMagic.ClearDaySolarSample("2026-12-04", 29.0, 30.0, 0.97),
-        )
-        assertNull(HouseholdMagic.SolarSoilingAnalyzer.evaluate(cleanSamples))
-
-        val dustySamples = listOf(
-            HouseholdMagic.ClearDaySolarSample("2026-12-01", 25.0, 30.0, 0.83),
-            HouseholdMagic.ClearDaySolarSample("2026-12-02", 24.5, 30.0, 0.82),
-            HouseholdMagic.ClearDaySolarSample("2026-12-03", 24.0, 30.0, 0.80),
-            HouseholdMagic.ClearDaySolarSample("2026-12-04", 24.0, 30.0, 0.80),
-        )
-        val report = HouseholdMagic.SolarSoilingAnalyzer.evaluate(dustySamples)
-        assertNotNull(report)
-        assertTrue(report!!.dropPercent >= 12)
-    }
-
-    @Test
     fun targetedCallingResolvesOccupiedSpeakersAndLights() {
         val areas = listOf(Area("living", "Living Room", null), Area("office", "Office", null))
         val areaOf = mapOf(

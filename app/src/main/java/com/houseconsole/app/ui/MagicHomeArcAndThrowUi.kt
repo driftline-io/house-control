@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,12 +53,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.houseconsole.app.core.ChoreSlipstreamEngine
-import com.houseconsole.app.core.EmpathyPulseEngine
 import com.houseconsole.app.core.HousePulseEngine
-import com.houseconsole.app.core.HouseRunwayEngine
 import com.houseconsole.app.core.LightDynamics
-import com.houseconsole.app.core.WattageStethoscopeEngine
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -327,4 +322,58 @@ fun FlickToRoomThrowRing(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
+}
+
+/* -------------------------------------------------------------------------- */
+/* 5.1 CHAMELEON VEIL (USER-OPTIONAL WALL TABLET PRIVACY CLOAK)              */
+/* -------------------------------------------------------------------------- */
+
+@Composable
+fun ChameleonVeilOverlay(
+    homeName: String,
+    reason: String,
+    weatherSummary: String?,
+    onUnlock: () -> Unit,
+) {
+    val t = LocalWc.current
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(t.canvas.copy(alpha = 0.94f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+        contentAlignment = Alignment.Center,
+    ) {
+        WcCard(padding = 28.dp, modifier = Modifier.padding(24.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(t.accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MdiIcon("shield-home-outline", t.accent, Modifier.size(26.dp))
+                }
+                Text(homeName, style = WcType.headlineSm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+                if (!weatherSummary.isNullOrBlank()) {
+                    Text(weatherSummary, style = WcType.body, color = t.inkMuted)
+                }
+                Text(
+                    "Private controls cloaked ($reason). Cameras, alarms, bills, and family location are hidden.",
+                    style = WcType.bodySm,
+                    color = t.inkDim,
+                )
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(t.accent)
+                        .clickable(onClick = onUnlock)
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                ) {
+                    Text("Owner Unlock", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.onAccent)
+                }
+            }
+        }
+    }
 }

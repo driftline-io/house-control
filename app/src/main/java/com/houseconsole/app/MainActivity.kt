@@ -1585,31 +1585,7 @@ class MainActivity : ComponentActivity() {
                     hasDoorbellCamera = doorbellCam != null,
                     isRestricted = guestState.active || activeAccessPolicy != null || forcedKidMode,
                 )
-                val gravityAllowsThisSurface = if (!appConfig.entities.attentionGravityEnabled) {
-                    true
-                } else {
-                    val selfId = if (isTabletMode) "this_tablet" else "this_phone"
-                    val det = detectedRoom
-                    val route = com.houseconsole.app.core.AttentionGravityEngine.route(
-                        com.houseconsole.app.core.AttentionGravityEngine.RouteInput(
-                            detectedRoomId = det?.areaId,
-                            roomConfidence = det?.confidence ?: 0f,
-                            nowMs = System.currentTimeMillis(),
-                            hourOfDay = java.time.ZonedDateTime.now(homeZone).hour,
-                            surfaces = listOf(
-                                com.houseconsole.app.core.AttentionGravityEngine.SurfaceCandidate(
-                                    id = selfId,
-                                    kind = if (isTabletMode) com.houseconsole.app.core.AttentionGravityEngine.SurfaceKind.TABLET else com.houseconsole.app.core.AttentionGravityEngine.SurfaceKind.PHONE,
-                                    label = if (isTabletMode) "Wall Tablet" else "Phone",
-                                    roomId = det?.areaId,
-                                    isScreenOn = !ambientActive.value,
-                                ),
-                            ),
-                        ),
-                    )
-                    route.isBroadcastFallback || selfId in route.targetSurfaceIds
-                }
-                if (canShowPopup && gravityAllowsThisSurface && doorbellCam != null) {
+                if (canShowPopup && doorbellCam != null) {
                     full3d = false
                     ambientActive.value = false
                     doorbellPopup = true
@@ -2422,7 +2398,6 @@ class MainActivity : ComponentActivity() {
                         env = env.copy(wide = wide),
                         consoleSettings = consoleSettings.value,
                         onSaveConsoleSettings = ::saveSettings,
-                        upcomingEvents = upcomingEvents,
                         weatherFacts = weatherFacts,
                         topWeatherTemp = topWeatherTemp,
                         dayPlan = dayPlan,
@@ -2452,8 +2427,6 @@ class MainActivity : ComponentActivity() {
                         onSendIntercomText = ::sendIntercomText,
                         onSendIntercomVoice = ::sendIntercomVoice,
                         media = media,
-                        pendingUndo = pendingUndo,
-                        onClearPendingUndo = { pendingUndo = null },
                         overviewLayout = overviewLayout,
                         overviewLayoutStore = overviewLayoutStore,
                         onOverviewLayoutChange = { overviewLayout = it },

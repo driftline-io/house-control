@@ -411,21 +411,6 @@ fun SettingsPage(
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
-                            Text("Follow-Me Alert Routing", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
-                            Text("Route doorbell rings to the closest active surface when room confidence is high", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Switch(
-                            checked = appConfig.entities.attentionGravityEnabled,
-                            onCheckedChange = { on ->
-                                onUpdateEntityConfig(appConfig.entities.copy(attentionGravityEnabled = on))
-                            },
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = t.accent),
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
                             Text("Ambient Status Glow", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
                             Text("Subtle 4dp breathing top/bottom aura for solar surplus, open entries, and alerts", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
                         }

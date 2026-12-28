@@ -346,23 +346,6 @@ fun EnergyTab(
     val subMeterSplits = remember(appConfig, entities, currentHour) {
         com.houseconsole.app.core.HousingModesEngine.computeSubMeterSplits(appConfig, entities, currentHour)
     }
-    val stethoscopePrefs = remember(ctx) { ctx.getSharedPreferences("energy_savings_prefs", android.content.Context.MODE_PRIVATE) }
-    var stethoscopeLabels by remember { mutableStateOf(com.houseconsole.app.core.WattageStethoscopeEngine.loadLabels(stethoscopePrefs)) }
-    val stethoscopeSamples = remember { androidx.compose.runtime.mutableStateListOf<com.houseconsole.app.core.WattageStethoscopeEngine.Sample>() }
-    val liveResidualKw = remember(x.loadKw, x.vehicles) { com.houseconsole.app.core.WattageStethoscopeEngine.residualLoadKw(x) }
-    LaunchedEffect(liveResidualKw) {
-        val kw = liveResidualKw ?: return@LaunchedEffect
-        val nowMs = System.currentTimeMillis()
-        stethoscopeSamples.add(com.houseconsole.app.core.WattageStethoscopeEngine.Sample(nowMs, kw))
-        val cutoff = nowMs - com.houseconsole.app.core.WattageStethoscopeEngine.WINDOW_MS
-        stethoscopeSamples.removeAll { it.epochMs < cutoff }
-    }
-    val stethoscopeSignatures = remember(stethoscopeSamples.size, stethoscopeLabels) {
-        com.houseconsole.app.core.WattageStethoscopeEngine.detectSignatures(stethoscopeSamples.toList(), stethoscopeLabels)
-    }
-    val shortCycleAlert = remember(stethoscopeSamples.size) {
-        com.houseconsole.app.core.WattageStethoscopeEngine.detectShortCycling(stethoscopeSamples.toList())
-    }
 
     val saveEc: (com.houseconsole.app.core.EntityConfig) -> Unit = { updated ->
         if (onSaveEntityConfig != null) onSaveEntityConfig(updated)
@@ -421,20 +404,6 @@ fun EnergyTab(
             }
         }
         return
-    }
-
-    var soilingSamples by remember { mutableStateOf(com.houseconsole.app.core.HouseholdMagic.SolarSoilingAnalyzer.loadSamples(ctx)) }
-    LaunchedEffect(x.dSolar, x.forecastToday) {
-        val cond = com.houseconsole.app.core.EntityResolver.currentWeatherCondition(appConfig, entities)
-        soilingSamples = com.houseconsole.app.core.HouseholdMagic.SolarSoilingAnalyzer.recordIfEligible(
-            context = ctx,
-            actualKwh = x.dSolar,
-            forecastKwh = x.forecastToday,
-            condition = cond,
-        )
-    }
-    val soilingReport = remember(soilingSamples) {
-        com.houseconsole.app.core.HouseholdMagic.SolarSoilingAnalyzer.evaluate(soilingSamples)
     }
 
     val hasBattery = x.soc != null || x.batteryKw != null || x.capacity != null || x.stored != null
@@ -498,15 +467,6 @@ fun EnergyTab(
         // 3. Solar (live kW + forecast comparison + actual vs forecast curve + live split + 5-day bars)
         if (hasSolar) {
             item { SolarCard(x, series) }
-        }
-        // 3b. Solar Soiling Detector (clear-day actual vs Forecast.Solar trend)
-        if (soilingReport != null) {
-            item(span = FullLine) {
-                SolarSoilingBanner(soilingReport) {
-                    com.houseconsole.app.core.HouseholdMagic.SolarSoilingAnalyzer.markCleaned(ctx)
-                    soilingSamples = emptyList()
-                }
-            }
         }
         // 3c. 24H Autopilot & Monthly Savings Tracker (dismissible 24h)
         if (!autopilotDismissed && (autopilotPlan.slots.isNotEmpty() || monthlySavings > 0.01)) {
@@ -725,11 +685,6 @@ fun EnergyTab(
                         }
                     }
                 }
-            }
-        }
-        if (stethoscopeSignatures.isNotEmpty() || shortCycleAlert != null) {
-            item(key = "energy_wattage_stethoscope", span = FullLine) {
-                WattageStethoscopeCard(signatures = stethoscopeSignatures, shortCycleAlert = shortCycleAlert, onNameSignature = { k, lbl -> stethoscopeLabels = com.houseconsole.app.core.WattageStethoscopeEngine.saveLabel(stethoscopePrefs, k, lbl) })
             }
         }
         if (!dismissAutoDetectBanner && autoDetected.filledCount > 0) {

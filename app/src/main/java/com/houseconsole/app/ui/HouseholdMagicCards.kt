@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Power
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.SolarPower
 import androidx.compose.material.icons.filled.Thunderstorm
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.WbSunny
@@ -170,53 +169,6 @@ fun SleepCoachCard(
                     }
                 }
             }
-        }
-    }
-}
-
-/* -------------------------------------------------------------------------- */
-/* 3.4 SOLAR SOILING DETECTOR BANNER                                          */
-/* -------------------------------------------------------------------------- */
-
-@Composable
-fun SolarSoilingBanner(
-    report: HouseholdMagic.SolarSoilingReport,
-    onMarkCleaned: () -> Unit,
-) {
-    val t = LocalWc.current
-    Column(
-        Modifier
-            .rise()
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(WcTokens.Amber.copy(alpha = if (t.dark) 0.15f else 0.10f))
-            .border(1.dp, WcTokens.Amber.copy(alpha = 0.38f), RoundedCornerShape(18.dp))
-            .padding(14.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(WcTokens.Amber.copy(alpha = 0.2f)),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.SolarPower, null, tint = WcTokens.Amber, modifier = Modifier.size(18.dp)) }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "Panels may need cleaning (−${report.dropPercent}% vs forecast)",
-                    style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold),
-                    color = t.ink,
-                )
-                Text(report.message, style = WcType.bodySm.copy(fontSize = 12.sp), color = t.inkMuted)
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Box(
-            Modifier
-                .clip(RoundedCornerShape(50))
-                .background(WcTokens.Amber)
-                .clickable(onClick = onMarkCleaned)
-                .padding(horizontal = 14.dp, vertical = 7.dp),
-        ) {
-            Text("Mark Panels Cleaned", style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1, softWrap = false)
         }
     }
 }
