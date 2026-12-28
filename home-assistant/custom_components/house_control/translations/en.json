@@ -1,0 +1,27 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "House Control",
+        "description": "Enable House Control always-on brain, wall panels, Sentinel, and occupancy fusion."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "House Control is already configured."
+    }
+  },
+  "issues": {
+    "missing_entity_ref": {
+      "title": "{feature} references missing entity {entity_id}",
+      "description": "Home Assistant no longer has {entity_id} configured for {feature}. Update or remove the reference in House Control Settings."
+    },
+    "stale_wall_panel": {
+      "title": "Wall panel {panel} offline ({hours}h)",
+      "description": "House Control wall panel {panel} has not reported telemetry for {hours} hours. Check Wi-Fi, power, or re-open the app."
+    },
+    "presence_config": {
+      "title": "Presence area {area} needs attention",
+      "description": "{detail}. Review your House Control BLE & Area Fusion settings."
+    }
+  }
+}

@@ -38,6 +38,10 @@ object HouseControlProtocol {
     const val CMD_RECORD_KEPT_QUIET = "house_control/record_kept_quiet"
     const val CMD_SET_AUTOMATION_RESPECT = "house_control/set_automation_respect"
     const val CMD_REHEARSE_EMERGENCY = "house_control/rehearse_emergency"
+    const val CMD_REPORT_PANEL_STATE = "house_control/report_panel_state"
+    const val CMD_SET_PANEL_OPTION = "house_control/set_panel_option"
+    const val CMD_ACK_SENTINEL_INCIDENT = "house_control/ack_sentinel_incident"
+    const val CMD_CONFIGURE_SENTINEL = "house_control/configure_sentinel"
 
     const val EVENT_CHANGED = "house_control_changed"
     const val HA_CONFIG_STORAGE_URL_PATH = "house-console-config"
@@ -53,6 +57,9 @@ object HouseControlProtocol {
         "energy_watch",
         "kept_quiet",
         "automation_respect",
+        "wall_panels",
+        "sentinel_incidents",
+        "presence_state",
     )
 
     val EXPECTED_CAPABILITIES = setOf(
@@ -65,7 +72,9 @@ object HouseControlProtocol {
         "energy_watch",
         "emergency_safeties",
         "kept_quiet",
-    )
+        "wall_panels",
+        "sentinel",
+    ) + HouseControlLatterProtocol.LATTER_CAPABILITIES
 
     @Serializable
     data class BatonEntry(
@@ -84,6 +93,40 @@ object HouseControlProtocol {
     )
 
     @Serializable
+    data class WallPanelOptionsSnapshot(
+        val slug: String = "",
+        val name: String = "",
+        val mode: String = "",
+        val dark: Boolean = false,
+        val photosAtNight: Boolean? = null,
+        val knockAtNight: Boolean? = null,
+        val reloadAfterRestart: Boolean? = null,
+        val updatedAtMs: Long = 0L,
+    )
+
+    @Serializable
+    data class SentinelRowSnapshot(
+        val label: String = "",
+        val value: String = "",
+        val status: String = "unknown",
+        val source: String = "",
+    )
+
+    @Serializable
+    data class SentinelIncidentSnapshot(
+        val id: String = "",
+        val title: String = "",
+        val status: String = "firing",
+        val severity: String = "warning",
+        val target: String = "",
+        val summary: String = "",
+        val updatedAtMs: Long = 0L,
+        val resolvedAtMs: Long? = null,
+        val acknowledged: Boolean = false,
+        val rows: List<SentinelRowSnapshot> = emptyList(),
+    )
+
+    @Serializable
     data class DeltaEvent(
         val version: Long = 0L,
         val updatedAtMs: Long = 0L,
@@ -92,6 +135,10 @@ object HouseControlProtocol {
         val changed: List<String> = emptyList(),
         val batons: Map<String, BatonEntry>? = null,
         val applianceClaims: Map<String, ApplianceClaimEntry>? = null,
+        val wallPanels: Map<String, WallPanelOptionsSnapshot>? = null,
+        val sentinelIncidents: List<SentinelIncidentSnapshot>? = null,
+        val sentinelConfigured: Boolean? = null,
+        val presenceState: HouseControlLatterProtocol.PresenceStateSnapshot? = null,
     )
 
     @Serializable
@@ -102,6 +149,10 @@ object HouseControlProtocol {
         val claimsUpdatedAtMs: Long? = null,
         val batons: Map<String, BatonEntry> = emptyMap(),
         val applianceClaims: Map<String, ApplianceClaimEntry> = emptyMap(),
+        val wallPanels: Map<String, WallPanelOptionsSnapshot> = emptyMap(),
+        val sentinelIncidents: List<SentinelIncidentSnapshot> = emptyList(),
+        val sentinelConfigured: Boolean = false,
+        val presenceState: HouseControlLatterProtocol.PresenceStateSnapshot = HouseControlLatterProtocol.PresenceStateSnapshot(),
         val promiseCount: Int = 0,
         val thermostatCount: Int = 0,
         val lightScheduleCount: Int = 0,
@@ -289,6 +340,10 @@ object HouseControlProtocol {
             ?: emptyList()
         val batons = (obj["batons"] as? JsonObject)?.let(::parseBatonsMap)
         val claims = (obj["appliance_claims"] as? JsonObject)?.let(::parseClaimsMap)
+        val panels = (obj["wall_panels"] as? JsonObject)?.let(::parseWallPanelsMap)
+        val incidents = (obj["sentinel_incidents"] as? JsonArray)?.let(::parseSentinelList)
+        val sConf = (obj["sentinel_configured"] as? JsonPrimitive)?.booleanOrNull
+        val pState = (obj["presence_state"] as? JsonObject)?.let(HouseControlLatterProtocol::parsePresenceState)
         return DeltaEvent(
             version = version,
             updatedAtMs = updatedAtMs,
@@ -297,6 +352,10 @@ object HouseControlProtocol {
             changed = changed,
             batons = batons,
             applianceClaims = claims,
+            wallPanels = panels,
+            sentinelIncidents = incidents,
+            sentinelConfigured = sConf,
+            presenceState = pState,
         )
     }
 
@@ -309,6 +368,10 @@ object HouseControlProtocol {
             claimsUpdatedAtMs = (stateObj["claims_updated_at_ms"] as? JsonPrimitive)?.longOrNull,
             batons = (stateObj["batons"] as? JsonObject)?.let(::parseBatonsMap) ?: emptyMap(),
             applianceClaims = (stateObj["appliance_claims"] as? JsonObject)?.let(::parseClaimsMap) ?: emptyMap(),
+            wallPanels = (stateObj["wall_panels"] as? JsonObject)?.let(::parseWallPanelsMap) ?: emptyMap(),
+            sentinelIncidents = (stateObj["sentinel_incidents"] as? JsonArray)?.let(::parseSentinelList) ?: emptyList(),
+            sentinelConfigured = (stateObj["sentinel_configured"] as? JsonPrimitive)?.booleanOrNull == true,
+            presenceState = HouseControlLatterProtocol.parsePresenceState(stateObj["presence_state"] as? JsonObject),
             promiseCount = (stateObj["promises"] as? JsonArray)?.size ?: 0,
             thermostatCount = (stateObj["thermostats"] as? JsonArray)?.size ?: 0,
             lightScheduleCount = (stateObj["light_schedules"] as? JsonArray)?.size ?: 0,
@@ -349,7 +412,54 @@ object HouseControlProtocol {
             claimsUpdatedAtMs = maxNullableLong(current.claimsUpdatedAtMs, delta.claimsUpdatedAtMs),
             batons = delta.batons ?: current.batons,
             applianceClaims = delta.applianceClaims ?: current.applianceClaims,
+            wallPanels = delta.wallPanels ?: current.wallPanels,
+            sentinelIncidents = delta.sentinelIncidents ?: current.sentinelIncidents,
+            sentinelConfigured = delta.sentinelConfigured ?: current.sentinelConfigured,
+            presenceState = delta.presenceState ?: current.presenceState,
         )
+
+    private fun parseSentinelList(arr: JsonArray): List<SentinelIncidentSnapshot> = arr.mapNotNull { el ->
+        val item = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+        val rows = (item["rows"] as? JsonArray)?.mapNotNull { r ->
+            val ro = runCatching { r.jsonObject }.getOrNull() ?: return@mapNotNull null
+            SentinelRowSnapshot(
+                label = strOrNull(ro, "label").orEmpty(),
+                value = strOrNull(ro, "value").orEmpty(),
+                status = strOrNull(ro, "status") ?: "unknown",
+                source = strOrNull(ro, "source").orEmpty(),
+            )
+        }.orEmpty()
+        SentinelIncidentSnapshot(
+            id = strOrNull(item, "id").orEmpty(),
+            title = strOrNull(item, "title").orEmpty(),
+            status = strOrNull(item, "status") ?: "firing",
+            severity = strOrNull(item, "severity") ?: "warning",
+            target = strOrNull(item, "target").orEmpty(),
+            summary = strOrNull(item, "summary").orEmpty(),
+            updatedAtMs = (item["updated_at_ms"] as? JsonPrimitive)?.longOrNull ?: 0L,
+            resolvedAtMs = (item["resolved_at_ms"] as? JsonPrimitive)?.longOrNull,
+            acknowledged = (item["acknowledged"] as? JsonPrimitive)?.booleanOrNull == true,
+            rows = rows,
+        )
+    }.filter { it.id.isNotEmpty() }
+
+    private fun parseWallPanelsMap(obj: JsonObject): Map<String, WallPanelOptionsSnapshot> {
+        val out = LinkedHashMap<String, WallPanelOptionsSnapshot>(obj.size)
+        for ((k, v) in obj) {
+            val item = runCatching { v.jsonObject }.getOrNull() ?: continue
+            out[k] = WallPanelOptionsSnapshot(
+                slug = (item["slug"] as? JsonPrimitive)?.content ?: k,
+                name = (item["name"] as? JsonPrimitive)?.content ?: k,
+                mode = (item["mode"] as? JsonPrimitive)?.content.orEmpty(),
+                dark = (item["dark"] as? JsonPrimitive)?.booleanOrNull == true,
+                photosAtNight = (item["photos_at_night"] as? JsonPrimitive)?.booleanOrNull,
+                knockAtNight = (item["knock_at_night"] as? JsonPrimitive)?.booleanOrNull,
+                reloadAfterRestart = (item["reload_after_restart"] as? JsonPrimitive)?.booleanOrNull,
+                updatedAtMs = (item["updated_at_ms"] as? JsonPrimitive)?.longOrNull ?: 0L,
+            )
+        }
+        return out
+    }
 
     private fun parseBatonsMap(obj: JsonObject): Map<String, BatonEntry> {
         val out = LinkedHashMap<String, BatonEntry>(obj.size)
@@ -416,4 +526,50 @@ object HouseControlProtocol {
 
     fun arrayOrEmpty(el: JsonElement?): JsonArray =
         runCatching { el?.jsonArray }.getOrNull() ?: JsonArray(emptyList())
+
+    fun reportPanelStatePayload(
+        slug: String,
+        name: String,
+        mode: String,
+        dark: Boolean,
+        lux: Double? = null,
+        motion: Boolean? = null,
+        face: Boolean? = null,
+        screen: Boolean? = null,
+        batteryPct: Int? = null,
+        batteryTempC: Double? = null,
+        photosAtNight: Boolean? = null,
+        knockAtNight: Boolean? = null,
+        reloadAfterRestart: Boolean? = null,
+    ): JsonObject = buildJsonObject {
+        put("slug", slug)
+        put("name", name)
+        put("mode", mode)
+        put("dark", dark)
+        lux?.takeIf { it.isFinite() }?.let { put("lux", it) }
+        motion?.let { put("motion", it) }
+        face?.let { put("face", it) }
+        screen?.let { put("screen", it) }
+        batteryPct?.let { put("battery_pct", it) }
+        batteryTempC?.takeIf { it.isFinite() }?.let { put("battery_temp_c", it) }
+        photosAtNight?.let { put("photos_at_night", it) }
+        knockAtNight?.let { put("knock_at_night", it) }
+        reloadAfterRestart?.let { put("reload_after_restart", it) }
+    }
+
+    fun setPanelOptionPayload(slug: String, option: String, value: Boolean): JsonObject = buildJsonObject {
+        put("slug", slug)
+        put("option", option)
+        put("value", value)
+    }
+
+    fun ackSentinelIncidentPayload(incidentId: String = "", dismiss: Boolean = false, clearResolved: Boolean = false): JsonObject = buildJsonObject {
+        if (incidentId.isNotEmpty()) put("incident_id", incidentId)
+        put("dismiss", dismiss)
+        put("clear_resolved", clearResolved)
+    }
+
+    fun configureSentinelPayload(action: String): JsonObject = buildJsonObject {
+        put("action", action)
+    }
 }

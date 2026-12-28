@@ -95,8 +95,8 @@ internal fun AmbientEnergyView(
     val isStill = LocalMotionLevel.current == MotionLevel.STILL
     val enReduced = LocalReducedMotion.current || isStill
     val enInf = if (!enReduced) rememberInfiniteTransition(label = "ambient_energy") else null
-    val breathe = if (enInf != null) enInf.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(11_000, easing = LinearEasing), RepeatMode.Restart), label = "energy_breathe").value else 0f
-    val auraDrift = if (enInf != null) enInf.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(42_000, easing = LinearEasing), RepeatMode.Restart), label = "energy_aura_drift").value else 0f
+    val breatheState = enInf?.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(11_000, easing = LinearEasing), RepeatMode.Restart), label = "energy_breathe")
+    val auraDriftState = enInf?.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(42_000, easing = LinearEasing), RepeatMode.Restart), label = "energy_aura_drift")
 
     val solar = (energy.solarKw ?: 0.0).coerceAtLeast(0.0)
     val load = (energy.loadKw ?: 0.0).coerceAtLeast(0.0)
@@ -111,7 +111,7 @@ internal fun AmbientEnergyView(
         computeAmbientEnergyFlows(solarKw = solar, loadKw = load, batteryKw = batKw, importKw = imp, exportKw = exp, carKw = evKw)
     }
     val conduitAnimator = remember { EnergyConduitAnimator() }
-    var conduitFrameTick by remember { mutableLongStateOf(0L) }
+    val conduitFrameTickState = remember { mutableLongStateOf(0L) }
     val latestFlows = rememberUpdatedState(flows)
     val hasActiveFlows = flows.solarToHome > 0.05 || flows.solarToBattery > 0.05 || flows.solarToGrid > 0.05 ||
         flows.batteryToHome > 0.05 || flows.batteryToGrid > 0.05 || flows.gridToHome > 0.05 ||
@@ -121,7 +121,7 @@ internal fun AmbientEnergyView(
         if (!hasData) return@LaunchedEffect
         if (enReduced || !hasActiveFlows) {
             conduitAnimator.snapToSteady(latestFlows.value)
-            conduitFrameTick++
+            conduitFrameTickState.longValue++
             return@LaunchedEffect
         }
         var lastNanos = 0L
@@ -130,7 +130,7 @@ internal fun AmbientEnergyView(
                 if (lastNanos != 0L) {
                     val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
                     conduitAnimator.step(dt, latestFlows.value)
-                    conduitFrameTick = frameNanos
+                    conduitFrameTickState.longValue = frameNanos
                 }
                 lastNanos = frameNanos
             }
@@ -190,7 +190,8 @@ internal fun AmbientEnergyView(
 
     Box(Modifier.fillMaxSize().background(Color(0xFF03060C))) {
         Canvas(Modifier.fillMaxSize()) {
-            val d = auraDrift.toDouble()
+            val d = (auraDriftState?.value ?: 0f).toDouble()
+            val breathe = breatheState?.value ?: 0f
             drawRect(brush = Brush.verticalGradient(listOf(Color(0xFF040812), Color(0xFF060D1A), Color(0xFF03050A))))
             val c1 = Offset(size.width * (0.50f + 0.22f * cos(d).toFloat()), size.height * (0.34f + 0.10f * sin(d * 0.8).toFloat()))
             val r1 = size.maxDimension * (0.58f + 0.04f * sin(breathe.toDouble()).toFloat())
@@ -321,7 +322,9 @@ internal fun AmbientEnergyView(
                         }
 
                         AmbientEnergyConduitCanvas(
-                            conduitFrameTick = conduitFrameTick, breathe = breathe, wideLandscape = wideLandscape,
+                            conduitFrameTick = { conduitFrameTickState.longValue },
+                            breathe = { breatheState?.value ?: 0f },
+                            wideLandscape = wideLandscape,
                             density = density, rx = rx, ryTop = ryTop, hPx = hPx,
                             nodeRadiusPx = nodeRadiusPx, homeRadiusPx = homeRadiusPx,
                             pHome = pHome, pSolar = pSolar, pBat = pBat, pGrid = pGrid, pEv = pEv,

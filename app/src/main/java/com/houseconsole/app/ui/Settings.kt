@@ -757,7 +757,14 @@ fun SettingsPage(
                 RoomPositioningSection(positioning, areas, pausedUntilIdle = positioningPaused)
             }
         }
-        if (showCatItem("kiosk", "ambient screensaver clock weather night sky sleep") && kioskPrefs != null && !isRestrictedSession && !forcedKidMode) {
+        if (showCatItem("kiosk", "rooms ble occupancy fusion carry priority follow me audio handoff") && onUpdateEntityConfig != null && isHaAdmin && !isRestrictedSession && !forcedKidMode) {
+            item(key = "presence_fusion_card") {
+                PresenceFusionCard(appConfig.entities.presenceFusion, areas, allEntities, areaOf, settingsCtx.house.ha) { next ->
+                    onUpdateEntityConfig(appConfig.entities.copy(presenceFusion = next))
+                }
+            }
+        }
+        if (showCatItem("kiosk", "ambient screensaver clock weather night sky sleep lux darkness knock photos idle home restart") && kioskPrefs != null && !isRestrictedSession && !forcedKidMode) {
             item(key = "ambient_settings") {
                 AmbientSettingsCard(
                     prefs = kioskPrefs,
@@ -1241,6 +1248,16 @@ fun SettingsPage(
                 }
             }
         }
+        if (showCatItem("advanced", "sentinel grafana webhook wan internet monitor audio alerts") && isHaAdmin && !forcedKidMode && !isRestrictedSession) {
+            item(key = "sentinel_connectivity_card") {
+                SentinelAndConnectivitySettingsCard(onRunProtected = ::runWithAdminPinIfSet, onCopyText = ::copyText)
+            }
+        }
+        if ((showCatItem("rooms", "backup restore export import repairs health audit") || (settingsQuery.isBlank() && currentCategory == "advanced")) && configStore != null && isHaAdmin && !forcedKidMode && !isRestrictedSession) {
+            item(key = "portable_backup_repairs_card") {
+                PortableBackupSettingsCard(settingsCtx.house.ha, appConfig, configStore, ::runWithAdminPinIfSet, onPushConfigToHa)
+            }
+        }
         if (showCatItem("advanced", "crash telemetry diagnostics logs sentry webhook support bundle bug redact hide hardware ids mac bssid ip privacy screen share") && configStore != null && isHaAdmin && !forcedKidMode && !isRestrictedSession) item {
             val unitPrefs = LocalUnitPrefs.current
             val appCtx = androidx.compose.ui.platform.LocalContext.current
@@ -1249,50 +1266,24 @@ fun SettingsPage(
             var endpointDraft by remember(appConfig.crashTelemetryEndpoint) { mutableStateOf(appConfig.crashTelemetryEndpoint) }
             var telemetryStatus by remember { mutableStateOf<String?>(null) }
             Section("Diagnostics & Privacy Redaction") {
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(t.sunken)
-                        .clickable { configStore.update { it.copy(redactHardwareIds = !appConfig.redactHardwareIds) } }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(t.sunken).clickable { configStore.update { it.copy(redactHardwareIds = !appConfig.redactHardwareIds) } }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
                         Text("Hide Hardware IDs (Screen-Share Mode)", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
-                        Text(
-                            "Mask MACs, Wi-Fi BSSIDs, LAN IPs & GPS coordinates in Network and Diagnostics views on this device",
-                            style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted,
-                        )
+                        Text("Mask MACs, Wi-Fi BSSIDs, LAN IPs & GPS coordinates in Network and Diagnostics views on this device", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
                     }
                     Spacer(Modifier.width(10.dp))
-                    Switch(
-                        checked = appConfig.redactHardwareIds,
-                        onCheckedChange = { on -> configStore.update { it.copy(redactHardwareIds = on) } },
-                    )
+                    Switch(checked = appConfig.redactHardwareIds, onCheckedChange = { on -> configStore.update { it.copy(redactHardwareIds = on) } })
                 }
                 Spacer(Modifier.height(10.dp))
-                Text(
-                    "Stored locally: ${reports.size} report(s). All Home Assistant tokens, URLs, IPs, and coordinates are scrubbed before saving or optional upload.",
-                    style = WcType.bodySm,
-                    color = t.inkMuted,
-                )
+                Text("Stored locally: ${reports.size} report(s). All Home Assistant tokens, URLs, IPs, and coordinates are scrubbed before saving or optional upload.", style = WcType.bodySm, color = t.inkMuted)
                 Spacer(Modifier.height(10.dp))
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(t.sunken)
-                        .clickable { runWithAdminPinIfSet { configStore.update { it.copy(crashTelemetryEnabled = !appConfig.crashTelemetryEnabled) } } }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(t.sunken).clickable { runWithAdminPinIfSet { configStore.update { it.copy(crashTelemetryEnabled = !appConfig.crashTelemetryEnabled) } } }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
                         Text("Opt-in Crash Upload", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
-                        Text(
-                            if (appConfig.crashTelemetryEnabled) "Uploads redacted crash reports to your HTTPS DSN/webhook" else "Off by default — crash logs remain on this device only",
-                            style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted,
-                        )
+                        Text(if (appConfig.crashTelemetryEnabled) "Uploads redacted crash reports to your HTTPS DSN/webhook" else "Off by default — crash logs remain on this device only", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
                     }
                     Spacer(Modifier.width(10.dp))
-                    Switch(
-                        checked = appConfig.crashTelemetryEnabled,
-                        onCheckedChange = { on -> runWithAdminPinIfSet { configStore.update { it.copy(crashTelemetryEnabled = on) } } },
-                    )
+                    Switch(checked = appConfig.crashTelemetryEnabled, onCheckedChange = { on -> runWithAdminPinIfSet { configStore.update { it.copy(crashTelemetryEnabled = on) } } })
                 }
                 if (appConfig.crashTelemetryEnabled) {
                     Spacer(Modifier.height(10.dp))

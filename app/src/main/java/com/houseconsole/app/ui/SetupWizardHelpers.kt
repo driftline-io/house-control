@@ -15,12 +15,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -321,4 +324,50 @@ internal fun SetupHaConnectionIntro() {
         style = WcType.bodySm,
         color = t.inkMuted,
     )
+}
+
+@Composable
+internal fun SetupWizardFinishFooter(
+    discoveredEntities: Map<String, Entity>,
+    discoveredAreaCount: Int,
+    onAutoDetectAfterAuth: (suspend () -> Int)?,
+    easyDoorbell: Boolean,
+    onDoorbellChange: (Boolean) -> Unit,
+    easyLocation: Boolean,
+    onRequestLocation: (Boolean) -> Unit,
+    easyBigText: Boolean,
+    onBigTextChange: (Boolean) -> Unit,
+    onBack: () -> Unit,
+    onLaunch: () -> Unit,
+) {
+    val t = LocalWc.current
+    SetupDiscoveredHomeBanner(discoveredEntities, discoveredAreaCount, onAutoDetectAfterAuth)
+    Spacer(Modifier.height(14.dp))
+    EasyJoinQuickChoices(
+        doorbell = easyDoorbell,
+        onDoorbell = onDoorbellChange,
+        location = easyLocation,
+        onLocation = onRequestLocation,
+        bigText = easyBigText,
+        onBigText = onBigTextChange,
+    )
+    Spacer(Modifier.height(20.dp))
+    var launching by remember { mutableStateOf(false) }
+    LaunchedEffect(launching) {
+        if (launching) {
+            kotlinx.coroutines.delay(1_500L)
+            launching = false
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        OutlinedButton(enabled = !launching, onClick = onBack) { Text("Back") }
+        Button(
+            enabled = !launching,
+            colors = ButtonDefaults.buttonColors(containerColor = t.accent, contentColor = t.onAccent),
+            onClick = {
+                launching = true
+                onLaunch()
+            },
+        ) { Text(if (launching) "Launching…" else "Launch Console") }
+    }
 }

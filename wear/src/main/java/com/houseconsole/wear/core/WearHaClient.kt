@@ -453,7 +453,7 @@ class WearHaClient(
                         replaceOnNextEntityEvent = false
                         emptyMap()
                     } else rawEntities
-                    rawEntities = applyCompressedDelta(base, ev)
+                    rawEntities = WearHaDeltaParser.applyCompressedDelta(base, ev)
                     publishSnapshot()
                 } else if (evId != null) {
                     eventSubs[evId]?.invoke(ev)
@@ -463,18 +463,6 @@ class WearHaClient(
     }
 
     private suspend fun bootstrapSession() {
-        val user = runCatching {
-            val u = callWs("auth/current_user").asObj()
-            u?.let {
-                WearHaUser(
-                    id = it.str("id").orEmpty(),
-                    name = it.str("name").orEmpty().ifBlank { "User" },
-                    isAdmin = (it["is_admin"] as? JsonPrimitive)?.content == "true",
-                    isOwner = (it["is_owner"] as? JsonPrimitive)?.content == "true",
-                )
-            }
-        }.getOrNull()
-
         // Subscribe to compressed entity stream
         val subId = ids.getAndIncrement()
         entitySubId = subId
@@ -485,10 +473,15 @@ class WearHaClient(
         withTimeout(10_000) { done.await() }
         pending.remove(subId)
 
-        // Load shared household config from HA Lovelace storage
-        val shared = fetchSharedConfigOnly() ?: WearSharedHomeConfig(homeName = store.currentConfig.homeName)
-
-        val reg = WearHaGlanceBuilder.loadRegistryAndUnits({ type, extra -> callWs(type, extra) }, shared)
+        // Load shared household config + registry from HA Lovelace storage (fail-closed on transient RPC failures)
+        val wsAtStart = socket
+        val (userAndCfg, regAndReady) = WearHaGlanceBuilder.fetchInitialPolicyAndRegistry(
+            callWs = { type, extra -> callWs(type, extra) },
+            json = json,
+            defaultHomeName = store.currentConfig.homeName,
+        )
+        val (user, shared) = userAndCfg
+        val (reg, ready) = regAndReady
         rawAreas = reg.areas
         rawHidden = reg.hidden
         rawAreaOf = reg.areaOf
@@ -500,9 +493,34 @@ class WearHaClient(
             homeZone = reg.homeZone,
             isFahrenheit = reg.isFahrenheit,
             isImperialDistance = reg.isImperialDistance,
-            policyReady = user != null,
+            policyReady = ready,
         )
         publishSnapshot(forceGlance = true)
+        if (user != null && !ready) {
+            scope.launch(Dispatchers.IO) {
+                delay(2_500L)
+                if (socket === wsAtStart && !_state.value.policyReady) {
+                    WearHaGlanceBuilder.retryPolicyAndRegistry(
+                        callWs = { type, extra -> callWs(type, extra) },
+                        json = json,
+                        fallbackConfig = _state.value.sharedConfig,
+                    )?.let { (effectiveCfg, retryReg, readyOk) ->
+                        rawAreas = retryReg.areas
+                        rawHidden = retryReg.hidden
+                        rawAreaOf = retryReg.areaOf
+                        rawLabelsOf = retryReg.labelsOf
+                        _state.value = _state.value.copy(
+                            sharedConfig = effectiveCfg,
+                            homeZone = retryReg.homeZone,
+                            isFahrenheit = retryReg.isFahrenheit,
+                            isImperialDistance = retryReg.isImperialDistance,
+                            policyReady = readyOk,
+                        )
+                        publishSnapshot(forceGlance = true)
+                    }
+                }
+            }
+        }
         subscribeLiveConfigAndBrain()
     }
 
@@ -563,20 +581,13 @@ class WearHaClient(
         val deferred = CompletableDeferred<JsonElement>()
         pending[id] = deferred
         try {
-            val payload = buildJsonObject {
-                put("id", id)
-                put("type", type)
-                for ((k, v) in extra) put(k, v)
-            }
+            val payload = buildJsonObject { put("id", id); put("type", type); extra.forEach { (k, v) -> put(k, v) } }
             ws.send(payload.toString())
             return withTimeout(timeoutMs) { deferred.await() }
         } finally {
             pending.remove(id)
         }
     }
-
-    private fun applyCompressedDelta(base: Map<String, WearEntity>, ev: JsonObject): Map<String, WearEntity> =
-        WearHaDeltaParser.applyCompressedDelta(base, ev)
 
     private fun JsonElement.asObj(): JsonObject? = this as? JsonObject
     private fun JsonElement.asArr(): JsonArray? = this as? JsonArray

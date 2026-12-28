@@ -87,6 +87,7 @@ struct CoverEntityCard: View {
     let entity: Entity
 
     @State private var positionDraft: Double?
+    @State private var confirmOpenGarage: Bool = false
 
     private var isOpen: Bool {
         entity.state == "open" || entity.state == "opening"
@@ -129,7 +130,23 @@ struct CoverEntityCard: View {
                 // Open / Stop / Close segmented actions
                 HStack(spacing: 8) {
                     coverActionButton("Open", symbol: "chevron.up", active: entity.state == "open") {
-                        app.controlCover(entity, service: "open_cover")
+                        if DomainHelpers.coverRequiresHoldToOpen(entity) {
+                            confirmOpenGarage = true
+                        } else {
+                            app.controlCover(entity, service: "open_cover")
+                        }
+                    }
+                    .confirmationDialog(
+                        "Open \(entity.name)?",
+                        isPresented: $confirmOpenGarage,
+                        titleVisibility: .visible
+                    ) {
+                        Button("Open \(entity.name)", role: .destructive) {
+                            app.controlCover(entity, service: "open_cover")
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Confirm before opening a garage, gate, or entry door.")
                     }
                     coverActionButton("Stop", symbol: "stop.fill", active: false) {
                         app.controlCover(entity, service: "stop_cover")

@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -245,7 +246,11 @@ fun CameraWallDialog(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                         ) {
-                            items(camEvents) { ev ->
+                            items(
+                                camEvents.indices.toList(),
+                                key = { idx -> val ev = camEvents[idx]; "${idx}_${ev.entityId}_${ev.whenMs}_${ev.name}" },
+                            ) { idx ->
+                                val ev = camEvents[idx]
                                 val matchCam = remember(ev, cameras) {
                                     val txt = "${ev.entityId.orEmpty()} ${ev.name}".lowercase()
                                     cameras.firstOrNull { c ->
@@ -306,8 +311,7 @@ fun CameraWallDialog(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     ) {
-                        items(cameras.indices.toList(), key = { cameras[it].id }) { idx ->
-                            val cam = cameras[idx]
+                        itemsIndexed(cameras, key = { _, c -> c.id }) { idx, cam ->
                             CameraWallTile(cam = cam, ha = ha, still = still, startDelayMs = idx * 450L) {
                                 focusedCam = cam
                             }

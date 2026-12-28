@@ -2,10 +2,11 @@ package com.houseconsole.app.assistant
 
 import android.media.AudioManager
 import android.media.ToneGenerator
+import com.houseconsole.core.ha.CoreVoiceAndProviderPolicy
 import kotlinx.serialization.Serializable
 
 /**
- * Voice Assist configuration and local confirmation chime.
+ * Voice Assist configuration, provider routing priorities, follow-up window, and confirmation chime.
  */
 @Serializable
 data class VoiceSatelliteConfig(
@@ -28,6 +29,16 @@ data class VoiceSatelliteConfig(
     val voiceIdConfirmMaybe: Boolean = true,
     /** Transient 5m-TTL whisper/tone adaptation in RAM only (never persisted). */
     val ephemeralToneHints: Boolean = true,
+    /** #3 Hands-free 8s follow-up listening window after a spoken voice reply. */
+    val followUpEnabled: Boolean = true,
+    val followUpWindowSec: Int = CoreVoiceAndProviderPolicy.DEFAULT_FOLLOW_UP_SEC,
+    /** Optional local spoken reply for voice queries (respects Quiet Hours). */
+    val speakRepliesEnabled: Boolean = false,
+    /** #4 AI & TTS routing mode ("auto" priority waterfall or manual provider ID). */
+    val aiRoutingMode: String = CoreVoiceAndProviderPolicy.ROUTING_AUTO,
+    val aiProviderOrder: List<String> = CoreVoiceAndProviderPolicy.DEFAULT_AI_ORDER,
+    val ttsRoutingMode: String = CoreVoiceAndProviderPolicy.ROUTING_AUTO,
+    val ttsProviderOrder: List<String> = CoreVoiceAndProviderPolicy.DEFAULT_TTS_ORDER,
 ) {
     companion object {
         const val PRESET_SIMPLE = "simple"

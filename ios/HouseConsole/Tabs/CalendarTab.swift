@@ -322,10 +322,8 @@ struct CalendarTab: View {
 
         let now = Calendar.current.startOfDay(for: Date())
         let end = now.addingTimeInterval(14 * 86_400)
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime]
-        let startStr = iso.string(from: now)
-        let endStr = iso.string(from: end)
+        let startStr = DomainFormatterCache.shared.formatISO8601(now, fractional: false)
+        let endStr = DomainFormatterCache.shared.formatISO8601(end, fractional: false)
 
         var collected: [CalendarEventItem] = []
         for cal in calendars {
@@ -457,17 +455,12 @@ private struct NewCalendarEventSheet: View {
         let startStr: String
         let endStr: String
         if allDay {
-            let fmt = DateFormatter()
-            fmt.locale = Locale(identifier: "en_US_POSIX")
-            fmt.dateFormat = "yyyy-MM-dd"
-            startStr = fmt.string(from: startDate)
+            startStr = DomainFormatterCache.shared.formatDate(startDate, format: "yyyy-MM-dd")
             let endDay = max(endDate, startDate.addingTimeInterval(86_400))
-            endStr = fmt.string(from: endDay)
+            endStr = DomainFormatterCache.shared.formatDate(endDay, format: "yyyy-MM-dd")
         } else {
-            let iso = ISO8601DateFormatter()
-            iso.formatOptions = [.withInternetDateTime]
-            startStr = iso.string(from: startDate)
-            endStr = iso.string(from: max(endDate, startDate.addingTimeInterval(1800)))
+            startStr = DomainFormatterCache.shared.formatISO8601(startDate, fractional: false)
+            endStr = DomainFormatterCache.shared.formatISO8601(max(endDate, startDate.addingTimeInterval(1800)), fractional: false)
         }
         try? await app.ha.createCalendarEvent(
             calendarId: selectedCalId,

@@ -1,0 +1,94 @@
+import XCTest
+@testable import HouseCore
+
+final class VoiceProviderAndSentinelTests: XCTestCase {
+    func testWanConnectivityHysteresisAndBannerCopy() {
+        let s0 = CoreVoiceAndProviderPolicy.WanSnapshot()
+        let s1 = CoreVoiceAndProviderPolicy.evaluateWanProbe(prev: s0, probeResults: [false, true], nowMs: 1_000)
+        XCTAssertEqual(s1.state, .online)
+
+        // Single failure does not flap offline
+        let s2 = CoreVoiceAndProviderPolicy.evaluateWanProbe(prev: s1, probeResults: [false, false], nowMs: 2_000)
+        XCTAssertEqual(s2.state, .online)
+
+        // Second consecutive failure transitions offline
+        let s3 = CoreVoiceAndProviderPolicy.evaluateWanProbe(prev: s2, probeResults: [false, false], nowMs: 3_000)
+        XCTAssertEqual(s3.state, .offline)
+
+        let banner = CoreVoiceAndProviderPolicy.formatLinkBanner(
+            haOnline: true,
+            haConnecting: false,
+            wanState: s3.state,
+            wanMonitorEnabled: true,
+            dataAsOfClock: "12:00"
+        )
+        XCTAssertEqual(banner?.text, "Home Assistant Local OK · Internet Offline")
+        XCTAssertEqual(banner?.isWarning, false)
+
+        // Two consecutive successes required to recover online
+        let s4 = CoreVoiceAndProviderPolicy.evaluateWanProbe(prev: s3, probeResults: [true, false], nowMs: 4_000)
+        XCTAssertEqual(s4.state, .offline)
+        let s5 = CoreVoiceAndProviderPolicy.evaluateWanProbe(prev: s4, probeResults: [true, true], nowMs: 5_000)
+        XCTAssertEqual(s5.state, .online)
+    }
+
+    func testProviderWaterfallAndClosingPhrase() {
+        let auto = CoreVoiceAndProviderPolicy.planProviderWaterfall(
+            routingMode: "auto",
+            priorityOrder: ["local_gemma", "ha_assist"],
+            eligibleProviders: ["ha_assist"],
+            defaultOrder: ["local_gemma", "ha_assist"]
+        )
+        XCTAssertEqual(auto.firstChoice, "ha_assist")
+        XCTAssertEqual(auto.candidates, ["ha_assist"])
+
+        let manual = CoreVoiceAndProviderPolicy.planProviderWaterfall(
+            routingMode: "local_gemma",
+            priorityOrder: ["local_gemma", "ha_assist"],
+            eligibleProviders: ["ha_assist"],
+            defaultOrder: ["local_gemma", "ha_assist"]
+        )
+        XCTAssertFalse(manual.isAutoMode)
+        XCTAssertEqual(manual.candidates, [])
+
+        XCTAssertTrue(CoreVoiceAndProviderPolicy.isClosingPhrase("Thank you!"))
+        XCTAssertFalse(CoreVoiceAndProviderPolicy.isClosingPhrase("Turn off the kitchen light"))
+    }
+
+    func testSentinelProtocolParsingAndDeltaMerge() {
+        XCTAssertTrue(HouseControlProtocol.trackedSections.contains("sentinel_incidents"))
+        XCTAssertTrue(HouseControlProtocol.expectedCapabilities.contains("sentinel"))
+
+        let deltaObj: JSONObject = [
+            "version": .int(5),
+            "updated_at_ms": .int(9_000),
+            "changed": .array([.string("sentinel_incidents")]),
+            "sentinel_configured": .bool(true),
+            "sentinel_incidents": .array([
+                .object([
+                    "id": .string("inc-1"),
+                    "title": .string("High Container Memory"),
+                    "status": .string("firing"),
+                    "severity": .string("critical"),
+                    "target": .string("frigate"),
+                    "summary": .string("Firing · High Container Memory"),
+                    "updated_at_ms": .int(9_000),
+                    "acknowledged": .bool(false),
+                    "rows": .array([
+                        .object([
+                            "label": .string("Target"),
+                            "value": .string("frigate"),
+                            "status": .string("verified"),
+                            "source": .string("Grafana"),
+                        ])
+                    ]),
+                ])
+            ]),
+        ]
+        let delta = HouseControlProtocol.parseDeltaEvent(deltaObj)
+        let merged = HouseControlProtocol.applyDelta(current: HouseControlProtocol.StateSnapshot(), delta: delta)
+        XCTAssertTrue(merged.sentinelConfigured)
+        XCTAssertEqual(merged.sentinelIncidents.count, 1)
+        XCTAssertEqual(merged.sentinelIncidents.first?.rows.first?.status, "verified")
+    }
+}

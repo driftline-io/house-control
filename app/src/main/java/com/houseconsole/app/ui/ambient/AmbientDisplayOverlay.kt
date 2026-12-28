@@ -89,6 +89,7 @@ fun AmbientDisplayOverlay(
     onOpenTimers: (() -> Unit)? = null,
     screenHealthCare: Boolean = false,
     isPreview: Boolean = false,
+    isNightDarkMode: Boolean = false,
 ) {
     val homeTimeZone = LocalHomeZone.current
     val nowMs = clockMinute()
@@ -143,7 +144,8 @@ fun AmbientDisplayOverlay(
     val isNightAmbient = sunElev < -3.0
 
     var suppressNowPlaying by remember { mutableStateOf(false) }
-    val showNowPlayingFull = settings.autoNowPlaying && playing != null && playingTitle != null && !suppressNowPlaying
+    val suppressPhotosAtNight = isNightDarkMode && !settings.photosAtNight
+    val showNowPlayingFull = !suppressPhotosAtNight && settings.autoNowPlaying && playing != null && playingTitle != null && !suppressNowPlaying
     var lastPlayingSnapshot by remember { mutableStateOf<Triple<Entity, String, String>?>(null) }
     if (playing != null && playingTitle != null) {
         lastPlayingSnapshot = Triple(playing, playingTitle, playingArtist)
@@ -194,7 +196,11 @@ fun AmbientDisplayOverlay(
             .firstOrNull { it.kind == LifeEventModesEngine.KIND_NAP }
     }
 
-    val displayMode = if (showNowPlayingFull) "now_playing" else activeMode
+    val displayMode = when {
+        suppressPhotosAtNight -> "clock"
+        showNowPlayingFull -> "now_playing"
+        else -> activeMode
+    }
     var hasShownInitialMode by remember { mutableStateOf(false) }
     val transitionVeil = remember { Animatable(0f) }
     LaunchedEffect(displayMode, isStill) {
@@ -233,7 +239,7 @@ fun AmbientDisplayOverlay(
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF04060A))
+            .background(if (suppressPhotosAtNight) Color.Black else Color(0xFF04060A))
             .clickable(remember { MutableInteractionSource() }, null, onClick = onWake),
     ) {
         val wide = maxWidth >= 840.dp
@@ -418,8 +424,8 @@ fun AmbientDisplayOverlay(
             )
         }
 
-        val showNowPlayingPill = settings.autoNowPlaying && playing != null && playingTitle != null
-        if (onChangeMode != null && (enabledModePairs.size > 1 || (enabledModePairs.isNotEmpty() && showNowPlayingPill))) {
+        val showNowPlayingPill = !suppressPhotosAtNight && settings.autoNowPlaying && playing != null && playingTitle != null
+        if (!suppressPhotosAtNight && onChangeMode != null && (enabledModePairs.size > 1 || (enabledModePairs.isNotEmpty() && showNowPlayingPill))) {
             AmbientModeSwitcherBar(
                 displayMode = displayMode,
                 activeMode = activeMode,

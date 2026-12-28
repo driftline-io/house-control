@@ -8,8 +8,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
@@ -99,8 +101,11 @@ class HaSocket(
     private val _remoteBrainLog = MutableStateFlow<List<com.houseconsole.app.assistant.AssistantLogEntry>>(emptyList())
     private val _familyMessages = MutableStateFlow<List<com.houseconsole.app.family.FamilyMessage>>(emptyList())
     private val _haBrainActive = MutableStateFlow(false); val haBrainActive: StateFlow<Boolean> = _haBrainActive
+    private val _haBrainCapabilities = MutableStateFlow<Set<String>>(emptySet()); val haBrainCapabilities: StateFlow<Set<String>> = _haBrainCapabilities
     private val _haBrainState = MutableStateFlow<com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot?>(null)
     val haBrainState: StateFlow<com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot?> = _haBrainState
+    private val _lastHaStartedAtMs = MutableStateFlow(0L); val lastHaStartedAtMs: StateFlow<Long> = _lastHaStartedAtMs
+    private val _connectedAtMs = MutableStateFlow(0L); val connectedAtMs: StateFlow<Long> = _connectedAtMs
     private val _notifyServices = MutableStateFlow<Set<String>>(emptySet())
     private val homeTzFile: File? get() = cacheFile?.parentFile?.let { File(it, "home_tz.txt") }
     private val _homeZone = MutableStateFlow<java.time.ZoneId>(
@@ -216,6 +221,8 @@ class HaSocket(
     private var setupJob: Job? = null
     private var saveJob: Job? = null
     private var wake = Channel<Unit>(Channel.CONFLATED)
+    @Volatile private var sessionScope: CoroutineScope? = null
+    @Volatile private var latestHaBase: String = ""
 
     init {
         restoreAccessSnapshot()
@@ -596,7 +603,9 @@ class HaSocket(
 
     fun stop() {
         setupJob?.cancel(); setupJob = null
+        sessionScope?.cancel(); sessionScope = null
         loop?.cancel(); loop = null
+        latestHaBase = ""
         synchronized(entityMergeLock) {
             entityFlushJob?.cancel()
             entityFlushJob = null
@@ -606,6 +615,7 @@ class HaSocket(
         _currentUser.value = null; _isAdmin.value = false
         _remoteSharedConfig.value = null; _remoteConfigChecked.value = false
         _policyReady.value = false; _haBrainActive.value = false
+        _haBrainCapabilities.value = emptySet(); _connectedAtMs.value = 0L
         _haBrainState.value = null
         speakerCoordinator.clear()
     }
@@ -619,7 +629,11 @@ class HaSocket(
         val id = ids.getAndIncrement()
         val done = CompletableDeferred<JsonElement>()
         pending[id] = done
-        ws.send(JsonObject(extra + mapOf("id" to JsonPrimitive(id), "type" to JsonPrimitive(type))).toString())
+        val frame = JsonObject(extra + mapOf("id" to JsonPrimitive(id), "type" to JsonPrimitive(type))).toString()
+        if (!ws.send(frame)) {
+            pending.remove(id)
+            error("Home Assistant WebSocket send failed")
+        }
         return try { withTimeout(timeoutMs) { done.await() } } finally { pending.remove(id) }
     }
 
@@ -889,9 +903,12 @@ class HaSocket(
         return noRedirectHttp.newBuilder()
             .addInterceptor { chain ->
                 val req = chain.request()
-                val haBase = kotlinx.coroutines.runBlocking { runCatching { Endpoints.ha(http) }.getOrDefault("") }
+                val haBase = latestHaBase.ifBlank {
+                    val cfg = Endpoints.currentConfig()
+                    if (Endpoints.isLocalAddress(cfg.haLocalUrl)) cfg.haLocalUrl else cfg.haRemoteUrl
+                }
                 val next = if (haBase.isNotBlank() && Endpoints.isSameOrigin(req.url.toString(), haBase)) {
-                    val tok = kotlinx.coroutines.runBlocking { runCatching { auth.token() }.getOrNull().orEmpty() }
+                    val tok = auth.cachedAccessToken().orEmpty()
                     if (tok.isNotBlank()) req.newBuilder().header("Authorization", "Bearer $tok").build() else req
                 } else req
                 chain.proceed(next)
@@ -1045,13 +1062,28 @@ class HaSocket(
     suspend fun probeHaBrain(): Boolean {
         var active = false
         com.houseconsole.core.ha.HaBrainSubscription.probeAndSubscribe(
-            pingRpc = { runCatching { call(com.houseconsole.core.ha.HouseControlProtocol.CMD_PING); true }.getOrDefault(false) },
+            pingRpc = {
+                runCatching {
+                    val res = call(com.houseconsole.core.ha.HouseControlProtocol.CMD_PING).obj()
+                    if (res != null) {
+                        _haBrainCapabilities.value = com.houseconsole.core.ha.HouseControlProtocol.parsePingCapabilities(res)
+                        true
+                    } else false
+                }.getOrDefault(false)
+            },
             nextId = { ids.getAndIncrement() },
             pending = pending,
             eventSubs = eventSubs,
             sendText = { txt -> socket?.send(txt) },
             scope = scope,
-            onActiveChanged = { on -> active = on; _haBrainActive.value = on; if (!on) _haBrainState.value = null },
+            onActiveChanged = { on ->
+                active = on
+                _haBrainActive.value = on
+                if (!on) {
+                    _haBrainState.value = null
+                    _haBrainCapabilities.value = emptySet()
+                }
+            },
             onSnapshot = { snap -> _haBrainState.value = snap },
             onDelta = { delta ->
                 val cur = _haBrainState.value ?: com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot()
@@ -1063,6 +1095,32 @@ class HaSocket(
     }
 
     suspend fun callHaBrain(type: String, payload: JsonObject = JsonObject(emptyMap())): Boolean = runCatching { call(type, payload); true }.getOrDefault(false)
+
+    suspend fun reportPanelState(payload: JsonObject): Boolean {
+        if (!_isAdmin.value || !_haBrainActive.value) return false
+        return callHaBrain(com.houseconsole.core.ha.HouseControlProtocol.CMD_REPORT_PANEL_STATE, payload)
+    }
+
+    suspend fun ackSentinelIncident(incidentId: String = "", dismiss: Boolean = false, clearResolved: Boolean = false): Boolean =
+        configureOrAckSentinel(com.houseconsole.core.ha.HouseControlProtocol.CMD_ACK_SENTINEL_INCIDENT, com.houseconsole.core.ha.HouseControlProtocol.ackSentinelIncidentPayload(incidentId, dismiss, clearResolved)) != null
+
+    suspend fun configureSentinel(action: String): JsonObject? =
+        configureOrAckSentinel(com.houseconsole.core.ha.HouseControlProtocol.CMD_CONFIGURE_SENTINEL, com.houseconsole.core.ha.HouseControlProtocol.configureSentinelPayload(action))
+
+    private suspend fun configureOrAckSentinel(cmd: String, payload: JsonObject): JsonObject? =
+        HaSocketHelpers.callBrainJsonAndMergeSentinel(_isAdmin.value, _haBrainActive.value, cmd, payload, { _haBrainState.value }, { _haBrainState.value = it }, ::call)
+
+    /** Refreshes registries, labels, config, and brain subscriptions once HA finishes booting after a restart. */
+    suspend fun refreshAfterHaRestart() {
+        if (_link.value != Link.Online) return
+        com.houseconsole.core.ha.suspendRunCatching { refreshLabels() }
+        com.houseconsole.core.ha.suspendRunCatching { loadSharedConfig() }
+        com.houseconsole.core.ha.suspendRunCatching { loadBrainLog() }
+        com.houseconsole.core.ha.suspendRunCatching { loadFamilyMessages() }
+        com.houseconsole.core.ha.suspendRunCatching { refreshNotifyServices() }
+        com.houseconsole.core.ha.suspendRunCatching { probeHaBrain() }
+        recomputeAccessPolicy()
+    }
     /** A node returned by Home Assistant's `media_player/browse_media` WebSocket API. */
     data class MediaBrowseItem(
         val title: String,
@@ -1422,8 +1480,11 @@ class HaSocket(
 
     private suspend fun session() {
         val base = Endpoints.ha(http)
-        if (base.isBlank()) { _link.value = Link.Offline; return }
+        if (base.isBlank()) { latestHaBase = ""; _link.value = Link.Offline; return }
+        latestHaBase = base
         _link.value = Link.Connecting
+        val curSessionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        sessionScope = curSessionScope
         val url = base.replaceFirst("http", "ws") + "/api/websocket"
         val inbox = Channel<String>(Channel.UNLIMITED)
         val ws = http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
@@ -1438,6 +1499,8 @@ class HaSocket(
                 for (m in list) handle(ws, m)
             }
         } finally {
+            curSessionScope.cancel()
+            if (sessionScope === curSessionScope) sessionScope = null
             ws.cancel()
             if (socket === ws) socket = null
             pending.values.forEach { it.completeExceptionally(IllegalStateException("Connection lost")) }
@@ -1591,12 +1654,13 @@ class HaSocket(
 
         // 2. Load the single HA-wide household config (readable by ALL users, editable by HA admins)
         val sharedLoadedOk = loadSharedConfigWithStatus()
+        val subScope = sessionScope ?: scope
         // 2b. Probe optional HA Brain, synced House Brain log, Family Chat & notify services
-        scope.launch { probeHaBrain(); runCatching { loadBrainLog() } }
-        scope.launch { runCatching { loadFamilyMessages() } }
-        scope.launch { runCatching { refreshNotifyServices() } }
+        subScope.launch { probeHaBrain(); com.houseconsole.core.ha.suspendRunCatching { loadBrainLog() } }
+        subScope.launch { com.houseconsole.core.ha.suspendRunCatching { loadFamilyMessages() } }
+        subScope.launch { com.houseconsole.core.ha.suspendRunCatching { refreshNotifyServices() } }
         if (_isAdmin.value) {
-            scope.launch { runCatching { ingestRelayedFamilyMessages() } }
+            subScope.launch { com.houseconsole.core.ha.suspendRunCatching { ingestRelayedFamilyMessages() } }
         }
 
         val floorList = runCatching { call("config/floor_registry/list").arr().orEmpty().mapNotNull { it as? JsonObject } }.getOrNull().orEmpty()
@@ -1651,7 +1715,7 @@ class HaSocket(
         } else {
             // Fail closed on transient load failure and schedule a prompt retry
             recomputeAccessPolicy()
-            scope.launch {
+            subScope.launch {
                 delay(2_500L)
                 if (_link.value == Link.Online && !_policyReady.value) {
                     val cfgRetry = loadSharedConfigWithStatus()
@@ -1661,63 +1725,38 @@ class HaSocket(
                 }
             }
         }
+        suspend fun subHa(evType: String, timeoutMs: Long = 4_000L, onEvent: (JsonObject) -> Unit) =
+            HaSocketHelpers.subscribeHaEvent(evType, ids::getAndIncrement, pending, eventSubs, { s -> socket?.send(s) == true }, timeoutMs, onEvent)
+
+        // Track HA server-side restarts so panels can settle-refresh cameras and registries
+        _connectedAtMs.value = System.currentTimeMillis()
+        subHa("homeassistant_started") { _lastHaStartedAtMs.value = System.currentTimeMillis() }
+
         // Live-refresh HA labels when user tags/untags devices or entities in Home Assistant (admin-only WS event)
         if (_isAdmin.value) {
             listOf("device_registry_updated", "entity_registry_updated", "label_registry_updated").forEach { evType ->
-                runCatching {
-                    val subId = ids.getAndIncrement()
-                    val subDone = CompletableDeferred<JsonElement>()
-                    pending[subId] = subDone
-                    eventSubs[subId] = { _ -> scope.launch { runCatching { refreshLabels(); recomputeAccessPolicy() } } }
-                    socket?.send(buildJsonObject { put("id", subId); put("type", "subscribe_events"); put("event_type", evType) }.toString())
-                    withTimeout(4_000) { subDone.await() }
-                    pending.remove(subId)
-                }
+                subHa(evType) { _ -> subScope.launch { com.houseconsole.core.ha.suspendRunCatching { refreshLabels(); recomputeAccessPolicy() } } }
             }
         }
         // Live-refresh shared household config whenever an HA admin updates it (lovelace_updated is allowed for all users)
-        runCatching {
-            val subId = ids.getAndIncrement()
-            val subDone = CompletableDeferred<JsonElement>()
-            pending[subId] = subDone
-            eventSubs[subId] = { ev ->
-                val urlPath = ev["data"].obj()?.s("url_path")
-                if (urlPath == com.houseconsole.app.core.AppConfig.HA_CONFIG_STORAGE_URL_PATH) {
-                    scope.launch { runCatching { loadSharedConfig(); recomputeAccessPolicy() } }
-                } else if (urlPath == com.houseconsole.app.assistant.BrainLogSync.HA_STORAGE_URL_PATH) {
-                    scope.launch { runCatching { loadBrainLog() } }
-                } else if (urlPath == com.houseconsole.app.family.FamilyMessaging.HA_STORAGE_URL_PATH) {
-                    scope.launch { runCatching { loadFamilyMessages() } }
-                }
+        subHa("lovelace_updated") { ev ->
+            when (ev["data"].obj()?.s("url_path")) {
+                com.houseconsole.app.core.AppConfig.HA_CONFIG_STORAGE_URL_PATH ->
+                    subScope.launch { com.houseconsole.core.ha.suspendRunCatching { loadSharedConfig(); recomputeAccessPolicy() } }
+                com.houseconsole.app.assistant.BrainLogSync.HA_STORAGE_URL_PATH ->
+                    subScope.launch { com.houseconsole.core.ha.suspendRunCatching { loadBrainLog() } }
+                com.houseconsole.app.family.FamilyMessaging.HA_STORAGE_URL_PATH ->
+                    subScope.launch { com.houseconsole.core.ha.suspendRunCatching { loadFamilyMessages() } }
             }
-            socket?.send(buildJsonObject { put("id", subId); put("type", "subscribe_events"); put("event_type", "lovelace_updated") }.toString())
-            withTimeout(4_000) { subDone.await() }
-            pending.remove(subId)
         }
         // Subscribe to device-to-device intercom events (HA restricts custom event subscriptions to admins)
         if (_isAdmin.value) {
-            runCatching {
-                val subId = ids.getAndIncrement()
-                val subDone = CompletableDeferred<JsonElement>()
-                pending[subId] = subDone
-                eventSubs[subId] = { _ -> scope.launch { runCatching { ingestRelayedFamilyMessages() } } }
-                socket?.send(buildJsonObject { put("id", subId); put("type", "subscribe_events"); put("event_type", "persistent_notifications_updated") }.toString())
-                withTimeout(4_000) { subDone.await() }
-                pending.remove(subId)
+            subHa("persistent_notifications_updated") { _ ->
+                subScope.launch { com.houseconsole.core.ha.suspendRunCatching { ingestRelayedFamilyMessages() } }
             }
-            runCatching {
-                val subId = ids.getAndIncrement()
-                val subDone = CompletableDeferred<JsonElement>()
-                pending[subId] = subDone
-                eventSubs[subId] = { ev -> parseIntercomEvent(ev)?.let { _intercomEvents.tryEmit(it) } }
-                socket?.send(buildJsonObject {
-                    put("id", subId)
-                    put("type", "subscribe_events")
-                    put("event_type", com.houseconsole.app.core.AppConfig.HA_INTERCOM_EVENT_TYPE)
-                }.toString())
-                withTimeout(6_000) { subDone.await() }
-                pending.remove(subId)
-            }.onFailure { if (com.houseconsole.app.BuildConfig.DEBUG) Log.w(TAG, "intercom subscribe: ${it.message}") }
+            subHa(com.houseconsole.app.core.AppConfig.HA_INTERCOM_EVENT_TYPE, timeoutMs = 6_000L) { ev ->
+                parseIntercomEvent(ev)?.let { _intercomEvents.tryEmit(it) }
+            }
         }
         scheduleSave()
     }
@@ -1783,32 +1822,23 @@ class HaSocket(
             remoteDoc,
             com.houseconsole.app.core.AppConfig.buildLovelaceConfigDoc(shared),
         )
-        val savePayload = buildJsonObject {
-            put("url_path", urlPath)
-            put("config", doc)
-        }
-        val firstTry = runCatching { call("lovelace/config/save", savePayload) }
-        if (firstTry.isFailure) {
-            // Create the hidden storage dashboard on first write (idempotent if already present)
-            runCatching {
-                call(
-                    "lovelace/dashboards/create",
-                    buildJsonObject {
-                        put("url_path", urlPath)
-                        put("title", "House Console Config")
-                        put("icon", "mdi:home-cog")
-                        put("require_admin", false)
-                        put("show_in_sidebar", false)
-                        put("mode", "storage")
-                    },
-                )
-            }
-            call("lovelace/config/save", savePayload)
-        }
+        saveLovelaceDocWithCreate(
+            urlPath = urlPath,
+            title = "House Console Config",
+            icon = "mdi:home-cog",
+            doc = doc,
+        )
         lastRemoteLovelaceDoc = doc
         _remoteSharedConfig.value = shared
         _remoteConfigChecked.value = true
     }
+
+    private suspend fun saveLovelaceDocWithCreate(
+        urlPath: String,
+        title: String,
+        icon: String,
+        doc: JsonObject,
+    ) = HaSocketHelpers.saveLovelaceDocWithCreate(::call, urlPath, title, icon, doc)
 
     /**
      * Loads the household-wide House Brain activity log from Home Assistant's hidden Lovelace storage
@@ -1846,27 +1876,12 @@ class HaSocket(
             maxKeep = com.houseconsole.app.assistant.BrainLogSync.MAX_REMOTE_ENTRIES,
         )
         val doc = com.houseconsole.app.assistant.BrainLogSync.buildLovelaceDoc(merged, System.currentTimeMillis())
-        val savePayload = buildJsonObject {
-            put("url_path", urlPath)
-            put("config", doc)
-        }
-        val firstTry = runCatching { call("lovelace/config/save", savePayload) }
-        if (firstTry.isFailure) {
-            runCatching {
-                call(
-                    "lovelace/dashboards/create",
-                    buildJsonObject {
-                        put("url_path", urlPath)
-                        put("title", "House Console Brain Log")
-                        put("icon", "mdi:brain")
-                        put("require_admin", false)
-                        put("show_in_sidebar", false)
-                        put("mode", "storage")
-                    },
-                )
-            }
-            call("lovelace/config/save", savePayload)
-        }
+        saveLovelaceDocWithCreate(
+            urlPath = urlPath,
+            title = "House Console Brain Log",
+            icon = "mdi:brain",
+            doc = doc,
+        )
         _remoteBrainLog.value = merged
         return merged
     }
@@ -1942,27 +1957,12 @@ class HaSocket(
             remote = remote,
         )
         val doc = com.houseconsole.app.family.FamilyMessaging.buildLovelaceDoc(merged, System.currentTimeMillis())
-        val savePayload = buildJsonObject {
-            put("url_path", urlPath)
-            put("config", doc)
-        }
-        val firstTry = runCatching { call("lovelace/config/save", savePayload) }
-        if (firstTry.isFailure) {
-            runCatching {
-                call(
-                    "lovelace/dashboards/create",
-                    buildJsonObject {
-                        put("url_path", urlPath)
-                        put("title", "House Console Family Chat")
-                        put("icon", "mdi:message-text")
-                        put("require_admin", false)
-                        put("show_in_sidebar", false)
-                        put("mode", "storage")
-                    },
-                )
-            }
-            call("lovelace/config/save", savePayload)
-        }
+        saveLovelaceDocWithCreate(
+            urlPath = urlPath,
+            title = "House Console Family Chat",
+            icon = "mdi:message-text",
+            doc = doc,
+        )
         _familyMessages.value = merged
         return merged
     }
@@ -2061,7 +2061,7 @@ class HaSocket(
             val upgraded = if (msg.audioMediaId.isBlank() && msg.audioBase64.isNotBlank()) {
                 runCatching {
                     val decoded = Base64.decode(msg.audioBase64, Base64.DEFAULT)
-                    if (decoded.size in 128..MAX_RELAY_AUDIO_BYTES && isValidAudioBytes(decoded)) {
+                    if (decoded.size in 128..MAX_RELAY_AUDIO_BYTES && HaSocketHelpers.isValidAudioBytes(decoded)) {
                         val safeSuffix = msg.id.takeLast(4).replace(Regex("[^a-zA-Z0-9_-]"), "0")
                         val fileName = "fmsg_${msg.ts}_$safeSuffix.m4a"
                         val mediaId = uploadLocalMedia(fileName, decoded, "audio/mp4")
@@ -2387,20 +2387,12 @@ class HaSocket(
             "lock", "alarm_control_panel", "homeassistant", "script", "scene", "automation",
             "notify", "tts", "persistent_notification", "camera", "cover", "valve", "siren",
         )
-
-        private fun isValidAudioBytes(bytes: ByteArray): Boolean = HaSocketHelpers.isValidAudioBytes(bytes)
-        /** User-facing entity domains that must never appear in UI lists when marked hidden in HA's entity registry.
-         *  Note: `"person"` is intentionally excluded — hiding `person.*` from HA's auto-dashboard must not erase
-         *  household members from Family Locator, Presence, Vacation auto-return, or self-pause matching. */
         val HIDDEN_DISPLAY_DOMAINS = setOf("media_player", "light", "climate", "cover", "vacuum", "automation", "camera", "scene", "script", "switch", "fan", "lock", "todo", "tts")
 
         /** Extracts the HA Image Storage `image_id` from `/api/image/serve/<id>/...` (or returns null for other URLs). */
         fun extractHaImageId(urlOrId: String): String? = HaSocketHelpers.extractHaImageId(urlOrId)
 
-        /**
-         * Resolves Home Assistant labels per entity by combining entity-level labels with parent
-         * device-level labels and expanding each `label_id` to both its lowercase id and name.
-         */
+        /** Resolves Home Assistant labels per entity by combining entity and parent device labels. */
         fun resolveEntityLabels(
             labelRegistry: List<JsonObject>,
             deviceRegistry: List<JsonObject>,

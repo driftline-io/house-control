@@ -98,17 +98,32 @@ fun AreaDetail(
     val t = LocalWc.current
     var thermal by remember { mutableStateOf<JsonObject?>(null) }
     LaunchedEffect(Unit) { thermal = runCatching { local("wall-console/thermal.json") as JsonObject }.getOrNull() }
-    fun of(domain: String) = ids.filter { it.startsWith("$domain.") }.mapNotNull { entities[it] }.sortedBy { it.name.lowercase() }
     val cfg = com.houseconsole.app.core.Endpoints.currentConfig()
-    val autos = of("automation"); val lights = of("light"); val roomScenes = of("scene").filter { it.available }
-    val climates = of("climate").filter { !ClimateRules.isVehicle(it.id) }; val blinds = of("cover").filter { !com.houseconsole.app.core.EntityResolver.isEvEntity(cfg, it.id) }
+    val areaDevices = remember(ids, entities, cfg) {
+        fun ofDomain(domain: String) = ids.filter { it.startsWith("$domain.") }.mapNotNull { entities[it] }.sortedBy { it.name.lowercase() }
+        val ec = cfg.entities
+        val applianceSwitches = setOf(ec.coffeeSwitch, ec.coffeeSteamBoiler, ec.washerSwitch).filter { it.isNotBlank() }.toSet()
+        listOf(
+            ofDomain("automation"),
+            ofDomain("light"),
+            ofDomain("scene").filter { it.available },
+            ofDomain("climate").filter { !ClimateRules.isVehicle(it.id) },
+            ofDomain("cover").filter { !com.houseconsole.app.core.EntityResolver.isEvEntity(cfg, it.id) },
+            ofDomain("switch").filter { it.id !in applianceSwitches },
+            ofDomain("fan"),
+        )
+    }
+    val autos = areaDevices[0]
+    val lights = areaDevices[1]
+    val roomScenes = areaDevices[2]
+    val climates = areaDevices[3]
+    val blinds = areaDevices[4]
+    val switches = areaDevices[5]
+    val fans = areaDevices[6]
     val ec = cfg.entities
-    val applianceSwitches = setOf(ec.coffeeSwitch, ec.coffeeSteamBoiler, ec.washerSwitch).filter { it.isNotBlank() }.toSet()
-    val switches = of("switch").filter { it.id !in applianceSwitches }
-    val fans = of("fan")
     val moodCandidates = remember(lights, blinds, switches, fans) { lights + blinds + switches + fans }
-    val players = mediaDevices(entities.filterKeys { it in ids }, deviceOf)
-    val outside = com.houseconsole.app.core.EntityResolver.weather(cfg, entities)?.double("temperature")
+    val players = remember(entities, ids, deviceOf) { mediaDevices(entities.filterKeys { it in ids }, deviceOf) }
+    val outside = remember(cfg, entities) { com.houseconsole.app.core.EntityResolver.weather(cfg, entities)?.double("temperature") }
     val windDownPlan = remember(s.area.name, lights, blinds, climates, players, entities) {
         if (com.houseconsole.app.core.HouseholdMagic.isBedroomArea(s.area.name)) {
             val playerEntities = players.mapNotNull { entities[it.id] }
@@ -183,6 +198,7 @@ fun AreaDetail(
     }
     val areaHomeZone = LocalHomeZone.current
     val mouldDismissed = roomMouldRisk != null && isMouldRiskDismissed(roomMouldRisk.areaId)
+    val vacuums = remember(ids, entities) { ids.filter { it.startsWith("vacuum.") }.mapNotNull { entities[it] }.sortedBy { it.name.lowercase() } }
     TabGrid(400.dp) {
         if (moodCandidates.isNotEmpty() && onCaptureRoomMood != null && onApplyMood != null) {
             item(span = FullLine) {
@@ -197,6 +213,10 @@ fun AreaDetail(
             }
         }
         if (autos.isNotEmpty() || (windDownPlan != null && onWindDown != null)) item(span = FullLine) {
+            var windDownBusy by remember(s.area.id) { mutableStateOf(false) }
+            var holdBusy by remember(s.area.id, activeRoomHold?.untilMs) { mutableStateOf(false) }
+            LaunchedEffect(windDownBusy) { if (windDownBusy) { kotlinx.coroutines.delay(900); windDownBusy = false } }
+            LaunchedEffect(holdBusy) { if (holdBusy) { kotlinx.coroutines.delay(900); holdBusy = false } }
             FlowRow(Modifier.rise(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (windDownPlan != null && onWindDown != null) {
                     val indigo = Color(0xFF6366F1)
@@ -205,35 +225,46 @@ fun AreaDetail(
                             .clip(RoundedCornerShape(50))
                             .background(indigo.copy(alpha = 0.16f))
                             .border(1.dp, indigo.copy(alpha = 0.45f), RoundedCornerShape(50))
-                            .clickable { onWindDown(windDownPlan) }
+                            .clickable(enabled = !windDownBusy) {
+                                windDownBusy = true
+                                onWindDown(windDownPlan)
+                            }
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         MdiIcon("weather-night", indigo, Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "Wind down · ${windDownPlan.summary}",
+                            if (windDownBusy) "Winding down…" else "Wind down · ${windDownPlan.summary}",
                             style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold),
                             color = t.ink,
                         )
                     }
                 }
                 if (autos.isNotEmpty() && onToggleRoomHold != null) {
-                    val held = activeRoomHold != null && activeRoomHold.untilMs > System.currentTimeMillis()
-                    val remMin = if (held) ((activeRoomHold!!.untilMs - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L) else 0L
+                    val holdUntil = activeRoomHold?.untilMs
+                    val held = holdUntil != null && holdUntil > System.currentTimeMillis()
+                    val remMin = if (holdUntil != null && held) ((holdUntil - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L) else 0L
                     Row(
                         Modifier
                             .clip(RoundedCornerShape(50))
                             .background(if (held) WcTokens.Amber.copy(alpha = 0.18f) else t.sunken)
                             .border(1.dp, if (held) WcTokens.Amber.copy(alpha = 0.45f) else t.border, RoundedCornerShape(50))
-                            .clickable { onToggleRoomHold(autos.map { it.id }) }
+                            .clickable(enabled = !holdBusy) {
+                                holdBusy = true
+                                onToggleRoomHold(autos.map { it.id })
+                            }
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         MdiIcon(if (held) "play-circle-outline" else "pause-circle-outline", if (held) WcTokens.Amber else t.accent, Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            if (held) "Resume automations (${remMin}m)" else "Hold automations 2h",
+                            when {
+                                holdBusy -> "Updating…"
+                                held -> "Resume automations (${remMin}m)"
+                                else -> "Hold automations 2h"
+                            },
                             style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold),
                             color = if (held) WcTokens.Amber else t.ink,
                         )
@@ -374,10 +405,9 @@ fun AreaDetail(
                     val timerEnt = timerId?.let { entities[it] }
                     ClimateCard(c, outside, climate, activeOverride = ov, autoOffTimerId = timerId, autoOffTimerEntity = timerEnt, nowMs = climateNowMs, onCancelOverride = cancelOv) { onOpenClimate(c.id) }
                 }
-                item { RoomTemperatureCard(s.area.id, entities, history, thermal) }
+                item(key = "area_room_temp") { RoomTemperatureCard(s.area.id, entities, history, thermal) }
             }
         }
-        val vacuums = of("vacuum")
         if (switches.isNotEmpty()) { head("SWITCHES"); items(switches, key = { it.id }) { SwitchCard(it, appliances) } }
         if (vacuums.isNotEmpty()) { head("CLEANING"); items(vacuums, key = { it.id }) { VacuumCard(it, appliances, onOpenVacuum?.let { fn -> { fn(it.id) } }) } }
         val hasKitchenApps = (ec.coffeeSwitch.isNotBlank() && entities[ec.coffeeSwitch] != null) || (ec.dishwasherStatus.isNotBlank() && entities[ec.dishwasherStatus] != null)
@@ -391,20 +421,20 @@ fun AreaDetail(
         val showLaundryAppsHere = hasLaundryApps && (laundryAssignedHere || "laundry" in areaSlugLower || "utility" in areaSlugLower)
         if (showKitchenAppsHere) {
             head("APPLIANCES")
-            if (ec.coffeeSwitch.isNotBlank() && entities[ec.coffeeSwitch] != null) item { CoffeeCard(entities, appliances) }
-            if (ec.dishwasherStatus.isNotBlank() && entities[ec.dishwasherStatus] != null) item { StatusApplianceCard("Dishwasher", "dishwasher", entities[ec.dishwasherStatus]) }
+            if (ec.coffeeSwitch.isNotBlank() && entities[ec.coffeeSwitch] != null) item(key = "area_coffee") { CoffeeCard(entities, appliances) }
+            if (ec.dishwasherStatus.isNotBlank() && entities[ec.dishwasherStatus] != null) item(key = "area_dishwasher") { StatusApplianceCard("Dishwasher", "dishwasher", entities[ec.dishwasherStatus]) }
         }
         if (showLaundryAppsHere) {
             head("APPLIANCES")
-            if (ec.washerSwitch.isNotBlank() && entities[ec.washerSwitch] != null) item { WasherCard(entities, appliances) }
-            if (ec.dryerStatus.isNotBlank() && entities[ec.dryerStatus] != null) item { StatusApplianceCard("Dryer", "tumble-dryer", entities[ec.dryerStatus]) }
+            if (ec.washerSwitch.isNotBlank() && entities[ec.washerSwitch] != null) item(key = "area_washer") { WasherCard(entities, appliances) }
+            if (ec.dryerStatus.isNotBlank() && entities[ec.dryerStatus] != null) item(key = "area_dryer") { StatusApplianceCard("Dryer", "tumble-dryer", entities[ec.dryerStatus]) }
         }
         if (blinds.isNotEmpty()) { head("BLINDS"); items(blinds, key = { it.id }) { CoverCard(it, covers) { onOpenCover(it.id) } } }
         if (players.isNotEmpty()) {
             val playing = players.mapNotNull { entities[it.id] }.firstOrNull { it.state == "playing" }
             if (playing != null) {
                 head("NOW PLAYING")
-                item { NowPlaying(mapOf(playing.id to playing), image) { onOpenMedia?.invoke(playing.id) } }
+                item(key = "area_now_playing_${playing.id}") { NowPlaying(mapOf(playing.id to playing), image) { onOpenMedia?.invoke(playing.id) } }
             }
             head("MUSIC")
             items(players, key = { it.id }) { d -> entities[d.id]?.let { MediaCard(it, d, media, image, onOpenMedia?.let { fn -> { fn(d.id) } }) } }

@@ -110,6 +110,7 @@ fun AreasGrid(
     loadHistory: (suspend (List<String>, Long, Long) -> Map<String, List<kotlinx.serialization.json.JsonObject>>)? = null,
     onApplyHorizonHour: ((Double) -> Unit)? = null,
     onToggleGlareGuard: ((String) -> Unit)? = null,
+    fusedPresence: com.houseconsole.core.ha.HouseControlLatterProtocol.PresenceStateSnapshot? = null,
     onArea: (String) -> Unit,
 ) {
     val t = LocalWc.current
@@ -118,7 +119,7 @@ fun AreasGrid(
     val activeLensState = remember { androidx.compose.runtime.mutableStateOf(com.houseconsole.app.core.SpatialLens.STANDARD) }
     val activeLens = activeLensState.value
     val cfg = com.houseconsole.app.core.Endpoints.currentConfig()
-    val lensSnapshots = remember(activeLens, summaries, entities, areaOf, cfg) {
+    val lensSnapshots = remember(activeLens, summaries, entities, areaOf, cfg, fusedPresence) {
         if (activeLens == com.houseconsole.app.core.SpatialLens.STANDARD || entities.isEmpty()) {
             emptyMap()
         } else {
@@ -128,6 +129,7 @@ fun AreasGrid(
                 entities = entities,
                 areas = summaries.map { it.area },
                 areaOf = areaOf,
+                fusedPresence = fusedPresence,
             )
         }
     }
@@ -141,8 +143,9 @@ fun AreasGrid(
             }
         }
     }
-    val floors = visibleSummaries
-        .groupBy { it.area.floor ?: "Other" }.toList().sortedBy { (_, l) -> l.first().area.floorLevel }
+    val floors = remember(visibleSummaries) {
+        visibleSummaries.groupBy { it.area.floor ?: "Other" }.toList().sortedBy { (_, l) -> l.first().area.floorLevel }
+    }
     val navBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val dockBottom = LocalBottomDockClearance.current
     LazyColumn(

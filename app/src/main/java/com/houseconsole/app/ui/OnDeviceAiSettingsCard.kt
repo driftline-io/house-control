@@ -45,9 +45,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.houseconsole.app.ai.GemmaModelCatalog
 import com.houseconsole.app.ai.OnDeviceGemmaManager
+import com.houseconsole.app.assistant.ProviderWaterfallRouter
 import com.houseconsole.app.assistant.VoiceAckCue
 import com.houseconsole.app.assistant.VoiceSatelliteConfig
 import com.houseconsole.app.core.AppConfigStore
+import com.houseconsole.core.ha.CoreVoiceAndProviderPolicy
 import kotlinx.coroutines.launch
 
 private val GEMMA_VIOLET = Color(0xFF7C3AED)
@@ -136,6 +138,59 @@ fun OnDeviceAiSettingsCard(
                         cur.copy(entities = cur.entities.copy(voiceSatellite = updater(cur.entities.voiceSatellite)))
                     }
                 }
+                val wfTelemetry by ProviderWaterfallRouter.telemetry.collectAsState()
+                Text("AI & TTS WATERFALL · 8S FOLLOW-UP", style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 0.9.sp), color = t.inkMuted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        CoreVoiceAndProviderPolicy.ROUTING_AUTO to "Auto Fallback",
+                        CoreVoiceAndProviderPolicy.AI_LOCAL_GEMMA to "Local Gemma Only",
+                        CoreVoiceAndProviderPolicy.AI_HA_ASSIST to "HA Assist Only",
+                    ).forEach { (modeId, label) ->
+                        val active = voiceCfg.aiRoutingMode == modeId
+                        AiMiniPill(label, bg = if (active) t.accent else t.surface, fg = if (active) Color.White else t.ink) {
+                            configStore.update { cur -> cur.copy(entities = cur.entities.copy(voiceSatellite = cur.entities.voiceSatellite.copy(aiRoutingMode = modeId))) }
+                        }
+                    }
+                    val firstAi = voiceCfg.aiProviderOrder.firstOrNull() ?: CoreVoiceAndProviderPolicy.AI_LOCAL_GEMMA
+                    AiMiniPill(
+                        label = if (firstAi == CoreVoiceAndProviderPolicy.AI_LOCAL_GEMMA) "Priority: Gemma → HA" else "Priority: HA → Gemma",
+                        bg = t.surface,
+                        fg = t.accent2,
+                    ) {
+                        val nextOrder = if (firstAi == CoreVoiceAndProviderPolicy.AI_LOCAL_GEMMA) {
+                            listOf(CoreVoiceAndProviderPolicy.AI_HA_ASSIST, CoreVoiceAndProviderPolicy.AI_LOCAL_GEMMA)
+                        } else {
+                            listOf(CoreVoiceAndProviderPolicy.AI_LOCAL_GEMMA, CoreVoiceAndProviderPolicy.AI_HA_ASSIST)
+                        }
+                        configStore.update { cur -> cur.copy(entities = cur.entities.copy(voiceSatellite = cur.entities.voiceSatellite.copy(aiProviderOrder = nextOrder))) }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Speak voice replies aloud", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
+                        Text("Routes HA Speakers → Device TTS fallback (quiet hours respected)", style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted)
+                    }
+                    Switch(
+                        checked = voiceCfg.speakRepliesEnabled,
+                        onCheckedChange = { on ->
+                            configStore.update { cur -> cur.copy(entities = cur.entities.copy(voiceSatellite = cur.entities.voiceSatellite.copy(speakRepliesEnabled = on))) }
+                        },
+                    )
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0 to "Follow-up Off", 5 to "5s", 8 to "8s window", 12 to "12s").forEach { (sec, label) ->
+                        val active = (if (!voiceCfg.followUpEnabled) 0 else voiceCfg.followUpWindowSec) == sec
+                        AiMiniPill(label, bg = if (active) t.accent else t.surface, fg = if (active) Color.White else t.ink) {
+                            configStore.update { cur ->
+                                cur.copy(entities = cur.entities.copy(voiceSatellite = cur.entities.voiceSatellite.copy(followUpEnabled = sec > 0, followUpWindowSec = if (sec > 0) sec else voiceCfg.followUpWindowSec)))
+                            }
+                        }
+                    }
+                }
+                val firstLbl = wfTelemetry.aiFirstChoice?.let(CoreVoiceAndProviderPolicy::providerDisplayName)
+                    ?: CoreVoiceAndProviderPolicy.providerDisplayName(voiceCfg.aiProviderOrder.firstOrNull() ?: CoreVoiceAndProviderPolicy.AI_LOCAL_GEMMA)
+                val activeLbl = wfTelemetry.aiLastActive?.let(CoreVoiceAndProviderPolicy::providerDisplayName) ?: "Not yet run"
+                Text("First choice: $firstLbl · Last active: $activeLbl", style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted)
             }
             Spacer(Modifier.height(14.dp))
         }

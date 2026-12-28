@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -367,6 +368,8 @@ class IntercomPlaybackEngine(private val context: Context) {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingTtsText: String? = null
+    private var pendingTtsDone: (() -> Unit)? = null
+    private val ttsDoneCallbacks = java.util.concurrent.ConcurrentHashMap<String, () -> Unit>()
     private var activeTempFile: File? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var progressRunnable: Runnable? = null
@@ -506,11 +509,17 @@ class IntercomPlaybackEngine(private val context: Context) {
         playLocalBytes(key = key, bytes = bytes, fileExtension = "m4a", withChime = withChime, onProgress = onProgress, onDone = onDone)
     }
 
-    fun speakText(text: String) {
-        if (text.isBlank()) return
+    fun speakText(text: String, onDone: (() -> Unit)? = null) {
+        if (text.isBlank()) {
+            onDone?.let { mainHandler.post(it) }
+            return
+        }
         playChime()
+        val uttId = "intercom_${System.currentTimeMillis()}"
+        if (onDone != null) ttsDoneCallbacks[uttId] = onDone
         if (tts == null) {
             pendingTtsText = text
+            pendingTtsDone = onDone
             tts = TextToSpeech(context.applicationContext) { status ->
                 if (status == TextToSpeech.SUCCESS) {
                     ttsReady = true
@@ -521,16 +530,35 @@ class IntercomPlaybackEngine(private val context: Context) {
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                             .build(),
                     )
+                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {}
+                        override fun onDone(utteranceId: String?) {
+                            utteranceId?.let { id -> ttsDoneCallbacks.remove(id)?.let { mainHandler.post(it) } }
+                        }
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            utteranceId?.let { id -> ttsDoneCallbacks.remove(id)?.let { mainHandler.post(it) } }
+                        }
+                        override fun onError(utteranceId: String?, errorCode: Int) {
+                            utteranceId?.let { id -> ttsDoneCallbacks.remove(id)?.let { mainHandler.post(it) } }
+                        }
+                    })
                     pendingTtsText?.let { pending ->
                         pendingTtsText = null
-                        tts?.speak(pending, TextToSpeech.QUEUE_FLUSH, null, "intercom_${System.currentTimeMillis()}")
+                        pendingTtsDone = null
+                        tts?.speak(pending, TextToSpeech.QUEUE_FLUSH, android.os.Bundle.EMPTY, uttId)
                     }
+                } else {
+                    pendingTtsText = null
+                    pendingTtsDone = null
+                    ttsDoneCallbacks.remove(uttId)?.let { mainHandler.post(it) }
                 }
             }
         } else if (ttsReady) {
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "intercom_${System.currentTimeMillis()}")
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, android.os.Bundle.EMPTY, uttId)
         } else {
             pendingTtsText = text
+            pendingTtsDone = onDone
         }
     }
 

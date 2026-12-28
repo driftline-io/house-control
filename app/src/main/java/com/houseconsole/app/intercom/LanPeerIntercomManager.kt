@@ -8,23 +8,30 @@ import com.houseconsole.app.core.LanPeerCallProtocol
 import com.houseconsole.app.core.LanPeerCallProtocol.CallSignal
 import com.houseconsole.app.core.LanPeerCallProtocol.LanPeer
 import com.houseconsole.app.core.LanPeerCallProtocol.SignalType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.BufferedInputStream
-import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.URL
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 data class ActiveLanCall(
     val callId: String,
@@ -104,26 +111,69 @@ class LanPeerIntercomManager(
     private var discListener: NsdManager.DiscoveryListener? = null
     @Volatile private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
+    private var frameJob: Job? = null
     private var listenPort: Int = LanPeerCallProtocol.DEFAULT_PEER_PORT
+    private val frameChannel = Channel<Pair<ActiveLanCall, ByteArray>>(Channel.CONFLATED)
+    private val lanHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(1500, TimeUnit.MILLISECONDS)
+            .readTimeout(1500, TimeUnit.MILLISECONDS)
+            .writeTimeout(1500, TimeUnit.MILLISECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
 
     fun start(port: Int = LanPeerCallProtocol.DEFAULT_PEER_PORT) {
         if (acceptJob?.isActive == true) return
         listenPort = port
         val bindIp = detectLanIpv4() ?: return
+        ensureFrameSender()
         acceptJob = scope.launch(Dispatchers.IO) {
+            var ss: ServerSocket? = null
             try {
-                val ss = ServerSocket(port, 8, InetAddress.getByName(bindIp))
+                ss = ServerSocket(port, 8, InetAddress.getByName(bindIp))
                 serverSocket = ss
                 registerNsd(port)
                 startDiscovery()
-                while (isActive && !ss.isClosed) {
-                    val sock = runCatching { ss.accept() }.getOrNull() ?: break
-                    launch(Dispatchers.IO) { handleInbound(sock) }
+                supervisorScope {
+                    while (isActive && !ss.isClosed) {
+                        val sock = runCatching { ss.accept() }.getOrNull() ?: break
+                        launch(Dispatchers.IO) {
+                            try {
+                                handleInbound(sock)
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (_: Throwable) {
+                            }
+                        }
+                    }
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (t: Throwable) {
                 Log.w(TAG, "LAN peer manager error: ${t.message}")
             } finally {
+                runCatching { ss?.close() }
+                if (serverSocket === ss) serverSocket = null
                 stopNsd()
+            }
+        }
+    }
+
+    private fun ensureFrameSender() {
+        if (frameJob?.isActive == true) return
+        frameJob = scope.launch(Dispatchers.IO) {
+            val jpegType = "image/jpeg".toMediaType()
+            for ((call, jpegBytes) in frameChannel) {
+                com.houseconsole.core.ha.suspendRunCatching {
+                    val req = Request.Builder()
+                        .url("http://${call.peerHost}:${call.peerPort}/peer/frame")
+                        .post(jpegBytes.toRequestBody(jpegType))
+                        .header("X-Call-Id", call.callId)
+                        .build()
+                    lanHttpClient.newCall(req).execute().use { }
+                }
             }
         }
     }
@@ -131,6 +181,8 @@ class LanPeerIntercomManager(
     fun stop() {
         acceptJob?.cancel()
         acceptJob = null
+        frameJob?.cancel()
+        frameJob = null
         runCatching { serverSocket?.close() }
         serverSocket = null
         stopNsd()
@@ -155,16 +207,23 @@ class LanPeerIntercomManager(
     }
 
     fun acceptIncoming() {
-        val call = _activeCall.value ?: return
-        _activeCall.value = call.copy(status = "active")
+        var accepted: ActiveLanCall? = null
+        _activeCall.update { cur ->
+            if (cur == null) null else cur.copy(status = "active").also { accepted = it }
+        }
+        val call = accepted ?: return
         sendSignalAsync(call.peerHost, call.peerPort, SignalType.ACCEPT, call.callId, call.videoRequested)
     }
 
     fun declineOrHangup() {
-        val call = _activeCall.value ?: return
+        var ended: ActiveLanCall? = null
+        _activeCall.update { cur ->
+            ended = cur
+            null
+        }
+        val call = ended ?: return
         val type = if (call.incoming && call.status == "ringing") SignalType.DECLINE else SignalType.HANGUP
         sendSignalAsync(call.peerHost, call.peerPort, type, call.callId, call.videoRequested)
-        _activeCall.value = null
         _remoteFrame.value = null
     }
 
@@ -172,21 +231,8 @@ class LanPeerIntercomManager(
         val call = _activeCall.value ?: return
         if (call.status != "active" || jpegBytes.size > LanPeerCallProtocol.MAX_FRAME_BYTES) return
         if (!LanPeerCallProtocol.isAllowedLanAddress(call.peerHost)) return
-        scope.launch(Dispatchers.IO) {
-            runCatching {
-                val conn = (URL("http://${call.peerHost}:${call.peerPort}/peer/frame").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = 1500
-                    readTimeout = 1500
-                    doOutput = true
-                    setRequestProperty("Content-Type", "image/jpeg")
-                    setRequestProperty("X-Call-Id", call.callId)
-                }
-                conn.outputStream.use { it.write(jpegBytes) }
-                conn.responseCode
-                conn.disconnect()
-            }
-        }
+        ensureFrameSender()
+        frameChannel.trySend(call to jpegBytes)
     }
 
     private fun sendSignalAsync(host: String, port: Int, type: SignalType, callId: String, video: Boolean) {
@@ -201,18 +247,13 @@ class LanPeerIntercomManager(
                 videoRequested = video,
                 timestampMs = System.currentTimeMillis(),
             )
-            runCatching {
-                val bytes = LanPeerCallProtocol.encodeSignal(env).toByteArray(Charsets.UTF_8)
-                val conn = (URL("http://$host:$port/peer/call").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = 2000
-                    readTimeout = 2000
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/json")
-                }
-                conn.outputStream.use { it.write(bytes) }
-                conn.responseCode
-                conn.disconnect()
+            com.houseconsole.core.ha.suspendRunCatching {
+                val jsonType = "application/json; charset=utf-8".toMediaType()
+                val req = Request.Builder()
+                    .url("http://$host:$port/peer/call")
+                    .post(LanPeerCallProtocol.encodeSignal(env).toRequestBody(jsonType))
+                    .build()
+                lanHttpClient.newCall(req).execute().use { }
             }
         }
     }
@@ -257,37 +298,55 @@ class LanPeerIntercomManager(
                     }
                     when (sig.type) {
                         SignalType.INVITE -> {
-                            if (_activeCall.value != null) {
+                            var rejectedBusy = false
+                            _activeCall.update { cur ->
+                                if (cur != null) {
+                                    rejectedBusy = true
+                                    cur
+                                } else {
+                                    ActiveLanCall(
+                                        callId = sig.callId,
+                                        peerName = sig.fromName,
+                                        peerRoom = sig.fromRoom,
+                                        peerHost = peerIp,
+                                        peerPort = listenPort,
+                                        incoming = true,
+                                        videoRequested = sig.videoRequested,
+                                        status = "ringing",
+                                    )
+                                }
+                            }
+                            if (rejectedBusy) {
                                 sendSignalAsync(peerIp, listenPort, SignalType.BUSY, sig.callId, false)
-                            } else {
-                                _activeCall.value = ActiveLanCall(
-                                    callId = sig.callId,
-                                    peerName = sig.fromName,
-                                    peerRoom = sig.fromRoom,
-                                    peerHost = peerIp,
-                                    peerPort = listenPort,
-                                    incoming = true,
-                                    videoRequested = sig.videoRequested,
-                                    status = "ringing",
-                                )
                             }
                         }
                         SignalType.ACCEPT -> {
-                            val cur = _activeCall.value
-                            if (cur != null && cur.callId == sig.callId) {
+                            var matchedCall = false
+                            _activeCall.update { cur ->
+                                if (cur != null && cur.callId == sig.callId) {
+                                    matchedCall = true
+                                    cur.copy(
+                                        peerName = sig.fromName.ifBlank { cur.peerName },
+                                        peerRoom = sig.fromRoom.ifBlank { cur.peerRoom },
+                                        peerHost = peerIp,
+                                        status = "active",
+                                    )
+                                } else cur
+                            }
+                            if (matchedCall) {
                                 cancelOtherRingAllPeers(sig.callId, answeredHost = peerIp)
-                                _activeCall.value = cur.copy(
-                                    peerName = sig.fromName.ifBlank { cur.peerName },
-                                    peerRoom = sig.fromRoom.ifBlank { cur.peerRoom },
-                                    peerHost = peerIp,
-                                    status = "active",
-                                )
                             }
                         }
                         SignalType.DECLINE, SignalType.BUSY, SignalType.HANGUP -> {
-                            if (_activeCall.value?.callId == sig.callId) {
+                            var cleared = false
+                            _activeCall.update { cur ->
+                                if (cur?.callId == sig.callId) {
+                                    cleared = true
+                                    null
+                                } else cur
+                            }
+                            if (cleared) {
                                 if (sig.type == SignalType.HANGUP) cancelOtherRingAllPeers(sig.callId, answeredHost = null)
-                                _activeCall.value = null
                                 _remoteFrame.value = null
                             }
                         }

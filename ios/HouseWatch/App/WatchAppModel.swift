@@ -83,6 +83,7 @@ final class WatchAppModel: NSObject {
     private var stateTask: Task<Void, Never>?
     private var configTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
+    private var syncCredsTask: Task<Void, Never>?
     private var lastWidgetReloadAt: Date = .distantPast
 
     override init() {
@@ -408,56 +409,33 @@ final class WatchAppModel: NSObject {
     }
 
     var familyMembers: [WatchFamilyMember] {
-        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        let hidden = Set(config.entities.familyLocator.hiddenPersonIds)
-        let paused = config.entities.familyLocator.pausedMembers
-        return EntityResolver.people(entities: haState.entities)
-            .filter { !hidden.contains($0.id) }
-            .map { p in
-                let src = p.str("source")
-                let pauseUntil = max(paused[p.id] ?? 0, src.flatMap { paused[$0] } ?? 0)
-                let isPaused = pauseUntil > nowMs
-                let home = !isPaused && p.state.caseInsensitiveCompare("home") == .orderedSame
-                let label: String = {
-                    if isPaused { return "Location paused" }
-                    if home { return "Home" }
-                    if p.state.caseInsensitiveCompare("not_home") == .orderedSame { return "Away" }
-                    return p.state.replacingOccurrences(of: "_", with: " ").capitalized
-                }()
-                let bat = findBattery(for: p)
-                return WatchFamilyMember(
-                    id: p.id,
-                    name: p.name,
-                    locationLabel: label,
-                    isHome: home,
-                    isPaused: isPaused,
-                    batteryPct: bat
-                )
-            }
-            .sorted { lhs, rhs in
-                if lhs.isHome != rhs.isHome { return lhs.isHome }
-                return lhs.name.lowercased() < rhs.name.lowercased()
-            }
-    }
-
-    private func findBattery(for person: Entity) -> Int? {
-        if let src = person.str("source"), let bat = haState.entities[src]?.int("battery_level") {
-            return bat
+        FamilyLocatorEngine.buildFamilyMembers(
+            config: config,
+            entities: haState.entities,
+            nowSec: Date().timeIntervalSince1970,
+            includeHidden: false,
+            requireTracker: false
+        )
+        .map { st in
+            let isPaused = st.motionState == .paused
+            let label = isPaused ? "Location paused" : (st.inHomeZone ? "Home" : (st.placeName ?? "Away"))
+            return WatchFamilyMember(
+                id: st.personId,
+                name: st.name,
+                locationLabel: label,
+                isHome: st.inHomeZone,
+                isPaused: isPaused,
+                batteryPct: st.batteryPct
+            )
         }
-        let token = person.slug.lowercased().split(separator: "_").first.map(String.init) ?? ""
-        guard token.count >= 2 else { return nil }
-        return haState.entities.values.first { e in
-            e.domain == "sensor" && e.available &&
-                e.str("device_class") == "battery" &&
-                e.slug.lowercased().contains(token)
-        }.flatMap { Double($0.state) }.map { Int($0.rounded()) }
+        .sorted { lhs, rhs in
+            if lhs.isHome != rhs.isHome { return lhs.isHome }
+            return lhs.name.lowercased() < rhs.name.lowercased()
+        }
     }
 
     static func coverRequiresHoldToOpen(_ cover: Entity) -> Bool {
-        let dc = cover.str("device_class")?.lowercased() ?? ""
-        if ["garage", "gate", "door"].contains(dc) { return true }
-        let text = "\(cover.id.lowercased()) \(cover.name.lowercased())"
-        return ["garage", "gate", "door", "entry", "driveway", "roller"].contains { text.contains($0) }
+        DomainHelpers.coverRequiresHoldToOpen(cover)
     }
 
     // MARK: - Actions & Feedback
@@ -704,26 +682,31 @@ final class WatchAppModel: NSObject {
         }
         if let credData,
            let payload = try? JSONDecoder().decode(WatchCredentialPayload.self, from: credData) {
-            Task {
+            syncCredsTask?.cancel()
+            syncCredsTask = Task { [weak self] in
+                guard let self, !Task.isCancelled else { return }
                 if payload.signedOut {
-                    await ha.clearAllLocalData()
-                    _ = await auth.importFromWatchSync(payload, configStore: configStore)
-                    widgetSnapshotStore.clear()
+                    await self.ha.clearAllLocalData()
+                    guard !Task.isCancelled else { return }
+                    _ = await self.auth.importFromWatchSync(payload, configStore: self.configStore)
+                    guard !Task.isCancelled else { return }
+                    self.widgetSnapshotStore.clear()
                     WidgetCenter.shared.reloadAllTimelines()
-                    signedIn = false
-                    syncedFromPhone = false
-                    navPath = []
+                    self.signedIn = false
+                    self.syncedFromPhone = false
+                    self.navPath = []
                     return
                 }
-                let ok = await auth.importFromWatchSync(payload, configStore: configStore)
+                let ok = await self.auth.importFromWatchSync(payload, configStore: self.configStore)
+                guard !Task.isCancelled else { return }
                 if ok {
-                    signedIn = true
-                    syncedFromPhone = true
-                    await endpoints.reset()
-                    await ha.start()
-                    await ha.reconnect()
+                    self.signedIn = true
+                    self.syncedFromPhone = true
+                    await self.endpoints.reset()
+                    await self.ha.start()
+                    await self.ha.reconnect()
                     WKInterfaceDevice.current().play(.success)
-                    showToast("Synced from iPhone")
+                    self.showToast("Synced from iPhone")
                 }
             }
         }

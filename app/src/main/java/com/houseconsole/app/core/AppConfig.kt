@@ -323,6 +323,8 @@ data class EntityConfig(
     val lightSchedules: List<com.houseconsole.core.ha.LightScheduleRule> = emptyList(),
     /** fusewatch #1–#4 Per-phase fuse headroom, dynamic spot pricing, safe meter & gas ledger. */
     val energyWatch: EnergyWatchConfig = EnergyWatchConfig(),
+    /** ha-latter #4–#5 Whole-home BLE occupancy fusion, carry priority & Follow-Me audio handoff. */
+    val presenceFusion: PresenceFusionConfig = PresenceFusionConfig(),
 ) {
     /** Returns all configured EVs (falling back to legacy single-EV fields if `evs` is empty). */
     fun resolvedEvs(): List<EvConfig> {
@@ -352,6 +354,7 @@ data class EntityConfig(
     fun sanitizedForSharedSync(): EntityConfig = copy(
         evs = evs.map { it.sanitizedForSharedSync() },
         guestStay = guestStay.copy(wifiPassword = ""),
+        presenceFusion = presenceFusion.sanitizedForSharedSync(),
         frigateUrl = frigateUrl.trim().let { u ->
             val norm = com.houseconsole.core.ha.HaUrlPolicy.normalizeUrl(u, defaultHttps = false)
             if (norm.startsWith("https://", ignoreCase = true) || com.houseconsole.core.ha.HaUrlPolicy.isLocalAddress(norm)) norm else ""
@@ -569,19 +572,7 @@ data class AppConfig(
             put("config", syncJson.encodeToJsonElement(shared))
         }
 
-        fun normalizeUrl(raw: String, defaultHttps: Boolean = false): String {
-            val trimmed = raw.trim().trimEnd('/')
-            if (trimmed.isBlank()) return ""
-            return if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
-                trimmed
-            } else {
-                val isLocalHost = trimmed.startsWith("192.168.") || trimmed.startsWith("10.") ||
-                    trimmed.startsWith("172.") || trimmed.startsWith("127.") ||
-                    trimmed.startsWith("localhost", ignoreCase = true) ||
-                    trimmed.substringBefore('/').substringBefore(':').endsWith(".local", ignoreCase = true)
-                val scheme = if (defaultHttps && !isLocalHost) "https" else "http"
-                "$scheme://$trimmed"
-            }
-        }
+        fun normalizeUrl(raw: String, defaultHttps: Boolean = false): String =
+            com.houseconsole.core.ha.HaUrlPolicy.normalizeUrl(raw, defaultHttps)
     }
 }

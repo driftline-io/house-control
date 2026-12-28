@@ -176,7 +176,7 @@ private val CAL_SHORT_MONTH_YEAR_FMT: DateTimeFormatter = DateTimeFormatter.ofPa
 private val CAL_DAY_SHORT_MONTH_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", AU)
 private val CAL_DAY_SHORT_MONTH_YEAR_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", AU)
 private val CAL_WEEKDAY_DAY_MONTH_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", AU)
-private val CAL_WEEKDAY_FULL_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", AU)
+internal val CAL_WEEKDAY_FULL_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", AU)
 private val CAL_PICKER_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM yyyy", AU)
 private val CAL_ISO_LOCAL_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
 
@@ -239,7 +239,8 @@ fun AgendaCard(
 ) {
     val t = LocalWc.current
     val viewerZone = LocalHomeZone.current
-    val cals = remember(entities.keys) { discoveredCalendars(entities) }
+    val calendarKeys = remember(entities) { entities.keys.filter { it.startsWith("calendar.") }.sorted() }
+    val cals = remember(calendarKeys) { discoveredCalendars(entities) }
     if (cals.isEmpty()) return
     val now = ZonedDateTime.now(viewerZone)
     val today = now.toLocalDate()
@@ -432,7 +433,8 @@ fun CalendarTab(
     val t = LocalWc.current
     val viewerZone = LocalHomeZone.current
     val scope = rememberCoroutineScope()
-    val calendars = remember(entities.keys) { discoveredCalendars(entities) }
+    val calendarKeys = remember(entities) { entities.keys.filter { it.startsWith("calendar.") }.sorted() }
+    val calendars = remember(calendarKeys) { discoveredCalendars(entities) }
     val nowMs = clockMinute()
     val now = remember(nowMs, viewerZone) { Instant.ofEpochMilli(nowMs).atZone(viewerZone) }
     val today = now.toLocalDate()
@@ -1573,14 +1575,28 @@ private fun CompactMonthView(
     onSelectEvent: (Event) -> Unit,
 ) {
     val t = LocalWc.current
-    val first = weekStartOf(month)
-    val weeks = (0 until 6).map { first.plusDays(it * 7L) }.filterIndexed { i, ws -> i < 5 || ws.month == month.month }
-    val selectedEvents = eventsOnDate(events, enabled, selected)
+    val first = remember(month) { weekStartOf(month) }
+    val weeks = remember(first, month) {
+        (0 until 6).map { first.plusDays(it * 7L) }.filterIndexed { i, ws -> i < 5 || ws.month == month.month }
+    }
+    val eventsByDay = remember(events, enabled, weeks) {
+        val out = HashMap<LocalDate, List<Event>>(42)
+        for (ws in weeks) {
+            for (i in 0 until 7) {
+                val d = ws.plusDays(i.toLong())
+                out[d] = eventsOnDate(events, enabled, d)
+            }
+        }
+        out
+    }
+    val selectedEvents = remember(eventsByDay, events, enabled, selected) {
+        eventsByDay[selected] ?: eventsOnDate(events, enabled, selected)
+    }
     val isToday = selected == today
-    val allDay = selectedEvents.filter { it.allDay }
-    val timed = selectedEvents.filter { !it.allDay }.sortedBy { it.start }
-    val pastOrLive = if (isToday) timed.filter { !it.start.isAfter(now) } else timed
-    val upcoming = if (isToday) timed.filter { it.start.isAfter(now) } else emptyList()
+    val allDay = remember(selectedEvents) { selectedEvents.filter { it.allDay } }
+    val timed = remember(selectedEvents) { selectedEvents.filter { !it.allDay }.sortedBy { it.start } }
+    val pastOrLive = remember(timed, isToday, now) { if (isToday) timed.filter { !it.start.isAfter(now) } else timed }
+    val upcoming = remember(timed, isToday, now) { if (isToday) timed.filter { it.start.isAfter(now) } else emptyList() }
 
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
         item {
@@ -1607,7 +1623,7 @@ private fun CompactMonthView(
                             val inMonth = d.month == month.month
                             val dToday = d == today
                             val sel = d == selected
-                            val dots = eventsOnDate(events, enabled, d).map { it.cal.color }.distinct().take(4)
+                            val dots = eventsByDay[d].orEmpty().map { it.cal.color }.distinct().take(4)
                             Column(
                                 Modifier
                                     .weight(1f)
@@ -1660,69 +1676,6 @@ private fun CompactMonthView(
             itemsIndexed(pastOrLive, key = { idx, e -> "panel_past_${selected}_${idx}_${e.cal.id}_${e.start.toInstant().epochSecond}" }) { _, e -> Box(Modifier.rise()) { AgendaEventCard(e, selected, now) { onSelectEvent(e) } } }
             if (isToday) item(key = "panel_now_divider") { Box(Modifier.rise()) { NowDividerLine(now) } }
             itemsIndexed(upcoming, key = { idx, e -> "panel_up_${selected}_${idx}_${e.cal.id}_${e.start.toInstant().epochSecond}" }) { _, e -> Box(Modifier.rise()) { AgendaEventCard(e, selected, now) { onSelectEvent(e) } } }
-        }
-    }
-}
-
-@Composable
-private fun EventDetailDialog(e: Event, onDismiss: () -> Unit) {
-    val t = LocalWc.current
-    val shape = RoundedCornerShape(22.dp)
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(t.surface)
-                .border(1.dp, t.border, shape)
-                .padding(20.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    e.sharedCals.forEach { c ->
-                        Box(Modifier.size(11.dp).clip(CircleShape).background(c.color))
-                    }
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    e.sharedCals.joinToString(" · ") { it.label },
-                    style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold),
-                    color = e.cal.color,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Box(Modifier.size(32.dp).clip(CircleShape).background(t.sunken).clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
-                    MdiIcon("close", t.inkMuted, Modifier.size(18.dp))
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(e.summary, style = WcType.headlineSm, color = t.ink)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "${CAL_WEEKDAY_FULL_DATE_FMT.format(e.start)} · ${timeRange(e)}",
-                style = WcType.bodySm,
-                color = t.inkMuted,
-            )
-            if (e.location.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Text(e.location, style = WcType.bodySm, color = t.inkMuted)
-            }
-        }
-    }
-}
-
-/** Stacked multi-color vertical stripe showing every family member sharing an event. */
-@Composable
-private fun MultiCalStripe(cals: List<Cal>, modifier: Modifier) {
-    val list = cals.ifEmpty { listOf(Cal("", "", Color(0xFF588DFF))) }
-    if (list.size == 1) {
-        Box(modifier.background(list.first().color))
-    } else {
-        Column(modifier) {
-            list.forEach { c ->
-                Box(Modifier.weight(1f).fillMaxWidth().background(c.color))
-            }
         }
     }
 }
@@ -1798,7 +1751,10 @@ private fun NewCalendarEventDialog(
     onSave: suspend (calId: String, summary: String, start: String, end: String, allDay: Boolean, location: String, description: String) -> Unit,
     onClose: () -> Unit,
 ) {
-    if (calendars.isEmpty()) { onClose(); return }
+    LaunchedEffect(calendars.isEmpty()) {
+        if (calendars.isEmpty()) onClose()
+    }
+    if (calendars.isEmpty()) return
     val t = LocalWc.current
     val scope = rememberCoroutineScope()
     var calId by remember { mutableStateOf(calendars.first().id) }

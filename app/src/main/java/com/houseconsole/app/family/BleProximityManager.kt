@@ -66,6 +66,8 @@ class BleProximityManager(context: Context) {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
+    private val byAddressLock = Any()
+    private val gattLock = Any()
     private val byAddress = LinkedHashMap<String, DiscoveredDevice>()
     private var scanner: BluetoothLeScanner? = null
     private var activeGatt: BluetoothGatt? = null
@@ -161,7 +163,7 @@ class BleProximityManager(context: Context) {
 
     @SuppressLint("MissingPermission")
     fun selectDevice(address: String) {
-        val dev = byAddress[address] ?: return
+        val dev = synchronized(byAddressLock) { byAddress[address] } ?: return
         val nowMs = System.currentTimeMillis()
         _state.value = _state.value.copy(
             selectedAddress = address,
@@ -170,13 +172,14 @@ class BleProximityManager(context: Context) {
         disconnectGatt()
         if (!dev.connectable || !hasConnectPermission()) return
         val remote = runCatching { btManager?.adapter?.getRemoteDevice(address) }.getOrNull() ?: return
-        activeGatt = runCatching {
+        val gatt = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 remote.connectGatt(appContext, false, gattCallback, android.bluetooth.BluetoothDevice.TRANSPORT_LE)
             } else {
                 remote.connectGatt(appContext, false, gattCallback)
             }
         }.getOrNull()
+        synchronized(gattLock) { activeGatt = gatt }
     }
 
     @SuppressLint("MissingPermission")
@@ -204,13 +207,15 @@ class BleProximityManager(context: Context) {
     private fun disconnectGatt() {
         gattPollJob?.cancel()
         gattPollJob = null
+        val gatt = synchronized(gattLock) {
+            activeGatt.also { activeGatt = null }
+        }
         if (hasConnectPermission()) {
             runCatching {
-                activeGatt?.disconnect()
-                activeGatt?.close()
+                gatt?.disconnect()
+                gatt?.close()
             }
         }
-        activeGatt = null
         _state.value = _state.value.copy(connectedGattActive = false)
     }
 
@@ -227,22 +232,31 @@ class BleProximityManager(context: Context) {
             val nowMs = System.currentTimeMillis()
             val connectable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) result.isConnectable else true
 
-            val existing = byAddress[addr]
-            val finalName = if (rawName == "Bluetooth Device" && existing != null && existing.name != "Bluetooth Device") {
-                existing.name
-            } else {
-                rawName
+            var finalName = rawName
+            val sorted = synchronized(byAddressLock) {
+                val existing = byAddress[addr]
+                finalName = if (rawName == "Bluetooth Device" && existing != null && existing.name != "Bluetooth Device") {
+                    existing.name
+                } else {
+                    rawName
+                }
+                byAddress[addr] = DiscoveredDevice(
+                    address = addr,
+                    name = finalName,
+                    rawRssi = rssi,
+                    lastSeenMs = nowMs,
+                    connectable = connectable,
+                )
+                val staleCutoff = nowMs - 90_000L
+                byAddress.entries.removeIf { it.value.lastSeenMs < staleCutoff }
+                if (byAddress.size > 80) {
+                    val oldestKey = byAddress.entries.minByOrNull { it.value.lastSeenMs }?.key
+                    if (oldestKey != null) byAddress.remove(oldestKey)
+                }
+                byAddress.values
+                    .sortedByDescending { it.rawRssi }
+                    .take(40)
             }
-            byAddress[addr] = DiscoveredDevice(
-                address = addr,
-                name = finalName,
-                rawRssi = rssi,
-                lastSeenMs = nowMs,
-                connectable = connectable,
-            )
-            val sorted = byAddress.values
-                .sortedByDescending { it.rawRssi }
-                .take(40)
 
             var cur = _state.value
             var sel = cur.selectedAddress

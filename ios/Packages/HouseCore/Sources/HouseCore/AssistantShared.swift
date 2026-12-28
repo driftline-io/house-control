@@ -482,6 +482,19 @@ public struct AmbientSettings: Codable, Equatable, Hashable, Sendable {
     public var localPhotoTreeUri: String
     public var photoIntervalSec: Int
     public var idleTimeoutSec: Int
+    public var luxNightEnabled: Bool
+    public var luxEntityId: String
+    public var enterDarkBelowLux: Double
+    public var exitDarkAboveLux: Double
+    public var exitHoldSec: Int
+    public var nightNotBeforeHour: Int
+    public var nightEndsByHour: Int
+    public var houseNightEntityId: String
+    public var idleReturnHomeMin: Int
+    public var leaveAloneOnSensitiveViews: Bool
+    public var photosAtNight: Bool
+    public var knockAtNight: Bool
+    public var reloadAfterHaRestart: Bool
 
     public init(
         enabled: Bool = true,
@@ -495,7 +508,20 @@ public struct AmbientSettings: Codable, Equatable, Hashable, Sendable {
         immichAlbumId: String = "",
         localPhotoTreeUri: String = "",
         photoIntervalSec: Int = 30,
-        idleTimeoutSec: Int = 180
+        idleTimeoutSec: Int = 180,
+        luxNightEnabled: Bool = false,
+        luxEntityId: String = "",
+        enterDarkBelowLux: Double = 5.0,
+        exitDarkAboveLux: Double = 10.0,
+        exitHoldSec: Int = 15,
+        nightNotBeforeHour: Int = -1,
+        nightEndsByHour: Int = -1,
+        houseNightEntityId: String = "",
+        idleReturnHomeMin: Int = 0,
+        leaveAloneOnSensitiveViews: Bool = true,
+        photosAtNight: Bool = false,
+        knockAtNight: Bool = false,
+        reloadAfterHaRestart: Bool = true
     ) {
         self.enabled = enabled
         self.mode = mode
@@ -509,6 +535,19 @@ public struct AmbientSettings: Codable, Equatable, Hashable, Sendable {
         self.localPhotoTreeUri = localPhotoTreeUri
         self.photoIntervalSec = photoIntervalSec
         self.idleTimeoutSec = idleTimeoutSec
+        self.luxNightEnabled = luxNightEnabled
+        self.luxEntityId = luxEntityId
+        self.enterDarkBelowLux = enterDarkBelowLux
+        self.exitDarkAboveLux = exitDarkAboveLux
+        self.exitHoldSec = exitHoldSec
+        self.nightNotBeforeHour = nightNotBeforeHour
+        self.nightEndsByHour = nightEndsByHour
+        self.houseNightEntityId = houseNightEntityId
+        self.idleReturnHomeMin = idleReturnHomeMin
+        self.leaveAloneOnSensitiveViews = leaveAloneOnSensitiveViews
+        self.photosAtNight = photosAtNight
+        self.knockAtNight = knockAtNight
+        self.reloadAfterHaRestart = reloadAfterHaRestart
     }
 
     public init(from decoder: Decoder) throws {
@@ -525,6 +564,19 @@ public struct AmbientSettings: Codable, Equatable, Hashable, Sendable {
         localPhotoTreeUri = try c.decodeIfPresent(String.self, forKey: .localPhotoTreeUri) ?? ""
         photoIntervalSec = try c.decodeIfPresent(Int.self, forKey: .photoIntervalSec) ?? 30
         idleTimeoutSec = try c.decodeIfPresent(Int.self, forKey: .idleTimeoutSec) ?? 180
+        luxNightEnabled = try c.decodeIfPresent(Bool.self, forKey: .luxNightEnabled) ?? false
+        luxEntityId = try c.decodeIfPresent(String.self, forKey: .luxEntityId) ?? ""
+        enterDarkBelowLux = try c.decodeIfPresent(Double.self, forKey: .enterDarkBelowLux) ?? 5.0
+        exitDarkAboveLux = try c.decodeIfPresent(Double.self, forKey: .exitDarkAboveLux) ?? 10.0
+        exitHoldSec = try c.decodeIfPresent(Int.self, forKey: .exitHoldSec) ?? 15
+        nightNotBeforeHour = try c.decodeIfPresent(Int.self, forKey: .nightNotBeforeHour) ?? -1
+        nightEndsByHour = try c.decodeIfPresent(Int.self, forKey: .nightEndsByHour) ?? -1
+        houseNightEntityId = try c.decodeIfPresent(String.self, forKey: .houseNightEntityId) ?? ""
+        idleReturnHomeMin = try c.decodeIfPresent(Int.self, forKey: .idleReturnHomeMin) ?? 0
+        leaveAloneOnSensitiveViews = try c.decodeIfPresent(Bool.self, forKey: .leaveAloneOnSensitiveViews) ?? true
+        photosAtNight = try c.decodeIfPresent(Bool.self, forKey: .photosAtNight) ?? false
+        knockAtNight = try c.decodeIfPresent(Bool.self, forKey: .knockAtNight) ?? false
+        reloadAfterHaRestart = try c.decodeIfPresent(Bool.self, forKey: .reloadAfterHaRestart) ?? true
     }
 
     public func effectiveMode() -> String? {

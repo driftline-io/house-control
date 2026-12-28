@@ -72,6 +72,7 @@ class AssistantEngine(private val app: HouseApp) {
         private const val ONE_BUTTON_DISMISS_PREFIX = "one_button:"
     }
 
+    private val fileWriteLock = Any()
     private val prefs = app.getSharedPreferences("assistant", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -246,7 +247,7 @@ class AssistantEngine(private val app: HouseApp) {
                 merged
             }
             logs.value = snapshot
-            runCatching { logFile.writeText(json.encodeToString(ListSerializer(AssistantLogEntry.serializer()), snapshot)) }
+            atomicWrite(logFile, json.encodeToString(ListSerializer(AssistantLogEntry.serializer()), snapshot))
         }
     }
 
@@ -1771,7 +1772,7 @@ class AssistantEngine(private val app: HouseApp) {
         }
         logs.value = snapshot
         app.scope.launch(Dispatchers.IO) {
-            runCatching { logFile.writeText(json.encodeToString(ListSerializer(AssistantLogEntry.serializer()), snapshot)) }
+            atomicWrite(logFile, json.encodeToString(ListSerializer(AssistantLogEntry.serializer()), snapshot))
         }
         scheduleBrainLogSync()
         if (mirrorLogbook && app.ha.isAdmin.value && app.ha.link.value == HaSocket.Link.Online) {
@@ -1821,34 +1822,8 @@ class AssistantEngine(private val app: HouseApp) {
         }
     }
 
-    private suspend fun reverseGeocode(lat: Double, lon: Double): List<String> = runCatching {
-        if (!Geocoder.isPresent()) return@runCatching emptyList()
-        val geocoder = Geocoder(app, Locale.getDefault())
-        val list: List<Address> = if (Build.VERSION.SDK_INT >= 33) {
-            suspendCancellableCoroutine { cont ->
-                geocoder.getFromLocation(lat, lon, 1, object : Geocoder.GeocodeListener {
-                    override fun onGeocode(addresses: MutableList<Address>) {
-                        if (cont.isActive) cont.resume(addresses)
-                    }
-                    override fun onError(errorMessage: String?) {
-                        if (cont.isActive) cont.resume(emptyList())
-                    }
-                })
-            }
-        } else {
-            @Suppress("DEPRECATION")
-            geocoder.getFromLocation(lat, lon, 1).orEmpty()
-        }
-        val a = list.firstOrNull() ?: return@runCatching emptyList()
-        val out = linkedSetOf<String>()
-        a.getAddressLine(0)?.trim()?.takeIf { it.isNotEmpty() }?.let { out += it }
-        val sub = a.subThoroughfare?.trim().orEmpty()
-        val th = a.thoroughfare?.trim().orEmpty()
-        if (sub.isNotEmpty() && th.isNotEmpty()) out += "$sub $th"
-        val feat = a.featureName?.trim().orEmpty()
-        if (feat.isNotEmpty() && feat.any(Char::isDigit) && feat.count(Char::isLetter) >= 3) out += feat
-        out.toList()
-    }.getOrDefault(emptyList())
+    private suspend fun reverseGeocode(lat: Double, lon: Double): List<String> =
+        AssistantStorageHelper.reverseGeocode(app, lat, lon)
 
     private fun persist(nowMs: Long) {
         lastSaveMs = nowMs
@@ -1857,13 +1832,14 @@ class AssistantEngine(private val app: HouseApp) {
         val logStr = runCatching { json.encodeToString(ListSerializer(AssistantLogEntry.serializer()), logEntries()) }.getOrNull()
         val acMinSnap = acMinutes.toFloat()
         app.scope.launch(Dispatchers.IO) {
-            if (memStr != null) runCatching { memoryFile.writeText(memStr) }
-            if (habStr != null) runCatching { habitsFile.writeText(habStr) }
-            if (logStr != null) runCatching { logFile.writeText(logStr) }
+            if (memStr != null) atomicWrite(memoryFile, memStr)
+            if (habStr != null) atomicWrite(habitsFile, habStr)
+            if (logStr != null) atomicWrite(logFile, logStr)
             prefs.edit().putFloat("ac_minutes", acMinSnap).apply()
         }
     }
 
-    private fun <T> readFile(f: File, parse: (String) -> T): T? =
-        if (!f.exists()) null else runCatching { parse(f.readText()) }.getOrNull()
+    private fun atomicWrite(f: File, text: String) = AssistantStorageHelper.atomicWrite(f, text)
+
+    private fun <T> readFile(f: File, parse: (String) -> T): T? = AssistantStorageHelper.readFile(f, parse)
 }

@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,7 +77,7 @@ internal fun VehicleHeroCard(
     val isDriving = v.motionState == VehicleMotionState.DRIVING
     val needsPulse = !reducedMotion && (v.isCharging || isDriving || (v.sentrySwitch?.on == true))
     val inf = if (needsPulse) rememberInfiniteTransition(label = "car_hero") else null
-    val pulse: Float = inf?.animateFloat(0.35f, 0.95f, infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Reverse), label = "pulse")?.value ?: 0.65f
+    val pulseState: State<Float>? = inf?.animateFloat(0.35f, 0.95f, infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Reverse), label = "pulse")
 
     // Continuous speed-coupled driving physics (zero phase jumps as speedKmh updates live)
     val latestSpeedKmh = rememberUpdatedState((v.speedKmh ?: 42.0).toFloat().coerceIn(6f, 150f))
@@ -140,11 +142,11 @@ internal fun VehicleHeroCard(
                 wide = wide,
                 studioBg = studioBg,
                 imageLoader = imageLoader,
-                smoothedSpeedKmh = smoothedSpeedKmh,
-                suspensionSec = suspensionSec,
-                wheelAngleDeg = wheelAngleDeg,
-                roadPhase = roadPhase,
-                pulse = pulse,
+                smoothedSpeedKmh = { smoothedSpeedKmh },
+                suspensionSec = { suspensionSec },
+                wheelAngleDeg = { wheelAngleDeg },
+                roadPhase = { roadPhase },
+                pulse = { pulseState?.value ?: 0.65f },
             )
 
             // Subtle charging glow layered over the studio floor when plugged in and charging
@@ -154,9 +156,10 @@ internal fun VehicleHeroCard(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .height(54.dp)
+                        .graphicsLayer { alpha = (pulseState?.value ?: 0.65f) / 0.95f }
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Transparent, emerald.copy(alpha = 0.18f * pulse)),
+                                listOf(Color.Transparent, emerald.copy(alpha = 0.18f)),
                             ),
                         ),
                 )
@@ -197,8 +200,13 @@ internal fun VehicleHeroCard(
                     Box(
                         Modifier
                             .size(7.dp)
+                            .graphicsLayer {
+                                alpha = if (v.motionState == VehicleMotionState.CHARGING || v.motionState == VehicleMotionState.DRIVING) {
+                                    pulseState?.value ?: 0.65f
+                                } else 1f
+                            }
                             .clip(CircleShape)
-                            .background(stateAccent.copy(alpha = if (v.motionState == VehicleMotionState.CHARGING || v.motionState == VehicleMotionState.DRIVING) pulse else 1f)),
+                            .background(stateAccent),
                     )
                     Spacer(Modifier.width(7.dp))
                     Text(
@@ -219,7 +227,13 @@ internal fun VehicleHeroCard(
                             .padding(horizontal = 9.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(crimson.copy(alpha = pulse)))
+                        Box(
+                            Modifier
+                                .size(6.dp)
+                                .graphicsLayer { alpha = pulseState?.value ?: 0.65f }
+                                .clip(CircleShape)
+                                .background(crimson),
+                        )
                         Spacer(Modifier.width(5.dp))
                         Text("SENTRY", style = WcType.label.copy(fontSize = 9.5.sp, letterSpacing = 0.8.sp), color = Color.White, maxLines = 1, softWrap = false)
                     }

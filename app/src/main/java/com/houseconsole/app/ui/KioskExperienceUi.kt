@@ -629,47 +629,21 @@ fun AmbientSettingsCard(
                 )
             }
             if (ambient.enabled) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "START AMBIENT AFTER IDLE",
-                    style = WcType.label.copy(fontSize = 10.5.sp, letterSpacing = 1.1.sp),
-                    color = t.inkMuted,
+                IdleTimeoutChipsRow(
+                    idleTimeoutSec = ambient.idleTimeoutSec,
+                    onSelect = { secs -> prefs.setAmbient(ambient.copy(idleTimeoutSec = secs)) },
                 )
-                Spacer(Modifier.height(6.dp))
-                val idleOptions = listOf(
-                    30 to "30s",
-                    60 to "1m",
-                    120 to "2m",
-                    180 to "3m",
-                    300 to "5m",
-                    600 to "10m",
-                    900 to "15m",
-                    0 to "Never",
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    idleOptions.forEach { (secs, label) ->
-                        val sel = ambient.idleTimeoutSec == secs
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(if (sel) t.accent else t.sunken)
-                                .border(1.dp, if (sel) t.accent else t.border, RoundedCornerShape(50))
-                                .clickable { prefs.setAmbient(ambient.copy(idleTimeoutSec = secs)) }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                label,
-                                style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
-                                color = if (sel) Color.White else t.ink,
-                            )
-                        }
-                    }
-                }
             }
         }
+        val houseApp = ctx.applicationContext as? com.houseconsole.app.HouseApp
+        val liveEntities = houseApp?.ha?.entities?.collectAsState()?.value ?: emptyMap()
+        WallPanelIntelligenceSection(
+            ambient = ambient,
+            entities = liveEntities,
+            deviceLux = houseApp?.tabletSensors?.currentLux(),
+            showInAppIdleControls = showInAppIdleControls,
+            onUpdate = { next -> prefs.setAmbient(next) },
+        )
     }
 }
 
@@ -942,6 +916,9 @@ private fun CurveEditorCard(
             }
             Spacer(Modifier.height(10.dp))
             val sortedPts = remember(config.points) { config.points.sortedBy { it.hour } }
+            val latestPts = rememberUpdatedState(sortedPts)
+            val latestConfig = rememberUpdatedState(config)
+            val latestOnChange = rememberUpdatedState(onChange)
             var dragIndex by remember { mutableStateOf<Int?>(null) }
 
             Box(
@@ -951,29 +928,31 @@ private fun CurveEditorCard(
                     .clip(RoundedCornerShape(14.dp))
                     .background(t.sunken)
                     .border(1.dp, t.border, RoundedCornerShape(14.dp))
-                    .pointerInput(sortedPts) {
+                    .pointerInput(Unit) {
                         detectTapGestures { offset ->
-                            val idx = nearestCurvePoint(sortedPts, offset.x, size.width.toFloat())
+                            val pts = latestPts.value
+                            val idx = nearestCurvePoint(pts, offset.x, size.width.toFloat())
                             if (idx != null) {
                                 val pct = ((1f - (offset.y / size.height.toFloat())) * 100f).roundToInt().coerceIn(5, 100)
-                                val next = sortedPts.toMutableList()
+                                val next = pts.toMutableList()
                                 next[idx] = next[idx].copy(pct = pct)
-                                onChange(config.copy(points = next))
+                                latestOnChange.value(latestConfig.value.copy(points = next))
                             }
                         }
                     }
-                    .pointerInput(sortedPts) {
+                    .pointerInput(Unit) {
                         detectDragGestures(
-                            onDragStart = { start -> dragIndex = nearestCurvePoint(sortedPts, start.x, size.width.toFloat()) },
+                            onDragStart = { start -> dragIndex = nearestCurvePoint(latestPts.value, start.x, size.width.toFloat()) },
                             onDragEnd = { dragIndex = null },
                             onDragCancel = { dragIndex = null },
                             onDrag = { change, _ ->
                                 val idx = dragIndex ?: return@detectDragGestures
                                 change.consume()
+                                val pts = latestPts.value
                                 val pct = ((1f - (change.position.y / size.height.toFloat())) * 100f).roundToInt().coerceIn(5, 100)
-                                val next = sortedPts.toMutableList()
+                                val next = pts.toMutableList()
                                 next[idx] = next[idx].copy(pct = pct)
-                                onChange(config.copy(points = next))
+                                latestOnChange.value(latestConfig.value.copy(points = next))
                             },
                         )
                     },
@@ -1059,24 +1038,5 @@ private fun GestureSlotPicker(
                 SettingPill(lbl, current == id) { onPick(id) }
             }
         }
-    }
-}
-
-@Composable
-private fun SettingPill(label: String, selected: Boolean, onClick: () -> Unit) {
-    val t = LocalWc.current
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) t.accent else t.sunken)
-            .border(1.dp, if (selected) t.accent else t.border, RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    ) {
-        Text(
-            label,
-            style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
-            color = if (selected) Color.White else t.ink,
-        )
     }
 }

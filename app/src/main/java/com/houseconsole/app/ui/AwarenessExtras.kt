@@ -178,7 +178,8 @@ fun ActivityCard(
                     }
                     Spacer(Modifier.height(12.dp))
                     LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(entries) { e ->
+                        items(entries.indices.toList(), key = { idx -> val e = entries[idx]; "${idx}_${e.whenMs}_${e.name}" }) { idx ->
+                            val e = entries[idx]
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(t.sunken).padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -202,6 +203,10 @@ fun ActivityCard(
 /* 1.4 HOME ASSISTANT PERSISTENT NOTIFICATIONS STRIP                          */
 /* -------------------------------------------------------------------------- */
 
+private val NOTIF_CLOCK_FMT = java.time.format.DateTimeFormatter.ofPattern("h:mma", java.util.Locale.getDefault())
+private val NOTIF_DATE_FMT = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.getDefault())
+private val INITIALS_SPLIT_RE = Regex("\\s+")
+
 /** Formats an HA `persistent_notification` ISO timestamp into relative + local clock (e.g. "14m ago · 3:35pm"). */
 internal fun formatNotificationTimestamp(
     createdAtIso: String?,
@@ -215,8 +220,7 @@ internal fun formatNotificationTimestamp(
     val zdt = instant.atZone(zone)
     val nowZdt = java.time.Instant.ofEpochMilli(nowMs).atZone(zone)
     val diffSec = ((nowMs - instant.toEpochMilli()) / 1000L).coerceAtLeast(0L)
-    val clockStr = java.time.format.DateTimeFormatter.ofPattern("h:mma", java.util.Locale.getDefault())
-        .format(zdt).lowercase()
+    val clockStr = NOTIF_CLOCK_FMT.format(zdt).lowercase()
     return when {
         diffSec < 60L -> "Just now"
         diffSec < 3600L -> "${diffSec / 60L}m ago · $clockStr"
@@ -224,7 +228,7 @@ internal fun formatNotificationTimestamp(
         zdt.toLocalDate() == nowZdt.toLocalDate().minusDays(1) -> "Yesterday · $clockStr"
         else -> {
             val days = java.time.temporal.ChronoUnit.DAYS.between(zdt.toLocalDate(), nowZdt.toLocalDate()).coerceAtLeast(1L)
-            val dateStr = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.getDefault()).format(zdt)
+            val dateStr = NOTIF_DATE_FMT.format(zdt)
             "${days}d ago · $dateStr, $clockStr"
         }
     }
@@ -409,7 +413,7 @@ fun FamilyPresenceCard(
                 }
                 val since = relativeSince(person.lastChanged)
                 val phoneBat = remember(entities, person.id) { matchPhoneBattery(person) }
-                val initials = person.name.trim().split(Regex("\\s+")).take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("")
+                val initials = person.name.trim().split(INITIALS_SPLIT_RE).take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("")
 
                 Row(
                     Modifier

@@ -215,6 +215,7 @@ object ChoreographyEngine {
         source: Entity,
         target: Entity,
         keepSourceGrouped: Boolean = false,
+        targetPlatform: String? = null,
     ): AudioHandoffPlan? {
         if (source.id == target.id || !target.available) return null
         val contentId = source.str("media_content_id")?.takeIf { it.isNotBlank() }
@@ -226,7 +227,17 @@ object ChoreographyEngine {
             (source.attrs.containsKey("group_members") && target.attrs.containsKey("group_members"))
 
         val calls = mutableListOf<ServiceCallSpec>()
-        if (supportsGrouping) {
+        if (targetPlatform.equals("music_assistant", ignoreCase = true)) {
+            calls += ServiceCallSpec(
+                "music_assistant",
+                "transfer_queue",
+                target.id,
+                buildJsonObject {
+                    put("source_player", source.id)
+                    put("auto_play", true)
+                },
+            )
+        } else if (supportsGrouping) {
             calls += ServiceCallSpec(
                 "media_player",
                 "join",

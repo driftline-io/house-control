@@ -128,6 +128,8 @@ public actor HaSocket {
     private var replaceEntitiesOnNext = false
 
     private var loopTask: Task<Void, Never>?
+    private var setupTask: Task<Void, Never>?
+    private var setupSubtasks: [Task<Void, Never>] = []
     private var saveTask: Task<Void, Never>?
     private var entityBroadcastTask: Task<Void, Never>?
     private var lastEntityBroadcastMs: Int64 = 0
@@ -325,6 +327,10 @@ public actor HaSocket {
     public func stop() {
         loopTask?.cancel()
         loopTask = nil
+        setupTask?.cancel()
+        setupTask = nil
+        for t in setupSubtasks { t.cancel() }
+        setupSubtasks.removeAll()
         saveTask?.cancel()
         saveTask = nil
         entityBroadcastTask?.cancel()
@@ -606,7 +612,8 @@ public actor HaSocket {
         case "auth_ok":
             activeConnection = conn
             setLink(.online)
-            Task { [weak self] in
+            setupTask?.cancel()
+            setupTask = Task { [weak self] in
                 try? await self?.setupAfterAuth()
             }
 
@@ -678,14 +685,30 @@ public actor HaSocket {
 
         // 3. Load single HA-wide shared household config + probe optional HA Brain + synced House Brain log + Family Chat
         _ = try? await loadSharedConfig()
-        Task { [weak self] in
-            _ = await self?.probeHaBrain()
-            _ = await self?.loadBrainLog()
-        }
-        Task { _ = await self.loadFamilyMessages() }
-        Task { _ = await self.refreshNotifyServices() }
+        for t in setupSubtasks { t.cancel() }
+        setupSubtasks = [
+            Task { [weak self] in
+                guard let self, !Task.isCancelled else { return }
+                _ = await self.probeHaBrain()
+                guard !Task.isCancelled else { return }
+                _ = await self.loadBrainLog()
+            },
+            Task { [weak self] in
+                guard let self, !Task.isCancelled else { return }
+                _ = await self.loadFamilyMessages()
+            },
+            Task { [weak self] in
+                guard let self, !Task.isCancelled else { return }
+                _ = await self.refreshNotifyServices()
+            },
+        ]
         if snapshot.isAdmin {
-            Task { await self.ingestRelayedFamilyMessages() }
+            setupSubtasks.append(
+                Task { [weak self] in
+                    guard let self, !Task.isCancelled else { return }
+                    await self.ingestRelayedFamilyMessages()
+                }
+            )
         }
 
         // 4. Floor, Area, Device & Entity registries
@@ -912,14 +935,24 @@ public actor HaSocket {
         }
         defer { timeoutTask.cancel() }
 
-        return try await withCheckedThrowingContinuation { cont in
-            pending[id] = cont
-            Task {
-                do {
-                    try await conn.send(text: text)
-                } catch {
-                    self.failPending(id: id, error: error)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { cont in
+                if Task.isCancelled {
+                    cont.resume(throwing: CancellationError())
+                    return
                 }
+                pending[id] = cont
+                Task {
+                    do {
+                        try await conn.send(text: text)
+                    } catch {
+                        self.failPending(id: id, error: error)
+                    }
+                }
+            }
+        } onCancel: {
+            Task { [weak self] in
+                await self?.failPending(id: id, error: CancellationError())
             }
         }
     }
@@ -2614,9 +2647,7 @@ public actor HaSocket {
 
     private static func iso8601(ms: Int64) -> String {
         let date = Date(timeIntervalSince1970: Double(ms) / 1000.0)
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.string(from: date)
+        return DomainFormatterCache.shared.formatISO8601(date, fractional: true)
     }
 }
 

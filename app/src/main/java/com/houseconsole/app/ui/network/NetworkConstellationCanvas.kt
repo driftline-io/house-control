@@ -3,6 +3,7 @@ package com.houseconsole.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -38,9 +39,9 @@ internal fun OpticalConstellationCanvas(
     wide: Boolean,
     selectedHub: HubId?,
     selectedNodeSlug: String?,
-    coreSweepAngle: Float,
-    photonPhase: Float,
-    breath: Float,
+    coreSweepState: State<Float>?,
+    photonPhaseState: State<Float>?,
+    breathState: State<Float>?,
     p: NetColors,
     onSelectHub: (HubId, String?) -> Unit,
     modifier: Modifier = Modifier,
@@ -72,6 +73,9 @@ internal fun OpticalConstellationCanvas(
     ) {
         val w = size.width
         val h = size.height
+        val photonPhase = photonPhaseState?.value ?: 0.45f
+        val breath = breathState?.value ?: 0.5f
+        val coreSweepAngle = coreSweepState?.value ?: 0f
         val cx = if (wide) w * 0.53f else w * 0.50f
         val cy = if (wide) h * 0.47f else h * 0.46f
         val center = Offset(cx, cy)

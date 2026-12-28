@@ -2,11 +2,24 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import math
+import secrets
+import time
 from typing import Any
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+
+try:
+    from homeassistant.components.http import HomeAssistantView
+except ImportError:  # pragma: no cover - lightweight unit test stubs omit http module
+    class HomeAssistantView:  # type: ignore[no-redef]
+        requires_auth = False
+        url = ""
+        name = ""
 
 from .brain import is_valid_entity_id, normalize_thermostat, validate_promise
 from .const import DOMAIN
@@ -32,6 +45,18 @@ def _actor_name(connection: websocket_api.ActiveConnection) -> str:
     return cleaned or "Family"
 
 
+def _get_runtime(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg_id: int,
+) -> dict[str, Any] | None:
+    runtime = hass.data.get(DOMAIN)
+    if not runtime:
+        connection.send_error(msg_id, "not_loaded", "House Control runtime not initialized")
+        return None
+    return runtime
+
+
 def async_register_websocket(hass: HomeAssistant) -> None:
     """Register House Control WebSocket commands."""
     websocket_api.async_register_command(hass, ws_ping)
@@ -53,6 +78,17 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_record_kept_quiet)
     websocket_api.async_register_command(hass, ws_set_automation_respect)
     websocket_api.async_register_command(hass, ws_rehearse_emergency)
+    websocket_api.async_register_command(hass, ws_report_panel_state)
+    websocket_api.async_register_command(hass, ws_set_panel_option)
+    websocket_api.async_register_command(hass, ws_ack_sentinel_incident)
+    websocket_api.async_register_command(hass, ws_configure_sentinel)
+    websocket_api.async_register_command(hass, ws_calibrate_panel_lux)
+    websocket_api.async_register_command(hass, ws_export_backup)
+    websocket_api.async_register_command(hass, ws_restore_backup)
+    websocket_api.async_register_command(hass, ws_audit_repairs)
+    websocket_api.async_register_command(hass, ws_configure_presence)
+    websocket_api.async_register_command(hass, ws_record_presence_spot)
+    websocket_api.async_register_command(hass, ws_ingest_ble_sightings)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "house_control/ping"})
@@ -79,6 +115,12 @@ def ws_ping(
                 "energy_watch",
                 "emergency_safeties",
                 "kept_quiet",
+                "wall_panels",
+                "sentinel",
+                "portable_backup",
+                "presence_fusion",
+                "repairs_audit",
+                "lux_calibration",
             ],
         },
     )
@@ -91,7 +133,9 @@ def ws_get_state(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    runtime = hass.data[DOMAIN]
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
     connection.send_result(msg["id"], sanitize_state_for_user(runtime["state"].data, _is_admin(connection)))
 
 
@@ -102,12 +146,14 @@ def ws_subscribe(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    runtime = hass.data[DOMAIN]
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
     sub_id = msg["id"]
     hub = runtime["push_hub"]
     is_admin = _is_admin(connection)
     connection.subscriptions[sub_id] = hub.subscribe(
-        sub_id,
+        (id(connection), sub_id),
         lambda delta: connection.send_message(websocket_api.event_message(sub_id, delta)),
         is_admin=is_admin,
     )
@@ -133,7 +179,9 @@ async def ws_update_config(
     except ValueError as err:
         connection.send_error(msg["id"], "invalid_format", str(err))
         return
-    runtime = hass.data[DOMAIN]
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
     async with runtime["lock"]:
         data = runtime["state"].update_shared_config(validated_patch)
         await runtime["save"]()
@@ -156,7 +204,9 @@ async def ws_ack_baton(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    runtime = hass.data[DOMAIN]
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
     actor = _actor_name(connection)
     async with runtime["lock"]:
         entry = runtime["state"].ack_baton(
@@ -188,7 +238,9 @@ async def ws_claim_appliance(
     if not is_valid_entity_id(eid):
         connection.send_error(msg["id"], "invalid_format", f"Invalid entity_id: {eid}")
         return
-    runtime = hass.data[DOMAIN]
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
     actor = _actor_name(connection)
     async with runtime["lock"]:
         claim = runtime["state"].claim_appliance(eid, msg["appliance_name"].strip()[:120], actor)
@@ -215,7 +267,9 @@ async def ws_add_promise(
     except ValueError as err:
         connection.send_error(msg["id"], "invalid_format", str(err))
         return
-    runtime = hass.data[DOMAIN]
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
     async with runtime["lock"]:
         existing = list(runtime["state"].data.get("promises") or [])
         pid = str(validated.get("id") or "").strip()
@@ -241,7 +295,9 @@ async def ws_delete_promise(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    runtime = hass.data[DOMAIN]
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
     async with runtime["lock"]:
         removed = runtime["state"].remove_promise(msg["promise_id"])
         if removed:
@@ -272,7 +328,9 @@ async def ws_sync_promises(
     except ValueError as err:
         connection.send_error(msg["id"], "invalid_format", str(err))
         return
-    runtime = hass.data[DOMAIN]
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
     async with runtime["lock"]:
         promises = runtime["state"].sync_promises(validated)
         await runtime["save"]()
@@ -301,7 +359,9 @@ async def ws_sync_thermostats(
     except ValueError as err:
         connection.send_error(msg["id"], "invalid_format", str(err))
         return
-    runtime = hass.data[DOMAIN]
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
     async with runtime["lock"]:
         thermostats = runtime["state"].sync_thermostats(validated)
         await runtime["save"]()
@@ -330,7 +390,9 @@ async def ws_sync_light_schedules(
     except ValueError as err:
         connection.send_error(msg["id"], "invalid_format", str(err))
         return
-    runtime = hass.data[DOMAIN]
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
     async with runtime["lock"]:
         saved = runtime["state"].sync_light_schedules(validated)
         await runtime["save"]()
@@ -352,7 +414,9 @@ async def ws_skip_light_schedule(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    runtime = hass.data[DOMAIN]
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
     async with runtime["lock"]:
         updated = runtime["state"].set_schedule_skip(msg["schedule_id"], msg["mode"])
         if updated:
@@ -376,7 +440,9 @@ async def ws_override_light_schedule(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    runtime = hass.data[DOMAIN]
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
     async with runtime["lock"]:
         updated = runtime["state"].set_schedule_override(msg["schedule_id"], msg.get("override_next_epoch_min"))
         if updated:
@@ -401,7 +467,9 @@ async def ws_trigger_light_schedule(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    runtime = hass.data[DOMAIN]
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
     runner = runtime.get("trigger_schedule")
     if not runner:
         connection.send_error(msg["id"], "unsupported", "Schedule runner unavailable")
@@ -423,7 +491,9 @@ async def ws_clear_rescue(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    runtime = hass.data[DOMAIN]
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
     async with runtime["lock"]:
         eid = msg.get("entity_id")
         if eid:
@@ -450,12 +520,38 @@ async def ws_set_energy_watch(
     msg: dict[str, Any],
 ) -> None:
     raw = msg["config"]
-    safe_cfg = {
-        k: v
-        for k, v in raw.items()
-        if k in ("fuse_amps", "limit_amps", "cheap_threshold", "car_threshold", "phase_entities", "gas_sensor", "gas_price", "spot_sensor")
-    }
-    runtime = hass.data[DOMAIN]
+    safe_cfg: dict[str, Any] = {}
+    for k in ("fuse_amps", "limit_amps", "cheap_threshold", "car_threshold", "gas_price"):
+        if k in raw and raw[k] is not None:
+            v = raw[k]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)):
+                connection.send_error(msg["id"], "invalid_format", f"Invalid numeric field {k!r}")
+                return
+            safe_cfg[k] = float(v)
+    for k in ("gas_sensor", "spot_sensor"):
+        if k in raw and raw[k] is not None:
+            s = str(raw[k]).strip()[:160]
+            if s and not is_valid_entity_id(s):
+                connection.send_error(msg["id"], "invalid_format", f"Invalid entity_id for {k!r}")
+                return
+            safe_cfg[k] = s
+    if "phase_entities" in raw and raw["phase_entities"] is not None:
+        raw_phases = raw["phase_entities"]
+        if not isinstance(raw_phases, list) or len(raw_phases) > 6:
+            connection.send_error(msg["id"], "invalid_format", "Invalid phase_entities list")
+            return
+        clean_phases: list[str] = []
+        for item in raw_phases:
+            s = str(item).strip()[:160]
+            if s and not is_valid_entity_id(s):
+                connection.send_error(msg["id"], "invalid_format", f"Invalid phase entity_id: {s!r}")
+                return
+            if s:
+                clean_phases.append(s)
+        safe_cfg["phase_entities"] = clean_phases
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
     async with runtime["lock"]:
         ew = runtime["state"].update_energy_watch(safe_cfg)
         await runtime["save"]()
@@ -482,14 +578,16 @@ async def ws_record_kept_quiet(
     if not _is_admin(connection):
         connection.send_error(msg["id"], "unauthorized", "Admin required")
         return
-    runtime = hass.data[DOMAIN]
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
     async with runtime["lock"]:
         entries = runtime["state"].record_kept_quiet(
             {
-                "rule_id": msg["rule_id"],
-                "rule_title": msg["rule_title"],
-                "reason_code": msg["reason_code"],
-                "reason_text": msg.get("reason_text", ""),
+                "rule_id": msg["rule_id"].strip()[:64],
+                "rule_title": msg["rule_title"].strip()[:120],
+                "reason_code": msg["reason_code"].strip()[:48],
+                "reason_text": msg.get("reason_text", "").strip()[:160],
                 "timestamp_ms": msg.get("timestamp_ms") or int(time.time() * 1000),
             }
         )
@@ -515,9 +613,15 @@ async def ws_set_automation_respect(
     if not _is_admin(connection):
         connection.send_error(msg["id"], "unauthorized", "Admin required")
         return
-    runtime = hass.data[DOMAIN]
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
     async with runtime["lock"]:
-        windows = runtime["state"].set_automation_respect(msg["rule_key"], msg["rule_title"], bool(msg["paused"]))
+        windows = runtime["state"].set_automation_respect(
+            msg["rule_key"].strip()[:80],
+            msg["rule_title"].strip()[:120],
+            bool(msg["paused"]),
+        )
         await runtime["save"]()
     runtime["notify"](["automation_respect"])
     connection.send_result(msg["id"], {"automation_respect": windows, "version": runtime["state"].data["version"]})
@@ -550,9 +654,464 @@ async def ws_rehearse_emergency(
         if any_present:
             valve_ms = int((time.monotonic() - started) * 1000) + 1200
     report = evaluate_rehearsal(
-        int(msg.get("room_speaker_count", 0)),
-        int(msg.get("phone_target_count", 0)),
-        valves,
+        max(0, min(64, int(msg.get("room_speaker_count", 0)))),
+        max(0, min(64, int(msg.get("phone_target_count", 0)))),
+        valves[:16],
         valve_ms,
     )
     connection.send_result(msg["id"], {"rehearsal": report})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/report_panel_state",
+        vol.Required("slug"): str,
+        vol.Optional("name"): str,
+        vol.Optional("mode"): str,
+        vol.Optional("dark"): bool,
+        vol.Optional("lux"): vol.Any(float, int, None),
+        vol.Optional("motion"): bool,
+        vol.Optional("face"): bool,
+        vol.Optional("screen"): bool,
+        vol.Optional("battery_pct"): vol.Any(int, float, None),
+        vol.Optional("battery_temp_c"): vol.Any(float, int, None),
+        vol.Optional("photos_at_night"): bool,
+        vol.Optional("knock_at_night"): bool,
+        vol.Optional("reload_after_restart"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_report_panel_state(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    async with runtime["lock"]:
+        panel = runtime["state"].report_panel_state(msg)
+        await runtime["save"]()
+    runtime["notify"](["wall_panels"])
+    connection.send_result(msg["id"], {"panel": panel, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/set_panel_option",
+        vol.Required("slug"): str,
+        vol.Required("option"): str,
+        vol.Required("value"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_set_panel_option(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    try:
+        async with runtime["lock"]:
+            panel = runtime["state"].set_panel_option(msg["slug"], msg["option"], bool(msg["value"]))
+            await runtime["save"]()
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    runtime["notify"](["wall_panels"])
+    connection.send_result(msg["id"], {"panel": panel, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/ack_sentinel_incident",
+        vol.Optional("incident_id", default=""): str,
+        vol.Optional("dismiss", default=False): bool,
+        vol.Optional("clear_resolved", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_ack_sentinel_incident(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    async with runtime["lock"]:
+        incidents = runtime["state"].ack_sentinel_incident(
+            incident_id=str(msg.get("incident_id") or "").strip()[:80],
+            dismiss=bool(msg.get("dismiss", False)),
+            clear_resolved=bool(msg.get("clear_resolved", False)),
+        )
+        await runtime["save"]()
+    runtime["notify"](["sentinel_incidents"])
+    connection.send_result(msg["id"], {"sentinel_incidents": incidents, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/configure_sentinel",
+        vol.Required("action"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_configure_sentinel(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    from .sentinel import (
+        SENTINEL_WEBHOOK_PATH,
+        build_synthetic_test_incident,
+        hash_sentinel_secret,
+    )
+
+    action = str(msg.get("action") or "").strip().lower()
+    if action == "generate":
+        raw_secret = f"hcsec_{secrets.token_urlsafe(32)}"
+        digest = hash_sentinel_secret(raw_secret)
+        async with runtime["lock"]:
+            runtime["state"].set_sentinel_secret_sha256(digest)
+            await runtime["save"]()
+        runtime["notify"](["sentinel_incidents"])
+        connection.send_result(
+            msg["id"],
+            {
+                "configured": True,
+                "token": raw_secret,
+                "webhook_path": SENTINEL_WEBHOOK_PATH,
+                "version": runtime["state"].data["version"],
+            },
+        )
+    elif action == "disable":
+        async with runtime["lock"]:
+            runtime["state"].set_sentinel_secret_sha256("")
+            await runtime["save"]()
+        runtime["notify"](["sentinel_incidents"])
+        connection.send_result(msg["id"], {"configured": False, "version": runtime["state"].data["version"]})
+    elif action == "test":
+        inc = build_synthetic_test_incident()
+        async with runtime["lock"]:
+            incidents = runtime["state"].ingest_sentinel_incidents([inc])
+            await runtime["save"]()
+        runtime["notify"](["sentinel_incidents"])
+        connection.send_result(msg["id"], {"sentinel_incidents": incidents, "version": runtime["state"].data["version"]})
+    else:
+        connection.send_error(msg["id"], "invalid_format", f"Unsupported action: {action!r}")
+
+
+async def process_sentinel_grafana_post(
+    hass: HomeAssistant,
+    auth_header: str,
+    raw_body: bytes,
+) -> tuple[int, dict[str, Any]]:
+    """Fail-closed constant-time Bearer handler for Grafana webhooks (never executes mutating tools)."""
+    from .sentinel import normalize_grafana_webhook, verify_sentinel_secret
+
+    runtime = hass.data.get(DOMAIN)
+    if not runtime:
+        return 503, {"error": "not_loaded"}
+    expected_sha = str(runtime["state"].data.get("sentinel_secret_sha256") or "")
+    if not expected_sha:
+        return 403, {"error": "sentinel_disabled"}
+    presented = ""
+    if auth_header.lower().startswith("bearer "):
+        presented = auth_header[7:].strip()
+    if not verify_sentinel_secret(presented, expected_sha):
+        return 403, {"error": "unauthorized"}
+    if len(raw_body) > 131_072:
+        return 413, {"error": "payload_too_large"}
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+        ha_states = {
+            st.entity_id: {
+                "state": st.state,
+                "friendly_name": (getattr(st, "attributes", {}) or {}).get("friendly_name", ""),
+            }
+            for st in hass.states.async_all()
+        }
+        incoming = normalize_grafana_webhook(payload, ha_states=ha_states)
+    except (ValueError, UnicodeDecodeError) as err:
+        return 400, {"error": str(err)[:160]}
+
+    async with runtime["lock"]:
+        incidents = runtime["state"].ingest_sentinel_incidents(incoming)
+        await runtime["save"]()
+    runtime["notify"](["sentinel_incidents"])
+    return 200, {"ok": True, "count": len(incoming), "total": len(incidents)}
+
+
+class SentinelGrafanaWebhookView(HomeAssistantView):
+    """Authenticated Grafana Alerting webhook endpoint (read-only evidence only)."""
+
+    requires_auth = False
+    url = "/api/house_control/sentinel/grafana"
+    name = "api:house_control:sentinel_grafana"
+
+    async def post(self, request: Any) -> Any:
+        from aiohttp import web
+
+        hass = request.app["hass"]
+        auth_header = request.headers.get("Authorization", "")
+        raw_body = await request.read()
+        code, body = await process_sentinel_grafana_post(hass, auth_header, raw_body)
+        return web.json_response(body, status=code)
+
+
+async def _load_recorder_lux_samples(hass: HomeAssistant, entity_id: str, days: int) -> list[float]:
+    from datetime import timedelta
+    from homeassistant.util import dt as dt_util
+
+    end = dt_util.utcnow()
+    start = end - timedelta(days=max(1, min(30, int(days))))
+    try:
+        from homeassistant.components.recorder import get_instance
+        from homeassistant.components.recorder.history import state_changes_during_period
+
+        inst = get_instance(hass)
+        if inst is None:
+            return []
+        hist = await inst.async_add_executor_job(
+            state_changes_during_period, hass, start, end, entity_id, False, True
+        )
+    except Exception:
+        return []
+
+    samples: list[float] = []
+    for st in (hist or {}).get(entity_id, []):
+        try:
+            v = float(getattr(st, "state", ""))
+            if math.isfinite(v) and v >= 0.0:
+                samples.append(v)
+        except (TypeError, ValueError):
+            continue
+    return samples
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/calibrate_panel_lux",
+        vol.Required("entity_id"): str,
+        vol.Optional("days", default=7): int,
+        vol.Optional("samples"): list,
+    }
+)
+@websocket_api.async_response
+async def ws_calibrate_panel_lux(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    from .panel_state import calibrate_lux_thresholds
+
+    eid = str(msg.get("entity_id") or "").strip()
+    if not is_valid_entity_id(eid):
+        connection.send_error(msg["id"], "invalid_format", f"Invalid entity_id: {eid}")
+        return
+    raw_samples = msg.get("samples")
+    if isinstance(raw_samples, list):
+        samples = []
+        for x in raw_samples:
+            try:
+                samples.append(float(x))
+            except (TypeError, ValueError):
+                continue
+    else:
+        samples = await _load_recorder_lux_samples(hass, eid, int(msg.get("days", 7)))
+    result = calibrate_lux_thresholds(samples)
+    result["entity_id"] = eid
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "house_control/export_backup"})
+@callback
+def ws_export_backup(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    connection.send_result(msg["id"], {"backup": runtime["state"].export_backup()})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/restore_backup",
+        vol.Required("backup"): dict,
+    }
+)
+@websocket_api.async_response
+async def ws_restore_backup(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    try:
+        async with runtime["lock"]:
+            changed = runtime["state"].restore_backup(msg["backup"])
+            await runtime["save"]()
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    if changed:
+        runtime["notify"](changed)
+    from .repairs import async_sync_repairs
+
+    issues = await async_sync_repairs(hass, runtime["state"].data)
+    connection.send_result(
+        msg["id"],
+        {
+            "ok": True,
+            "restored": changed,
+            "repair_count": len(issues),
+            "version": runtime["state"].data["version"],
+        },
+    )
+
+
+@websocket_api.websocket_command({vol.Required("type"): "house_control/audit_repairs"})
+@websocket_api.async_response
+async def ws_audit_repairs(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    from .repairs import async_sync_repairs
+
+    issues = await async_sync_repairs(hass, runtime["state"].data)
+    connection.send_result(msg["id"], {"issues": issues, "count": len(issues)})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/configure_presence",
+        vol.Required("config"): dict,
+    }
+)
+@websocket_api.async_response
+async def ws_configure_presence(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    async with runtime["lock"]:
+        cfg = runtime["state"].configure_presence(msg["config"])
+        await runtime["save"]()
+    runtime["notify"](["presence_state"])
+    from .repairs import async_sync_repairs
+
+    await async_sync_repairs(hass, runtime["state"].data)
+    connection.send_result(msg["id"], {"presence_config": cfg, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/record_presence_spot",
+        vol.Required("area_id"): str,
+        vol.Required("readings"): dict,
+        vol.Optional("spot_index"): int,
+    }
+)
+@websocket_api.async_response
+async def ws_record_presence_spot(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    async with runtime["lock"]:
+        area = runtime["state"].record_presence_spot(
+            str(msg["area_id"]).strip()[:80],
+            msg["readings"],
+            spot_index=msg.get("spot_index"),
+        )
+        await runtime["save"]()
+    runtime["notify"](["presence_state"])
+    connection.send_result(msg["id"], {"area": area, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/ingest_ble_sightings",
+        vol.Required("sightings"): list,
+    }
+)
+@websocket_api.async_response
+async def ws_ingest_ble_sightings(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    ha_states = {
+        st.entity_id: {"state": st.state, "attributes": dict(getattr(st, "attributes", {}) or {})}
+        for st in hass.states.async_all()
+    }
+    own_ids = set(runtime.get("own_entity_ids") or set())
+    async with runtime["lock"]:
+        p_state, filtered = runtime["state"].ingest_ble_sightings(msg["sightings"], ha_states, own_entity_ids=own_ids)
+        await runtime["save"]()
+    runtime["notify"](["presence_state"])
+    connection.send_result(
+        msg["id"],
+        {
+            "presence_state": p_state,
+            "filtered_count": len(filtered),
+            "version": runtime["state"].data["version"],
+        },
+    )

@@ -340,11 +340,7 @@ public enum HouseUnits {
 
     public static func formatClockHm(epochMs: Int64, timeZone: TimeZone = .current, use12Hour: Bool = false) -> String {
         let d = Date(timeIntervalSince1970: Double(epochMs) / 1000.0)
-        let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "en_US_POSIX")
-        fmt.timeZone = timeZone
-        fmt.dateFormat = use12Hour ? "h:mm a" : "HH:mm"
-        return fmt.string(from: d)
+        return DomainFormatterCache.shared.formatDate(d, format: use12Hour ? "h:mm a" : "HH:mm", timeZone: timeZone)
     }
 
     public static func formatClockString(_ hhmm24: String, use12Hour: Bool) -> String {

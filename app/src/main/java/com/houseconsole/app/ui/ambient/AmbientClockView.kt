@@ -59,6 +59,8 @@ import kotlin.math.sin
 /* -------------------------------------------------------------------------- */
 
 @OptIn(ExperimentalLayoutApi::class)
+private val AMBIENT_DOW_FMT = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)
+
 @Composable
 internal fun AmbientClockView(
     settings: AmbientSettings,
@@ -281,7 +283,7 @@ internal fun AmbientClockView(
                                 val dayWord = when (evDay) {
                                     today -> "Today"
                                     today.plusDays(1) -> "Tomorrow"
-                                    else -> DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH).format(evDay)
+                                    else -> AMBIENT_DOW_FMT.format(evDay)
                                 }
                                 val whenStr = if (ev.allDay) "$dayWord · All day" else "$dayWord · ${AMBIENT_EVT_TIME.format(ev.start).lowercase()}"
                                 Row(

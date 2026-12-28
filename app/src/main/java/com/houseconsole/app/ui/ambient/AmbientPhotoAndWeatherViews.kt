@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -135,28 +136,26 @@ internal fun AmbientPhotoFrameView(
     // Subtle Ken Burns drift + diagonal pan (respects reduced / still motion)
     val isStill = LocalMotionLevel.current == MotionLevel.STILL
     val reducedMotion = LocalReducedMotion.current || isStill
-    val kbScale: Float
-    val kbPanX: Float
-    val kbPanY: Float
+    val kbScaleState: State<Float>?
+    val kbPanFracState: State<Float>?
+    val panSign = if (currentIndex % 2 == 0) 1f else -1f
     if (reducedMotion) {
-        kbScale = 1.0f; kbPanX = 0f; kbPanY = 0f
+        kbScaleState = null
+        kbPanFracState = null
     } else {
         val inf = rememberInfiniteTransition(label = "ken_burns")
-        kbScale = inf.animateFloat(
+        kbScaleState = inf.animateFloat(
             initialValue = 1.04f,
             targetValue = 1.12f,
             animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing), RepeatMode.Reverse),
             label = "kb_scale",
-        ).value
-        val panSign = if (currentIndex % 2 == 0) 1f else -1f
-        val panFrac = inf.animateFloat(
+        )
+        kbPanFracState = inf.animateFloat(
             initialValue = -1f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(28_000, easing = Motion.EaseBreath), RepeatMode.Reverse),
             label = "kb_pan",
-        ).value
-        kbPanX = panFrac * panSign * 18f
-        kbPanY = panFrac * -panSign * 10f
+        )
     }
 
     Box(Modifier.fillMaxSize().background(Color(0xFF06080D))) {
@@ -167,10 +166,12 @@ internal fun AmbientPhotoFrameView(
                     contentDescription = "Photo Frame",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().graphicsLayer {
-                        scaleX = kbScale
-                        scaleY = kbScale
-                        translationX = kbPanX.dp.toPx()
-                        translationY = kbPanY.dp.toPx()
+                        val s = kbScaleState?.value ?: 1.0f
+                        val panFrac = kbPanFracState?.value ?: 0f
+                        scaleX = s
+                        scaleY = s
+                        translationX = (panFrac * panSign * 18f).dp.toPx()
+                        translationY = (panFrac * -panSign * 10f).dp.toPx()
                     },
                 )
             }
@@ -228,7 +229,7 @@ internal fun AmbientWeatherMoodView(
 ) {
     val wxReduced = LocalReducedMotion.current || LocalMotionLevel.current == MotionLevel.STILL
     val inf = if (!wxReduced) rememberInfiniteTransition(label = "wx_mood") else null
-    val anim = if (inf != null) inf.animateFloat(0f, 1f, infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart), label = "wx_phase").value else 0f
+    val animState = inf?.animateFloat(0f, 1f, infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart), label = "wx_phase")
     val skyDrift = if (inf != null) inf.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(52_000, easing = LinearEasing), RepeatMode.Restart), label = "wx_sky_drift") else remember { mutableFloatStateOf(0f) }
 
     val isNight = sunElev < -3.0
@@ -247,6 +248,7 @@ internal fun AmbientWeatherMoodView(
 
     Box(Modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
+            val anim = animState?.value ?: 0f
             val d = skyDrift.value.toDouble()
             // Slowly swaying sky gradient angle + gentle atmospheric glow orbs
             val tiltX = (sin(d) * size.width * 0.28).toFloat()

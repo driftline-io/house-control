@@ -315,7 +315,9 @@ internal fun CameraWebRtcSurface(
     val stream = remember(entityId, ha, forceFresh, twoWayAudio) {
         CameraStreamPool.acquire(ctx, entityId, ha, startDelayMs = startDelayMs, forceFresh = forceFresh, twoWayAudio = twoWayAudio)
     }
-    var hostRef by remember(entityId, twoWayAudio) { mutableStateOf<FrameLayout?>(null) }
+    val hostHolder = remember(entityId, twoWayAudio) { arrayOfNulls<FrameLayout>(1) }
+    val latestMuted by androidx.compose.runtime.rememberUpdatedState(muted)
+    val latestMicMuted by androidx.compose.runtime.rememberUpdatedState(micMuted)
 
     LaunchedEffect(stream, muted) {
         if (!stream.disposed) {
@@ -334,7 +336,7 @@ internal fun CameraWebRtcSurface(
             onLive(isLive)
             if (isLive && !stream.disposed) {
                 stream.webView.evaluateJavascript(
-                    "window.setMuted && window.setMuted(${if (muted) "true" else "false"}); window.setMicMuted && window.setMicMuted(${if (micMuted) "true" else "false"});",
+                    "window.setMuted && window.setMuted(${if (latestMuted) "true" else "false"}); window.setMicMuted && window.setMicMuted(${if (latestMicMuted) "true" else "false"});",
                     null,
                 )
             }
@@ -358,11 +360,11 @@ internal fun CameraWebRtcSurface(
 
     DisposableEffect(stream) {
         onDispose {
-            val host = hostRef
+            val host = hostHolder[0]
             if (host != null && stream.webView.parent === host) {
                 host.removeView(stream.webView)
             }
-            hostRef = null
+            hostHolder[0] = null
             CameraStreamPool.release(stream)
         }
     }
@@ -384,7 +386,7 @@ internal fun CameraWebRtcSurface(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                     ),
                 )
-                hostRef = this
+                hostHolder[0] = this
             }
         },
         update = { host ->
@@ -399,7 +401,7 @@ internal fun CameraWebRtcSurface(
                     ),
                 )
             }
-            hostRef = host
+            hostHolder[0] = host
         },
         modifier = modifier,
     )

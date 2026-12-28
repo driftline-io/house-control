@@ -160,10 +160,6 @@ object CrashTelemetry {
             appVersionName = versionName
             appVersionCode = versionCode
             platformTag = platform
-            telemetryDir()?.mkdirs()
-            crashesDir()?.mkdirs()
-            checkUnexpectedPreviousExitLocked(appCtx)
-            writeSessionMarkerLocked()
             if (!installed) {
                 priorHandler = Thread.getDefaultUncaughtExceptionHandler()
                 Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
@@ -171,6 +167,16 @@ object CrashTelemetry {
                     priorHandler?.uncaughtException(thread, throwable)
                 }
                 installed = true
+            }
+        }
+        java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "CrashTelemetryInit").apply { isDaemon = true }
+        }.execute {
+            synchronized(lock) {
+                telemetryDir()?.mkdirs()
+                crashesDir()?.mkdirs()
+                checkUnexpectedPreviousExitLocked(appCtx)
+                writeSessionMarkerLocked()
             }
         }
         addBreadcrumb("lifecycle", "Session started ($platform $versionName)")

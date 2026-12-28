@@ -93,6 +93,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.SolidColor
@@ -396,20 +397,28 @@ internal fun VehicleStatusTile(state: VehicleVisualState) {
                 // Sleek side-profile car gliding with animated speed lines
                 val reducedEv = LocalReducedMotion.current
                 val inf = if (reducedEv) null else rememberInfiniteTransition(label = "ev_drive")
-                val streak = inf?.animateFloat(
+                val streakState = inf?.animateFloat(
                     initialValue = 0f,
                     targetValue = 1f,
                     animationSpec = infiniteRepeatable(tween(850, easing = LinearEasing), RepeatMode.Restart),
                     label = "ev_streak",
-                )?.value ?: 0f
-                val bounce = inf?.animateFloat(
+                )
+                val bounceState = inf?.animateFloat(
                     initialValue = -0.45f,
                     targetValue = 0.45f,
                     animationSpec = infiniteRepeatable(tween(420, easing = FastOutSlowInEasing), RepeatMode.Reverse),
                     label = "ev_bounce",
-                )?.value ?: 0f
+                )
                 val accent = t.accent
+                val bodyPath = remember { Path() }
+                val cutoutsPath = remember { Path() }
+                val silhouettePath = remember { Path() }
+                val wheelOuterPath = remember { Path() }
+                val wheelHubPath = remember { Path() }
+                val tirePath = remember { Path() }
                 Canvas(Modifier.size(48.dp)) {
+                    val streak = streakState?.value ?: 0f
+                    val bounce = bounceState?.value ?: 0f
                     val u = size.width / 48f
                     // Road baseline
                     drawLine(
@@ -419,13 +428,7 @@ internal fun VehicleStatusTile(state: VehicleVisualState) {
                         strokeWidth = 2.0f * u,
                         cap = StrokeCap.Round,
                     )
-                    // 3 staggered speed streaks streaming behind the car
-                    val rows = listOf(
-                        Triple(19.0f, 7.0f, 0.0f),
-                        Triple(23.5f, 9.0f, 0.33f),
-                        Triple(28.0f, 6.0f, 0.66f),
-                    )
-                    for ((rowY, len, phaseOff) in rows) {
+                    for ((rowY, len, phaseOff) in VEHICLE_DRIVE_STREAKS) {
                         val p = (streak + phaseOff) % 1f
                         val alpha = kotlin.math.sin(p * Math.PI).toFloat().coerceIn(0f, 1f) * 0.78f
                         val rightX = (13.8f - p * 4.5f) * u
@@ -442,7 +445,8 @@ internal fun VehicleStatusTile(state: VehicleVisualState) {
                     }
                     // Side-profile EV silhouette with true vector window & wheel-arch cutouts
                     val dy = bounce * u
-                    val body = Path().apply {
+                    bodyPath.reset()
+                    bodyPath.apply {
                         moveTo(15.5f * u, 30.5f * u + dy)
                         lineTo(14.6f * u, 26.6f * u + dy)
                         cubicTo(14.4f * u, 24.0f * u + dy, 15.2f * u, 22.2f * u + dy, 17.3f * u, 21.5f * u + dy)
@@ -452,24 +456,28 @@ internal fun VehicleStatusTile(state: VehicleVisualState) {
                         cubicTo(43.2f * u, 28.8f * u + dy, 42.2f * u, 30.5f * u + dy, 40.5f * u, 30.5f * u + dy)
                         close()
                     }
-                    val cutouts = Path().apply {
-                        // Cabin window
+                    cutoutsPath.reset()
+                    cutoutsPath.apply {
                         moveTo(20.0f * u, 21.6f * u + dy)
                         cubicTo(21.6f * u, 18.6f * u + dy, 23.4f * u, 17.8f * u + dy, 26.6f * u, 17.8f * u + dy)
                         cubicTo(29.8f * u, 17.8f * u + dy, 31.8f * u, 19.2f * u + dy, 33.4f * u, 21.6f * u + dy)
                         close()
-                        // Wheel well arches
                         addOval(Rect(Offset(21.5f * u, 30.6f * u), 4.6f * u))
                         addOval(Rect(Offset(36.2f * u, 30.6f * u), 4.6f * u))
                     }
-                    val carSilhouette = Path.combine(PathOperation.Difference, body, cutouts)
-                    drawPath(carSilhouette, color = accent)
+                    silhouettePath.reset()
+                    silhouettePath.op(bodyPath, cutoutsPath, PathOperation.Difference)
+                    drawPath(silhouettePath, color = accent)
 
                     // Two solid tires with clean hub cutouts
-                    for (cx in listOf(21.5f, 36.2f)) {
-                        val outer = Path().apply { addOval(Rect(Offset(cx * u, 30.6f * u), 3.3f * u)) }
-                        val hub = Path().apply { addOval(Rect(Offset(cx * u, 30.6f * u), 1.3f * u)) }
-                        drawPath(Path.combine(PathOperation.Difference, outer, hub), color = accent)
+                    for (cx in VEHICLE_WHEEL_XS) {
+                        wheelOuterPath.reset()
+                        wheelOuterPath.addOval(Rect(Offset(cx * u, 30.6f * u), 3.3f * u))
+                        wheelHubPath.reset()
+                        wheelHubPath.addOval(Rect(Offset(cx * u, 30.6f * u), 1.3f * u))
+                        tirePath.reset()
+                        tirePath.op(wheelOuterPath, wheelHubPath, PathOperation.Difference)
+                        drawPath(tirePath, color = accent)
                     }
                 }
             }
@@ -477,32 +485,31 @@ internal fun VehicleStatusTile(state: VehicleVisualState) {
             VehicleVisualState.CHARGING -> {
                 // Car with charging cord and pulsing lightning bolt
                 val inf = if (LocalReducedMotion.current) null else rememberInfiniteTransition(label = "ev_charge")
-                val pulse = inf?.animateFloat(
+                val pulseState = inf?.animateFloat(
                     initialValue = 0.93f,
                     targetValue = 1.09f,
                     animationSpec = infiniteRepeatable(tween(1150, easing = FastOutSlowInEasing), RepeatMode.Reverse),
                     label = "ev_bolt_pulse",
-                )?.value ?: 1f
-                val glowAlpha = inf?.animateFloat(
+                )
+                val glowAlphaState = inf?.animateFloat(
                     initialValue = 0.05f,
                     targetValue = 0.16f,
                     animationSpec = infiniteRepeatable(tween(1150, easing = FastOutSlowInEasing), RepeatMode.Reverse),
                     label = "ev_glow",
-                )?.value ?: 0.10f
+                )
+                val cordPath = remember { Path() }
                 Canvas(Modifier.size(48.dp)) {
                     val u = size.width / 48f
                     drawCircle(
-                        color = emerald.copy(alpha = glowAlpha),
+                        color = emerald.copy(alpha = glowAlphaState?.value ?: 0.10f),
                         radius = 16f * u,
                         center = Offset(34f * u, 15f * u),
                     )
-                    // Charging cable curving from car side port up to bolt
-                    val cord = Path().apply {
-                        moveTo(27.5f * u, 31.5f * u)
-                        cubicTo(34.5f * u, 31.5f * u, 37.5f * u, 28.5f * u, 36.5f * u, 23.5f * u)
-                    }
+                    cordPath.reset()
+                    cordPath.moveTo(27.5f * u, 31.5f * u)
+                    cordPath.cubicTo(34.5f * u, 31.5f * u, 37.5f * u, 28.5f * u, 36.5f * u, 23.5f * u)
                     drawPath(
-                        cord,
+                        cordPath,
                         color = emerald.copy(alpha = 0.65f),
                         style = Stroke(width = 2.4f * u, cap = StrokeCap.Round),
                     )
@@ -511,7 +518,11 @@ internal fun VehicleStatusTile(state: VehicleVisualState) {
                 MdiIcon(
                     "lightning-bolt",
                     emerald,
-                    Modifier.size(22.dp).offset(x = 12.dp, y = (-10).dp).scale(pulse),
+                    Modifier.size(22.dp).offset(x = 12.dp, y = (-10).dp).graphicsLayer {
+                        val s = pulseState?.value ?: 1f
+                        scaleX = s
+                        scaleY = s
+                    },
                 )
             }
 
@@ -534,3 +545,11 @@ internal fun MiniStat(icon: String, label: String, value: String, rotate: Float,
         Text(value, style = WcType.body.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium), color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+private val VEHICLE_DRIVE_STREAKS = listOf(
+    Triple(19.0f, 7.0f, 0.0f),
+    Triple(23.5f, 9.0f, 0.33f),
+    Triple(28.0f, 6.0f, 0.66f),
+)
+
+private val VEHICLE_WHEEL_XS = listOf(21.5f, 36.2f)

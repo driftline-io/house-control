@@ -1,6 +1,10 @@
 package com.houseconsole.wear
 
+import com.houseconsole.wear.core.SensitiveActionPolicy
 import com.houseconsole.wear.core.WearAccessControl
+import com.houseconsole.wear.core.WearHaGlanceBuilder
+import com.houseconsole.wear.core.WearHaUser
+import com.houseconsole.wear.core.WearLinkState
 import com.houseconsole.wear.core.WearArea
 import com.houseconsole.wear.core.WearConnectionConfig
 import com.houseconsole.wear.core.WearDomainResolver
@@ -19,6 +23,7 @@ import com.houseconsole.wear.core.WearUserAccessPolicy
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -205,5 +210,167 @@ class WearSyncAndDomainEdgeTest {
         assertEquals("House Control", WearLiveState().homeName)
         assertTrue(WearAccessControl.hasAnyRestriction(WearUserAccessPolicy(hideExactGps = true)))
         assertEquals(WearPersonRole.UNSPECIFIED, WearAccessControl.resolvePersonRole(null, emptyMap(), emptyMap()))
+    }
+
+    @Test
+    fun failClosedSharedConfigStatusOnTransientErrorVsMissingDoc() = kotlinx.coroutines.runBlocking {
+        val transientFail = com.houseconsole.wear.core.WearHaGlanceBuilder.fetchSharedConfigWithStatus(
+            callWs = { _, _ -> throw java.io.IOException("network timeout") },
+            json = json,
+        )
+        assertNull(transientFail.first)
+        assertFalse(transientFail.second)
+
+        val missingDoc = com.houseconsole.wear.core.WearHaGlanceBuilder.fetchSharedConfigWithStatus(
+            callWs = { _, _ -> throw IllegalStateException("config_not_found") },
+            json = json,
+        )
+        assertNull(missingDoc.first)
+        assertTrue(missingDoc.second)
+    }
+
+    @Test
+    fun glanceSnapshotPolicyFilteringSensitivePolicyAndRegistryLoad() = kotlinx.coroutines.runBlocking {
+        val rawAreas = listOf(WearArea("living", "Living Room"), WearArea("garage", "Garage"))
+        val rawEntities = mapOf(
+            "light.living" to WearEntity("light.living", "on"),
+            "lock.front" to WearEntity("lock.front", "locked"),
+            "climate.living" to WearEntity("climate.living", "heat", buildJsonObject { put("current_temperature", 21.5) }),
+            "alarm_control_panel.home" to WearEntity("alarm_control_panel.home", "armed_away"),
+            "person.kid" to WearEntity("person.kid", "away", buildJsonObject {
+                put("user_id", "u_kid")
+                put("source", "device_tracker.kid_phone")
+            }),
+            "person.alex" to WearEntity("person.alex", "not_home", buildJsonObject { put("source", "device_tracker.alex") }),
+        )
+        val areaOf = mapOf("light.living" to "living", "lock.front" to "garage", "climate.living" to "living")
+        val restrictedPolicy = WearUserAccessPolicy(
+            userId = "u_kid",
+            allowedTabs = listOf("Rooms"),
+            allowedSubViews = listOf("lights"),
+            allowedAreaIds = listOf("living"),
+        )
+        val baseState = WearLiveState(
+            link = WearLinkState.Online,
+            currentUser = WearHaUser(id = "u_kid", name = "Kid", isAdmin = false, isOwner = false),
+            sharedConfig = WearSharedHomeConfig(
+                homeName = "Oakridge",
+                entities = WearSharedEntityConfig(
+                    userAccessPolicies = listOf(restrictedPolicy),
+                    familyLocator = WearSharedFamilyLocatorConfig(pausedMembers = mapOf("person.alex" to Long.MAX_VALUE)),
+                ),
+            ),
+            policyReady = false,
+        )
+        val lockedSnapshot = WearHaGlanceBuilder.computeLiveSnapshot(
+            cur = baseState,
+            rawEntities = rawEntities,
+            rawAreas = rawAreas,
+            rawAreaOf = areaOf,
+            rawHidden = emptySet(),
+            rawLabelsOf = mapOf("person.kid" to setOf("child")),
+        )
+        assertTrue(lockedSnapshot.visibleEntities.isEmpty())
+        assertTrue(lockedSnapshot.visibleAreas.isEmpty())
+        assertEquals(WearPersonRole.CHILD, lockedSnapshot.personRole)
+
+        val readySnapshot = WearHaGlanceBuilder.computeLiveSnapshot(
+            cur = baseState.copy(policyReady = true),
+            rawEntities = rawEntities,
+            rawAreas = rawAreas,
+            rawAreaOf = areaOf,
+            rawHidden = emptySet(),
+            rawLabelsOf = mapOf("person.kid" to setOf("child")),
+        )
+        assertTrue("light.living" in readySnapshot.visibleEntities)
+        assertFalse("lock.front" in readySnapshot.visibleEntities)
+        assertEquals(1, readySnapshot.visibleAreas.size)
+        assertTrue(WearAccessControl.isSubViewAllowed("lights", readySnapshot.activePolicy))
+        assertFalse(WearAccessControl.isSubViewAllowed("alarms", readySnapshot.activePolicy))
+        assertFalse(WearAccessControl.isTabAllowed("Security", readySnapshot.activePolicy))
+        assertFalse(WearAccessControl.isExpiredPolicy(restrictedPolicy, 1_000L))
+        assertTrue(WearAccessControl.isExpiredPolicy(restrictedPolicy.copy(expiresAtMs = 500L), 1_000L))
+        assertTrue(WearAccessControl.allowedSubViews(restrictedPolicy).contains("lights"))
+
+        val restrictedGlance = WearHaGlanceBuilder.buildGlance(readySnapshot)
+        assertTrue(restrictedGlance.isOnline)
+        assertEquals(1, restrictedGlance.lightsOn)
+        assertNull(restrictedGlance.primaryLockId)
+        assertNull(restrictedGlance.alarmState)
+
+        val adminSnapshot = WearHaGlanceBuilder.computeLiveSnapshot(
+            cur = baseState.copy(
+                currentUser = WearHaUser(id = "u_admin", name = "Admin", isAdmin = true, isOwner = true),
+                policyReady = true,
+            ),
+            rawEntities = rawEntities,
+            rawAreas = rawAreas,
+            rawAreaOf = areaOf,
+            rawHidden = emptySet(),
+            rawLabelsOf = emptyMap(),
+        )
+        val adminGlance = WearHaGlanceBuilder.buildGlance(adminSnapshot)
+        assertEquals("lock.front", adminGlance.primaryLockId)
+        assertEquals(true, adminGlance.primaryLockLocked)
+        assertEquals("armed_away", adminGlance.alarmState)
+        assertEquals(1, WearDomainResolver.climates(rawEntities, WearSharedEntityConfig()).size)
+
+        val familyPaused = WearDomainResolver.family(rawEntities, adminSnapshot.sharedConfig.entities, nowMs = 1_000L)
+        assertEquals("Location paused", familyPaused.first { it.id == "person.alex" }.locationLabel)
+        assertEquals("Away", familyPaused.first { it.id == "person.kid" }.locationLabel)
+
+        assertTrue(SensitiveActionPolicy.requiresHoldToConfirm("lock", "unlock"))
+        assertTrue(SensitiveActionPolicy.requiresHoldToConfirm("alarm_control_panel", "alarm_disarm"))
+        assertTrue(SensitiveActionPolicy.requiresHoldToConfirm("cover", "open_cover", deviceClass = "garage"))
+        assertTrue(SensitiveActionPolicy.requiresHoldToConfirm("button", "press", entityId = "button.car_trunk"))
+        assertFalse(SensitiveActionPolicy.requiresHoldToConfirm("light", "turn_on"))
+        assertTrue(SensitiveActionPolicy.isBlockedForRestrictedSession("lock", "unlock", isRestricted = true))
+        assertTrue(SensitiveActionPolicy.isBlockedForRestrictedSession("cover", "open_cover", isRestricted = true))
+        assertFalse(SensitiveActionPolicy.isBlockedForRestrictedSession("switch", "toggle", isRestricted = true, explicitlyAllowed = true))
+        assertFalse(SensitiveActionPolicy.isBlockedForRestrictedSession("lock", "unlock", isRestricted = false))
+
+        val reg = WearHaGlanceBuilder.loadRegistryAndUnits(
+            callWs = { cmd, _ ->
+                when (cmd) {
+                    "config/area_registry/list" -> JsonArray(listOf(buildJsonObject {
+                        put("area_id", "kitchen")
+                        put("name", "Kitchen")
+                    }))
+                    "config/device_registry/list" -> JsonArray(listOf(buildJsonObject {
+                        put("id", "dev1")
+                        put("area_id", "kitchen")
+                    }))
+                    "config/entity_registry/list_for_display" -> buildJsonObject {
+                        put("entities", JsonArray(listOf(
+                            buildJsonObject { put("ei", "light.kitchen"); put("di", "dev1") },
+                            buildJsonObject { put("ei", "light.secret"); put("hb", "true") },
+                        )))
+                    }
+                    "config/label_registry/list" -> JsonArray(listOf(buildJsonObject {
+                        put("label_id", "adult")
+                        put("name", "Adult")
+                    }))
+                    "config/entity_registry/list" -> JsonArray(listOf(buildJsonObject {
+                        put("entity_id", "person.alex")
+                        put("labels", JsonArray(listOf(JsonPrimitive("adult"))))
+                    }))
+                    "get_config" -> buildJsonObject {
+                        put("time_zone", "Australia/Sydney")
+                        put("country", "AU")
+                        put("unit_system", buildJsonObject {
+                            put("temperature", "°C")
+                            put("length", "km")
+                        })
+                    }
+                    else -> JsonObject(emptyMap())
+                }
+            },
+            shared = WearSharedHomeConfig(),
+        )
+        assertEquals(1, reg.areas.size)
+        assertEquals("kitchen", reg.areaOf["light.kitchen"])
+        assertTrue("light.secret" in reg.hidden)
+        assertTrue(reg.labelsLoadedOk)
+        assertEquals(setOf("adult"), reg.labelsOf["person.alex"])
     }
 }

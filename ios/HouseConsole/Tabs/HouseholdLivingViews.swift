@@ -1643,10 +1643,8 @@ struct SeniorScheduleSheet: View {
                 defer { loading = false }
                 let now = Calendar.current.startOfDay(for: Date())
                 let end = now.addingTimeInterval(7 * 86_400)
-                let iso = ISO8601DateFormatter()
-                iso.formatOptions = [.withInternetDateTime]
-                let startStr = iso.string(from: now)
-                let endStr = iso.string(from: end)
+                let startStr = DomainFormatterCache.shared.formatISO8601(now, fractional: false)
+                let endStr = DomainFormatterCache.shared.formatISO8601(end, fractional: false)
                 var collected: [CalendarEventItem] = []
                 for cal in cals {
                     let path = "calendars/\(cal.id)?start=\(startStr)&end=\(endStr)"

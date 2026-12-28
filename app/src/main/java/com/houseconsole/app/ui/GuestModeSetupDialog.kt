@@ -87,32 +87,12 @@ fun GuestModeSetupDialog(
     var allowed by remember { mutableStateOf(initial.allowedAreaIds) }
     val pinReady = GuestPinSecurity.isValidNewPin(pin) || (pin.isEmpty() && initial.hasPin)
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClick = onClose).padding(16.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                Modifier
-                    .widthIn(max = 480.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(t.surface)
-                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}
-                    .padding(20.dp),
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Person, null, tint = t.accent, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Guest / Babysitter Mode", style = WcType.headlineSm, color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Box(
-                        Modifier.size(32.dp).clip(CircleShape).background(t.sunken).clickable(onClick = onClose),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Filled.Close, "Close", tint = t.ink, modifier = Modifier.size(16.dp)) }
-                }
-                Spacer(Modifier.height(12.dp))
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
+    WcModalDialog(
+        title = "Guest / Babysitter Mode",
+        onClose = onClose,
+        maxWidth = 480.dp,
+    ) {
+        OutlinedTextField(
                         value = pin,
                         onValueChange = { pin = it.filter(Char::isDigit).take(GuestPinSecurity.MAX_PIN_LEN) },
                         label = { Text(if (initial.hasPin) "Change Exit PIN (4–8 digits, leave blank to keep)" else "Set Exit PIN (required, 4–8 digits)") },
@@ -347,8 +327,5 @@ fun GuestModeSetupDialog(
                             }
                         }
                     }
-                }
-            }
-        }
     }
 }

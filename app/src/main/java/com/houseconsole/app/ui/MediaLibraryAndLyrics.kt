@@ -45,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -55,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -273,20 +275,22 @@ fun LyricsPanel(
 
     if (result == null) return
 
-    val edgeFadeModifier = Modifier
-        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-        .drawWithContent {
-            drawContent()
-            drawRect(
-                brush = Brush.verticalGradient(
+    val edgeFadeModifier = remember {
+        Modifier
+            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+            .drawWithCache {
+                val fadeBrush = Brush.verticalGradient(
                     0f to Color.Transparent,
                     0.18f to Color.Black,
                     0.82f to Color.Black,
                     1f to Color.Transparent,
-                ),
-                blendMode = BlendMode.DstIn,
-            )
-        }
+                )
+                onDrawWithContent {
+                    drawContent()
+                    drawRect(brush = fadeBrush, blendMode = BlendMode.DstIn)
+                }
+            }
+    }
 
     BoxWithConstraints(modifier.then(edgeFadeModifier), contentAlignment = Alignment.Center) {
         val density = LocalDensity.current
@@ -295,8 +299,9 @@ fun LyricsPanel(
 
         if (result.synced.isNotEmpty()) {
             val lines = result.synced
-            val posMs = liveMediaPositionMs(entity, nowMs)
-            val activeIdx = LrcParser.activeIndex(lines, posMs)
+            val activeIdx by remember(lines, entity) {
+                derivedStateOf { LrcParser.activeIndex(lines, liveMediaPositionMs(entity, nowMs)) }
+            }
             val listState = rememberLazyListState()
 
             LaunchedEffect(title, artist) {
@@ -362,7 +367,7 @@ fun LyricsPanel(
                     val lineProgress = if (active) {
                         val nextMs = lines.getOrNull(i + 1)?.timeMs ?: (line.timeMs + 4_000L)
                         val span = (nextMs - line.timeMs).coerceAtLeast(800L).toFloat()
-                        ((posMs - line.timeMs).toFloat() / span).coerceIn(0f, 1f)
+                        ((liveMediaPositionMs(entity, nowMs) - line.timeMs).toFloat() / span).coerceIn(0f, 1f)
                     } else 0f
 
                     Column(

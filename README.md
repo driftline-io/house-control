@@ -81,6 +81,8 @@
 | **Network Telemetry** | Optical topology map (Light & Dark), **Hide Hardware IDs** (screen-share privacy masking), live WAN throughput & 30-minute sparkline, top bandwidth consumers, port/PoE gauges, Wi-Fi QR cards, and client directory. |
 | **Access Control** | Per-user rules synced via Home Assistant to limit non-admin accounts (like a kid's phone) to chosen tabs, rooms, and devices — enforced across UI, widgets, tiles, and Assist. |
 | **Wall Tablet & Ambient** | Burn-in shift, Lock Task kiosk mode, front-camera motion/face wake, Wi-Fi room positioning, offline alarms, optional LAN audio sync & peer kiosk calls, and 6 morphing Ambient screensavers (plus doorbell pop-in). |
+| **BLE Occupancy Fusion &amp; Follow-Me Audio** | Multi-scanner Kalman + 3-sample median BLE &amp; IRK occupancy fusion across 5 per-area modes, per-person carry priority (`wearable > phone > handheld > docked`), `occupied_areas` room-aware Intercom targeting, and dwell-gated (`3–60s`) Follow-Me Music Assistant playback handoff. |
+| **Panel Calibration, Repairs &amp; Backup** | 7-day HA Recorder illuminance auto-calibration for wall panels, native HA Repairs registry audit (`house_control`), secret-free `house_control.backup.v1` portable backup/restore, 8s Voice follow-up window, 6s WAN hysteresis waterfall, and read-only Grafana Sentinel alerts. |
 
 ## Every Screen in the House
 
@@ -234,6 +236,10 @@ For extra features, see the full guide in **[`home-assistant/README.md`](home-as
 | Home Today Settings | On-Device AI &amp; Firewall Settings |
 | :---: | :---: |
 | ![Mobile Home Today Settings](docs/screenshots/mobile-settings-home-today-light.png) | ![Mobile AI Settings](docs/screenshots/mobile-settings-ai-light.png) |
+
+| BLE Occupancy Fusion &amp; Follow-Me Audio | Portable Backup &amp; HA Repairs |
+| :---: | :---: |
+| ![Mobile BLE Occupancy Fusion Settings](docs/screenshots/mobile-settings-kiosk-latter-light.png) | ![Mobile Portable Backup &amp; Repairs Settings](docs/screenshots/mobile-settings-rooms-light.png) |
 
 </details>
 

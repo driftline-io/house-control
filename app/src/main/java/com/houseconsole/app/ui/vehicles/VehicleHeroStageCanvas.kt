@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -47,18 +48,25 @@ import kotlin.math.sin
 /* ========================================================================== */
 
 
+private val VEHICLE_ROAD_LANES = listOf(
+    floatArrayOf(0.032f, 0.080f, 0.26f, 0.88f, 1.4f, 0.15f),
+    floatArrayOf(0.076f, 0.115f, 0.31f, 1.00f, 2.2f, 0.28f),
+    floatArrayOf(0.130f, 0.145f, 0.37f, 1.22f, 2.8f, 0.20f),
+)
+
 @Composable
 internal fun VehicleShowcaseStage(
     v: VehicleSnapshot,
     wide: Boolean,
     studioBg: Color,
     imageLoader: (suspend (String) -> ByteArray)?,
-    smoothedSpeedKmh: Float,
-    suspensionSec: Float,
-    wheelAngleDeg: Float,
-    roadPhase: Float,
-    pulse: Float,
+    smoothedSpeedKmh: () -> Float,
+    suspensionSec: () -> Float,
+    wheelAngleDeg: () -> Float,
+    roadPhase: () -> Float,
+    pulse: () -> Float,
 ) {
+    val groundClip = remember { Path() }
             Crossfade(
                 targetState = v.activeImageUrl to v.motionState,
                 animationSpec = tween(650),
@@ -113,8 +121,10 @@ internal fun VehicleShowcaseStage(
                                 .clipToBounds()
                                 .graphicsLayer {
                                     if (mState == VehicleMotionState.DRIVING) {
-                                        val amp = (0.55f + (smoothedSpeedKmh / 75f).coerceIn(0f, 0.65f)) * density
-                                        val heave = (sin(suspensionSec * 7.2f) * 0.65f + sin(suspensionSec * 13.8f + 1.1f) * 0.35f) * amp
+                                        val spd = smoothedSpeedKmh()
+                                        val susp = suspensionSec()
+                                        val amp = (0.55f + (spd / 75f).coerceIn(0f, 0.65f)) * density
+                                        val heave = (sin(susp * 7.2f) * 0.65f + sin(susp * 13.8f + 1.1f) * 0.35f) * amp
                                         scaleX = 1.012f
                                         scaleY = 1.012f
                                         translationY = heave
@@ -170,7 +180,8 @@ internal fun VehicleShowcaseStage(
                                 if (rig != null) {
                                     Canvas(Modifier.fillMaxSize().clipToBounds()) {
                                         val spinSign = if (rig.facingLeft) -1f else 1f
-                                        val highSpeedBlur = ((smoothedSpeedKmh - 50f) / 70f).coerceIn(0f, 0.30f)
+                                        val highSpeedBlur = ((smoothedSpeedKmh() - 50f) / 70f).coerceIn(0f, 0.30f)
+                                        val curWheelDeg = wheelAngleDeg()
 
                                         fun drawSpinningWheel(wheel: DetectedWheelSpec) {
                                             val rimBmp = wheel.rimBitmap ?: return
@@ -220,7 +231,7 @@ internal fun VehicleShowcaseStage(
                                                 withTransform({
                                                     translate(left = proj.cx, top = proj.cy)
                                                     scale(scaleX = aspectX, scaleY = 1f, pivot = Offset.Zero)
-                                                    rotate(degrees = spinSign * (wheelAngleDeg - 6f), pivot = Offset.Zero)
+                                                    rotate(degrees = spinSign * (curWheelDeg - 6f), pivot = Offset.Zero)
                                                 }) {
                                                     drawImage(
                                                         image = rimBmp,
@@ -235,7 +246,7 @@ internal fun VehicleShowcaseStage(
                                             withTransform({
                                                 translate(left = proj.cx, top = proj.cy)
                                                 scale(scaleX = aspectX, scaleY = 1f, pivot = Offset.Zero)
-                                                rotate(degrees = spinSign * wheelAngleDeg, pivot = Offset.Zero)
+                                                rotate(degrees = spinSign * curWheelDeg, pivot = Offset.Zero)
                                             }) {
                                                 drawImage(
                                                     image = rimBmp,
@@ -329,12 +340,16 @@ internal fun VehicleShowcaseStage(
                                     uy = -0.172f
                                 }
 
-                                val speedNorm = ((smoothedSpeedKmh - 5f) / 80f).coerceIn(0.15f, 1f)
+                                val speedNow = smoothedSpeedKmh()
+                                val suspNow = suspensionSec()
+                                val roadP = roadPhase()
+                                val speedNorm = ((speedNow - 5f) / 80f).coerceIn(0.15f, 1f)
                                 val slope = if (abs(ux) > 0.05f) uy / ux else 0f
                                 val clipMargin = 2.dp.toPx()
                                 val leftClipY = (anchor.y + slope * (0f - anchor.x) + clipMargin).coerceIn(h * 0.55f, h)
                                 val rightClipY = (anchor.y + slope * (w - anchor.x) + clipMargin).coerceIn(h * 0.55f, h)
-                                val groundClip = Path().apply {
+                                groundClip.reset()
+                                groundClip.apply {
                                     moveTo(0f, leftClipY)
                                     lineTo(w, rightClipY)
                                     lineTo(w, h)
@@ -346,7 +361,7 @@ internal fun VehicleShowcaseStage(
                                     // 1. Subtle headlight road shimmer pool ahead of the nose
                                     val hlDist = w * 0.30f
                                     val hlCenter = Offset(anchor.x - ux * hlDist, (anchor.y - uy * hlDist + h * 0.04f).coerceIn(h * 0.72f, h * 0.98f))
-                                    val hlPulse = 0.84f + 0.16f * sin(suspensionSec * 9.5f)
+                                    val hlPulse = 0.84f + 0.16f * sin(suspNow * 9.5f)
                                     drawOval(
                                         brush = Brush.radialGradient(
                                             colors = listOf(Color(0xFFE0F2FE).copy(alpha = 0.10f * hlPulse), Color.Transparent),
@@ -358,17 +373,11 @@ internal fun VehicleShowcaseStage(
                                     )
 
                                     // 2. Subtle perspective dashed lane lines moving front -> rear along the tarmac
-                                    val lanes = listOf(
-                                        // yOffsetFrac, dashFrac, spacingFrac, speedMult, strokeDp, alpha
-                                        floatArrayOf(0.032f, 0.080f, 0.26f, 0.88f, 1.4f, 0.15f),
-                                        floatArrayOf(0.076f, 0.115f, 0.31f, 1.00f, 2.2f, 0.28f),
-                                        floatArrayOf(0.130f, 0.145f, 0.37f, 1.22f, 2.8f, 0.20f),
-                                    )
-                                    for (lane in lanes) {
+                                    for (lane in VEHICLE_ROAD_LANES) {
                                         val yOff = h * lane[0]
                                         val dashLen = w * lane[1] * (0.85f + 0.35f * speedNorm)
                                         val spacing = w * lane[2]
-                                        val phase = (roadPhase * lane[3]) % 1f
+                                        val phase = (roadP * lane[3]) % 1f
                                         val strokePx = lane[4].dp.toPx()
                                         val baseAlpha = lane[5]
 
@@ -416,7 +425,7 @@ internal fun VehicleShowcaseStage(
 
                                     // 3. Fine satin asphalt grain & passing surface reflection streaks
                                     for (i in 0 until 8) {
-                                        val frac = ((roadPhase * (0.95f + (i % 3) * 0.22f) + i * 0.137f) % 1.4f) - 0.2f
+                                        val frac = ((roadP * (0.95f + (i % 3) * 0.22f) + i * 0.137f) % 1.4f) - 0.2f
                                         val s = (frac - 0.5f) * w * 1.45f
                                         val yOff = h * (0.016f + (i % 5) * 0.028f)
                                         val seg = w * (0.085f + (i % 3) * 0.050f) * (0.8f + 0.45f * speedNorm)
@@ -448,9 +457,9 @@ internal fun VehicleShowcaseStage(
                 } else {
                     VehicleFallbackSilhouette(
                         motionState = mState,
-                        drivePhase = wheelAngleDeg / 360f,
-                        roadPhase = roadPhase,
-                        pulse = pulse,
+                        drivePhase = wheelAngleDeg() / 360f,
+                        roadPhase = roadPhase(),
+                        pulse = pulse(),
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

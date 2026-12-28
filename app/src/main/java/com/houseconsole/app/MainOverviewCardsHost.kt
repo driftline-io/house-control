@@ -487,7 +487,7 @@ internal fun LazyStaggeredGridScope.overviewGridCardItems(
                 )
             }
             "broadcast" -> overviewSlot("broadcast") {
-                val occTargets = HouseholdMagic.resolveOccupiedTargets(entities, appConfig, env.areas, areaOf, detectedRoom?.areaId, platformOf = env.platformOf, deviceOf = env.deviceOf)
+                val occTargets = HouseholdMagic.resolveOccupiedTargets(entities, appConfig, env.areas, areaOf, detectedRoom?.areaId, platformOf = env.platformOf, deviceOf = env.deviceOf, fusedPresence = env.haBrainState?.presenceState)
                 IntercomCard(
                     entities = entities, occupiedRoomNames = occTargets.areaNames, platformOf = env.platformOf, deviceOf = env.deviceOf, areaOf = areaOf,
                     selfPersonId = env.familySenderId, allowFamilyTargets = !env.guestActive, history = broadcastHistory,

@@ -17,6 +17,9 @@ TRACKED_SECTIONS = (
     "energy_watch",
     "kept_quiet",
     "automation_respect",
+    "wall_panels",
+    "sentinel_incidents",
+    "presence_state",
 )
 
 
@@ -33,6 +36,8 @@ def build_delta_event(state_data: dict[str, Any], changed: list[str]) -> dict[st
     for key in normalized_changed:
         if key in state_data:
             payload[key] = state_data[key]
+        if key == "sentinel_incidents":
+            payload["sentinel_configured"] = bool(state_data.get("sentinel_secret_sha256"))
     return payload
 
 

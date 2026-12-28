@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -132,9 +133,9 @@ internal fun OpticalConstellationStage(
     }
 
     val inf = if (LocalReducedMotion.current) null else rememberInfiniteTransition(label = "optical_constellation")
-    val coreSweepAngle = inf?.animateFloat(0f, 360f, infiniteRepeatable(tween(18_000, easing = LinearEasing), RepeatMode.Restart), label = "core_sweep")?.value ?: 0f
-    val photonPhase = inf?.animateFloat(0f, 1f, infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart), label = "photon_phase")?.value ?: 0.45f
-    val breath = inf?.animateFloat(0f, 1f, infiniteRepeatable(tween(3200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "core_breath")?.value ?: 0.5f
+    val coreSweepState = inf?.animateFloat(0f, 360f, infiniteRepeatable(tween(18_000, easing = LinearEasing), RepeatMode.Restart), label = "core_sweep")
+    val photonPhaseState = inf?.animateFloat(0f, 1f, infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart), label = "photon_phase")
+    val breathState = inf?.animateFloat(0f, 1f, infiniteRepeatable(tween(3200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "core_breath")
 
     Box(
         modifier
@@ -150,9 +151,9 @@ internal fun OpticalConstellationStage(
             wide = wide,
             selectedHub = selectedHub,
             selectedNodeSlug = selectedNodeSlug,
-            coreSweepAngle = coreSweepAngle,
-            photonPhase = photonPhase,
-            breath = breath,
+            coreSweepState = coreSweepState,
+            photonPhaseState = photonPhaseState,
+            breathState = breathState,
             p = p,
             onSelectHub = onSelectHub,
             modifier = Modifier.fillMaxSize(),

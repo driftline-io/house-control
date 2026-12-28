@@ -229,20 +229,53 @@ class RoomClassifier(
         knownFreq: Map<String, Int>,
         knownBssids: Set<String>,
     ): Double {
-        val centroid = room.aps.mapValues { (_, st) -> st.meanRssi }
+        val centroid = HashMap<String, Double>(room.aps.size * 2)
+        for ((k, st) in room.aps) centroid[k] = st.meanRssi
         val centroidDist = weightedEuclidean(live, centroid, knownFreq, knownBssids)
         if (room.samples.isEmpty()) return centroidDist
 
         val k = minOf(kNeighbors, room.samples.size)
-        val knnDist = room.samples
-            .map { sample ->
-                val vec = sample.mapKeys { it.key.lowercase() }.mapValues { it.value.toDouble() }
-                weightedEuclidean(live, vec, knownFreq, knownBssids)
-            }
-            .sorted()
-            .take(k)
-            .average()
-        return 0.65 * knnDist + 0.35 * centroidDist
+        val distances = DoubleArray(room.samples.size) { idx ->
+            weightedEuclideanInt(live, room.samples[idx], knownFreq, knownBssids)
+        }
+        distances.sort()
+        var sumTop = 0.0
+        for (i in 0 until k) sumTop += distances[i]
+        return 0.65 * (sumTop / k) + 0.35 * centroidDist
+    }
+
+    private fun weightedEuclideanInt(
+        live: Map<String, ApReading>,
+        reference: Map<String, Int>,
+        knownFreq: Map<String, Int>,
+        knownBssids: Set<String>,
+    ): Double {
+        if (reference.isEmpty() && live.isEmpty()) return 100.0
+        var sumSq = 0.0
+        var sumW = 0.0
+        var seenAny = false
+        for ((rawKey, refInt) in reference) {
+            seenAny = true
+            val bssid = rawKey.lowercase()
+            val liveRssi = live[bssid]?.rssi?.toDouble() ?: MISSING_RSSI_FLOOR
+            val freq = live[bssid]?.frequencyMhz ?: knownFreq[bssid] ?: 5180
+            val w = weightForFrequency(freq)
+            val diff = liveRssi - refInt.toDouble()
+            sumSq += w * diff * diff
+            sumW += w
+        }
+        for ((bssid, ap) in live) {
+            if (bssid !in knownBssids) continue
+            if (reference.containsKey(bssid)) continue
+            seenAny = true
+            val freq = ap.frequencyMhz ?: knownFreq[bssid] ?: 5180
+            val w = weightForFrequency(freq)
+            val diff = ap.rssi.toDouble() - MISSING_RSSI_FLOOR
+            sumSq += w * diff * diff
+            sumW += w
+        }
+        if (!seenAny) return 100.0
+        return if (sumW > 0.0) sqrt(sumSq / sumW) else 100.0
     }
 
     /**
@@ -255,22 +288,30 @@ class RoomClassifier(
         knownFreq: Map<String, Int>,
         knownBssids: Set<String>,
     ): Double {
-        val union = LinkedHashSet<String>(reference.size + live.size)
-        for (k in reference.keys) union += k.lowercase()
-        for (k in live.keys) if (k in knownBssids) union += k
-        if (union.isEmpty()) return 100.0
-
+        if (reference.isEmpty() && live.isEmpty()) return 100.0
         var sumSq = 0.0
         var sumW = 0.0
-        for (bssid in union) {
+        var seenAny = false
+        for ((rawKey, refRssi) in reference) {
+            seenAny = true
+            val bssid = rawKey.lowercase()
             val liveRssi = live[bssid]?.rssi?.toDouble() ?: MISSING_RSSI_FLOOR
-            val refRssi = reference[bssid] ?: MISSING_RSSI_FLOOR
             val freq = live[bssid]?.frequencyMhz ?: knownFreq[bssid] ?: 5180
             val w = weightForFrequency(freq)
             val diff = liveRssi - refRssi
             sumSq += w * diff * diff
             sumW += w
         }
+        for ((bssid, ap) in live) {
+            if (bssid !in knownBssids || reference.containsKey(bssid)) continue
+            seenAny = true
+            val freq = ap.frequencyMhz ?: knownFreq[bssid] ?: 5180
+            val w = weightForFrequency(freq)
+            val diff = ap.rssi.toDouble() - MISSING_RSSI_FLOOR
+            sumSq += w * diff * diff
+            sumW += w
+        }
+        if (!seenAny) return 100.0
         return if (sumW > 0.0) sqrt(sumSq / sumW) else 100.0
     }
 

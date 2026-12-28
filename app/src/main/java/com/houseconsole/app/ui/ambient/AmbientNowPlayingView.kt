@@ -19,6 +19,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,6 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -126,33 +128,30 @@ private fun AmbientEqualizerBars(
 ) {
     val isStillEq = LocalMotionLevel.current == MotionLevel.STILL
     val reduced = LocalReducedMotion.current || isStillEq
-    val levels = if (!playing || reduced) {
-        listOf(0.26f, 0.26f, 0.26f, 0.26f)
+    val bars: List<State<Float>>? = if (!playing || reduced) {
+        null
     } else {
         val inf = rememberInfiniteTransition(label = "eq")
-        val b0 by inf.animateFloat(0.28f, 1.0f, infiniteRepeatable(tween(430, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "eq0")
-        val b1 by inf.animateFloat(0.92f, 0.30f, infiniteRepeatable(tween(520, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "eq1")
-        val b2 by inf.animateFloat(0.35f, 0.88f, infiniteRepeatable(tween(390, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "eq2")
-        val b3 by inf.animateFloat(0.75f, 0.26f, infiniteRepeatable(tween(480, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "eq3")
-        listOf(b0, b1, b2, b3)
+        listOf(
+            inf.animateFloat(0.28f, 1.0f, infiniteRepeatable(tween(430, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "eq0"),
+            inf.animateFloat(0.92f, 0.30f, infiniteRepeatable(tween(520, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "eq1"),
+            inf.animateFloat(0.35f, 0.88f, infiniteRepeatable(tween(390, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "eq2"),
+            inf.animateFloat(0.75f, 0.26f, infiniteRepeatable(tween(480, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "eq3"),
+        )
     }
-    Row(
-        modifier.height(14.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        levels.forEach { rawLvl ->
-            val h by animateFloatAsState(
-                targetValue = rawLvl,
-                animationSpec = tween(if (isStillEq) 0 else if (playing && !reduced) 160 else 360),
-                label = "eq_h",
-            )
-            Box(
-                Modifier
-                    .width(2.5.dp)
-                    .height((12f * h).dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(color),
+    androidx.compose.foundation.Canvas(modifier.width(17.dp).height(14.dp)) {
+        val barW = 2.5.dp.toPx()
+        val gap = 2.5.dp.toPx()
+        val corner = androidx.compose.ui.geometry.CornerRadius(barW / 2f, barW / 2f)
+        val maxH = 12.dp.toPx()
+        for (i in 0 until 4) {
+            val lvl = bars?.get(i)?.value ?: 0.26f
+            val h = (maxH * lvl).coerceAtLeast(barW)
+            drawRoundRect(
+                color = color,
+                topLeft = androidx.compose.ui.geometry.Offset(i * (barW + gap), size.height - h),
+                size = androidx.compose.ui.geometry.Size(barW, h),
+                cornerRadius = corner,
             )
         }
     }
@@ -211,18 +210,18 @@ internal fun AmbientNowPlayingView(
     }
 
     // Liquid orbital backdrop drift — only active while playing & reduced motion is off!
-    val bgScale: Float
-    val bgShiftX: Float
-    val bgShiftY: Float
+    val bgScaleState: State<Float>?
+    val bgShiftXState: State<Float>?
+    val bgShiftYState: State<Float>?
     if (isPlaying && !reduced) {
         val bgInf = rememberInfiniteTransition(label = "np_bg")
-        bgScale = bgInf.animateFloat(1.14f, 1.28f, infiniteRepeatable(tween(19_000, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "np_bg_scale").value
-        bgShiftX = bgInf.animateFloat(-26f, 26f, infiniteRepeatable(tween(23_000, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "np_bg_x").value
-        bgShiftY = bgInf.animateFloat(-16f, 16f, infiniteRepeatable(tween(17_000, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "np_bg_y").value
+        bgScaleState = bgInf.animateFloat(1.14f, 1.28f, infiniteRepeatable(tween(19_000, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "np_bg_scale")
+        bgShiftXState = bgInf.animateFloat(-26f, 26f, infiniteRepeatable(tween(23_000, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "np_bg_x")
+        bgShiftYState = bgInf.animateFloat(-16f, 16f, infiniteRepeatable(tween(17_000, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "np_bg_y")
     } else {
-        bgScale = 1.16f; bgShiftX = 0f; bgShiftY = 0f
+        bgScaleState = null; bgShiftXState = null; bgShiftYState = null
     }
-    val bgAlpha by animateFloatAsState(
+    val bgAlphaState = animateFloatAsState(
         targetValue = if (isPlaying) 0.56f else 0.34f,
         animationSpec = tween(if (isStill) 0 else 700, easing = Motion.EaseOut),
         label = "np_bg_alpha",
@@ -243,11 +242,12 @@ internal fun AmbientNowPlayingView(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            scaleX = bgScale
-                            scaleY = bgScale
-                            translationX = bgShiftX.dp.toPx()
-                            translationY = bgShiftY.dp.toPx()
-                            alpha = bgAlpha
+                            val s = bgScaleState?.value ?: 1.16f
+                            scaleX = s
+                            scaleY = s
+                            translationX = (bgShiftXState?.value ?: 0f).dp.toPx()
+                            translationY = (bgShiftYState?.value ?: 0f).dp.toPx()
+                            alpha = bgAlphaState.value
                         },
                 )
             }
@@ -329,23 +329,23 @@ private fun NowPlayingCore(
     // Living cover art breathe + play/pause lift — gated strictly on isPlaying & !reduced
     val isStill = LocalMotionLevel.current == MotionLevel.STILL
     val reduced = LocalReducedMotion.current || isStill
-    val breatheScale: Float
-    val floatY: Float
-    val haloScale: Float
+    val breatheScaleState: State<Float>?
+    val floatYState: State<Float>?
+    val haloScaleState: State<Float>?
     if (isPlaying && !reduced) {
         val artInf = rememberInfiniteTransition(label = "np_art")
-        breatheScale = artInf.animateFloat(1.0f, 1.028f, infiniteRepeatable(tween(4_600, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "art_breathe").value
-        floatY = artInf.animateFloat(-4f, 4f, infiniteRepeatable(tween(5_200, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "art_float").value
-        haloScale = artInf.animateFloat(0.96f, 1.14f, infiniteRepeatable(tween(4_200, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "halo_scale").value
+        breatheScaleState = artInf.animateFloat(1.0f, 1.028f, infiniteRepeatable(tween(4_600, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "art_breathe")
+        floatYState = artInf.animateFloat(-4f, 4f, infiniteRepeatable(tween(5_200, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "art_float")
+        haloScaleState = artInf.animateFloat(0.96f, 1.14f, infiniteRepeatable(tween(4_200, easing = Motion.EaseBreath), RepeatMode.Reverse), label = "halo_scale")
     } else {
-        breatheScale = 1.0f; floatY = 0f; haloScale = 1.0f
+        breatheScaleState = null; floatYState = null; haloScaleState = null
     }
-    val playScale by animateFloatAsState(
+    val playScaleState = animateFloatAsState(
         targetValue = if (isPlaying) 1.0f else 0.90f,
         animationSpec = tween(if (isStill) 0 else 520, easing = AMBIENT_EASE_OUT),
         label = "play_scale",
     )
-    val haloAlpha by animateFloatAsState(
+    val haloAlphaState = animateFloatAsState(
         targetValue = if (isPlaying) 0.50f else 0.18f,
         animationSpec = tween(if (isStill) 0 else 600, easing = AMBIENT_EASE_OUT),
         label = "halo_alpha",
@@ -358,10 +358,10 @@ private fun NowPlayingCore(
                 Modifier
                     .size(artSize * 1.24f)
                     .graphicsLayer {
-                        val s = if (isPlaying) haloScale else 0.88f
+                        val s = if (isPlaying) (haloScaleState?.value ?: 1.0f) else 0.88f
                         scaleX = s
                         scaleY = s
-                        alpha = haloAlpha
+                        alpha = haloAlphaState.value
                     }
                     .background(
                         Brush.radialGradient(
@@ -375,10 +375,10 @@ private fun NowPlayingCore(
                 Modifier
                     .size(artSize)
                     .graphicsLayer {
-                        val s = playScale * (if (isPlaying) breatheScale else 1f)
+                        val s = playScaleState.value * (if (isPlaying) (breatheScaleState?.value ?: 1.0f) else 1f)
                         scaleX = s
                         scaleY = s
-                        translationY = if (isPlaying) floatY.dp.toPx() else 0f
+                        translationY = if (isPlaying) (floatYState?.value ?: 0f).dp.toPx() else 0f
                         shadowElevation = if (isPlaying) 36.dp.toPx() else 12.dp.toPx()
                         shape = RoundedCornerShape(26.dp)
                         clip = true

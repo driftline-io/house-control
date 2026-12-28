@@ -49,6 +49,12 @@ class KioskPreferences(context: Context, secrets: Secrets? = null) {
     private val _screenHealth = MutableStateFlow(prefs.getBoolean(KEY_SCREEN_HEALTH, true))
     val screenHealth: StateFlow<Boolean> = _screenHealth.asStateFlow()
 
+    private val _sentinelAudioAlerts = MutableStateFlow(prefs.getBoolean(KEY_SENTINEL_AUDIO_ALERTS, false))
+    val sentinelAudioAlerts: StateFlow<Boolean> = _sentinelAudioAlerts.asStateFlow()
+
+    private val _wanMonitorEnabled = MutableStateFlow(prefs.getBoolean(KEY_WAN_MONITOR_ENABLED, true))
+    val wanMonitorEnabled: StateFlow<Boolean> = _wanMonitorEnabled.asStateFlow()
+
     private fun loadAmbientWithSecret(): AmbientSettings {
         var stored = load(KEY_AMBIENT) { AmbientSettings() }
         // One-time rollout: enable the new "energy" ambient screensaver for existing installs
@@ -120,6 +126,16 @@ class KioskPreferences(context: Context, secrets: Secrets? = null) {
     fun setScreenHealth(value: Boolean) {
         prefs.edit().putBoolean(KEY_SCREEN_HEALTH, value).apply()
         _screenHealth.value = value
+    }
+
+    fun setSentinelAudioAlerts(value: Boolean) {
+        prefs.edit().putBoolean(KEY_SENTINEL_AUDIO_ALERTS, value).apply()
+        _sentinelAudioAlerts.value = value
+    }
+
+    fun setWanMonitorEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_WAN_MONITOR_ENABLED, value).apply()
+        _wanMonitorEnabled.value = value
     }
 
     fun setAmbient(next: AmbientSettings) {
@@ -264,6 +280,8 @@ class KioskPreferences(context: Context, secrets: Secrets? = null) {
         const val KEY_KEEP_SCREEN_ON = "kiosk_keep_screen_on"
         const val KEY_PIN_APP = "kiosk_pin_app"
         const val KEY_SCREEN_HEALTH = "kiosk_screen_health"
+        const val KEY_SENTINEL_AUDIO_ALERTS = "sentinel_audio_alerts"
+        const val KEY_WAN_MONITOR_ENABLED = "wan_monitor_enabled"
         const val KEY_AMBIENT = "ambient_settings_v1"
         private const val KEY_AMBIENT_ENERGY_MIGRATED = "ambient_energy_seeded_v1"
         const val KEY_ALARMS = "local_alarms_v1"

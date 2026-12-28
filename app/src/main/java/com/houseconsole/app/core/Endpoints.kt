@@ -83,18 +83,8 @@ object Endpoints {
     }
 
     /** Validates that a `/manifest.json` body actually belongs to Home Assistant (not a captive-portal HTML 200). */
-    internal fun isValidHaManifest(contentType: String?, body: String): Boolean {
-        if (body.isBlank() || body.length > 64_000) return false
-        if (contentType != null && !contentType.contains("json", ignoreCase = true) && !contentType.contains("manifest", ignoreCase = true)) {
-            return false
-        }
-        val obj = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: return false
-        val name = (obj["name"] as? JsonPrimitive)?.content.orEmpty()
-        val shortName = (obj["short_name"] as? JsonPrimitive)?.content.orEmpty()
-        val startUrl = (obj["start_url"] as? JsonPrimitive)?.content.orEmpty()
-        val isHa = name.contains("Home Assistant", ignoreCase = true) || shortName.equals("Assistant", ignoreCase = true)
-        return isHa && startUrl.isNotBlank()
-    }
+    internal fun isValidHaManifest(contentType: String?, body: String): Boolean =
+        com.houseconsole.core.ha.HaUrlPolicy.isValidHaManifest(contentType, body)
 
     suspend fun atHome(http: OkHttpClient): Boolean {
         val cfg = currentConfig()
@@ -127,7 +117,7 @@ object Endpoints {
             .followSslRedirects(false)
             .build()
         val ok = withContext(Dispatchers.IO) {
-            runCatching {
+            com.houseconsole.core.ha.suspendRunCatching {
                 quick.newCall(Request.Builder().url("$lan/manifest.json").build()).execute().use { res ->
                     res.code == 200 && isValidHaManifest(res.header("Content-Type"), res.body.string())
                 }

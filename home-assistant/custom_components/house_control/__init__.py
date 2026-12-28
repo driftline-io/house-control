@@ -8,7 +8,9 @@ import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 
@@ -19,11 +21,20 @@ from .brain import (
     extract_promise_calls,
     is_promise_due,
 )
-from .const import BRAIN_TICK_INTERVAL_SEC, DOMAIN, STORAGE_KEY, STORAGE_VERSION
+from .const import (
+    BRAIN_TICK_INTERVAL_SEC,
+    DOMAIN,
+    PLATFORMS,
+    SIGNAL_PANEL_UPDATED,
+    SIGNAL_PRESENCE_UPDATED,
+    STORAGE_KEY,
+    STORAGE_VERSION,
+)
 from .ha_runtime import LightScheduleCoordinator
 from .push_hub import HouseControlPushHub
+from .repairs import async_sync_repairs
 from .store import HouseControlState
-from .websocket_api import async_register_websocket
+from .websocket_api import SentinelGrafanaWebhookView, async_register_websocket
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -46,6 +57,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 "changed": delta["changed"],
             },
         )
+        if "wall_panels" in changed_keys:
+            async_dispatcher_send(hass, SIGNAL_PANEL_UPDATED)
+        if "presence_state" in changed_keys:
+            async_dispatcher_send(hass, SIGNAL_PRESENCE_UPDATED)
 
     async def _save() -> None:
         await store.async_save(state.data)
@@ -86,7 +101,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 if temp_obj and temp_obj["state"] not in ("unavailable", "unknown"):
                     raw_t = temp_obj["attributes"].get("current_temperature", temp_obj["state"])
                     try:
-                        temp_val = float(raw_t)
+                        parsed_temp = float(raw_t)
+                        temp_val = parsed_temp if __import__("math").isfinite(parsed_temp) else None
                     except (TypeError, ValueError):
                         temp_val = None
                 action = evaluate_thermostat(vt, sw_obj["state"], sw_obj["last_changed"], temp_val)
@@ -119,6 +135,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 changed_keys.append("promises")
 
             due_schedules = await light_coord.evaluate_tick(_now)
+            if light_coord.pop_dirty_schedule_changes():
+                state._bump()
+                changed_keys.append("light_schedules")
             if changed_keys:
                 await _save()
 
@@ -126,9 +145,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             _notify(changed_keys)
 
         for domain, service, data in pending_calls:
-            await hass.services.async_call(domain, service, data, blocking=False)
+            try:
+                await hass.services.async_call(domain, service, data, blocking=False)
+            except Exception as err:
+                _LOGGER.warning("Tick service call %s.%s failed: %s", domain, service, err)
         for sched, phase in due_schedules:
-            await light_coord.execute_schedule(sched, phase)
+            try:
+                await light_coord.execute_schedule(sched, phase)
+            except Exception as err:
+                _LOGGER.warning("Light schedule %s (%s) execution failed: %s", sched.get("id"), phase, err)
 
     async def _trigger_schedule(schedule_id: str, phase: str = "on", dry_run: bool = False) -> dict[str, Any]:
         target = next((s for s in (state.data.get("light_schedules") or []) if s.get("id") == schedule_id), None)
@@ -148,15 +173,34 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "trigger_schedule": _trigger_schedule,
     }
     async_register_websocket(hass)
+    if getattr(hass, "http", None) is not None and not hass.data.get("_house_control_http_registered"):
+        hass.http.register_view(SentinelGrafanaWebhookView())
+        hass.data["_house_control_http_registered"] = True
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    async def _run_repairs_audit(_event: Any = None) -> None:
+        await async_sync_repairs(hass, state.data)
+
+    bus_unsubs = [
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, lambda ev: hass.async_create_task(_run_repairs_audit(ev))),
+        hass.bus.async_listen("entity_registry_updated", lambda ev: hass.async_create_task(_run_repairs_audit(ev))),
+        hass.bus.async_listen("area_registry_updated", lambda ev: hass.async_create_task(_run_repairs_audit(ev))),
+    ]
+    hass.data[DOMAIN]["bus_unsubs"] = bus_unsubs
+    if getattr(hass, "is_running", False):
+        await async_sync_repairs(hass, state.data)
     _LOGGER.info("House Control brain integration initialized (version=%s)", state.data.get("version"))
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload House Control config entry."""
+    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     runtime = hass.data.pop(DOMAIN, None)
     if runtime and runtime.get("light_coord"):
         runtime["light_coord"].stop()
     if runtime and runtime.get("unsub"):
         runtime["unsub"]()
-    return True
+    for b_unsub in (runtime or {}).get("bus_unsubs", []):
+        b_unsub()
+    return unload_ok

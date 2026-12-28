@@ -11,6 +11,7 @@ import kotlinx.serialization.json.Json
 class AppConfigStore(context: Context, private val secrets: Secrets) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true; encodeDefaults = true }
+    private val lock = Any()
 
     private val _config = MutableStateFlow(loadInitial(secrets))
     val config: StateFlow<AppConfig> = _config.asStateFlow()
@@ -55,6 +56,12 @@ class AppConfigStore(context: Context, private val secrets: Secrets) {
     }
 
     fun save(updated: AppConfig) {
+        synchronized(lock) {
+            saveLocked(updated)
+        }
+    }
+
+    private fun saveLocked(updated: AppConfig) {
         val wifiPass = updated.entities.guestStay.wifiPassword.trim()
         if (wifiPass.isNotEmpty()) secrets.put(SECRET_GUEST_WIFI_PASS, wifiPass) else secrets.delete(SECRET_GUEST_WIFI_PASS)
         val clean = updated.copy(
@@ -73,46 +80,54 @@ class AppConfigStore(context: Context, private val secrets: Secrets) {
 
     /** Wipes synced household entity mappings, secrets, and access policies when signing out. */
     fun clearHouseholdDataOnSignOut() {
-        secrets.delete(SECRET_GUEST_WIFI_PASS)
-        val cur = _config.value
-        val wiped = cur.copy(
-            entities = EntityConfig(),
-            lastSyncedConfigAt = 0L,
-        )
-        persist(wiped)
-        _config.value = wiped
-        Endpoints.reset()
+        synchronized(lock) {
+            secrets.delete(SECRET_GUEST_WIFI_PASS)
+            val cur = _config.value
+            val wiped = cur.copy(
+                entities = EntityConfig(),
+                lastSyncedConfigAt = 0L,
+            )
+            persist(wiped)
+            _config.value = wiped
+            Endpoints.reset()
+        }
     }
 
-    fun update(transform: (AppConfig) -> AppConfig) = save(transform(_config.value))
+    fun update(transform: (AppConfig) -> AppConfig) {
+        synchronized(lock) {
+            saveLocked(transform(_config.value))
+        }
+    }
 
     fun exportJson(): String = json.encodeToString(
         _config.value.copy(entities = _config.value.entities.sanitizedForSharedSync()),
     )
 
     fun importJson(raw: String): Result<AppConfig> = runCatching {
-        val parsed = json.decodeFromString<AppConfig>(raw)
-        save(parsed.copy(setupComplete = _config.value.setupComplete || parsed.setupComplete))
-        _config.value
+        synchronized(lock) {
+            val parsed = json.decodeFromString<AppConfig>(raw)
+            saveLocked(parsed.copy(setupComplete = _config.value.setupComplete || parsed.setupComplete))
+            _config.value
+        }
     }
 
     /**
      * Applies a household config pulled from Home Assistant (`house-console-config` storage).
      * Returns true if the local config was updated; false if it was already up to date.
      */
-    fun applySharedConfig(shared: SharedHomeConfig, force: Boolean = false): Boolean {
+    fun applySharedConfig(shared: SharedHomeConfig, force: Boolean = false): Boolean = synchronized(lock) {
         val cur = _config.value
         val localEmpty = !cur.entities.hasAnyEntityMapping() && shared.entities.hasAnyEntityMapping()
         if (!force && !localEmpty) {
             // Use strict `<` so app upgrades that add newly recognized fields still hydrate
             // when `shared.updatedAt == cur.lastSyncedConfigAt` (unchanged configs short-circuit below).
-            if (shared.updatedAt > 0L && shared.updatedAt < cur.lastSyncedConfigAt) return false
-            if (shared.updatedAt <= 0L && cur.lastSyncedConfigAt > 0L) return false
+            if (shared.updatedAt > 0L && shared.updatedAt < cur.lastSyncedConfigAt) return@synchronized false
+            if (shared.updatedAt <= 0L && cur.lastSyncedConfigAt > 0L) return@synchronized false
         }
         val merged = cur.withSharedHomeConfig(shared)
-        if (merged == cur) return false
-        save(merged)
-        return true
+        if (merged == cur) return@synchronized false
+        saveLocked(merged)
+        true
     }
 
     fun markConfigSynced(updatedAt: Long) {

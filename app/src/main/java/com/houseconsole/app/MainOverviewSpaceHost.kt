@@ -99,6 +99,8 @@ import kotlinx.serialization.json.buildJsonObject
 import java.time.Instant
 import java.time.ZonedDateTime
 
+private val DEFAULT_OVERVIEW_CARDS_BY_KEY = DEFAULT_OVERVIEW_CARDS.associateBy { it.key }
+
 @Composable
 internal fun OverviewSpaceHost(
     env: MainConsoleEnv,
@@ -453,7 +455,7 @@ internal fun OverviewSpaceHost(
             thermalAdvice = solarThermalAdvice(weatherFacts, entities, unitPrefs), showBedtime = showBedtime, showCalendars = showCalendars,
             showPower = showPower, activeVehicles = activeVehicles, parkingId = parkingId, showParking = parkingId != null,
             showAir = showAir, primaryLock = primaryLock, showSecurity = showSecurity, lightsOnCount = lightsOnCount,
-            lightsTotalCount = lightsTotalCount, contextKeys = contextKeys, defsByKey = DEFAULT_OVERVIEW_CARDS.associateBy { it.key },
+            lightsTotalCount = lightsTotalCount, contextKeys = contextKeys, defsByKey = DEFAULT_OVERVIEW_CARDS_BY_KEY,
             overviewLayout = overviewLayout, overviewLayoutStore = overviewLayoutStore, onOverviewLayoutChange = onOverviewLayoutChange,
             overviewEditMode = overviewEditMode, onSweepReceipt = onSweepReceipt, onRunFeedAction = onRunFeedAction,
             onToggleBatonStatus = onToggleBatonStatus, onQuickActivateLifeMode = onQuickActivateLifeMode,

@@ -1,5 +1,8 @@
 package com.houseconsole.core.ha
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.net.URI
 
 /**
@@ -111,7 +114,12 @@ object HaUrlPolicy {
         if (contentType != null && !contentType.contains("json", ignoreCase = true) && !contentType.contains("manifest", ignoreCase = true)) {
             return false
         }
-        return body.contains("Home Assistant", ignoreCase = true) && body.contains("\"start_url\"", ignoreCase = true)
+        val obj = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: return false
+        val name = (obj["name"] as? JsonPrimitive)?.content.orEmpty()
+        val shortName = (obj["short_name"] as? JsonPrimitive)?.content.orEmpty()
+        val startUrl = (obj["start_url"] as? JsonPrimitive)?.content.orEmpty()
+        val isHa = name.contains("Home Assistant", ignoreCase = true) || shortName.equals("Assistant", ignoreCase = true)
+        return isHa && startUrl.isNotBlank()
     }
 
     /** Matches IPv6 ULA (`fc00::/7`) and link-local (`fe80::/10`) literals without misclassifying DNS hostnames. */

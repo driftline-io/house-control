@@ -831,6 +831,34 @@ class VacationSimulator {
             return onMs
         }
 
+        private fun sweepActiveMsAcrossWindows(
+            events: List<Pair<Long, Boolean>>,
+            bounds: Array<Pair<Long, Long>>,
+        ): Long {
+            if (events.isEmpty() || bounds.isEmpty()) return 0L
+            var evIdx = 0
+            var active = false
+            var total = 0L
+            for ((s, e) in bounds) {
+                while (evIdx < events.size && events[evIdx].first <= s) {
+                    active = events[evIdx].second
+                    evIdx++
+                }
+                var curT = s
+                var state = active
+                while (evIdx < events.size && events[evIdx].first < e) {
+                    val ts = events[evIdx].first
+                    if (state) total += ts - curT
+                    curT = ts
+                    state = events[evIdx].second
+                    evIdx++
+                }
+                if (state) total += e - curT
+                active = state
+            }
+            return total
+        }
+
         /**
          * Ingests Home Assistant `history/history_during_period` payloads into a rolling multi-week
          * [VacationLightHistoryState], excluding days where Vacation Mode was on or everyone was away
@@ -898,44 +926,66 @@ class VacationSimulator {
                 return baseExisting.copy(refreshedAtMs = nowMs, zoneId = zone.id)
             }
 
-            // Detect always-on lights (>= 65% of 24h across complete occupied days)
+            // Detect always-on lights (>= 65% of 24h across complete occupied days) via single chronological sweep per entity
             val nextAlwaysOn = baseExisting.alwaysOnIds.toMutableSet()
             if (occupiedDates.size >= 2) {
                 val sampleDates = occupiedDates.takeLast(14)
-                val dayBounds = sampleDates.map { day ->
-                    val s = day.atStartOfDay(zone).toInstant().toEpochMilli()
-                    val e = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-                    s to e
+                val dayBounds = Array(sampleDates.size) { idx ->
+                    val day = sampleDates[idx]
+                    day.atStartOfDay(zone).toInstant().toEpochMilli() to day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
                 }
                 val totalSpan = dayBounds.sumOf { (s, e) -> (e - s).coerceAtLeast(1L) }.toDouble()
                 for ((eid, evs) in lightEvents) {
-                    val onTotal = dayBounds.sumOf { (s, e) -> activeMsInWindow(evs, s, e) }
+                    val onTotal = sweepActiveMsAcrossWindows(evs, dayBounds)
                     val frac = onTotal / totalSpan
                     if (frac >= ALWAYS_ON_ADD_FRACTION) nextAlwaysOn += eid
                     else if (frac < ALWAYS_ON_CLEAR_FRACTION) nextAlwaysOn -= eid
                 }
             }
 
-            // Build 30-minute slot maps per occupied day
+            // Build 30-minute slot maps per occupied day via single linear sweep per light x day
             val mergedDays = baseExisting.days.toMutableMap()
-            for (day in occupiedDates) {
-                val dayStart = day.atStartOfDay(zone)
-                val slotMap = LinkedHashMap<Int, MutableList<String>>()
-                val slotBounds = Array(48) { slot ->
-                    val s = dayStart.plusMinutes(slot * 30L).toInstant().toEpochMilli()
-                    val e = dayStart.plusMinutes((slot + 1) * 30L).toInstant().toEpochMilli()
-                    s to e
+            val slotBoundsPerDay = Array(occupiedDates.size) { idx ->
+                val dayStart = occupiedDates[idx].atStartOfDay(zone)
+                Array(48) { slot ->
+                    dayStart.plusMinutes(slot * 30L).toInstant().toEpochMilli() to dayStart.plusMinutes((slot + 1) * 30L).toInstant().toEpochMilli()
                 }
-                for ((eid, evs) in lightEvents) {
-                    if (eid in nextAlwaysOn) continue
+            }
+            val daySlots = Array(occupiedDates.size) { LinkedHashMap<Int, MutableList<String>>() }
+            for ((eid, evs) in lightEvents) {
+                if (eid in nextAlwaysOn) continue
+                var evIdx = 0
+                var active = false
+                for (dayIdx in occupiedDates.indices) {
+                    val bounds = slotBoundsPerDay[dayIdx]
+                    val slotMap = daySlots[dayIdx]
                     for (slot in 0 until 48) {
-                        val (s, e) = slotBounds[slot]
-                        if (activeMsInWindow(evs, s, e) >= MIN_SLOT_ON_MS) {
+                        val (s, e) = bounds[slot]
+                        while (evIdx < evs.size && evs[evIdx].first <= s) {
+                            active = evs[evIdx].second
+                            evIdx++
+                        }
+                        var curT = s
+                        var onMs = 0L
+                        var state = active
+                        while (evIdx < evs.size && evs[evIdx].first < e) {
+                            val ts = evs[evIdx].first
+                            if (state) onMs += ts - curT
+                            curT = ts
+                            state = evs[evIdx].second
+                            evIdx++
+                        }
+                        if (state) onMs += e - curT
+                        active = state
+                        if (onMs >= MIN_SLOT_ON_MS) {
                             slotMap.getOrPut(slot) { mutableListOf() }.add(eid)
                         }
                     }
                 }
-                val cleanSlots = slotMap.mapValues { (_, list) -> list.sorted() }
+            }
+            for (dayIdx in occupiedDates.indices) {
+                val day = occupiedDates[dayIdx]
+                val cleanSlots = daySlots[dayIdx].mapValues { (_, list) -> list.sorted() }
                 mergedDays[day.toString()] = VacationLightDay(
                     dateIso = day.toString(),
                     dayOfWeek = day.dayOfWeek.value,
@@ -1372,256 +1422,6 @@ class VacationSimulator {
             "$modeText · Evening window ${formatMinute(cfg.activeFromHour * 60)}–${formatMinute(cfg.activeUntilHour * 60)} · ${preview.basisSummary}."
         }
         return EvalResult(calls, why)
-    }
-}
-
-/**
- * Compiles a day's learned [VacationSimulator.SchedulePreview] into a single self-contained native
- * Home Assistant automation (`automation.house_console_vacation_lights`).
- *
- * Why this exists:
- *  - Home Assistant runs every `time` trigger directly in the home's own timezone (immune to phone
- *    sleep, travel timezones, or an offline Wall Tablet Brain).
- *  - House Brain refreshes the automation daily before the evening window (and right after the window
- *    ends to pre-stage tomorrow's day-of-week schedule).
- *  - If House Brain is offline for one or more days, Home Assistant's daily `time` triggers keep
- *    replaying the most recently synced schedule seamlessly until Brain returns or someone arrives home.
- */
-object VacationAutomationSync {
-    const val AUTOMATION_ID = "house_console_vacation_lights"
-    const val AUTOMATION_ENTITY_ID = "automation.house_console_vacation_lights"
-    const val ALIAS = "House Console: Vacation Lights Replay"
-
-    data class SyncPlan(
-        val targetDateIso: String,
-        val signature: String,
-        val payload: JsonObject,
-        val activeNowTurnOnIds: List<String>,
-        val scheduledLightIds: List<String>,
-        val summary: String,
-    )
-
-    /**
-     * Picks the date to sync into Home Assistant:
-     *  - Before or during tonight's evening window (`hour < untilHour`): today's schedule.
-     *  - Once tonight's evening window has ended (`hour >= untilHour`): pre-stage tomorrow's schedule.
-     */
-    fun targetScheduleDate(cfg: VacationConfig, now: ZonedDateTime): LocalDate {
-        val untilH = cfg.activeUntilHour.coerceIn(1, 24)
-        return if (now.hour >= untilH) now.toLocalDate().plusDays(1) else now.toLocalDate()
-    }
-
-    internal fun formatHms(minuteOfDay: Int): String {
-        val clamped = minuteOfDay.coerceIn(0, 1439)
-        return "%02d:%02d:00".format(Locale.US, clamped / 60, clamped % 60)
-    }
-
-    internal fun triggerIdForMinute(minuteOfDay: Int): String {
-        val clamped = minuteOfDay.coerceIn(0, 1439)
-        return "slot_%02d%02d".format(Locale.US, clamped / 60, clamped % 60)
-    }
-
-    private fun jsonStringList(values: Collection<String>): JsonArray =
-        JsonArray(values.map { JsonPrimitive(it) })
-
-    private fun awayCondition(): JsonObject = buildJsonObject {
-        put("condition", "numeric_state")
-        put("entity_id", "zone.home")
-        put("below", 1)
-    }
-
-    private fun vacationModeCondition(vacEntity: Entity?): JsonObject? {
-        if (vacEntity == null) return null
-        return when (vacEntity.domain) {
-            "input_boolean", "switch", "binary_sensor" -> buildJsonObject {
-                put("condition", "state")
-                put("entity_id", vacEntity.id)
-                put("state", "on")
-            }
-            "input_select", "select" -> {
-                val activeState = vacEntity.state.trim().takeIf { EntityResolver.isVacationModeEntityActive(vacEntity) } ?: return null
-                buildJsonObject {
-                    put("condition", "state")
-                    put("entity_id", vacEntity.id)
-                    put("state", activeState)
-                }
-            }
-            else -> null
-        }
-    }
-
-    private fun lightCallAction(service: String, entityIds: List<String>): JsonObject = buildJsonObject {
-        put("action", "light.$service")
-        put("target", buildJsonObject { put("entity_id", jsonStringList(entityIds)) })
-    }
-
-    /**
-     * Builds the native HA automation payload + deterministic change signature for [preview].
-     * Returns null when [preview] has no scheduled light entries.
-     */
-    fun buildSyncPlan(
-        preview: VacationSimulator.SchedulePreview,
-        vacationModeEntity: Entity?,
-        now: ZonedDateTime,
-    ): SyncPlan? {
-        if (preview.entries.isEmpty()) return null
-
-        val turnOnByMinute = linkedMapOf<Int, MutableSet<String>>()
-        val turnOffByMinute = linkedMapOf<Int, MutableSet<String>>()
-        val allLightIds = linkedSetOf<String>()
-
-        for (e in preview.entries) {
-            val sMin = e.startMinute.coerceIn(0, 1438)
-            val eMin = e.endMinute.coerceIn(sMin + 1, 1439)
-            turnOnByMinute.getOrPut(sMin) { linkedSetOf() }.add(e.entityId)
-            turnOffByMinute.getOrPut(eMin) { linkedSetOf() }.add(e.entityId)
-            allLightIds += e.entityId
-        }
-
-        val windowEndMinute = (preview.untilHour * 60).coerceIn(1, 1439)
-        val allMinutes = (turnOnByMinute.keys + turnOffByMinute.keys)
-            .filterNot { it == windowEndMinute && turnOnByMinute[it].isNullOrEmpty() }
-            .toSortedSet()
-        val sortedAllLights = allLightIds.sorted()
-
-        val triggers = mutableListOf<JsonObject>()
-        for (m in allMinutes) {
-            triggers += buildJsonObject {
-                put("trigger", "time")
-                put("at", formatHms(m))
-                put("id", triggerIdForMinute(m))
-            }
-        }
-        triggers += buildJsonObject {
-            put("trigger", "time")
-            put("at", formatHms(windowEndMinute))
-            put("id", "window_end")
-        }
-
-        val toggleableVac = vacationModeEntity?.takeIf { it.domain in setOf("input_boolean", "switch") }
-        if (toggleableVac != null) {
-            triggers += buildJsonObject {
-                put("trigger", "state")
-                put("entity_id", toggleableVac.id)
-                put("to", "off")
-                put("id", "vacation_off")
-            }
-            triggers += buildJsonObject {
-                put("trigger", "numeric_state")
-                put("entity_id", "zone.home")
-                put("above", 0)
-                put("id", "returned_home")
-            }
-        }
-
-        val vacCond = vacationModeCondition(vacationModeEntity)
-        val choices = mutableListOf<JsonObject>()
-
-        for (m in allMinutes) {
-            val onIds = turnOnByMinute[m].orEmpty().sorted()
-            val offIds = turnOffByMinute[m].orEmpty().filterNot { it in onIds }.sorted()
-            if (onIds.isEmpty() && offIds.isEmpty()) continue
-
-            val conds = buildList<JsonObject> {
-                add(buildJsonObject { put("condition", "trigger"); put("id", triggerIdForMinute(m)) })
-                add(awayCondition())
-                if (vacCond != null && onIds.isNotEmpty()) add(vacCond)
-            }
-            val seq = buildList<JsonObject> {
-                if (onIds.isNotEmpty()) add(lightCallAction("turn_on", onIds))
-                if (offIds.isNotEmpty()) add(lightCallAction("turn_off", offIds))
-            }
-            choices += buildJsonObject {
-                put("conditions", JsonArray(conds))
-                put("sequence", JsonArray(seq))
-            }
-        }
-
-        // Safety-net end-of-window shutdown when nobody is home
-        choices += buildJsonObject {
-            put("conditions", JsonArray(listOf(
-                buildJsonObject { put("condition", "trigger"); put("id", "window_end") },
-                awayCondition(),
-            )))
-            put("sequence", JsonArray(listOf(lightCallAction("turn_off", sortedAllLights))))
-        }
-
-        if (toggleableVac != null) {
-            // Turning off Vacation Mode while away cleanly turns off simulated lights
-            choices += buildJsonObject {
-                put("conditions", JsonArray(listOf(
-                    buildJsonObject { put("condition", "trigger"); put("id", "vacation_off") },
-                    awayCondition(),
-                )))
-                put("sequence", JsonArray(listOf(lightCallAction("turn_off", sortedAllLights))))
-            }
-            // Arriving back home natively disarms Vacation Mode in HA even if House Brain is offline
-            choices += buildJsonObject {
-                put("conditions", JsonArray(listOf(
-                    buildJsonObject { put("condition", "trigger"); put("id", "returned_home") },
-                    buildJsonObject {
-                        put("condition", "state")
-                        put("entity_id", toggleableVac.id)
-                        put("state", "on")
-                    },
-                )))
-                put("sequence", JsonArray(listOf(
-                    buildJsonObject {
-                        put("action", "${toggleableVac.domain}.turn_off")
-                        put("target", buildJsonObject { put("entity_id", toggleableVac.id) })
-                    },
-                )))
-            }
-        }
-
-        val targetDate = runCatching { LocalDate.parse(preview.dateIso) }.getOrNull()
-        val dowLabel = targetDate?.dayOfWeek?.getDisplayName(TextStyle.SHORT, Locale.US) ?: ""
-        val windowStr = "${formatMinute(preview.fromHour * 60)}–${formatMinute(preview.untilHour * 60)}"
-        val summary = buildString {
-            append(preview.dateIso)
-            if (dowLabel.isNotEmpty()) append(" ($dowLabel)")
-            append(" · ${sortedAllLights.size} light${if (sortedAllLights.size == 1) "" else "s"} ($windowStr)")
-            if (preview.basisSummary.isNotBlank()) append(" · ${preview.basisSummary}")
-        }
-        val description = "Synced by House Console for $summary. Runs natively in Home Assistant and repeats daily if House Brain is offline."
-
-        val payload = buildJsonObject {
-            put("alias", ALIAS)
-            put("description", description)
-            put("triggers", JsonArray(triggers))
-            put("conditions", JsonArray(emptyList()))
-            put("actions", JsonArray(listOf(buildJsonObject { put("choose", JsonArray(choices)) })))
-            put("mode", "parallel")
-            put("max", 10)
-        }
-
-        val nowMinute = now.hour * 60 + now.minute
-        val activeNowIds = if (now.toLocalDate().toString() == preview.dateIso && now.hour in preview.fromHour until preview.untilHour) {
-            preview.entries
-                .filter { nowMinute in it.startMinute until it.endMinute }
-                .map { it.entityId }
-                .distinct()
-                .sorted()
-        } else {
-            emptyList()
-        }
-
-        val sigParts = buildList {
-            add(preview.dateIso)
-            add("${preview.fromHour}-${preview.untilHour}")
-            add(vacationModeEntity?.id.orEmpty())
-            preview.entries.forEach { add("${it.entityId}@${it.startMinute}-${it.endMinute}") }
-        }
-        val signature = sigParts.joinToString("|")
-
-        return SyncPlan(
-            targetDateIso = preview.dateIso,
-            signature = signature,
-            payload = payload,
-            activeNowTurnOnIds = activeNowIds,
-            scheduledLightIds = sortedAllLights,
-            summary = summary,
-        )
     }
 }
 

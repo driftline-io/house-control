@@ -1,5 +1,6 @@
 package com.houseconsole.core.ha
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -9,7 +10,28 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonArray
+import java.security.MessageDigest
+
+/**
+ * Runs [block] returning a [Result], rethrowing [CancellationException] so cooperative structured
+ * concurrency is never swallowed on timeout or job cancellation.
+ */
+inline fun <R> suspendRunCatching(block: () -> R): Result<R> = try {
+    Result.success(block())
+} catch (ce: CancellationException) {
+    throw ce
+} catch (t: Throwable) {
+    Result.failure(t)
+}
+
+/** Shared SHA-256 constant-time string comparison (never leaks string length via early return). */
+object CoreSecurityUtils {
+    fun constantTimeEquals(a: String, b: String): Boolean {
+        val mdA = MessageDigest.getInstance("SHA-256").digest(a.toByteArray(Charsets.UTF_8))
+        val mdB = MessageDigest.getInstance("SHA-256").digest(b.toByteArray(Charsets.UTF_8))
+        return MessageDigest.isEqual(mdA, mdB)
+    }
+}
 
 /**
  * Shared Home Assistant label-expansion helpers and `house_control` WebSocket subscription helpers
@@ -74,19 +96,25 @@ object HaBrainSubscription {
         scope: CoroutineScope,
         onConfigUpdated: suspend () -> Unit,
     ) {
-        runCatching {
+        suspendRunCatching {
             val subId = nextId()
             val ack = CompletableDeferred<JsonElement>()
+            var acked = false
             pending[subId] = ack
             eventSubs[subId] = { ev ->
                 val hit = (ev["data"] as? JsonObject)?.get("url_path")?.let { (it as? JsonPrimitive)?.content }
                 if (hit == urlPath) {
-                    scope.launch(Dispatchers.IO) { runCatching { onConfigUpdated() } }
+                    scope.launch(Dispatchers.IO) { suspendRunCatching { onConfigUpdated() } }
                 }
             }
-            sendText(HouseControlProtocol.subscribeEventFrame(subId, "lovelace_updated"))
-            withTimeout(4_000L) { ack.await() }
-            pending.remove(subId)
+            try {
+                sendText(HouseControlProtocol.subscribeEventFrame(subId, "lovelace_updated"))
+                withTimeout(4_000L) { ack.await() }
+                acked = true
+            } finally {
+                pending.remove(subId)
+                if (!acked) eventSubs.remove(subId)
+            }
         }
     }
 
@@ -102,24 +130,30 @@ object HaBrainSubscription {
         onDelta: (HouseControlProtocol.DeltaEvent) -> Unit,
         onSharedConfigReloadNeeded: suspend () -> Unit,
     ) {
-        val pingOk = runCatching { pingRpc() }.getOrDefault(false)
+        val pingOk = suspendRunCatching { pingRpc() }.getOrDefault(false)
         onActiveChanged(pingOk)
         if (!pingOk) return
-        runCatching {
+        suspendRunCatching {
             val subId = nextId()
             val ack = CompletableDeferred<JsonElement>()
+            var acked = false
             pending[subId] = ack
             eventSubs[subId] = { ev ->
                 val delta = HouseControlProtocol.parseDeltaEvent(ev)
                 onDelta(delta)
                 if (delta.changed.any { it == "shared_config" || it == "promises" || it == "thermostats" }) {
-                    scope.launch(Dispatchers.IO) { runCatching { onSharedConfigReloadNeeded() } }
+                    scope.launch(Dispatchers.IO) { suspendRunCatching { onSharedConfigReloadNeeded() } }
                 }
             }
-            sendText(HouseControlProtocol.subscribeFrame(subId))
-            val res = withTimeout(5_000L) { ack.await() } as? JsonObject
-            if (res != null) onSnapshot(HouseControlProtocol.parseStateSnapshot(res))
-            pending.remove(subId)
+            try {
+                sendText(HouseControlProtocol.subscribeFrame(subId))
+                val res = withTimeout(5_000L) { ack.await() } as? JsonObject
+                acked = true
+                if (res != null) onSnapshot(HouseControlProtocol.parseStateSnapshot(res))
+            } finally {
+                pending.remove(subId)
+                if (!acked) eventSubs.remove(subId)
+            }
         }
     }
 }

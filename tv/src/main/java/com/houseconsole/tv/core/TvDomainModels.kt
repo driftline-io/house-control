@@ -1000,42 +1000,16 @@ object TvDomainResolver {
         entities: Map<String, TvEntity>,
         nowMs: Long = System.currentTimeMillis(),
     ): String? {
-        val slugs = buildList {
-            fun addVariants(raw: String) {
-                val base = raw.lowercase()
-                    .replace("'s", "")
-                    .replace("’s", "")
-                    .replace("'", "")
-                    .replace(Regex("[^a-z0-9]+"), "_")
-                    .trim('_')
-                if (base.isBlank()) return
-                add(base)
-                val noSuf = base.removeSuffix("_air_conditioner").removeSuffix("_aircon").removeSuffix("_climate").removeSuffix("_ac").trim('_')
-                if (noSuf.isNotBlank()) add(noSuf)
-                val noRoom = noSuf.removeSuffix("_bedroom").removeSuffix("_room").trim('_')
-                if (noRoom.length >= 3) add(noRoom)
-            }
-            addVariants(climateId.removePrefix("climate."))
-            entities[climateId]?.name?.let { addVariants(it) }
-        }.distinct()
-        val te = slugs.firstNotNullOfOrNull { s ->
-            listOf("timer.${s}_ac_auto_off", "timer.${s}_auto_off", "timer.${s}_ac_timer", "timer.${s}_climate_auto_off", "timer.${s}_timer")
-                .firstNotNullOfOrNull { entities[it] }
-        } ?: return null
-        if (!te.available || te.state != "active") return null
-        val finishes = te.str("finishes_at")?.let { raw ->
-            runCatching { java.time.ZonedDateTime.parse(raw).toInstant().toEpochMilli() }.getOrNull()
-                ?: runCatching { java.time.Instant.parse(raw).toEpochMilli() }.getOrNull()
-        } ?: return null
-        val leftSec = ((finishes - nowMs) / 1000L).coerceAtLeast(0L)
-        if (leftSec <= 0L) return null
-        val totalMin = (leftSec + 59L) / 60L
-        val fmt = when {
-            leftSec < 60L -> "<1m"
-            totalMin < 60L -> "${totalMin}m"
-            totalMin % 60L == 0L -> "${totalMin / 60L}h"
-            else -> "${totalMin / 60L}h ${totalMin % 60L}m"
-        }
-        return "Off in $fmt"
+        val (_, te) = com.houseconsole.core.ha.CoreClimateRules.findAutoOffTimer(
+            climateId = climateId,
+            friendlyName = entities[climateId]?.name,
+            lookupEntity = { entities[it] },
+        ) ?: return null
+        return com.houseconsole.core.ha.CoreClimateRules.resolveAutoOffRemainingLabel(
+            available = te.available,
+            state = te.state,
+            finishesAtRaw = te.str("finishes_at"),
+            nowMs = nowMs,
+        )
     }
 }

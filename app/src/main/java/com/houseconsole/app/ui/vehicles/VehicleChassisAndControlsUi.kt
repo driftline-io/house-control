@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,15 +63,15 @@ internal fun VehicleChassisCard(
     val studioBg = Color(0xFF101215)
     val onDarkStage = topDownBmp != null
 
-    val pulse: Float = if (v.isCharging && !LocalReducedMotion.current) {
+    val pulseState: State<Float>? = if (v.isCharging && !LocalReducedMotion.current) {
         val inf = rememberInfiniteTransition(label = "chassis_pulse")
         inf.animateFloat(
             initialValue = 0.45f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Reverse),
             label = "chassis_charge_pulse",
-        ).value
-    } else 0.72f
+        )
+    } else null
 
     val openClosures = buildList {
         if (v.frunkCover?.state == "open") add("Frunk")
@@ -167,7 +168,7 @@ internal fun VehicleChassisCard(
                     if (v.chargePortCover?.state == "open" || v.isCharging) {
                         val portCenter = Offset(left - 1.dp.toPx(), bottom - ch * 0.12f)
                         val portColor = if (v.isCharging) emerald else amber
-                        if (v.isCharging) drawCircle(portColor.copy(alpha = 0.28f * pulse), 9.dp.toPx(), portCenter)
+                        if (v.isCharging) drawCircle(portColor.copy(alpha = 0.28f * (pulseState?.value ?: 0.72f)), 9.dp.toPx(), portCenter)
                         drawCircle(portColor, 4.5.dp.toPx(), portCenter)
                     }
                 }

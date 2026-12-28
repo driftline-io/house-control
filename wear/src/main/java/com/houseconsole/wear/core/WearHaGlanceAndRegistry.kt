@@ -167,23 +167,35 @@ internal object WearHaGlanceBuilder {
         }
     }
 
+    suspend fun fetchSharedConfigWithStatus(
+        callWs: suspend (String, JsonObject) -> JsonElement,
+        json: Json,
+    ): Pair<WearSharedHomeConfig?, Boolean> {
+        val result = runCatching {
+            val doc = callWs(
+                "lovelace/config",
+                buildJsonObject { put("url_path", WearSyncContract.HA_CONFIG_STORAGE_URL_PATH) },
+            ).asObj()
+            val raw = doc?.get("house_console_config")
+            when (raw) {
+                is JsonObject -> json.decodeFromString<WearSharedHomeConfig>(raw.toString())
+                is JsonPrimitive -> if (raw.isString && raw.content.isNotBlank()) {
+                    json.decodeFromString<WearSharedHomeConfig>(raw.content)
+                } else null
+                else -> null
+            }
+        }
+        if (result.isSuccess) return result.getOrNull() to true
+        val msg = result.exceptionOrNull()?.message.orEmpty()
+        val legitimatelyAbsent = msg.contains("config_not_found", ignoreCase = true) ||
+            msg.contains("not_found", ignoreCase = true)
+        return null to legitimatelyAbsent
+    }
+
     suspend fun fetchSharedConfig(
         callWs: suspend (String, JsonObject) -> JsonElement,
         json: Json,
-    ): WearSharedHomeConfig? = runCatching {
-        val doc = callWs(
-            "lovelace/config",
-            buildJsonObject { put("url_path", WearSyncContract.HA_CONFIG_STORAGE_URL_PATH) },
-        ).asObj()
-        val raw = doc?.get("house_console_config")
-        when (raw) {
-            is JsonObject -> json.decodeFromString<WearSharedHomeConfig>(raw.toString())
-            is JsonPrimitive -> if (raw.isString && raw.content.isNotBlank()) {
-                json.decodeFromString<WearSharedHomeConfig>(raw.content)
-            } else null
-            else -> null
-        }
-    }.getOrNull()
+    ): WearSharedHomeConfig? = fetchSharedConfigWithStatus(callWs, json).first
     fun buildGlance(s: WearLiveState): WearGlanceSnapshot {
         val cfg = s.sharedConfig.entities
         val lights = s.visibleEntities.values.filter { it.domain == "light" && it.attrs["entity_id"] == null && it.available }
@@ -258,9 +270,13 @@ internal object WearHaGlanceBuilder {
                 area?.let { ei to it }
             }.toMap()
 
-        val labelList = runCatching {
+        val labelResult = runCatching {
             callWs("config/label_registry/list", JsonObject(emptyMap())).asArr().orEmpty().mapNotNull { it.asObj() }
-        }.getOrDefault(emptyList())
+        }
+        val labelsLoadedOk = labelResult.isSuccess || labelResult.exceptionOrNull()?.message?.let {
+            it.contains("unknown_command", ignoreCase = true) || it.contains("not_found", ignoreCase = true)
+        } == true
+        val labelList = labelResult.getOrDefault(emptyList())
         val fullEntList = runCatching {
             callWs("config/entity_registry/list", JsonObject(emptyMap())).asArr().orEmpty().mapNotNull { it.asObj() }
         }.getOrDefault(emptyList())
@@ -276,10 +292,49 @@ internal object WearHaGlanceBuilder {
             areaOf = areaOf,
             hidden = hidden,
             labelsOf = labelsOf,
+            labelsLoadedOk = labelsLoadedOk,
             homeZone = parsedHomeZone,
             isFahrenheit = haTempU.contains("F", ignoreCase = true) || (haTempU.isBlank() && haCountry == "US"),
             isImperialDistance = haLenU.equals("mi", ignoreCase = true) || (haLenU.isBlank() && haCountry in setOf("US", "GB", "UK")),
         )
+    }
+
+    suspend fun fetchInitialPolicyAndRegistry(
+        callWs: suspend (String, JsonObject) -> JsonElement,
+        json: Json,
+        defaultHomeName: String,
+    ): Pair<Pair<WearHaUser?, WearSharedHomeConfig>, Pair<WearRegistrySnapshot, Boolean>> {
+        val user = runCatching {
+            val u = callWs("auth/current_user", JsonObject(emptyMap())).asObj()
+            u?.let {
+                WearHaUser(
+                    id = it.str("id").orEmpty(),
+                    name = it.str("name").orEmpty().ifBlank { "User" },
+                    isAdmin = (it["is_admin"] as? JsonPrimitive)?.content == "true",
+                    isOwner = (it["is_owner"] as? JsonPrimitive)?.content == "true",
+                )
+            }
+        }.getOrNull()
+        val (fetchedShared, sharedLoadedOk) = fetchSharedConfigWithStatus(callWs, json)
+        val shared = fetchedShared ?: WearSharedHomeConfig(homeName = defaultHomeName)
+        val reg = loadRegistryAndUnits(callWs, shared)
+        val ready = user != null && sharedLoadedOk && reg.labelsLoadedOk
+        return (user to shared) to (reg to ready)
+    }
+
+    suspend fun retryPolicyAndRegistry(
+        callWs: suspend (String, JsonObject) -> JsonElement,
+        json: Json,
+        fallbackConfig: WearSharedHomeConfig,
+    ): Triple<WearSharedHomeConfig, WearRegistrySnapshot, Boolean>? {
+        val (retryCfg, retrySharedOk) = fetchSharedConfigWithStatus(callWs, json)
+        val effectiveCfg = retryCfg ?: fallbackConfig
+        val retryReg = loadRegistryAndUnits(callWs, effectiveCfg)
+        return if (retrySharedOk && retryReg.labelsLoadedOk) {
+            Triple(effectiveCfg, retryReg, true)
+        } else {
+            null
+        }
     }
 
     private fun JsonElement.asObj(): JsonObject? = this as? JsonObject
@@ -295,4 +350,5 @@ internal data class WearRegistrySnapshot(
     val homeZone: ZoneId,
     val isFahrenheit: Boolean,
     val isImperialDistance: Boolean,
+    val labelsLoadedOk: Boolean = true,
 )

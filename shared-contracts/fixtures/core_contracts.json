@@ -120,7 +120,13 @@
       "light_schedules",
       "energy_watch",
       "emergency_safeties",
-      "kept_quiet"
+      "kept_quiet",
+      "wall_panels",
+      "sentinel",
+      "portable_backup",
+      "presence_fusion",
+      "repairs_audit",
+      "lux_calibration"
     ],
     "trackedSections": [
       "shared_config",
@@ -132,7 +138,10 @@
       "rescue_lamps",
       "energy_watch",
       "kept_quiet",
-      "automation_respect"
+      "automation_respect",
+      "wall_panels",
+      "sentinel_incidents",
+      "presence_state"
     ],
     "allowedPromiseDomains": [
       "light",
@@ -272,5 +281,41 @@
         "expectedSubViews": []
       }
     ]
+  },
+  "latterPresenceContract": {
+    "carryPriorityOrder": [
+      "unplugged_wearable",
+      "unplugged_phone",
+      "unplugged_handheld",
+      "ble_tag",
+      "docked_or_charging"
+    ],
+    "cloudFilterRejects": [
+      {
+        "manufacturerId": 76,
+        "payloadType": 18,
+        "expectedKind": "filtered_cloud_findmy"
+      },
+      {
+        "serviceUuid": "feaa",
+        "frameType": 64,
+        "expectedKind": "filtered_cloud_fmdn"
+      }
+    ],
+    "luxCalibrationSamples": [
+      1.0,
+      1.5,
+      2.0,
+      2.5,
+      3.0,
+      12.0,
+      18.0,
+      25.0,
+      42.0,
+      65.0,
+      80.0,
+      110.0
+    ],
+    "backupSchema": "house_control.backup.v1"
   }
 }

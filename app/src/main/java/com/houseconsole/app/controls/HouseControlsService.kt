@@ -18,8 +18,10 @@ import com.houseconsole.app.ha.Entity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.concurrent.Flow
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.Consumer
 
 /**
@@ -30,6 +32,11 @@ import java.util.function.Consumer
 class HouseControlsService : ControlsProviderService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
 
     private fun appOrNull(): HouseApp? = applicationContext as? HouseApp
 
@@ -117,34 +124,46 @@ class HouseControlsService : ControlsProviderService() {
     }
 
     override fun createPublisherForAllAvailable(): Flow.Publisher<Control> = Flow.Publisher { sub ->
+        val cancelled = AtomicBoolean(false)
         sub.onSubscribe(object : Flow.Subscription {
             override fun request(n: Long) {
-                exposedEntities().forEach { sub.onNext(toStatelessControl(it)) }
-                sub.onComplete()
+                if (n <= 0 || cancelled.get()) return
+                var emitted = 0L
+                for (e in exposedEntities()) {
+                    if (cancelled.get() || emitted >= n) break
+                    sub.onNext(toStatelessControl(e))
+                    emitted++
+                }
+                if (!cancelled.get()) sub.onComplete()
             }
-            override fun cancel() {}
+            override fun cancel() { cancelled.set(true) }
         })
     }
 
     override fun createPublisherFor(controlIds: MutableList<String>): Flow.Publisher<Control> = Flow.Publisher { sub ->
+        val cancelled = AtomicBoolean(false)
         sub.onSubscribe(object : Flow.Subscription {
             override fun request(n: Long) {
+                if (n <= 0 || cancelled.get()) return
                 val app = appOrNull()
                 val guestActive = com.houseconsole.app.ui.GuestModePrefs.load(this@HouseControlsService).active
                 val preTiramisuLocked = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && isDeviceLockedCompat()
                 if (!guestActive && !preTiramisuLocked && app != null) {
                     val cfg = app.config.current
                     val map = app.ha.accessibleEntities()
-                    controlIds.forEach { id ->
+                    var emitted = 0L
+                    for (id in controlIds) {
+                        if (cancelled.get() || emitted >= n) break
                         val ent = map[id]
                         if (ent != null && !com.houseconsole.app.core.EntityResolver.isEvEntity(cfg, ent.id)) {
                             sub.onNext(toStatefulControl(ent))
+                            emitted++
                         }
                     }
                 }
-                sub.onComplete()
+                if (!cancelled.get()) sub.onComplete()
             }
-            override fun cancel() {}
+            override fun cancel() { cancelled.set(true) }
         })
     }
 

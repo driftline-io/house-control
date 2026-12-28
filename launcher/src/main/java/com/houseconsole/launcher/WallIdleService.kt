@@ -132,8 +132,9 @@ class WallIdleService : AccessibilityService() {
         if (elapsedMs >= idleSec * 1_000L) {
             Log.i(TAG, "Idle ${elapsedMs / 1000}s in $pkg -> returning to $housePkg")
             lastInteractionElapsedMs = SystemClock.elapsedRealtime()
-            currentForegroundPkg = housePkg
-            LauncherPrefs.launchHouseConsole(this)
+            if (LauncherPrefs.launchHouseConsole(this)) {
+                currentForegroundPkg = housePkg
+            }
         }
     }
 

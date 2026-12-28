@@ -110,11 +110,12 @@ class DoorbellCallActivity : ComponentActivity() {
                 }
             }
             val nowZoned = ZonedDateTime.now(homeZone)
-            val quietHour = DoorbellCallPolicy.isQuietHour(nowZoned.hour)
-            val napActive = LifeEventModesEngine.activeModes(appConfig, System.currentTimeMillis())
-                .any { it.kind == LifeEventModesEngine.KIND_NAP }
-            val ringSoundOk = appConfig.entities.doorbellRingSound &&
-                !(appConfig.entities.whisperNightMode && (quietHour || napActive))
+            val ambientCfg by app.kioskPrefs.ambient.collectAsState()
+            val ringSoundOk = DoorbellCallPolicy.shouldRingAudibly(
+                config = appConfig,
+                now = nowZoned,
+                knockAtNight = ambientCfg.knockAtNight,
+            )
 
             WcTheme(tokens = WcTokens.Dark, homeZone = homeZone) {
                 Box(Modifier.fillMaxSize().background(Color(0xFF0B0D11))) {

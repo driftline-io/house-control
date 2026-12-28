@@ -218,8 +218,8 @@ internal fun AmbientEnergyOrbitalNode(
 
 @Composable
 internal fun AmbientEnergyConduitCanvas(
-    conduitFrameTick: Long,
-    breathe: Float,
+    conduitFrameTick: () -> Long,
+    breathe: () -> Float,
     wideLandscape: Boolean,
     density: Float,
     rx: Float,
@@ -244,16 +244,17 @@ internal fun AmbientEnergyConduitCanvas(
 ) {
     val reusableGuidePath = remember { Path() }
     val reusableSubPath = remember { Path() }
+    val guideDashEffect = remember(density) { PathEffect.dashPathEffect(floatArrayOf(5f * density, 9f * density)) }
     Canvas(Modifier.fillMaxSize()) {
-        val activeFrame = conduitFrameTick
-        val pulse = 0.5f + 0.5f * sin(breathe.toDouble()).toFloat()
+        val activeFrame = conduitFrameTick()
+        val pulse = 0.5f + 0.5f * sin(breathe().toDouble()).toFloat()
 
         val guideR = if (wideLandscape) minOf(rx * 0.68f, hPx * 0.42f) else minOf(rx, ryTop)
         drawCircle(
             color = Color.White.copy(alpha = 0.045f),
             radius = guideR,
             center = pHome,
-            style = Stroke(width = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 9.dp.toPx()))),
+            style = Stroke(width = 1.dp.toPx(), pathEffect = guideDashEffect),
         )
         val homeHaloR = homeRadiusPx * (1.42f + 0.08f * pulse)
         drawCircle(

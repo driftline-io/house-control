@@ -32,8 +32,11 @@ object QrDecoder {
             return SetupQrResult.PairingLink(clean)
         }
         if (clean.startsWith("http://", true) || clean.startsWith("https://", true)) {
-            val norm = AppConfig.normalizeUrl(clean, defaultHttps = !Endpoints.isLocalAddress(clean))
-            return if (norm.startsWith("https://", true) || Endpoints.isLocalAddress(norm)) {
+            if (clean.startsWith("http://", true) && !Endpoints.isLocalAddress(clean)) {
+                return SetupQrResult.Invalid("Remote QR links must use HTTPS")
+            }
+            val norm = AppConfig.normalizeUrl(clean, defaultHttps = false)
+            return if (norm.isNotBlank() && (norm.startsWith("https://", true) || Endpoints.isLocalAddress(norm))) {
                 SetupQrResult.HaUrl(norm)
             } else {
                 SetupQrResult.Invalid("Remote QR links must use HTTPS")

@@ -455,29 +455,26 @@ fun SetupWizardScreen(
                             SummaryRow("Auth", if (cfg.authMode == AppConfig.AUTH_OAUTH) "OAuth Sign-In" else "Long-Lived Access Token")
                         }
 
-                        SetupDiscoveredHomeBanner(discoveredEntities, discoveredAreaCount, onAutoDetectAfterAuth)
-
-                        Spacer(Modifier.height(14.dp))
-                        EasyJoinQuickChoices(
-                            doorbell = easyDoorbell,
-                            onDoorbell = { easyDoorbell = it },
-                            location = easyLocation,
-                            onLocation = { want ->
+                        SetupWizardFinishFooter(
+                            discoveredEntities = discoveredEntities,
+                            discoveredAreaCount = discoveredAreaCount,
+                            onAutoDetectAfterAuth = onAutoDetectAfterAuth,
+                            easyDoorbell = easyDoorbell,
+                            onDoorbellChange = { easyDoorbell = it },
+                            easyLocation = easyLocation,
+                            onRequestLocation = { want ->
                                 easyLocation = want
                                 if (want) locPermLauncher.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
                                 else onSetLocationTracking?.invoke(false)
                             },
-                            bigText = easyBigText,
-                            onBigText = { easyBigText = it },
-                        )
-                        Spacer(Modifier.height(20.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            OutlinedButton(onClick = { step = 2 }) { Text("Back") }
-                            Button(colors = ButtonDefaults.buttonColors(containerColor = t.accent, contentColor = t.onAccent), onClick = {
+                            easyBigText = easyBigText,
+                            onBigTextChange = { easyBigText = it },
+                            onBack = { step = 2 },
+                            onLaunch = {
                                 onSetLocationTracking?.invoke(easyLocation)
                                 onFinish(draftConfig(complete = true))
-                            }) { Text("Launch Console") }
-                        }
+                            },
+                        )
                     }
                 }
             }

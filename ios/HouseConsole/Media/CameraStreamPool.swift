@@ -71,7 +71,7 @@ final class CameraStreamPool {
         var attachedCount: Int = 0
         var detachedAt: Date?
         var releaseTask: Task<Void, Never>?
-        var workTasks: [Task<Void, Never>] = []
+        var workTasks: [UUID: Task<Void, Never>] = [:]
         var disposed: Bool = false
 
         init(poolKey: String, entityId: String, ha: HaSocket, webView: WKWebView, twoWayAudio: Bool = false) {
@@ -187,7 +187,7 @@ final class CameraStreamPool {
         entry.disposed = true
         entry.releaseTask?.cancel()
         entry.releaseTask = nil
-        for task in entry.workTasks { task.cancel() }
+        for task in entry.workTasks.values { task.cancel() }
         entry.workTasks.removeAll()
 
         if let subId = entry.subId {
@@ -213,7 +213,9 @@ final class CameraStreamPool {
         guard let type = body["type"] as? String else { return }
         switch type {
         case "start":
+            let taskId = UUID()
             let t = Task { [weak entry] in
+                defer { Task { @MainActor [weak entry] in entry?.workTasks.removeValue(forKey: taskId) } }
                 if startDelayMs > 0 {
                     try? await Task.sleep(nanoseconds: startDelayMs * 1_000_000)
                 }
@@ -222,11 +224,13 @@ final class CameraStreamPool {
                 guard !entry.disposed else { return }
                 entry.webView.evaluateJavaScript("window.initPeer(\(cfg), \(entry.twoWayAudio ? "true" : "false"));", completionHandler: nil)
             }
-            entry.workTasks.append(t)
+            entry.workTasks[taskId] = t
 
         case "offer":
             guard let sdp = body["sdp"] as? String else { return }
+            let taskId = UUID()
             let t = Task { [weak entry] in
+                defer { Task { @MainActor [weak entry] in entry?.workTasks.removeValue(forKey: taskId) } }
                 guard let entry, !entry.disposed else { return }
                 do {
                     let subId = try await entry.ha.startWebRtcOffer(entityId: entry.entityId, offerSdp: sdp) { ev in
@@ -249,16 +253,18 @@ final class CameraStreamPool {
                     }
                 }
             }
-            entry.workTasks.append(t)
+            entry.workTasks[taskId] = t
 
         case "candidate":
             guard let sessionId = body["sessionId"] as? String,
                   let candJson = body["candidate"] as? String else { return }
+            let taskId = UUID()
             let t = Task { [weak entry] in
+                defer { Task { @MainActor [weak entry] in entry?.workTasks.removeValue(forKey: taskId) } }
                 guard let entry, !entry.disposed else { return }
                 await entry.ha.sendWebRtcCandidate(entityId: entry.entityId, sessionId: sessionId, candidateJson: candJson)
             }
-            entry.workTasks.append(t)
+            entry.workTasks[taskId] = t
 
         case "live":
             entry.errorMessage = nil
@@ -469,6 +475,8 @@ struct CameraSurfaceView: View {
     @State private var stillImage: UIImage?
     @State private var hlsURL: URL?
     @State private var pooledStream: CameraStreamPool.PooledCameraStream?
+    @State private var fallbackTask: Task<Void, Never>?
+    @State private var viewActive: Bool = true
     @State private var retryNonce = 0
 
     private enum StreamMode {
@@ -544,6 +552,9 @@ struct CameraSurfaceView: View {
         }
         .clipped()
         .task(id: "\(entityId)_\(liveRequested)_\(twoWayAudio)_\(retryNonce)") {
+            viewActive = true
+            fallbackTask?.cancel()
+            fallbackTask = nil
             await loadStill()
             if liveRequested {
                 await startBestStream()
@@ -563,11 +574,15 @@ struct CameraSurfaceView: View {
                 if twoWayAudio {
                     onTwoWayStatus?(false)
                 } else {
-                    Task { await fallbackToHlsOrStill() }
+                    fallbackTask?.cancel()
+                    fallbackTask = Task { await fallbackToHlsOrStill() }
                 }
             }
         }
         .onDisappear {
+            viewActive = false
+            fallbackTask?.cancel()
+            fallbackTask = nil
             detachWebRTC()
         }
     }
@@ -611,8 +626,9 @@ struct CameraSurfaceView: View {
             mode = .hls
         } else {
             mode = .still
-            while !Task.isCancelled && liveRequested {
+            while !Task.isCancelled && liveRequested && viewActive {
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
+                if Task.isCancelled || !liveRequested || !viewActive { break }
                 await loadStill()
             }
         }

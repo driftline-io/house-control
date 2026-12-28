@@ -228,6 +228,28 @@ data class AmbientSettings(
     val photoIntervalSec: Int = 30,
     /** Seconds of inactivity before automatically entering Ambient Mode (0 = manual only). */
     val idleTimeoutSec: Int = 180,
+    /** Lux-driven darkness detection with hysteresis & bright exit hold. */
+    val luxNightEnabled: Boolean = false,
+    /** Optional HA `sensor.*_illuminance`; empty uses the device light sensor. */
+    val luxEntityId: String = "",
+    val enterDarkBelowLux: Float = 5f,
+    val exitDarkAboveLux: Float = 10f,
+    val exitHoldSec: Int = 15,
+    /** Optional Night window hours (`0..23`); `-1` leaves the boundary unset. */
+    val nightNotBeforeHour: Int = -1,
+    val nightEndsByHour: Int = -1,
+    /** Optional HA `input_boolean`/`binary_sensor` or `alarm_control_panel` (`armed_night`) trigger. */
+    val houseNightEntityId: String = "",
+    /** Standalone minutes idle before returning to Home even when Ambient is off (`0` = off). */
+    val idleReturnHomeMin: Int = 0,
+    /** Keep Security, Camera Wall, Settings & Setup untouched across idle timeout. */
+    val leaveAloneOnSensitiveViews: Boolean = true,
+    /** Keep photo frames / album art visible in Night/Dark Ambient (`false` = pure black clock). */
+    val photosAtNight: Boolean = false,
+    /** Play doorbell/camera chime audio in Night mode (`false` = visual alert only). */
+    val knockAtNight: Boolean = false,
+    /** Run one delayed stream/registry settle refresh ~60s after an HA restart. */
+    val reloadAfterHaRestart: Boolean = true,
 ) {
     /** Active mode restricted to enabled modes, or null if all screensaver modes are disabled. */
     fun effectiveMode(): String? = when {

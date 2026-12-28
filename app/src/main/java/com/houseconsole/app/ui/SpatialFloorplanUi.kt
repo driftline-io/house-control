@@ -188,16 +188,24 @@ fun SpatialFloorplanView(
     val effectiveHourFloat = horizonHourOverride ?: (nowZdt.hour + nowZdt.minute / 60.0)
     val homeLat = remember(entities) { entities["zone.home"]?.double("latitude") ?: -33.87 }
     val energyNow = remember(entities, config) { com.houseconsole.app.core.EnergyNow(entities, config) }
-    val calibratedPeakKw = remember(energyNow.solarKw, energyNow.pv1Kw, energyNow.pv2Kw) {
-        val sp = ctx.getSharedPreferences("heliotwin_prefs", Context.MODE_PRIVATE)
-        val live = energyNow.solarKw ?: 0.0
-        val prev = sp.getFloat("peak_solar_kw", 6.0f).toDouble()
-        if (live > prev) {
-            sp.edit().putFloat("peak_solar_kw", live.toFloat()).apply()
-            live
-        } else {
-            prev.coerceAtLeast(2.0)
+    val sp = remember(ctx) { ctx.getSharedPreferences("heliotwin_prefs", Context.MODE_PRIVATE) }
+    var storedPeakKw by remember { mutableStateOf(6.0) }
+    androidx.compose.runtime.LaunchedEffect(sp) {
+        storedPeakKw = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            sp.getFloat("peak_solar_kw", 6.0f).toDouble()
         }
+    }
+    val liveSolarKw = energyNow.solarKw ?: 0.0
+    androidx.compose.runtime.LaunchedEffect(sp, liveSolarKw, storedPeakKw) {
+        if (liveSolarKw > storedPeakKw) {
+            storedPeakKw = liveSolarKw
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                sp.edit().putFloat("peak_solar_kw", liveSolarKw.toFloat()).commit()
+            }
+        }
+    }
+    val calibratedPeakKw = remember(liveSolarKw, storedPeakKw) {
+        maxOf(liveSolarKw, storedPeakKw).coerceAtLeast(2.0)
     }
     val skyTelemetry = remember(energyNow.solarKw, energyNow.pv1Kw, energyNow.pv2Kw, calibratedPeakKw, nowZdt.dayOfYear, effectiveHourFloat, homeLat) {
         com.houseconsole.app.core.HelioTwinEngine.skyTelemetry(
@@ -458,22 +466,6 @@ fun SpatialFloorplanView(
             }
         }
     }
-}
-
-@Composable
-private fun BlueprintActionLink(label: String, accent: Color, bg: Color, onClick: () -> Unit) {
-    Text(
-        label,
-        style = WcType.bodySm.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
-        color = accent,
-        maxLines = 1,
-        softWrap = false,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(bg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 5.dp),
-    )
 }
 
 private fun overlayAccent(mode: FloorplanLayoutEngine.FloorplanOverlay, fallback: Color): Color = when (mode) {

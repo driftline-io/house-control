@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 from typing import Any
@@ -52,14 +53,18 @@ def normalize_thermostat(raw: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"Thermostat switch domain not permitted: {sw_domain!r}")
     if temp_id and not is_valid_entity_id(temp_id):
         raise ValueError(f"Invalid thermostat sensor entity_id: {temp_id!r}")
+    target_temp = float(raw.get("target_temp_c", raw.get("targetTempC", 21.0)))
+    hyst_raw = float(raw.get("hysteresis_c", raw.get("hysteresisC", 0.5)))
+    if not math.isfinite(target_temp) or not math.isfinite(hyst_raw):
+        raise ValueError("Thermostat temperature/hysteresis must be finite")
     return {
-        "id": str(raw.get("id") or sw_id),
+        "id": str(raw.get("id") or sw_id)[:120],
         "name": str(raw.get("name") or sw_id)[:120],
         "switch_entity_id": sw_id,
         "temp_sensor_entity_id": temp_id,
         "mode": "cool" if str(raw.get("mode") or "heat").lower() == "cool" else "heat",
-        "target_temp_c": float(raw.get("target_temp_c", raw.get("targetTempC", 21.0))),
-        "hysteresis_c": max(0.2, min(2.0, float(raw.get("hysteresis_c", raw.get("hysteresisC", 0.5))))),
+        "target_temp_c": max(-40.0, min(60.0, target_temp)),
+        "hysteresis_c": max(0.2, min(2.0, hyst_raw)),
         "enabled": bool(raw.get("enabled", True)),
     }
 
@@ -118,15 +123,43 @@ def extract_promise_calls(promise: dict[str, Any]) -> list[dict[str, Any]]:
     return [{"domain": domain, "service": service, "entity_id": eid, "data": parsed_data}]
 
 
+ALLOWED_PROMISE_KEYS: frozenset[str] = frozenset(
+    {
+        "id",
+        "title",
+        "domain",
+        "service",
+        "entity_id",
+        "entityId",
+        "service_data",
+        "serviceDataJson",
+        "calls",
+        "trigger_kind",
+        "triggerKind",
+        "trigger_at_ms",
+        "triggerAtMs",
+        "condition_entity",
+        "triggerConditionEntity",
+        "condition_state",
+        "triggerConditionState",
+        "notify_only",
+        "notifyOnly",
+        "created_at_ms",
+        "createdAtMs",
+        "actor",
+    }
+)
+
+
 def validate_promise(raw: dict[str, Any]) -> dict[str, Any]:
-    """Validate promise domain/entity allowlists and preserve normalized fields."""
+    """Validate promise domain/entity allowlists and keep only allowed fields."""
     if not isinstance(raw, dict):
         raise ValueError("Promise must be an object")
     calls = extract_promise_calls(raw)
     cond_eid = str(raw.get("condition_entity") or raw.get("triggerConditionEntity") or "").strip()
     if cond_eid and not is_valid_entity_id(cond_eid):
         raise ValueError(f"Invalid promise condition entity_id: {cond_eid!r}")
-    normalized = dict(raw)
+    normalized = {k: v for k, v in raw.items() if k in ALLOWED_PROMISE_KEYS}
     normalized["calls"] = calls
     return normalized
 
@@ -144,7 +177,7 @@ def evaluate_thermostat(
     sw_on = switch_state == "on"
     if not enabled:
         return "turn_off" if sw_on else None
-    if temp_c is None:
+    if temp_c is None or not math.isfinite(temp_c):
         return "turn_off" if sw_on else None
 
     ts = now_sec if now_sec is not None else time.time()
@@ -152,7 +185,10 @@ def evaluate_thermostat(
         return "turn_off"
 
     target = float(cfg.get("target_temp_c", cfg.get("targetTempC", 21.0)))
-    hyst = max(0.2, min(2.0, float(cfg.get("hysteresis_c", cfg.get("hysteresisC", 0.5)))))
+    hyst_val = float(cfg.get("hysteresis_c", cfg.get("hysteresisC", 0.5)))
+    if not math.isfinite(target) or not math.isfinite(hyst_val):
+        return "turn_off" if sw_on else None
+    hyst = max(0.2, min(2.0, hyst_val))
     mode = str(cfg.get("mode", "heat")).lower()
 
     if mode == "cool":

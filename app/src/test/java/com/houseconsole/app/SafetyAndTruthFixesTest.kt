@@ -310,4 +310,31 @@ class SafetyAndTruthFixesTest {
         }
         assertTrue(blockedLocalImg)
     }
+
+    @Test
+    fun `expired_guest_pass_denies_tabs_subviews_and_entities`() {
+        val expiredPolicy = UserAccessControl.resolveActivePolicy(
+            userId = "u_guest",
+            userName = "Guest",
+            isAdmin = false,
+            policies = listOf(
+                com.houseconsole.app.core.UserAccessPolicy(
+                    userId = "u_guest",
+                    displayName = "Guest",
+                    enabled = true,
+                    allowedTabs = listOf("Overview", "Lights"),
+                    allowedAreaIds = listOf("living"),
+                    expiresAtMs = 1_000L,
+                ),
+            ),
+            nowMs = 2_000L,
+        )
+        assertNotNull(expiredPolicy)
+        assertTrue(UserAccessControl.isExpiredPolicy(expiredPolicy))
+        assertTrue(UserAccessControl.allowedTabs(expiredPolicy).isEmpty())
+        assertTrue(UserAccessControl.allowedSubViews(expiredPolicy).isEmpty())
+        assertEquals(com.houseconsole.app.ui.Tab.Overview, UserAccessControl.fallbackTab(expiredPolicy))
+        val sampleLight = ent("light.living", "on")
+        assertFalse(UserAccessControl.isEntityAllowed(sampleLight, mapOf("light.living" to "living"), expiredPolicy))
+    }
 }

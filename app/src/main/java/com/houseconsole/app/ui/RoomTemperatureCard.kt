@@ -81,9 +81,10 @@ fun RoomTemperatureCard(areaId: String, entities: Map<String, Entity>, history: 
         ?: com.houseconsole.app.core.EntityResolver.weather(com.houseconsole.app.core.Endpoints.currentConfig(), entities)?.double("temperature")
     data class P(val t: Long, val temp: Double?, val out: Double?, val on: Boolean)
     var pts by remember(areaId) { mutableStateOf<List<P>>(emptyList()) }
+    var historyError by remember(areaId) { mutableStateOf<String?>(null) }
     LaunchedEffect(areaId) {
         while (true) {
-            runCatching {
+            try {
                 val end = System.currentTimeMillis(); val start = end - 24 * 3_600_000L
                 val ids = listOfNotNull(tempId, climateId, "sensor.bom_weather_temperature").distinct()
                 val h = history(ids, start, end)
@@ -96,6 +97,12 @@ fun RoomTemperatureCard(areaId: String, entities: Map<String, Entity>, history: 
                         at(out, ms) { it.second?.toDoubleOrNull() },
                         at(clim, ms) { val kind = room.s("kind"); if (kind == "underfloor") (it.third?.get("hvac_action") as? JsonPrimitive)?.content == "heating" else it.second !in setOf("off", "fan_only", "unavailable", "unknown", null) } ?: false)
                 }
+                historyError = null
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                android.util.Log.w("RoomTempCard", "History load failed for $areaId: ${t.message}", t)
+                historyError = t.message?.take(80)
             }
             delay(10 * 60_000)
         }

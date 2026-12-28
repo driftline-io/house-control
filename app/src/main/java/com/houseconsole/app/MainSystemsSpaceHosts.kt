@@ -42,6 +42,8 @@ internal fun ClimateSpaceHost(
     weatherFacts: WeatherFacts?,
     weatherId: String?,
     climate: ClimateActions,
+    climateError: String? = null,
+    onClearClimateError: (() -> Unit)? = null,
 ) {
     val entities = env.entities
     val appConfig = env.appConfig
@@ -122,6 +124,8 @@ internal fun ClimateSpaceHost(
                             }
                             env.saveAndSyncEntityConfig(appConfig.entities.copy(renter = appConfig.entities.renter.copy(virtualThermostats = nextList)))
                         },
+                        climateError = climateError,
+                        onClearError = onClearClimateError,
                     )
                 }
             }

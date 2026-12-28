@@ -196,9 +196,10 @@ fun CoverCard(e: Entity, act: CoverActions, modifier: Modifier = Modifier, onOpe
                 }
             }
         }
+        val enabled = e.available
         if (pos != null) {
             Spacer(Modifier.height(10.dp))
-            PositionSlider(e, act, Modifier.fillMaxWidth())
+            PositionSlider(e, act, enabled, Modifier.fillMaxWidth())
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -209,14 +210,15 @@ fun CoverCard(e: Entity, act: CoverActions, modifier: Modifier = Modifier, onOpe
             ).forEach { (icon, lbl, go) ->
                 Row(
                     Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(12.dp))
-                        .background(t.sunken).border(1.dp, t.border, RoundedCornerShape(12.dp))
-                        .clickable { go() },
+                        .background(t.sunken.copy(alpha = if (enabled) 1f else 0.5f))
+                        .border(1.dp, t.border, RoundedCornerShape(12.dp))
+                        .clickable(enabled = enabled) { go() },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
-                    MdiIcon(icon, t.ink, Modifier.size(18.dp))
+                    MdiIcon(icon, if (enabled) t.ink else t.inkDim, Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(lbl, style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium), color = t.inkMuted, maxLines = 1, softWrap = false)
+                    Text(lbl, style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium), color = if (enabled) t.inkMuted else t.inkDim, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -224,17 +226,17 @@ fun CoverCard(e: Entity, act: CoverActions, modifier: Modifier = Modifier, onOpe
 }
 
 @Composable
-private fun PositionSlider(e: Entity, act: CoverActions, modifier: Modifier) {
+private fun PositionSlider(e: Entity, act: CoverActions, enabled: Boolean, modifier: Modifier) {
     val t = LocalWc.current
     var drag by remember(e.id) { mutableStateOf<Float?>(null) }
     val curVal = drag ?: (e.int("current_position") ?: 0).toFloat()
     BubbleSlider(
         value = curVal,
-        onValueChange = { drag = it },
+        onValueChange = { if (enabled) drag = it },
         modifier = modifier,
         valueRange = 0f..100f,
         onValueChangeFinished = {
-            drag?.let { act.position(e.id, Math.round(it).coerceIn(0, 100)) }
+            if (enabled) drag?.let { act.position(e.id, Math.round(it).coerceIn(0, 100)) }
             drag = null
         },
         colors = SliderDefaults.colors(thumbColor = t.accent, activeTrackColor = t.accent, inactiveTrackColor = t.sunken),
@@ -276,11 +278,11 @@ fun CoverSheet(
             Text("POSITION", style = WcType.label.copy(fontSize = 13.sp), color = t.inkMuted, modifier = Modifier.padding(top = 24.dp))
             TweenText(e.int("current_position")?.let { "$it%" } ?: "—", WcType.headlineLg.copy(fontWeight = FontWeight.SemiBold), t.ink, Modifier.padding(top = 8.dp))
             Text(coverStatus(e), style = WcType.bodySm, color = t.inkMuted)
-            PositionSlider(e, act, Modifier.fillMaxWidth().padding(vertical = 12.dp))
+            PositionSlider(e, act, enabled = e.available, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(0, 25, 50, 75, 100).forEach { p ->
                     val on = e.int("current_position") == p
-                    Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(12.dp)).background(if (on) t.accent else t.sunken).clickable { act.position(e.id, p) }.padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(12.dp)).background(if (on) t.accent else t.sunken).clickable(enabled = e.available) { act.position(e.id, p) }.padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
                         Text(
                             when (p) { 0 -> "Closed"; 100 -> "Open"; else -> "$p%" },
                             style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),

@@ -94,20 +94,21 @@ class Phase4MagicalEnginesTest {
         assertTrue("light.guest_lamp" in policy.allowedEntitiesByArea["guest_room"].orEmpty())
 
         // Before expiry: guest controls light in guest room, cannot open Security/Settings
-        val active = UserAccessControl.resolveActivePolicy("u_guest", "Weekend Guest", false, listOf(policy), nowMs + 3_600_000L)
+        val activeCheckMs = nowMs + 3_600_000L
+        val active = UserAccessControl.resolveActivePolicy("u_guest", "Weekend Guest", false, listOf(policy), activeCheckMs)
         assertNotNull(active)
-        assertFalse(UserAccessControl.isExpiredPolicy(active, nowMs + 3_600_000L))
-        assertTrue(UserAccessControl.isTabAllowed(Tab.Areas, active))
-        assertTrue(UserAccessControl.isSubViewAllowed("lights", active))
-        assertFalse(UserAccessControl.isTabAllowed(Tab.Security, active))
+        assertFalse(UserAccessControl.isExpiredPolicy(active, activeCheckMs))
+        assertTrue(UserAccessControl.isTabAllowed(Tab.Areas, active, activeCheckMs))
+        assertTrue(UserAccessControl.isSubViewAllowed("lights", active, activeCheckMs))
+        assertFalse(UserAccessControl.isTabAllowed(Tab.Security, active, activeCheckMs))
 
         // After expiry: FAIL-CLOSED — non-admin guest must NEVER elevate to unrestricted
         val afterExpMs = policy.expiresAtMs + 60_000L
         val expired = UserAccessControl.resolveActivePolicy("u_guest", "Weekend Guest", false, listOf(policy), afterExpMs)
         assertNotNull(expired)
         assertTrue(UserAccessControl.isExpiredPolicy(expired, afterExpMs))
-        assertTrue(UserAccessControl.filterAreas(listOf(Area("guest_room", "Guest Room", null)), expired).isEmpty())
-        assertTrue(UserAccessControl.filterEntities(entities, areaOf, expired).isEmpty())
+        assertTrue(UserAccessControl.filterAreas(listOf(Area("guest_room", "Guest Room", null)), expired, afterExpMs).isEmpty())
+        assertTrue(UserAccessControl.filterEntities(entities, areaOf, expired, afterExpMs).isEmpty())
     }
 
     @Test

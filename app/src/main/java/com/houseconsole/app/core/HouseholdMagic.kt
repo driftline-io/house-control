@@ -707,38 +707,27 @@ object HouseholdMagic {
         nowMs: Long = System.currentTimeMillis(),
         platformOf: Map<String, String> = emptyMap(),
         deviceOf: Map<String, com.houseconsole.app.ha.HaSocket.Device> = emptyMap(),
+        fusedPresence: com.houseconsole.core.ha.HouseControlLatterProtocol.PresenceStateSnapshot? = null,
     ): OccupiedTargets {
         val occupied = mutableSetOf<String>()
         if (!detectedRoomAreaId.isNullOrBlank()) occupied += detectedRoomAreaId
-
-        // Active or recently active motion/occupancy/presence sensors (15m window)
+        fusedPresence?.areas?.values?.forEach { if (it.occupied && it.areaId.isNotBlank()) occupied += it.areaId }
         entities.values.forEach { e ->
             if (e.domain == "binary_sensor" && e.available &&
-                e.str("device_class")?.lowercase() in setOf("motion", "occupancy", "presence")
+                e.str("device_class")?.lowercase() in setOf("motion", "occupancy", "presence") &&
+                (e.on || (nowMs - (e.lastChanged * 1000.0).toLong()) <= 15 * 60_000L)
             ) {
-                val recent = e.on || (nowMs - (e.lastChanged * 1000.0).toLong()) <= 15 * 60_000L
-                if (recent) areaOf[e.id]?.let { occupied += it }
+                (areaOf[e.id] ?: e.str("area_id"))?.takeIf { it.isNotBlank() }?.let { occupied += it }
             }
-            // Playing media player is also a strong occupancy cue
-            if (e.domain == "media_player" && e.state == "playing") {
-                areaOf[e.id]?.let { occupied += it }
-            }
+            if (e.domain == "media_player" && e.state == "playing") areaOf[e.id]?.let { occupied += it }
         }
-
         val allSpeakers = EntityResolver.intercomSpeakers(config, entities, platformOf, deviceOf, areaOf, includeGroups = false)
         val matchedSpeakers = allSpeakers.filter { sp -> areaOf[sp.id] in occupied }.map { it.id }
         val matchedLights = entities.values.filter { l ->
             l.domain == "light" && l.available && !l.attrs.containsKey("entity_id") && areaOf[l.id] in occupied
         }.map { it.id }
         val areaNameById = areas.associate { it.id to it.name }
-        val names = occupied.mapNotNull { areaNameById[it] }.sorted()
-
-        return OccupiedTargets(
-            areaIds = occupied,
-            areaNames = names,
-            speakerIds = matchedSpeakers,
-            lightIds = matchedLights,
-        )
+        return OccupiedTargets(occupied, occupied.mapNotNull { areaNameById[it] }.sorted(), matchedSpeakers, matchedLights)
     }
 
     /* ------------------------------------------------------------------ */

@@ -55,9 +55,18 @@ _SENSITIVE_KEY_TOKENS: tuple[str, ...] = (
 MAX_SHARED_CONFIG_KEYS = 32
 MAX_SHARED_CONFIG_BYTES = 16384
 MAX_BATONS_COUNT = 128
+MAX_APPLIANCE_CLAIMS_COUNT = 128
+MAX_RESCUE_LAMPS_COUNT = 128
+MAX_AUTOMATION_RESPECT_COUNT = 128
+RESCUE_SNAPSHOT_TTL_MS = 3_600_000
 MAX_PROMISES_COUNT = 250
 MAX_THERMOSTATS_COUNT = 64
 MAX_LIGHT_SCHEDULES_COUNT = 128
+MAX_PANELS_COUNT = 32
+MAX_PRESENCE_AREAS = 64
+MAX_PRESENCE_DEVICES = 64
+MAX_BACKUP_BYTES = 524_288
+PORTABLE_BACKUP_SCHEMA = "house_control.backup.v1"
 
 
 def _contains_sensitive_key(obj: Any) -> bool:
@@ -95,8 +104,49 @@ def validate_shared_config_patch(patch: Any) -> dict[str, Any]:
     return dict(patch)
 
 
+def sanitize_presence_state(raw: Any, is_admin: bool) -> dict[str, Any]:
+    """Return room/person occupancy snapshot, stripping device/BLE/IRK identifiers for non-admins."""
+    src = raw if isinstance(raw, dict) else {}
+    areas_in = src.get("areas") if isinstance(src.get("areas"), dict) else {}
+    people_in = src.get("people") if isinstance(src.get("people"), dict) else {}
+    if is_admin:
+        return {
+            "areas": {str(k): dict(v) for k, v in areas_in.items() if isinstance(v, dict)},
+            "people": {str(k): dict(v) for k, v in people_in.items() if isinstance(v, dict)},
+            "updated_at_ms": int(src.get("updated_at_ms", 0) or 0),
+        }
+    safe_areas: dict[str, Any] = {}
+    for aid, av in areas_in.items():
+        if not isinstance(av, dict):
+            continue
+        safe_areas[str(aid)] = {
+            "area_id": str(av.get("area_id") or aid),
+            "area_name": str(av.get("area_name") or aid),
+            "occupied": bool(av.get("occupied")),
+            "confidence_pct": int(av.get("confidence_pct", 0) or 0),
+            "mode": str(av.get("mode") or "weighted"),
+            "occupants": list(av.get("occupants") or []),
+        }
+    safe_people: dict[str, Any] = {}
+    for pid, pv in people_in.items():
+        if not isinstance(pv, dict):
+            continue
+        safe_people[str(pid)] = {
+            "person_id": str(pv.get("person_id") or pid),
+            "person_name": str(pv.get("person_name") or pid),
+            "area_id": str(pv.get("area_id") or ""),
+            "area_name": str(pv.get("area_name") or ""),
+            "confidence_pct": int(pv.get("confidence_pct", 0) or 0),
+        }
+    return {
+        "areas": safe_areas,
+        "people": safe_people,
+        "updated_at_ms": int(src.get("updated_at_ms", 0) or 0),
+    }
+
+
 def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, Any]:
-    """Return user-scoped state snapshot: non-admins only see safe config, batons, and claims."""
+    """Return user-scoped state snapshot: non-admins only see safe config, batons, claims & room occupancy."""
     raw_cfg = data.get("shared_config") or {}
     if is_admin:
         safe_cfg = {
@@ -119,6 +169,11 @@ def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, A
             "energy_watch": dict(data.get("energy_watch") or {}),
             "kept_quiet": list(data.get("kept_quiet") or []),
             "automation_respect": dict(data.get("automation_respect") or {}),
+            "wall_panels": dict(data.get("wall_panels") or {}),
+            "sentinel_incidents": list(data.get("sentinel_incidents") or []),
+            "sentinel_configured": bool(data.get("sentinel_secret_sha256")),
+            "presence_config": dict(data.get("presence_config") or {"areas": [], "devices": [], "scanners": {}}),
+            "presence_state": sanitize_presence_state(data.get("presence_state"), True),
         }
     non_admin_cfg = {
         k: v for k, v in raw_cfg.items()
@@ -140,6 +195,10 @@ def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, A
         "energy_watch": dict(data.get("energy_watch") or {}),
         "kept_quiet": [],
         "automation_respect": {},
+        "wall_panels": {},
+        "sentinel_incidents": [],
+        "sentinel_configured": False,
+        "presence_state": sanitize_presence_state(data.get("presence_state"), False),
     }
 
 
@@ -149,7 +208,7 @@ def sanitize_delta_for_user(delta: dict[str, Any], is_admin: bool) -> dict[str, 
         return dict(delta)
     allowed_changed = [
         k for k in (delta.get("changed") or [])
-        if k in ("batons", "appliance_claims", "shared_config", "energy_watch")
+        if k in ("batons", "appliance_claims", "shared_config", "energy_watch", "presence_state")
     ]
     if not allowed_changed:
         return None
@@ -166,6 +225,8 @@ def sanitize_delta_for_user(delta: dict[str, Any], is_admin: bool) -> dict[str, 
         out["appliance_claims"] = dict(delta["appliance_claims"] or {})
     if "energy_watch" in delta:
         out["energy_watch"] = dict(delta["energy_watch"] or {})
+    if "presence_state" in delta:
+        out["presence_state"] = sanitize_presence_state(delta.get("presence_state"), False)
     if "shared_config" in delta:
         raw_cfg = delta.get("shared_config") or {}
         out["shared_config"] = {
@@ -192,6 +253,12 @@ def default_state() -> dict[str, Any]:
         "energy_watch": {},
         "kept_quiet": [],
         "automation_respect": {},
+        "wall_panels": {},
+        "sentinel_incidents": [],
+        "sentinel_secret_sha256": "",
+        "presence_config": {"areas": [], "devices": [], "scanners": {}},
+        "presence_state": {"areas": {}, "people": {}, "updated_at_ms": 0},
+        "presence_runtime": {},
     }
 
 
@@ -255,7 +322,15 @@ class HouseControlState:
         now_ms: int | None = None,
     ) -> dict[str, Any]:
         ts = now_ms if now_ms is not None else int(time.time() * 1000)
-        claims = dict(self.data.get("appliance_claims") or {})
+        ttl_ms = APPLIANCE_CLAIM_TTL_SEC * 1000
+        claims = {
+            k: v
+            for k, v in (self.data.get("appliance_claims") or {}).items()
+            if (ts - int((v or {}).get("claimed_at_ms", 0))) <= ttl_ms
+        }
+        if entity_id not in claims and len(claims) >= MAX_APPLIANCE_CLAIMS_COUNT:
+            oldest_key = min(claims.keys(), key=lambda k: int((claims[k] or {}).get("claimed_at_ms", 0)))
+            claims.pop(oldest_key, None)
         claims[entity_id] = {
             "entity_id": entity_id,
             "appliance_name": appliance_name,
@@ -358,13 +433,21 @@ class HouseControlState:
         self._bump(now_ms)
 
     def set_rescue_snapshot(self, entity_id: str, snap: dict[str, Any] | None, now_ms: int | None = None) -> None:
-        lamps = dict(self.data.get("rescue_lamps") or {})
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        lamps = {
+            k: v
+            for k, v in (self.data.get("rescue_lamps") or {}).items()
+            if (ts - int((v or {}).get("captured_at_ms", ts))) <= RESCUE_SNAPSHOT_TTL_MS
+        }
         if snap is None:
             lamps.pop(entity_id, None)
         else:
+            if entity_id not in lamps and len(lamps) >= MAX_RESCUE_LAMPS_COUNT:
+                oldest_key = min(lamps.keys(), key=lambda k: int((lamps[k] or {}).get("captured_at_ms", 0)))
+                lamps.pop(oldest_key, None)
             lamps[entity_id] = dict(snap)
         self.data["rescue_lamps"] = lamps
-        self._bump(now_ms)
+        self._bump(ts)
 
     def update_energy_watch(self, patch: dict[str, Any], now_ms: int | None = None) -> dict[str, Any]:
         ew = dict(self.data.get("energy_watch") or {})
@@ -390,11 +473,258 @@ class HouseControlState:
     ) -> dict[str, Any]:
         from .lena_safeties import create_respect_window
 
-        cur = dict(self.data.get("automation_respect") or {})
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        cur = {
+            k: v
+            for k, v in (self.data.get("automation_respect") or {}).items()
+            if ts < int((v or {}).get("paused_until_ms", 0))
+        }
         if paused:
-            cur[rule_key] = create_respect_window(rule_key, rule_title, now_ms=now_ms)
+            if rule_key not in cur and len(cur) >= MAX_AUTOMATION_RESPECT_COUNT:
+                oldest_key = min(cur.keys(), key=lambda k: int((cur[k] or {}).get("undone_at_ms", 0)))
+                cur.pop(oldest_key, None)
+            cur[rule_key] = create_respect_window(rule_key, rule_title, now_ms=ts)
         else:
             cur.pop(rule_key, None)
         self.data["automation_respect"] = cur
-        self._bump(now_ms)
+        self._bump(ts)
         return cur
+
+    def report_panel_state(
+        self,
+        raw: dict[str, Any],
+        now_ms: int | None = None,
+    ) -> dict[str, Any]:
+        from .panel_state import normalize_panel_report, sanitize_panel_slug
+
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        panels = dict(self.data.get("wall_panels") or {})
+        slug = sanitize_panel_slug(raw.get("slug") or raw.get("name"))
+        if slug not in panels and len(panels) >= MAX_PANELS_COUNT:
+            oldest_key = min(panels.keys(), key=lambda k: int((panels[k] or {}).get("updated_at_ms", 0)))
+            panels.pop(oldest_key, None)
+        entry = normalize_panel_report(raw, now_ms=ts, existing=panels.get(slug))
+        panels[slug] = entry
+        self.data["wall_panels"] = panels
+        self._bump(ts)
+        return entry
+
+    def set_panel_option(
+        self,
+        slug: str,
+        option: str,
+        value: bool,
+        now_ms: int | None = None,
+    ) -> dict[str, Any]:
+        from .panel_state import PANEL_OPTION_KEYS, normalize_panel_report, sanitize_panel_slug
+
+        if option not in PANEL_OPTION_KEYS:
+            raise ValueError(f"Unknown panel option: {option!r}")
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        panels = dict(self.data.get("wall_panels") or {})
+        clean_slug = sanitize_panel_slug(slug)
+        cur = dict(panels.get(clean_slug) or {"slug": clean_slug, "name": clean_slug})
+        cur[option] = bool(value)
+        entry = normalize_panel_report(cur, now_ms=ts, existing=panels.get(clean_slug))
+        panels[clean_slug] = entry
+        self.data["wall_panels"] = panels
+        self._bump(ts)
+        return entry
+
+    def set_sentinel_secret_sha256(self, sha256_hex: str, now_ms: int | None = None) -> None:
+        self.data["sentinel_secret_sha256"] = str(sha256_hex or "").strip()
+        self._bump(now_ms)
+
+    def ingest_sentinel_incidents(
+        self,
+        incoming: list[dict[str, Any]],
+        now_ms: int | None = None,
+    ) -> list[dict[str, Any]]:
+        from .sentinel import upsert_sentinel_incidents
+
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        updated = upsert_sentinel_incidents(list(self.data.get("sentinel_incidents") or []), incoming)
+        self.data["sentinel_incidents"] = updated
+        self._bump(ts)
+        return updated
+
+    def ack_sentinel_incident(
+        self,
+        incident_id: str = "",
+        dismiss: bool = False,
+        clear_resolved: bool = False,
+        now_ms: int | None = None,
+    ) -> list[dict[str, Any]]:
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        cur = [dict(i) for i in (self.data.get("sentinel_incidents") or []) if isinstance(i, dict)]
+        if clear_resolved:
+            cur = [i for i in cur if i.get("status") != "resolved"]
+        if incident_id:
+            if dismiss:
+                cur = [i for i in cur if i.get("id") != incident_id]
+            else:
+                for i in cur:
+                    if i.get("id") == incident_id:
+                        i["acknowledged"] = True
+        self.data["sentinel_incidents"] = cur
+        self._bump(ts)
+        return cur
+
+    def export_backup(self, now_ms: int | None = None) -> dict[str, Any]:
+        """Export portable household config & brain rules (excluding Sentinel secrets & transient runtime)."""
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        raw_cfg = self.data.get("shared_config") or {}
+        safe_cfg = {
+            k: v for k, v in raw_cfg.items()
+            if k in ALLOWED_SHARED_CONFIG_KEYS and not _contains_sensitive_key(v)
+        }
+        panels_pref: dict[str, dict[str, Any]] = {}
+        for slug, panel in (self.data.get("wall_panels") or {}).items():
+            if isinstance(panel, dict):
+                panels_pref[slug] = {
+                    "slug": str(panel.get("slug") or slug),
+                    "name": str(panel.get("name") or slug),
+                    "photos_at_night": bool(panel.get("photos_at_night", False)),
+                    "knock_at_night": bool(panel.get("knock_at_night", False)),
+                    "reload_after_restart": bool(panel.get("reload_after_restart", True)),
+                }
+        return {
+            "schema": PORTABLE_BACKUP_SCHEMA,
+            "exported_at_ms": ts,
+            "shared_config": safe_cfg,
+            "promises": list(self.data.get("promises") or []),
+            "thermostats": list(self.data.get("thermostats") or []),
+            "light_schedules": list(self.data.get("light_schedules") or []),
+            "energy_watch": dict(self.data.get("energy_watch") or {}),
+            "wall_panels": panels_pref,
+            "presence_config": dict(self.data.get("presence_config") or {"areas": [], "devices": [], "scanners": {}}),
+        }
+
+    def restore_backup(self, envelope: Any, now_ms: int | None = None) -> list[str]:
+        """Validate and atomically restore a portable `house_control.backup.v1` JSON backup."""
+        from .brain import normalize_thermostat, validate_promise
+        from .light_schedules import normalize_light_schedule
+        from .panel_state import normalize_panel_report
+        from .presence import normalize_presence_config
+
+        if not isinstance(envelope, dict):
+            raise ValueError("Backup payload must be a JSON object")
+        if envelope.get("schema") != PORTABLE_BACKUP_SCHEMA:
+            raise ValueError(f"Unsupported backup schema: {envelope.get('schema')!r}")
+        encoded = json.dumps(envelope, separators=(",", ":"), ensure_ascii=False)
+        if len(encoded.encode("utf-8")) > MAX_BACKUP_BYTES:
+            raise ValueError(f"Backup exceeds max size ({MAX_BACKUP_BYTES} bytes)")
+        if _contains_sensitive_key(envelope):
+            raise ValueError("Sensitive credentials or secret keys cannot appear inside portable backups")
+
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        changed: list[str] = []
+
+        if "shared_config" in envelope and isinstance(envelope["shared_config"], dict):
+            validated_cfg = validate_shared_config_patch(envelope["shared_config"])
+            self.data["shared_config"] = validated_cfg
+            changed.append("shared_config")
+
+        if "promises" in envelope:
+            raw_p = envelope["promises"]
+            if not isinstance(raw_p, list) or len(raw_p) > MAX_PROMISES_COUNT:
+                raise ValueError("Invalid or oversized promises list in backup")
+            self.sync_promises([validate_promise(p) for p in raw_p], now_ms=ts)
+            changed.append("promises")
+
+        if "thermostats" in envelope:
+            raw_t = envelope["thermostats"]
+            if not isinstance(raw_t, list) or len(raw_t) > MAX_THERMOSTATS_COUNT:
+                raise ValueError("Invalid or oversized thermostats list in backup")
+            self.sync_thermostats([normalize_thermostat(vt) for vt in raw_t], now_ms=ts)
+            changed.append("thermostats")
+
+        if "light_schedules" in envelope:
+            raw_ls = envelope["light_schedules"]
+            if not isinstance(raw_ls, list) or len(raw_ls) > MAX_LIGHT_SCHEDULES_COUNT:
+                raise ValueError("Invalid or oversized light_schedules list in backup")
+            self.sync_light_schedules([normalize_light_schedule(s) for s in raw_ls], now_ms=ts)
+            changed.append("light_schedules")
+
+        if "energy_watch" in envelope and isinstance(envelope["energy_watch"], dict):
+            self.data["energy_watch"] = dict(envelope["energy_watch"])
+            changed.append("energy_watch")
+
+        if "wall_panels" in envelope and isinstance(envelope["wall_panels"], dict):
+            panels_out: dict[str, dict[str, Any]] = {}
+            for k, v in list(envelope["wall_panels"].items())[:MAX_PANELS_COUNT]:
+                if isinstance(v, dict):
+                    entry = normalize_panel_report(v, now_ms=ts, existing=panels_out.get(k))
+                    panels_out[entry["slug"]] = entry
+            self.data["wall_panels"] = panels_out
+            changed.append("wall_panels")
+
+        if "presence_config" in envelope:
+            self.data["presence_config"] = normalize_presence_config(envelope["presence_config"])
+            self.data["presence_runtime"] = {}
+            changed.append("presence_state")
+
+        if not changed:
+            self._bump(ts)
+        return sorted(dict.fromkeys(changed))
+
+    def configure_presence(self, raw_cfg: Any, now_ms: int | None = None) -> dict[str, Any]:
+        from .presence import normalize_presence_config
+
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        cfg = normalize_presence_config(raw_cfg)
+        self.data["presence_config"] = cfg
+        self._bump(ts)
+        return cfg
+
+    def record_presence_spot(
+        self,
+        area_id: str,
+        readings: dict[str, float],
+        spot_index: int | None = None,
+        now_ms: int | None = None,
+    ) -> dict[str, Any]:
+        from .presence import MAX_SPOTS_PER_AREA
+
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        cfg = dict(self.data.get("presence_config") or {"areas": [], "devices": [], "scanners": {}})
+        areas = [dict(a) for a in (cfg.get("areas") or [])]
+        clean_spot = {
+            str(k).strip()[:80]: max(-110.0, min(-20.0, float(v)))
+            for k, v in (readings or {}).items()
+            if str(k).strip()
+        }
+        target = next((a for a in areas if a.get("area_id") == area_id), None)
+        if target is None:
+            target = {"area_id": area_id, "area_name": area_id, "mode": "weighted", "threshold_pct": 50, "sensor_entity_ids": [], "spots": []}
+            areas.append(target)
+        spots = list(target.get("spots") or [])
+        if spot_index is not None and 0 <= int(spot_index) < len(spots):
+            spots[int(spot_index)] = clean_spot
+        elif len(spots) < MAX_SPOTS_PER_AREA:
+            spots.append(clean_spot)
+        else:
+            spots[-1] = clean_spot
+        target["spots"] = spots
+        cfg["areas"] = areas
+        self.data["presence_config"] = cfg
+        self._bump(ts)
+        return target
+
+    def ingest_ble_sightings(
+        self,
+        sightings: list[dict[str, Any]],
+        ha_states: dict[str, dict[str, Any]],
+        own_entity_ids: set[str] | None = None,
+        now_ms: int | None = None,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        from .presence import run_presence_fusion
+
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        cfg = dict(self.data.get("presence_config") or {"areas": [], "devices": [], "scanners": {}})
+        rt = dict(self.data.get("presence_runtime") or {})
+        next_state, next_rt, filtered = run_presence_fusion(cfg, rt, sightings, ha_states, own_entity_ids or set(), ts)
+        self.data["presence_runtime"] = next_rt
+        self.data["presence_state"] = next_state
+        self._bump(ts)
+        return next_state, filtered

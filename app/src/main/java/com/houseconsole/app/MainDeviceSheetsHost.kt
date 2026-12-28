@@ -1,6 +1,7 @@
 package com.houseconsole.app
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import com.houseconsole.app.core.ChoreographyEngine
 import com.houseconsole.app.core.ClimateIntelligence
@@ -56,11 +57,15 @@ internal fun ConsoleDeviceSheetsHost(
     val appConfig = env.appConfig
     if (openCameraWall) {
         val cams = EntityResolver.cameras(entities)
+        androidx.compose.runtime.LaunchedEffect(cams.isEmpty()) {
+            if (cams.isEmpty()) onDismissCameraWall()
+        }
         if (cams.isNotEmpty()) {
             CameraWallDialog(cameras = cams, ha = env.app.ha, still = { e -> env.app.ha.cameraStill(e) }, onClose = onDismissCameraWall)
-        } else {
-            onDismissCameraWall()
         }
+    }
+    androidx.compose.runtime.LaunchedEffect(openClimate) {
+        onClearClimateError()
     }
     openCamera?.let { (id, name) ->
         val primaryLock = EntityResolver.primaryLock(appConfig, entities)
@@ -80,10 +85,11 @@ internal fun ConsoleDeviceSheetsHost(
         }
         val allowDoorbellControls = !env.guestActive && env.activeAccessPolicy == null && !env.forcedKidMode
         val nowZoned = ZonedDateTime.now(env.homeZone)
-        val quietHour = nowZoned.hour >= 22 || nowZoned.hour < 7
-        val napActive = LifeEventModesEngine.activeModes(appConfig, System.currentTimeMillis())
-            .any { it.kind == LifeEventModesEngine.KIND_NAP }
-        val ringSoundOk = appConfig.entities.doorbellRingSound && !(appConfig.entities.whisperNightMode && (quietHour || napActive))
+        val ringSoundOk = com.houseconsole.app.doorbell.DoorbellCallPolicy.shouldRingAudibly(
+            config = appConfig,
+            now = nowZoned,
+            knockAtNight = env.app.kioskPrefs.ambient.collectAsState().value.knockAtNight,
+        )
         CameraSheet(
             name = name,
             entityId = id,

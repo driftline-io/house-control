@@ -1048,18 +1048,3 @@ private fun EntityPickRow(label: String, entityId: String, entities: Map<String,
         Text("Pick", style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = t.accent, maxLines = 1, softWrap = false)
     }
 }
-
-@Composable
-private fun MiniChip(text: String, bg: Color, fg: Color, border: Color?, onClick: () -> Unit) {
-    Box(
-        Modifier.clip(RoundedCornerShape(50)).background(bg)
-            .then(if (border != null) Modifier.border(1.dp, border, RoundedCornerShape(50)) else Modifier)
-            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 5.dp),
-    ) { Text(text, style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium), color = fg, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-}
-
-private fun formatTimelineClock(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
-    if (epochMs <= 0L) return "—"
-    val zdt = Instant.ofEpochMilli(epochMs).atZone(zone)
-    return DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()).format(zdt).lowercase()
-}

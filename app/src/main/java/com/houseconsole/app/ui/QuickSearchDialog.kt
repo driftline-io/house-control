@@ -63,7 +63,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.houseconsole.app.assistant.AiRouteResult
+import com.houseconsole.app.assistant.VoiceAckCue
+import com.houseconsole.app.assistant.VoiceSatelliteConfig
 import com.houseconsole.app.ha.Entity
+import com.houseconsole.core.ha.CoreVoiceAndProviderPolicy
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private sealed interface SearchHit {
@@ -92,6 +97,11 @@ fun QuickSearchDialog(
     onOpenHistory: (Entity) -> Unit,
     onAskAssist: (suspend (String) -> com.houseconsole.app.ha.HaSocket.AssistResult)? = null,
     onAskGemma: (suspend (String) -> Result<com.houseconsole.app.ai.AiHouseAnswer>)? = null,
+    onAskSmartRoute: (suspend (String) -> Result<AiRouteResult>)? = null,
+    onSpeakReply: ((String, () -> Unit) -> Unit)? = null,
+    voiceCfg: VoiceSatelliteConfig = VoiceSatelliteConfig(),
+    quietHoursActive: Boolean = false,
+    micMutedOrSilenced: Boolean = false,
     onRunAiAction: ((com.houseconsole.app.core.ServiceCallSpec) -> Unit)? = null,
     areaOf: Map<String, String> = emptyMap(),
     onRunCompoundPlan: ((com.houseconsole.app.core.CompoundConciergeEngine.CompoundPlan) -> Unit)? = null,
@@ -104,9 +114,13 @@ fun QuickSearchDialog(
     var assistAnswer by remember { mutableStateOf<com.houseconsole.app.ha.HaSocket.AssistResult?>(null) }
     var gemmaLoading by remember { mutableStateOf(false) }
     var gemmaAnswer by remember { mutableStateOf<com.houseconsole.app.ai.AiHouseAnswer?>(null) }
+    var smartResult by remember { mutableStateOf<AiRouteResult?>(null) }
     var gemmaError by remember { mutableStateOf<String?>(null) }
     var ranActionKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var compoundPlanRan by remember { mutableStateOf(false) }
+    var lastInputWasVoice by remember { mutableStateOf(false) }
+    var followUpRemainingMs by remember { mutableStateOf(0L) }
+    var autoListeningFollowUp by remember { mutableStateOf(false) }
     val assistScope = androidx.compose.runtime.rememberCoroutineScope()
     val listState = rememberLazyListState()
 
@@ -128,9 +142,11 @@ fun QuickSearchDialog(
         listState.scrollToItem(0)
         assistAnswer = null
         gemmaAnswer = null
+        smartResult = null
         gemmaError = null
         ranActionKeys = emptySet()
         compoundPlanRan = false
+        if (!lastInputWasVoice) followUpRemainingMs = 0L
     }
 
     val results = remember(query, areas, entities) {
@@ -171,10 +187,79 @@ fun QuickSearchDialog(
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val focusRequester = remember { FocusRequester() }
         val keyboard = LocalSoftwareKeyboardController.current
+        lateinit var launchVoiceRecognizer: () -> Unit
+        fun armFollowUpWindow(triggerAutoListen: Boolean) {
+            if (!CoreVoiceAndProviderPolicy.shouldOpenFollowUpWindow(
+                    voiceCfg.followUpEnabled,
+                    voiceCfg.followUpWindowSec,
+                    lastInputWasVoice,
+                    closingSpoken = false,
+                    micMutedOrSilenced = micMutedOrSilenced,
+                    quietHoursActive = quietHoursActive,
+                )
+            ) {
+                followUpRemainingMs = 0L
+                return
+            }
+            followUpRemainingMs = voiceCfg.followUpWindowSec * 1000L
+            autoListeningFollowUp = triggerAutoListen
+        }
+        fun askSmartRouteNow(promptText: String) {
+            if (onAskSmartRoute == null || promptText.length < 3) return
+            gemmaLoading = true
+            smartResult = null
+            gemmaError = null
+            ranActionKeys = emptySet()
+            assistScope.launch {
+                onAskSmartRoute(promptText)
+                    .onSuccess { res ->
+                        smartResult = res
+                        val speech = res.answer.answer.trim()
+                        if (voiceCfg.speakRepliesEnabled && speech.isNotBlank() && onSpeakReply != null) {
+                            onSpeakReply(speech) { armFollowUpWindow(triggerAutoListen = false) }
+                        } else {
+                            armFollowUpWindow(triggerAutoListen = false)
+                        }
+                    }
+                    .onFailure { gemmaError = it.message?.take(120) ?: "Assistant unavailable" }
+                gemmaLoading = false
+            }
+        }
         val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
             if (res.resultCode == Activity.RESULT_OK) {
                 val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
-                if (!spoken.isNullOrBlank()) query = spoken
+                if (!spoken.isNullOrBlank()) {
+                    if (CoreVoiceAndProviderPolicy.isClosingPhrase(spoken)) {
+                        lastInputWasVoice = false
+                        followUpRemainingMs = 0L
+                        autoListeningFollowUp = false
+                    } else {
+                        lastInputWasVoice = true
+                        query = spoken
+                        if (onAskSmartRoute != null) askSmartRouteNow(spoken)
+                    }
+                }
+            } else {
+                followUpRemainingMs = 0L
+                autoListeningFollowUp = false
+            }
+        }
+        launchVoiceRecognizer = {
+            VoiceAckCue.playAckBeep(voiceCfg.ackBeepEnabled)
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Search or command your home")
+            }
+            runCatching { voiceLauncher.launch(intent) }
+        }
+        LaunchedEffect(followUpRemainingMs) {
+            if (followUpRemainingMs <= 0L) return@LaunchedEffect
+            val stepMs = 250L
+            delay(stepMs)
+            followUpRemainingMs = (followUpRemainingMs - stepMs).coerceAtLeast(0L)
+            if (autoListeningFollowUp && followUpRemainingMs > 0L) {
+                autoListeningFollowUp = false
+                launchVoiceRecognizer()
             }
         }
         LaunchedEffect(Unit) {
@@ -200,7 +285,7 @@ fun QuickSearchDialog(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = query,
-                        onValueChange = { query = it },
+                        onValueChange = { lastInputWasVoice = false; query = it },
                         placeholder = {
                             Text(
                                 if (onAskAssist != null) "Search or ask the house…" else "Search rooms, devices, scenes…",
@@ -220,13 +305,7 @@ fun QuickSearchDialog(
                             .size(48.dp)
                             .clip(CircleShape)
                             .background(t.accent.copy(alpha = if (t.dark) 0.18f else 0.12f))
-                            .clickable {
-                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Search or command your home")
-                                }
-                                runCatching { voiceLauncher.launch(intent) }
-                            },
+                            .clickable { launchVoiceRecognizer() },
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Filled.Mic, "Voice search", tint = t.accent, modifier = Modifier.size(18.dp)) }
                     Spacer(Modifier.width(8.dp))
@@ -263,125 +342,57 @@ fun QuickSearchDialog(
                         )
                     }
                 }
-                if (onAskGemma != null && query.trim().length >= 3) {
+                if (followUpRemainingMs > 0L) {
                     Spacer(Modifier.height(8.dp))
-                    val gemmaAccent = Color(0xFF7C3AED)
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(gemmaAccent.copy(alpha = if (t.dark) 0.18f else 0.10f))
-                            .border(1.dp, gemmaAccent.copy(alpha = 0.38f), RoundedCornerShape(14.dp))
-                            .clickable(enabled = !gemmaLoading) {
-                                val prompt = query.trim()
-                                gemmaLoading = true
-                                gemmaAnswer = null
-                                gemmaError = null
-                                ranActionKeys = emptySet()
-                                assistScope.launch {
-                                    onAskGemma(prompt)
-                                        .onSuccess { gemmaAnswer = it }
-                                        .onFailure { gemmaError = it.message?.take(120) ?: "Gemma error" }
-                                    gemmaLoading = false
-                                }
-                            }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.AutoAwesome, null, tint = gemmaAccent, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                if (gemmaLoading) "Gemma is thinking on-device…" else "Ask Gemma (On-Device): \"${query.trim()}\"",
-                                style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold),
-                                color = gemmaAccent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        gemmaError?.let { err ->
-                            Spacer(Modifier.height(4.dp))
-                            Text(err, style = WcType.bodySm.copy(fontSize = 12.sp), color = t.alert)
-                        }
-                        gemmaAnswer?.let { ans ->
-                            Spacer(Modifier.height(5.dp))
-                            Text(ans.answer, style = WcType.bodySm.copy(fontSize = 12.5.sp), color = t.ink)
-                            if (ans.actions.isNotEmpty() && onRunAiAction != null) {
-                                Spacer(Modifier.height(8.dp))
-                                androidx.compose.foundation.layout.FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    ans.actions.forEachIndexed { idx, act ->
-                                        val key = "$idx:${act.call.entityId}:${act.call.service}"
-                                        val done = key in ranActionKeys
-                                        Box(
-                                            Modifier
-                                                .clip(RoundedCornerShape(50))
-                                                .background(if (done) Color(0xFF119B67) else gemmaAccent)
-                                                .clickable(enabled = !done) {
-                                                    onRunAiAction(act.call)
-                                                    ranActionKeys = ranActionKeys + key
-                                                }
-                                                .padding(horizontal = 11.dp, vertical = 6.dp),
-                                        ) {
-                                            Text(
-                                                if (done) "✓ ${act.label}" else act.label,
-                                                style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
-                                                color = Color.White,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    VoiceFollowUpBanner(
+                        remainingMs = followUpRemainingMs,
+                        totalSec = voiceCfg.followUpWindowSec,
+                        onListenNow = {
+                            followUpRemainingMs = 0L
+                            launchVoiceRecognizer()
+                        },
+                        onEndConversation = {
+                            lastInputWasVoice = false
+                            followUpRemainingMs = 0L
+                        },
+                    )
                 }
-                if (onAskAssist != null && query.trim().length >= 3) {
+                if (onAskSmartRoute != null && query.trim().length >= 3) {
                     Spacer(Modifier.height(8.dp))
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(t.accent.copy(alpha = 0.14f))
-                            .border(1.dp, t.accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                            .clickable(enabled = !assistLoading) {
-                                val prompt = query.trim()
-                                assistLoading = true
-                                assistAnswer = null
-                                assistScope.launch {
-                                    assistAnswer = runCatching { onAskAssist(prompt) }
-                                        .getOrElse { com.houseconsole.app.ha.HaSocket.AssistResult(it.message ?: "Assist unavailable", false) }
-                                    assistLoading = false
-                                }
+                    ProviderWaterfallAnswerCard(
+                        query = query.trim(),
+                        loading = gemmaLoading,
+                        result = smartResult,
+                        errorText = gemmaError,
+                        ranActionKeys = ranActionKeys,
+                        speakEnabled = voiceCfg.speakRepliesEnabled,
+                        onAsk = { askSmartRouteNow(query.trim()) },
+                        onSpeakReply = onSpeakReply?.let { sp -> { txt -> sp(txt) {} } },
+                        onRunAiAction = onRunAiAction?.let { runner -> { key, call -> runner(call); ranActionKeys = ranActionKeys + key } },
+                    )
+                } else if (query.trim().length >= 3 && (onAskGemma != null || onAskAssist != null)) {
+                    LegacyGemmaAndAssistCards(
+                        query = query.trim(),
+                        gemmaLoading = gemmaLoading,
+                        gemmaAnswer = gemmaAnswer,
+                        gemmaError = gemmaError,
+                        ranActionKeys = ranActionKeys,
+                        assistLoading = assistLoading,
+                        assistAnswer = assistAnswer,
+                        onAskGemmaClick = onAskGemma?.let { ask ->
+                            {
+                                val p = query.trim(); gemmaLoading = true; gemmaAnswer = null; gemmaError = null; ranActionKeys = emptySet()
+                                assistScope.launch { ask(p).onSuccess { gemmaAnswer = it }.onFailure { gemmaError = it.message?.take(120) ?: "Gemma error" }; gemmaLoading = false }
                             }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Filled.AutoAwesome, null, tint = t.accent, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                if (assistLoading) "Asking Home Assistant…" else "Ask House: \"${query.trim()}\"",
-                                style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold),
-                                color = t.accent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            assistAnswer?.let { ans ->
-                                Spacer(Modifier.height(3.dp))
-                                Text(
-                                    ans.speech,
-                                    style = WcType.bodySm.copy(fontSize = 12.5.sp),
-                                    color = if (ans.success) t.ink else t.alert,
-                                    maxLines = 4,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                        },
+                        onAskAssistClick = onAskAssist?.let { ask ->
+                            {
+                                val p = query.trim(); assistLoading = true; assistAnswer = null
+                                assistScope.launch { assistAnswer = runCatching { ask(p) }.getOrElse { com.houseconsole.app.ha.HaSocket.AssistResult(it.message ?: "Assist unavailable", false) }; assistLoading = false }
                             }
-                        }
-                    }
+                        },
+                        onRunAiAction = onRunAiAction?.let { run -> { key, call -> run(call); ranActionKeys = ranActionKeys + key } },
+                    )
                 }
                 Spacer(Modifier.height(10.dp))
                 if (results.isEmpty()) {

@@ -47,6 +47,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -270,19 +271,30 @@ class MainActivity : ComponentActivity() {
         val prefs = remember { getSharedPreferences("app", MODE_PRIVATE) }
         var dark by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(prefs.getBoolean("dark", false)) }
         androidx.compose.runtime.LaunchedEffect(dark) { prefs.edit().putBoolean("dark", dark).apply() }
-        if (elev != null) { if (elev!! < -2) dark = true else if (elev!! > 2) dark = false }
-        com.houseconsole.app.core.ThemeSchedulePolicy.scheduledDark(
-            java.time.Instant.ofEpochMilli(com.houseconsole.app.ui.clockMinute()).atZone(app.ha.homeZone.collectAsState().value).hour,
-            appConfig,
-        )?.let { dark = it }
-        when (consoleSettings.value.theme) { "light" -> dark = false; "dark" -> dark = true }
-        val homeZone by app.ha.homeZone.collectAsState()
-        val haUnitSystem by app.ha.unitSystem.collectAsState()
+        val homeZone by app.ha.homeZone.collectAsStateWithLifecycle()
+        val haUnitSystem by app.ha.unitSystem.collectAsStateWithLifecycle()
+        val nowMs = com.houseconsole.app.ui.clockMinute()
+        val hour = remember(nowMs, homeZone) { java.time.Instant.ofEpochMilli(nowMs).atZone(homeZone).hour }
+        val scheduledDark = remember(hour, appConfig) {
+            com.houseconsole.app.core.ThemeSchedulePolicy.scheduledDark(hour, appConfig)
+        }
+        androidx.compose.runtime.LaunchedEffect(elev, scheduledDark, consoleSettings.value.theme) {
+            when (consoleSettings.value.theme) {
+                "light" -> dark = false
+                "dark" -> dark = true
+                else -> {
+                    scheduledDark?.let { dark = it } ?: run {
+                        val e = elev
+                        if (e != null) {
+                            if (e < -2) dark = true else if (e > 2) dark = false
+                        }
+                    }
+                }
+            }
+        }
         val unitPrefs = remember(appConfig.unitSystemPref, appConfig.clockFormatPref, appConfig.englishVariant, haUnitSystem) {
             com.houseconsole.app.core.ResolvedUnitPrefs.resolve(appConfig, haUnitSystem)
         }
-        val nowMs = com.houseconsole.app.ui.clockMinute()
-        val hour = java.time.Instant.ofEpochMilli(nowMs).atZone(homeZone).hour
         val systemHighContrast = com.houseconsole.app.ui.rememberSystemHighContrast()
         val useHighContrast = when (appConfig.highContrastMode) {
             com.houseconsole.app.core.AppConfig.CONTRAST_HIGH -> true
@@ -294,8 +306,8 @@ class MainActivity : ComponentActivity() {
             isDimHour = com.houseconsole.app.core.ThemeSchedulePolicy.isDimHour(hour, appConfig),
             highContrast = useHighContrast,
         )
-        val kioskActiveForUi by app.kioskPrefs.enabled.collectAsState()
-        val screenHealthEnabled by app.kioskPrefs.screenHealth.collectAsState()
+        val kioskActiveForUi by app.kioskPrefs.enabled.collectAsStateWithLifecycle()
+        val screenHealthEnabled by app.kioskPrefs.screenHealth.collectAsStateWithLifecycle()
         // Subtle anti-burn-in / image-retention pixel shift (±3 dp X, ±2 dp Y every 2 minutes)
         val burnInActive = wallMode.value || (kioskActiveForUi && screenHealthEnabled)
         val wallStep = if (burnInActive) ((nowMs / 120_000L) % 9L).toInt() else -1
@@ -400,18 +412,18 @@ class MainActivity : ComponentActivity() {
     ) {
         val app = house
         val unitPrefs = com.houseconsole.app.ui.LocalUnitPrefs.current
-        val appConfig by app.config.config.collectAsState()
-        val rawEntities by app.ha.entities.collectAsState()
-        val hiddenIds by app.ha.hiddenIds.collectAsState()
-        val rawAreas by app.ha.areas.collectAsState()
-        val areaOf by app.ha.areaOf.collectAsState()
-        val deviceOf by app.ha.deviceOf.collectAsState()
-        val platformOf by app.ha.platformOf.collectAsState()
-        val labelsOf by app.ha.labelsOf.collectAsState()
-        val haUser by app.ha.currentUser.collectAsState()
-        val isHaAdmin by app.ha.isAdmin.collectAsState()
-        val haAccounts by app.ha.haAccounts.collectAsState()
-        val policyReady by app.ha.policyReady.collectAsState()
+        val appConfig by app.config.config.collectAsStateWithLifecycle()
+        val rawEntities by app.ha.entities.collectAsStateWithLifecycle()
+        val hiddenIds by app.ha.hiddenIds.collectAsStateWithLifecycle()
+        val rawAreas by app.ha.areas.collectAsStateWithLifecycle()
+        val areaOf by app.ha.areaOf.collectAsStateWithLifecycle()
+        val deviceOf by app.ha.deviceOf.collectAsStateWithLifecycle()
+        val platformOf by app.ha.platformOf.collectAsStateWithLifecycle()
+        val labelsOf by app.ha.labelsOf.collectAsStateWithLifecycle()
+        val haUser by app.ha.currentUser.collectAsStateWithLifecycle()
+        val isHaAdmin by app.ha.isAdmin.collectAsStateWithLifecycle()
+        val haAccounts by app.ha.haAccounts.collectAsStateWithLifecycle()
+        val policyReady by app.ha.policyReady.collectAsStateWithLifecycle()
         val guestStore = remember { com.houseconsole.app.ui.GuestModeStore(this@MainActivity, app.secrets) }
         var guestState by remember { mutableStateOf(guestStore.load()) }
         var showGuestSetup by remember { mutableStateOf(false) }
@@ -501,10 +513,10 @@ class MainActivity : ComponentActivity() {
         }
         val weatherId = remember(appConfig, entities) { com.houseconsole.app.core.EntityResolver.weatherId(appConfig, entities) }
         val homeName = remember(appConfig, entities) { com.houseconsole.app.core.EntityResolver.homeName(appConfig, entities) }
-        val remoteShared by app.ha.remoteSharedConfig.collectAsState()
-        val link by app.ha.link.collectAsState()
-        val update by app.updater.status.collectAsState()
-        val dismissedUpdateCode by app.updater.dismissedVersionCode.collectAsState()
+        val remoteShared by app.ha.remoteSharedConfig.collectAsStateWithLifecycle()
+        val link by app.ha.link.collectAsStateWithLifecycle()
+        val update by app.updater.status.collectAsStateWithLifecycle()
+        val dismissedUpdateCode by app.updater.dismissedVersionCode.collectAsStateWithLifecycle()
         val room by focus
         val section by targetSection
         val online = link == HaSocket.Link.Online
@@ -518,7 +530,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         // the rain facts (weather.js), shared from the always-on assistant engine
-        val weatherFacts by app.assistant.weatherFacts.collectAsState()
+        val weatherFacts by app.assistant.weatherFacts.collectAsStateWithLifecycle()
         var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(com.houseconsole.app.ui.Tab.Overview) }
         val t = com.houseconsole.app.ui.LocalWc.current
         val curHaF = com.houseconsole.app.ui.LocalUnitPrefs.current.haIsFahrenheit
@@ -691,12 +703,10 @@ class MainActivity : ComponentActivity() {
         fun saveAndSyncEntityConfig(nextEc: com.houseconsole.app.core.EntityConfig) {
             app.config.update { it.copy(entities = nextEc) }
             if (!app.ha.isAdmin.value) return
-            scope.launch {
-                runCatching {
-                    val shared = app.config.current.toSharedHomeConfig()
-                    app.ha.saveSharedConfig(shared)
-                    app.config.markConfigSynced(shared.updatedAt)
-                }
+            runHa("sync household config") {
+                val shared = app.config.current.toSharedHomeConfig()
+                app.ha.saveSharedConfig(shared)
+                app.config.markConfigSynced(shared.updatedAt)
             }
         }
         fun recordUndo(message: String, affected: Iterable<com.houseconsole.app.ha.Entity>) {
@@ -807,7 +817,7 @@ class MainActivity : ComponentActivity() {
         fun setGroupLightsRgb(label: String, lights: List<com.houseconsole.app.ha.Entity>, rgb: Triple<Int, Int, Int>) =
             cmd.setGroupLightsRgb(label, lights, rgb)
         fun triggerSceneOrScriptWithUndo(e: com.houseconsole.app.ha.Entity) = cmd.triggerSceneOrScriptWithUndo(e, entities, areaOf)
-        fun handoffAudio(sourceSpeakerId: String, targetSpeakerId: String) = cmd.handoffAudio(sourceSpeakerId, targetSpeakerId, entities)
+        fun handoffAudio(sourceSpeakerId: String, targetSpeakerId: String) = cmd.handoffAudio(sourceSpeakerId, targetSpeakerId, entities, platformOf[targetSpeakerId])
         fun executeCompoundPlan(plan: com.houseconsole.app.core.CompoundConciergeEngine.CompoundPlan) = cmd.executeCompoundPlan(plan, entities)
         var lastIntercomPlayedAtMs by remember { mutableStateOf(0L) }
         fun playIncomingIntercom(ev: HaSocket.IntercomEvent, forceSpeakText: Boolean) {
@@ -1057,18 +1067,13 @@ class MainActivity : ComponentActivity() {
             val occ = com.houseconsole.app.core.HouseholdMagic.resolveOccupiedTargets(
                 entities, appConfig, areas, areaOf, detectedRoom?.areaId,
                 platformOf = platformOf, deviceOf = deviceOf,
+                fusedPresence = app.ha.haBrainState.value?.presenceState,
             )
             val mutedAreas = com.houseconsole.app.core.LifeEventModesEngine.mutedAreaIds(appConfig)
             val whisperMode = com.houseconsole.app.core.CompoundConciergeEngine.shouldWhisperNow(appConfig, entities, zoneId = homeZone)
-            val rawDestSpeakers: List<String> = when {
-                target.speakerIds.isNotEmpty() -> target.speakerIds.distinct()
-                target.isOccupied -> occ.speakerIds.ifEmpty { allSpeakers }
-                target.isAll -> allSpeakers
-                target.isDeviceOnly || target.personIds.isNotEmpty() -> emptyList()
-                target.id.startsWith("media_player.") -> listOf(target.id)
-                else -> emptyList()
-            }
-            val destSpeakers = if (mutedAreas.isEmpty()) rawDestSpeakers else rawDestSpeakers.filterNot { areaOf[it] in mutedAreas }
+            val destSpeakers = com.houseconsole.app.ui.IntercomSmartTargetResolver.resolveIntercomSpeakers(
+                target, appConfig, entities, areaOf, platformOf, deviceOf, occ.speakerIds, allSpeakers, app.ha.haBrainState.value?.presenceState, mutedAreas,
+            )
             val effectiveVolume = target.volumeLevel ?: if (whisperMode) 0.26f else null
 
             val parts = mutableListOf<String>()
@@ -1164,18 +1169,13 @@ class MainActivity : ComponentActivity() {
             val occ = com.houseconsole.app.core.HouseholdMagic.resolveOccupiedTargets(
                 entities, appConfig, areas, areaOf, detectedRoom?.areaId,
                 platformOf = platformOf, deviceOf = deviceOf,
+                fusedPresence = app.ha.haBrainState.value?.presenceState,
             )
             val mutedAreas = com.houseconsole.app.core.LifeEventModesEngine.mutedAreaIds(appConfig)
             val whisperMode = com.houseconsole.app.core.CompoundConciergeEngine.shouldWhisperNow(appConfig, entities, zoneId = homeZone)
-            val rawDestSpeakers: List<String> = when {
-                target.speakerIds.isNotEmpty() -> target.speakerIds.distinct()
-                target.isOccupied -> occ.speakerIds.ifEmpty { allSpeakers }
-                target.isAll -> allSpeakers
-                target.isDeviceOnly || target.personIds.isNotEmpty() -> emptyList()
-                target.id.startsWith("media_player.") -> listOf(target.id)
-                else -> emptyList()
-            }
-            val destSpeakers = if (mutedAreas.isEmpty()) rawDestSpeakers else rawDestSpeakers.filterNot { areaOf[it] in mutedAreas }
+            val destSpeakers = com.houseconsole.app.ui.IntercomSmartTargetResolver.resolveIntercomSpeakers(
+                target, appConfig, entities, areaOf, platformOf, deviceOf, occ.speakerIds, allSpeakers, app.ha.haBrainState.value?.presenceState, mutedAreas,
+            )
             val effectiveVoiceVolume = target.volumeLevel ?: if (whisperMode) 0.26f else null
             val needsTabletEvent = target.isDeviceOnly || target.includeDevices || (target.personIds.isEmpty() && destSpeakers.isEmpty())
 
@@ -1296,15 +1296,12 @@ class MainActivity : ComponentActivity() {
             val occ = com.houseconsole.app.core.HouseholdMagic.resolveOccupiedTargets(
                 entities, appConfig, areas, areaOf, detectedRoom?.areaId,
                 platformOf = platformOf, deviceOf = deviceOf,
+                fusedPresence = app.ha.haBrainState.value?.presenceState,
             )
-            val destSpeakers: List<String> = when {
-                target.speakerIds.isNotEmpty() -> target.speakerIds.distinct()
-                target.isOccupied -> occ.speakerIds.ifEmpty { allSpeakers }
-                target.isAll -> allSpeakers
-                target.isDeviceOnly || target.personIds.isNotEmpty() -> emptyList()
-                target.id.startsWith("media_player.") -> listOf(target.id)
-                else -> emptyList()
-            }
+            val mutedAreas = com.houseconsole.app.core.LifeEventModesEngine.mutedAreaIds(appConfig)
+            val destSpeakers = com.houseconsole.app.ui.IntercomSmartTargetResolver.resolveIntercomSpeakers(
+                target, appConfig, entities, areaOf, platformOf, deviceOf, occ.speakerIds, allSpeakers, app.ha.haBrainState.value?.presenceState, mutedAreas,
+            )
             val parts = mutableListOf<String>()
             if (target.isDeviceOnly || target.includeDevices || (destSpeakers.isEmpty() && target.personIds.isEmpty())) {
                 runCatching { fireIntercomEvent(if (target.isAll) "all" else "devices", entry.message, mediaId) }
@@ -1460,7 +1457,12 @@ class MainActivity : ComponentActivity() {
 
         val haBrainPresent by app.ha.haBrainActive.collectAsState()
         val haBrainState by app.ha.haBrainState.collectAsState()
+        val wanMonitorEnabled by app.kioskPrefs.wanMonitorEnabled.collectAsState()
+        val sentinelAudioAlerts by app.kioskPrefs.sentinelAudioAlerts.collectAsState()
+        val wanSnapshot = com.houseconsole.app.kiosk.WanConnectivityMonitor.rememberSnapshot(app.http, wanMonitorEnabled)
+        val quietHoursActive = com.houseconsole.app.core.QuietHoursPolicy.isQuietAt(appConfig.entities.quietHours, java.time.ZonedDateTime.now(homeZone))
         val useHaBrain = com.houseconsole.app.core.SafetyAndTruthHelpers.shouldUseHaBrain(haBrainPresent, appConfig.preferHaBrain)
+        com.houseconsole.app.ui.SentinelNotificationEffect(isHaAdmin && !forcedKidMode && !guestState.active, haBrainState, sentinelAudioAlerts, quietHoursActive, intercomPlayer) { actionInfo = it }
         fun commitBatonToggle(bs: com.houseconsole.app.core.HouseholdLivingEngine.BatonStatus) {
             val u = com.houseconsole.app.core.HouseholdLivingEngine.toggleBaton(bs.baton, bs.isDone, familySenderName, System.currentTimeMillis())
             saveAndSyncEntityConfig(appConfig.entities.copy(batons = appConfig.entities.batons.copy(batons = appConfig.entities.batons.batons.map { if (it.id == u.id) u else it })))
@@ -1474,7 +1476,7 @@ class MainActivity : ComponentActivity() {
         com.houseconsole.app.ui.HaBrainRulesSyncEffect(online, isHaAdmin, useHaBrain, app.ha, appConfig.entities.promises, appConfig.entities.renter.virtualThermostats, appConfig.entities.lightSchedules, appConfig.entities.energyWatch, app.assistant.lightScheduleRuntime)
         // One-Off Promises, Room Holds & Household Automation cycle (extracted to HouseholdAutomationCoordinator)
         val unitPrefsNow = com.houseconsole.app.ui.LocalUnitPrefs.current
-        androidx.compose.runtime.LaunchedEffect(online, isHaAdmin, activeAccessPolicy, forcedKidMode, guestState.active) {
+        androidx.compose.runtime.LaunchedEffect(online, isHaAdmin, activeAccessPolicy, forcedKidMode, guestState.active, unitPrefsNow) {
             if (!online || !isHaAdmin || activeAccessPolicy != null || forcedKidMode || guestState.active) return@LaunchedEffect
             val callbacks = com.houseconsole.app.core.HouseholdAutomationCoordinator.androidCallbacks(
                 context = this@MainActivity,
@@ -1646,12 +1648,15 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Evaluate synced timers, local sunrise alarms, 24-hour brightness/volume curves, and Ambient idle dim
         val kioskActiveForAmbient by app.kioskPrefs.enabled.collectAsState()
         val screenHealthActive by app.kioskPrefs.screenHealth.collectAsState()
+        val wallPanelState = com.houseconsole.app.kiosk.rememberWallPanelLiveState(
+            ambientCfg, app.kioskPrefs.presence.collectAsState().value, entities,
+            app.tabletSensors, app.ha, haBrainState, app.kioskPrefs, homeZone,
+        ) { System.currentTimeMillis() - lastTouchMs.value }
         androidx.compose.runtime.LaunchedEffect(
             sharedTimers, localAlarms, brightnessCurve, volumeCurve,
-            ambientActive.value, ambientPreview.value, kioskActiveForAmbient, screenHealthActive,
+            ambientActive.value, ambientPreview.value, kioskActiveForAmbient, screenHealthActive, wallPanelState.isNight,
         ) {
             var lastVolAppliedMin = -1
             while (true) {
@@ -1663,7 +1668,7 @@ class MainActivity : ComponentActivity() {
                 sunriseProgress = sp
 
                 val nowMin = zNow.hour * 60 + zNow.minute
-                val lateNightNow = zNow.hour >= 21 || zNow.hour < 6
+                val lateNightNow = wallPanelState.isNight || zNow.hour >= 21 || zNow.hour < 6
                 val sunDownNow = (entities["sun.sun"]?.double("elevation") ?: 10.0) < -2.0
                 val ambientDim = ambientActive.value && !ambientPreview.value && kioskActiveForAmbient && screenHealthActive
                 val targetBrightPct = when {
@@ -1769,62 +1774,52 @@ class MainActivity : ComponentActivity() {
             enabled = !full3d && (navStack.isNotEmpty() || settingsOpen.value || openArea != null || tab != homeTab),
         ) { navigateBack() }
 
-        // Tablet idle monitor: returns cleanly to the Home (Overview) tab and enters Ambient Mode after configured idle timeout
+        // Wall-panel idle & return-home monitor: respects Leave-Alone views, view dwell, lux/night exits & Ambient
+        var lastViewChangedMs by remember { mutableStateOf(System.currentTimeMillis()) }
+        androidx.compose.runtime.LaunchedEffect(tab, openArea, settingsOpen.value) { lastViewChangedMs = System.currentTimeMillis() }
         androidx.compose.runtime.LaunchedEffect(
             ambientMode.value, ambientCfg.enabled, ambientCfg.enabledModes, ambientCfg.autoNowPlaying,
-            ambientCfg.idleTimeoutSec, isTabletMode, full3d, openCamera, kioskActiveForAmbient, screenHealthActive, wallMode.value,
+            ambientCfg.idleTimeoutSec, ambientCfg.idleReturnHomeMin, ambientCfg.leaveAloneOnSensitiveViews,
+            isTabletMode, full3d, openCamera, kioskActiveForAmbient, screenHealthActive, wallMode.value,
         ) {
-            val hasAnyAmbient = ambientCfg.enabled && (ambientCfg.enabledModes.isNotEmpty() || ambientCfg.autoNowPlaying)
-            val configuredSec = ambientCfg.idleTimeoutSec
-            val alwaysOnIdle = wallMode.value || kioskActiveForAmbient
-            if (configuredSec <= 0 || !isTabletMode || full3d || openCamera != null) return@LaunchedEffect
-            if (!alwaysOnIdle && (!ambientMode.value || !hasAnyAmbient)) return@LaunchedEffect
-            val configuredMs = configuredSec * 1_000L
+            fun clearForHomeReturn() {
+                tab = com.houseconsole.app.ui.Tab.Overview; openArea = null; settingsOpen.value = false; openClimate = null
+                openCover = null; openCameraWall = false; openVacuum = null; openMedia = null; openAlarm = false
+                openSearch = false; openHistory = null; openCustomizeOverview = false; openCustomizeMenu = false
+                openDoorbellSettings = false; openAssistant = false; openBrainLog = false; openRhythm = false
+                openAdmin = false; openDigest = false; openHealth = false; openTimers = false
+                openMediaLibrary = false; openPromiseDialog = false; openVacationSchedule = false; navStack.clear()
+            }
+            var prevPanelMode = wallPanelState.mode
             while (true) {
                 kotlinx.coroutines.delay(5_000L)
-                if (ambientActive.value) continue
                 val now = System.currentTimeMillis()
-                val zNow = java.time.Instant.ofEpochMilli(now).atZone(homeZone)
-                val lateNight = zNow.hour >= 21 || zNow.hour < 6
-                val sunDown = (entities["sun.sun"]?.double("elevation") ?: 10.0) < -2.0
-                val thresholdMs = when {
-                    alwaysOnIdle -> configuredMs
-                    lateNight || sunDown -> configuredMs
-                    else -> Long.MAX_VALUE
-                }
-                if (now - lastTouchMs.value >= thresholdMs) {
-                    // Always return to the Home (Overview) tab so waking from idle lands cleanly on Home
-                    tab = com.houseconsole.app.ui.Tab.Overview
-                    openArea = null
-                    settingsOpen.value = false
-                    openClimate = null
-                    openCover = null
-                    openCameraWall = false
-                    openVacuum = null
-                    openMedia = null
-                    openAlarm = false
-                    openSearch = false
-                    openHistory = null
-                    openCustomizeOverview = false
-                    openCustomizeMenu = false
-                    openDoorbellSettings = false
-                    openAssistant = false
-                    openBrainLog = false
-                    openRhythm = false
-                    openAdmin = false
-                    openDigest = false
-                    openHealth = false
-                    openTimers = false
-                    openMediaLibrary = false
-                    openPromiseDialog = false
-                    openVacationSchedule = false
-                    navStack.clear()
-                    if (ambientMode.value && hasAnyAmbient) {
-                        ambientPreview.value = false
-                        ambientActive.value = true
-                    } else {
-                        lastTouchMs.value = now
+                val curMode = wallPanelState.mode
+                val wasNight = prevPanelMode == com.houseconsole.core.ha.CoreWallPanelPolicy.MODE_NIGHT
+                prevPanelMode = curMode
+                val hasAnyAmbient = ambientCfg.enabled && (ambientCfg.enabledModes.isNotEmpty() || ambientCfg.autoNowPlaying)
+                val ambientAllowedNow = isTabletMode && ambientMode.value && hasAnyAmbient &&
+                    (wallMode.value || kioskActiveForAmbient || curMode == com.houseconsole.core.ha.CoreWallPanelPolicy.MODE_NIGHT)
+                val leaveAlone = full3d || openCamera != null || guestState.active || setupOpen.value ||
+                    (ambientCfg.leaveAloneOnSensitiveViews && (tab == com.houseconsole.app.ui.Tab.Security || openCameraWall || settingsOpen.value || openAdmin || openAlarm))
+                when (com.houseconsole.core.ha.CoreWallPanelPolicy.evaluateIdleAction(
+                    panelMode = curMode, wasNightMode = wasNight,
+                    inAutoAmbient = ambientActive.value && !ambientPreview.value,
+                    ambientAllowedNow = ambientAllowedNow, isHomeTab = tab == com.houseconsole.app.ui.Tab.Overview && openArea == null,
+                    onLeaveAloneScreen = leaveAlone, untouchedMs = now - lastTouchMs.value, viewAgeMs = now - lastViewChangedMs,
+                    ambientTimeoutMs = if (ambientCfg.idleTimeoutSec > 0) ambientCfg.idleTimeoutSec * 1_000L else 0L,
+                    returnHomeTimeoutMs = if (ambientCfg.idleReturnHomeMin > 0) ambientCfg.idleReturnHomeMin * 60_000L else 0L,
+                )) {
+                    com.houseconsole.core.ha.CoreWallPanelPolicy.IdleAction.ENTER_AMBIENT -> {
+                        clearForHomeReturn(); ambientPreview.value = false; ambientActive.value = true
                     }
+                    com.houseconsole.core.ha.CoreWallPanelPolicy.IdleAction.RETURN_HOME_EXIT_NIGHT -> {
+                        ambientPreview.value = false; ambientActive.value = false; clearForHomeReturn(); lastTouchMs.value = now
+                    }
+                    com.houseconsole.core.ha.CoreWallPanelPolicy.IdleAction.RETURN_HOME_IDLE -> {
+                        clearForHomeReturn(); lastTouchMs.value = now
+                    }
+                    com.houseconsole.core.ha.CoreWallPanelPolicy.IdleAction.NONE -> Unit
                 }
             }
         }
@@ -1855,21 +1850,33 @@ class MainActivity : ComponentActivity() {
                 openArea = matched.area.id
             }
         }
+        com.houseconsole.app.positioning.FollowMeAudioCoordinator.Effect(
+            fusionConfig = appConfig.entities.presenceFusion,
+            selfPersonId = familySenderId,
+            presenceState = haBrainState?.presenceState,
+            detectedRoom = detectedRoom,
+            entities = entities,
+            areaOf = areaOf,
+            platformOf = platformOf,
+            areas = rawAreas,
+            ha = app.ha,
+            onActionInfo = { actionInfo = it },
+        )
         val covers = remember(scope) { object : com.houseconsole.app.ui.CoverActions {
-            fun go(b: suspend () -> Unit) { scope.launch { runCatching { b() } } }
-            override fun open(id: String) { com.houseconsole.app.ui.EntityRecencyStore.record(id); go { app.ha.callService("cover", "open_cover", id) } }
-            override fun close(id: String) { com.houseconsole.app.ui.EntityRecencyStore.record(id); go { app.ha.callService("cover", "close_cover", id) } }
-            override fun stop(id: String) { com.houseconsole.app.ui.EntityRecencyStore.record(id); go { app.ha.callService("cover", "stop_cover", id) } }
-            override fun position(id: String, pct: Int) { com.houseconsole.app.ui.EntityRecencyStore.record(id); go { app.ha.callService("cover", "set_cover_position", id, kotlinx.serialization.json.JsonObject(mapOf("position" to kotlinx.serialization.json.JsonPrimitive(pct)))) } }
+            fun go(label: String, b: suspend () -> Unit) = runHa(label, b)
+            override fun open(id: String) { com.houseconsole.app.ui.EntityRecencyStore.record(id); go("open $id") { app.ha.callService("cover", "open_cover", id) } }
+            override fun close(id: String) { com.houseconsole.app.ui.EntityRecencyStore.record(id); go("close $id") { app.ha.callService("cover", "close_cover", id) } }
+            override fun stop(id: String) { com.houseconsole.app.ui.EntityRecencyStore.record(id); go("stop $id") { app.ha.callService("cover", "stop_cover", id) } }
+            override fun position(id: String, pct: Int) { com.houseconsole.app.ui.EntityRecencyStore.record(id); go("position $id") { app.ha.callService("cover", "set_cover_position", id, kotlinx.serialization.json.JsonObject(mapOf("position" to kotlinx.serialization.json.JsonPrimitive(pct)))) } }
         } }
         val media = remember(scope) { object : com.houseconsole.app.ui.MediaActions {
-            fun go(b: suspend () -> Unit) { scope.launch { runCatching { b() } } }
-            override fun call(id: String, service: String) = go { app.ha.callService("media_player", service, id) }
-            override fun volume(id: String, v: Float) = go { app.ha.callService("media_player", "volume_set", id, kotlinx.serialization.json.JsonObject(mapOf("volume_level" to kotlinx.serialization.json.JsonPrimitive(v)))) }
-            override fun mute(id: String, muted: Boolean) = go { app.ha.callService("media_player", "volume_mute", id, kotlinx.serialization.json.JsonObject(mapOf("is_volume_muted" to kotlinx.serialization.json.JsonPrimitive(muted)))) }
-            override fun selectSource(id: String, source: String) = go { app.ha.callService("media_player", "select_source", id, kotlinx.serialization.json.JsonObject(mapOf("source" to kotlinx.serialization.json.JsonPrimitive(source)))) }
-            override fun selectSoundMode(id: String, mode: String) = go { app.ha.callService("media_player", "select_sound_mode", id, kotlinx.serialization.json.JsonObject(mapOf("sound_mode" to kotlinx.serialization.json.JsonPrimitive(mode)))) }
-            override fun join(leaderId: String, memberIds: List<String>) = go {
+            fun go(label: String, b: suspend () -> Unit) = runHa(label, b)
+            override fun call(id: String, service: String) = go("media $service $id") { app.ha.callService("media_player", service, id) }
+            override fun volume(id: String, v: Float) = go("volume $id") { app.ha.callService("media_player", "volume_set", id, kotlinx.serialization.json.JsonObject(mapOf("volume_level" to kotlinx.serialization.json.JsonPrimitive(v)))) }
+            override fun mute(id: String, muted: Boolean) = go("mute $id") { app.ha.callService("media_player", "volume_mute", id, kotlinx.serialization.json.JsonObject(mapOf("is_volume_muted" to kotlinx.serialization.json.JsonPrimitive(muted)))) }
+            override fun selectSource(id: String, source: String) = go("source $id") { app.ha.callService("media_player", "select_source", id, kotlinx.serialization.json.JsonObject(mapOf("source" to kotlinx.serialization.json.JsonPrimitive(source)))) }
+            override fun selectSoundMode(id: String, mode: String) = go("sound mode $id") { app.ha.callService("media_player", "select_sound_mode", id, kotlinx.serialization.json.JsonObject(mapOf("sound_mode" to kotlinx.serialization.json.JsonPrimitive(mode)))) }
+            override fun join(leaderId: String, memberIds: List<String>) = go("join speakers") {
                 app.ha.callService(
                     "media_player",
                     "join",
@@ -1879,17 +1886,17 @@ class MainActivity : ComponentActivity() {
                     ),
                 )
             }
-            override fun unjoin(memberId: String) = go { app.ha.callService("media_player", "unjoin", memberId) }
+            override fun unjoin(memberId: String) = go("unjoin $memberId") { app.ha.callService("media_player", "unjoin", memberId) }
         } }
         val rest: suspend (String) -> kotlinx.serialization.json.JsonElement = { p -> app.ha.rest(p) }
         val appliances = remember(scope) { object : com.houseconsole.app.ui.ApplianceActions {
-            fun go(b: suspend () -> Unit) { scope.launch { runCatching { b() } } }
-            override fun toggle(id: String) { com.houseconsole.app.ui.EntityRecencyStore.record(id); go { app.ha.callService(id.substringBefore('.'), "toggle", id) } }
-            override fun press(id: String) { com.houseconsole.app.ui.EntityRecencyStore.record(id); go { app.ha.callService("button", "press", id) } }
-            override fun number(id: String, v: Double) { com.houseconsole.app.ui.EntityRecencyStore.record(id, debounceMs = 1800L); go { app.ha.callService("number", "set_value", id, kotlinx.serialization.json.JsonObject(mapOf("value" to kotlinx.serialization.json.JsonPrimitive(v)))) } }
+            fun go(label: String, b: suspend () -> Unit) = runHa(label, b)
+            override fun toggle(id: String) { com.houseconsole.app.ui.EntityRecencyStore.record(id); go("toggle $id") { app.ha.callService(id.substringBefore('.'), "toggle", id) } }
+            override fun press(id: String) { com.houseconsole.app.ui.EntityRecencyStore.record(id); go("press $id") { app.ha.callService("button", "press", id) } }
+            override fun number(id: String, v: Double) { com.houseconsole.app.ui.EntityRecencyStore.record(id, debounceMs = 1800L); go("set $id") { app.ha.callService("number", "set_value", id, kotlinx.serialization.json.JsonObject(mapOf("value" to kotlinx.serialization.json.JsonPrimitive(v)))) } }
             override fun vacuum(id: String, service: String) {
                 com.houseconsole.app.ui.EntityRecencyStore.record(id.substringBefore('|'))
-                go {
+                go("vacuum $service") {
                     if (service == "set_fan_speed") { val (v, sp) = id.split('|'); app.ha.callService("vacuum", service, v, kotlinx.serialization.json.JsonObject(mapOf("fan_speed" to kotlinx.serialization.json.JsonPrimitive(sp)))) }
                     else app.ha.callService("vacuum", service, id)
                 }
@@ -1932,7 +1939,7 @@ class MainActivity : ComponentActivity() {
             appConfig, entities, areas, summaries, areaOf, platformOf, deviceOf, labelsOf,
             isHaAdmin, haUser, activeAccessPolicy, forcedKidMode, kidMode, guestState.active,
             canUse3d, useHaBrain, haBrainState, brainStatus, brainLogs, healthReport, vacationActive,
-            online, isTabletMode, homeName, senderName, familySenderId, familySenderName, homeZone, unitPrefs,
+            online, isTabletMode, homeName, senderName, familySenderId, familySenderName, homeZone, unitPrefs, wanSnapshot, quietHoursActive,
         ) {
             MainConsoleEnv(
                 app = app, cmd = cmd, assistant = assistant, scope = scope, rest = rest,
@@ -1960,13 +1967,17 @@ class MainActivity : ComponentActivity() {
                 onOpenMedia = { openMedia = it },
                 onOpenVacuum = { openVacuum = it },
                 onExplainEntity = { explainEntityId = it },
+                wanSnapshot = wanSnapshot,
+                quietHoursActive = quietHoursActive,
+                intercomPlayer = intercomPlayer,
+                onActionInfo = { actionInfo = it },
             )
         }
         if (full3d) { full3d = false; swoopRoomId = null; swoopBanner = null }
         run {
         val topWeatherCond = com.houseconsole.app.core.EntityResolver.currentWeatherCondition(appConfig, entities)
         val topWeatherTemp = com.houseconsole.app.core.EntityResolver.currentWeatherTemp(appConfig, entities)
-        val kioskEnabled by app.kioskPrefs.enabled.collectAsState()
+        val kioskEnabled by app.kioskPrefs.enabled.collectAsStateWithLifecycle()
         val topBack: (() -> Unit)? = if (openArea != null || settingsOpen.value) ({ navigateBack() }) else null
 
         fun executeGestureAction(action: String) {
@@ -2364,6 +2375,7 @@ class MainActivity : ComponentActivity() {
                         env = env.copy(wide = wide),
                         allowedSubViews = allowedSubViews, climateSubView = climateSubView, onSelectSubView = { climateSubView = it },
                         weatherFacts = weatherFacts, weatherId = weatherId, climate = climate,
+                        climateError = climateError, onClearClimateError = { climateError = null },
                     )
                     com.houseconsole.app.ui.Tab.Energy -> EnergySpaceHost(
                         env = env.copy(wide = wide),
@@ -2442,51 +2454,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 } } } }
-                var showReconnectBanner by remember { mutableStateOf(false) }
-                var lastOnlineAtMs by remember { mutableStateOf(System.currentTimeMillis()) }
-                val haDisconnected = link != HaSocket.Link.Online
-                androidx.compose.runtime.LaunchedEffect(haDisconnected, entities.size) {
-                    if (!haDisconnected) {
-                        lastOnlineAtMs = System.currentTimeMillis()
-                        showReconnectBanner = false
-                    } else {
-                        kotlinx.coroutines.delay(10_000L)
-                        showReconnectBanner = true
-                    }
-                }
-                val asOfClock = remember(lastOnlineAtMs) { com.houseconsole.app.core.SafetyAndTruthHelpers.formatClockHm(lastOnlineAtMs) }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = showReconnectBanner && entities.isNotEmpty(),
-                    modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 10.dp),
-                    enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)) +
-                        androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(180)) { -it },
-                    exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)) +
-                        androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(180)) { -it },
-                ) {
-                    val pillShape = androidx.compose.foundation.shape.RoundedCornerShape(50)
-                    Row(
-                        Modifier
-                            .shadow(8.dp, pillShape)
-                            .clip(pillShape)
-                            .background(if (t.dark) androidx.compose.ui.graphics.Color(0xF02B2111) else androidx.compose.ui.graphics.Color(0xF7FFFBEB))
-                            .border(1.dp, com.houseconsole.app.ui.WcTokens.Amber.copy(alpha = 0.55f), pillShape)
-                            .clickable { app.ha.reconnect() }
-                            .padding(horizontal = 16.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            if (link == HaSocket.Link.Connecting) "Reconnecting · data as of $asOfClock" else "Offline · data as of $asOfClock",
-                            style = com.houseconsole.app.ui.WcType.bodySm.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-                            color = com.houseconsole.app.ui.WcTokens.Amber,
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            "Retry",
-                            style = com.houseconsole.app.ui.WcType.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
-                            color = com.houseconsole.app.ui.WcTokens.Amber,
-                        )
-                    }
-                }
+                com.houseconsole.app.ui.WanAndHaStatusBanner(link = link, hasEntities = entities.isNotEmpty(), wanSnapshot = wanSnapshot, wanMonitorEnabled = wanMonitorEnabled, onRetryHa = { app.ha.reconnect() }, modifier = Modifier.align(Alignment.TopCenter))
                 }
             }
         }
@@ -2647,9 +2615,9 @@ class MainActivity : ComponentActivity() {
         )
 
         if (openIntercomDialog) {
-            val occTargets = remember(entities, appConfig, rawAreas, areaOf, detectedRoom?.areaId, platformOf, deviceOf) {
+            val occTargets = remember(entities, appConfig, rawAreas, areaOf, detectedRoom?.areaId, platformOf, deviceOf, haBrainState?.presenceState) {
                 com.houseconsole.app.core.HouseholdMagic.resolveOccupiedTargets(
-                    entities, appConfig, rawAreas, areaOf, detectedRoom?.areaId, platformOf = platformOf, deviceOf = deviceOf,
+                    entities, appConfig, rawAreas, areaOf, detectedRoom?.areaId, platformOf = platformOf, deviceOf = deviceOf, fusedPresence = haBrainState?.presenceState,
                 )
             }
             com.houseconsole.app.ui.IntercomQuickDialog(
@@ -3105,6 +3073,7 @@ class MainActivity : ComponentActivity() {
                 },
                 screenHealthCare = kioskActiveForAmbient && screenHealthActive,
                 isPreview = ambientPreview.value,
+                isNightDarkMode = wallPanelState.isNight,
             )
             }
         }
@@ -3173,8 +3142,15 @@ class MainActivity : ComponentActivity() {
         override fun theme(mode: String) = saveSettings(consoleSettings.value.copy(theme = mode))
         override fun rightNow(on: Boolean) = saveSettings(consoleSettings.value.copy(rightNow = on))
         override fun liveOverviewCameraIds(ids: Set<String>) = saveSettings(consoleSettings.value.copy(liveOverviewCameraIds = ids))
-        override fun togglePause() { lifecycleScope.launch { runCatching { house.ha.callService("input_boolean", "toggle", com.houseconsole.app.ui.LEARNING_PAUSE) } } }
-        override fun reset() { saveSettings(consoleSettings.value.copy(resetAt = System.currentTimeMillis(), hidden = emptySet())); lifecycleScope.launch { runCatching { house.ha.callService("input_button", "press", com.houseconsole.app.ui.LEARNING_RESET) } } }
+        override fun togglePause() = launchMainLearningCall(this@MainActivity, lifecycleScope, "togglePause") {
+            house.ha.callService("input_boolean", "toggle", com.houseconsole.app.ui.LEARNING_PAUSE)
+        }
+        override fun reset() {
+            saveSettings(consoleSettings.value.copy(resetAt = System.currentTimeMillis(), hidden = emptySet()))
+            launchMainLearningCall(this@MainActivity, lifecycleScope, "reset") {
+                house.ha.callService("input_button", "press", com.houseconsole.app.ui.LEARNING_RESET)
+            }
+        }
         override fun openHa() = openHomeAssistant("config/dashboard")
         override fun wallMode(on: Boolean) = setWallMode(on)
         override fun ambientMode(on: Boolean) {
@@ -3182,16 +3158,9 @@ class MainActivity : ComponentActivity() {
             getSharedPreferences("app", MODE_PRIVATE).edit().putBoolean("ambient", on).apply()
             val curAmb = house.kioskPrefs.ambient.value
             if (curAmb.enabled != on) house.kioskPrefs.setAmbient(curAmb.copy(enabled = on))
-            if (!on) {
-                ambientPreview.value = false
-                ambientActive.value = false
-            }
+            if (!on) { ambientPreview.value = false; ambientActive.value = false }
         }
-        override fun previewAmbient() {
-            ambientEnteredAtMs = System.currentTimeMillis()
-            ambientPreview.value = true
-            ambientActive.value = true
-        }
+        override fun previewAmbient() { ambientEnteredAtMs = System.currentTimeMillis(); ambientPreview.value = true; ambientActive.value = true }
         override fun openSetup(initialStep: Int) {
             settingsOpen.value = false
             setupInitialStep.value = initialStep
@@ -3199,27 +3168,11 @@ class MainActivity : ComponentActivity() {
         }
         override fun signOut() {
             settingsOpen.value = false
-            lifecycleScope.launch {
-                com.houseconsole.app.ui.CameraStreamPool.releaseAll()
-                com.houseconsole.app.ui.clearMediaArtworkCache()
-                house.assistant.clearLocalData()
-                house.wearSync.clearWatchCredentials()
-                house.ha.clearAllLocalData()
-                house.auth.signOut()
-                house.kioskPrefs.clearSensitiveSecrets()
-                house.familyLocator.clearLocalData()
-                house.config.clearHouseholdDataOnSignOut()
-                com.houseconsole.app.ui.GuestModeStore(this@MainActivity, house.secrets).clear()
-                com.houseconsole.app.core.SignOutSweeper.sweep(this@MainActivity, filesDir)
-            }
+            lifecycleScope.launch { performHouseSignOut(this@MainActivity, house, filesDir) }
         }
     }
 
     @Composable
-    private fun UpdateBar(
-        status: Updater.Status,
-        dismissedVersionCode: Int?,
-        onInstall: (Updater.Offer) -> Unit,
-        onDismiss: () -> Unit,
-    ) = MainUpdateBar(status, dismissedVersionCode, onInstall, onDismiss)
+    private fun UpdateBar(status: Updater.Status, dismissedVersionCode: Int?, onInstall: (Updater.Offer) -> Unit, onDismiss: () -> Unit) =
+        MainUpdateBar(status, dismissedVersionCode, onInstall, onDismiss)
 }

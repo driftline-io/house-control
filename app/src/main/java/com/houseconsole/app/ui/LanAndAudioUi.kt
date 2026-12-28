@@ -218,9 +218,7 @@ fun LanPeerCallOverlay(
     onHangup: () -> Unit,
 ) {
     val t = LocalWc.current
-    val remoteBmp = remember(remoteFrameBytes) {
-        remoteFrameBytes?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() }
-    }
+    val remoteBmp = rememberDecodedByteArrayBitmap(remoteFrameBytes, maxDimPx = 720)
     Box(
         Modifier
             .fillMaxSize()

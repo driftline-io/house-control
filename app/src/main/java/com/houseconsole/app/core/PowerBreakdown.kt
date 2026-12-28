@@ -297,12 +297,24 @@ object PowerBreakdown {
             )
         }
 
+        val longMeasuredSlugs = ArrayList<String>(measuredSlugs.size)
+        for (m in measuredSlugs) {
+            if (m.length >= 3) longMeasuredSlugs += m
+        }
         fun hasMeasuredFor(entityId: String, name: String): Boolean {
             val s1 = normalizeSlug(entityId)
             val s2 = normalizeSlug(name)
-            return measuredSlugs.any { m ->
-                m.length >= 3 && (m == s1 || m == s2 || (s1.length >= 4 && (m.contains(s1) || s1.contains(m))) || (s2.length >= 4 && (m.contains(s2) || s2.contains(m))))
+            if (s1.length >= 3 && s1 in measuredSlugs) return true
+            if (s2.length >= 3 && s2 in measuredSlugs) return true
+            if (s1.length < 4 && s2.length < 4) return false
+            for (m in longMeasuredSlugs) {
+                if ((s1.length >= 4 && (m.contains(s1) || s1.contains(m))) ||
+                    (s2.length >= 4 && (m.contains(s2) || s2.contains(m)))
+                ) {
+                    return true
+                }
             }
+            return false
         }
 
         // 3. Zero-hardware estimates for active devices without a measured sensor

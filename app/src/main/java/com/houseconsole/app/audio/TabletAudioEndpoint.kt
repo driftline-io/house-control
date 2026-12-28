@@ -9,6 +9,7 @@ import com.houseconsole.app.core.ClockDriftFilter
 import com.houseconsole.app.core.LanPeerCallProtocol
 import com.houseconsole.app.core.Secrets
 import com.houseconsole.app.core.VoiceDuckController
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -78,6 +80,7 @@ class TabletAudioEndpoint(
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
     private var scheduledPlayJob: Job? = null
+    private val playerLock = Any()
     private var player: MediaPlayer? = null
 
     fun ensureBearerToken(): String {
@@ -100,18 +103,32 @@ class TabletAudioEndpoint(
         val bindIp = detectLanIpv4() ?: "127.0.0.1"
         val token = ensureBearerToken()
         acceptJob = scope.launch(Dispatchers.IO) {
+            var ss: ServerSocket? = null
             try {
-                val ss = ServerSocket(port, 8, InetAddress.getByName(bindIp))
+                ss = ServerSocket(port, 8, InetAddress.getByName(bindIp))
                 serverSocket = ss
                 _state.value = _state.value.copy(running = true, boundAddress = bindIp, port = port, lastError = null)
-                while (isActive && !ss.isClosed) {
-                    val sock = runCatching { ss.accept() }.getOrNull() ?: break
-                    launch(Dispatchers.IO) { handleClient(sock, token) }
+                supervisorScope {
+                    while (isActive && !ss.isClosed) {
+                        val sock = runCatching { ss.accept() }.getOrNull() ?: break
+                        launch(Dispatchers.IO) {
+                            try {
+                                handleClient(sock, token)
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (_: Throwable) {
+                            }
+                        }
+                    }
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (t: Throwable) {
                 Log.w(TAG, "Audio endpoint stopped: ${t.message}")
                 _state.value = _state.value.copy(running = false, lastError = t.message)
             } finally {
+                runCatching { ss?.close() }
+                if (serverSocket === ss) serverSocket = null
                 stopInternal()
             }
         }
@@ -184,7 +201,7 @@ class TabletAudioEndpoint(
                     writeHttp(s, 202, "Accepted", json.encodeToString(_state.value))
                 }
                 method == "POST" && path == "/audio/pause" -> {
-                    runCatching { player?.pause() }
+                    synchronized(playerLock) { runCatching { player?.pause() } }
                     _state.value = _state.value.copy(status = "paused")
                     writeHttp(s, 200, "OK", json.encodeToString(_state.value))
                 }
@@ -196,7 +213,7 @@ class TabletAudioEndpoint(
                     val obj = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
                     val vol = obj?.get("volume")?.jsonPrimitive?.doubleOrNull?.toFloat()?.coerceIn(0f, 1f)
                     if (vol != null) {
-                        runCatching { player?.setVolume(vol, vol) }
+                        synchronized(playerLock) { runCatching { player?.setVolume(vol, vol) } }
                         _state.value = _state.value.copy(volume = vol)
                     }
                     writeHttp(s, 200, "OK", json.encodeToString(_state.value))
@@ -217,41 +234,51 @@ class TabletAudioEndpoint(
         )
         scheduledPlayJob = scope.launch(Dispatchers.IO) {
             if (delayMs > 0) delay(delayMs)
-            runCatching {
-                player?.release()
-                val mp = MediaPlayer().apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build(),
-                    )
-                    setVolume(volume, volume)
-                    setDataSource(url)
-                    setOnCompletionListener {
-                        _state.value = _state.value.copy(status = "idle")
-                    }
-                    setOnErrorListener { _, what, extra ->
-                        _state.value = _state.value.copy(status = "error", lastError = "Player error ($what/$extra)")
-                        true
-                    }
-                    prepare()
-                    start()
+            var created: MediaPlayer? = null
+            try {
+                val mp = MediaPlayer()
+                created = mp
+                mp.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build(),
+                )
+                mp.setVolume(volume, volume)
+                mp.setDataSource(url)
+                mp.setOnCompletionListener {
+                    _state.value = _state.value.copy(status = "idle")
                 }
-                player = mp
+                mp.setOnErrorListener { _, what, extra ->
+                    _state.value = _state.value.copy(status = "error", lastError = "Player error ($what/$extra)")
+                    true
+                }
+                mp.prepare()
+                synchronized(playerLock) {
+                    runCatching { player?.release() }
+                    player = mp
+                    created = null
+                }
+                mp.start()
                 _state.value = _state.value.copy(status = "playing", lastError = null)
-            }.onFailure { err ->
+            } catch (ce: CancellationException) {
+                runCatching { created?.release() }
+                throw ce
+            } catch (err: Throwable) {
+                runCatching { created?.release() }
                 _state.value = _state.value.copy(status = "error", lastError = err.message)
             }
         }
     }
 
     private fun stopInternal() {
-        runCatching {
-            player?.stop()
-            player?.release()
+        synchronized(playerLock) {
+            runCatching {
+                player?.stop()
+                player?.release()
+            }
+            player = null
         }
-        player = null
         _state.value = _state.value.copy(status = "idle")
     }
 

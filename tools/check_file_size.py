@@ -14,6 +14,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCAN_DIRS = [
     REPO_ROOT / "core-ha" / "src" / "main" / "java",
     REPO_ROOT / "app" / "src" / "main" / "java",
+    REPO_ROOT / "launcher" / "src" / "main" / "java",
     REPO_ROOT / "tv" / "src" / "main" / "java",
     REPO_ROOT / "wear" / "src" / "main" / "java",
 ]

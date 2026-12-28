@@ -36,7 +36,7 @@ class HouseWidgetActionReceiver : BroadcastReceiver() {
         when (intent.action) {
             HouseStatusWidgetProvider.ACTION_REFRESH -> HouseStatusWidgetProvider.updateAll(context)
             EnergyMiniWidgetProvider.ACTION_REFRESH -> EnergyMiniWidgetProvider.updateAll(context)
-            CameraMiniWidgetProvider.ACTION_REFRESH -> CameraMiniWidgetProvider.refreshAll(context)
+            CameraMiniWidgetProvider.ACTION_REFRESH -> CameraMiniWidgetProvider.refreshAll(context, goAsync())
             HouseStatusWidgetProvider.ACTION_ALL_LIGHTS_OFF -> handleAllLightsOff(context)
             HouseStatusWidgetProvider.ACTION_LOCK_DOOR,
             HouseStatusWidgetProvider.ACTION_TOGGLE_LOCK -> handleLockOnly(context)

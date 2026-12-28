@@ -1,6 +1,7 @@
 package com.houseconsole.app.ui
 
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -183,122 +184,124 @@ fun AttentionStrip(
         val onDismiss: (() -> Unit)? = null,
     )
 
-    val items = buildList {
-        com.houseconsole.app.core.EntityResolver.primaryAlarm(entities)?.let { alarm ->
-            if (alarm.state == "triggered" || alarm.state == "pending") {
-                val triggered = alarm.state == "triggered"
-                add(
-                    AlertItem(
-                        key = "alarm:${alarm.id}",
-                        critical = true,
-                        icon = "shield-alert",
-                        eyebrow = if (triggered) "SECURITY · TRIGGERED" else "SECURITY · PENDING",
-                        title = if (triggered) "Alarm Triggered" else "Alarm Pending",
-                        subtitle = "${alarm.name} requires attention",
-                        accentDark = Color(0xFFF87171),
-                        accentLight = Color(0xFFC22F29),
-                        actionLabel = "Security",
-                        onClick = onOpenSecurity,
-                        onAction = onOpenSecurity,
-                    ),
-                )
-            }
-        }
-        entities.values
-            .filter { com.houseconsole.app.core.HouseholdMagic.isSafetyEmergencySensor(it, cfg) }
-            .forEach { sensor ->
-                val dc = sensor.attr("device_class")?.lowercase()
-                val (areaId, areaName) = com.houseconsole.app.core.HouseholdMagic.resolveEmergencyArea(sensor, areas, areaOf)
-                val isLeak = dc == "moisture"
-                val kindLabel = when (dc) {
-                    "moisture" -> "WATER LEAK"
-                    "smoke" -> "SMOKE"
-                    "carbon_monoxide", "gas" -> "GAS / CO"
-                    else -> "SAFETY"
-                }
-                val icon = when (dc) {
-                    "moisture" -> "water-alert"
-                    "smoke" -> "fire"
-                    else -> "alert-octagon"
-                }
-                val where = areaName?.let { " in $it" } ?: ""
-                add(
-                    AlertItem(
-                        key = "safety:${sensor.id}",
-                        critical = true,
-                        icon = icon,
-                        eyebrow = if (areaName != null) "$kindLabel · ${areaName.uppercase()}" else kindLabel,
-                        title = sensor.name,
-                        subtitle = if (isLeak) "Moisture detected$where" else "Safety alert active$where",
-                        accentDark = if (isLeak) Color(0xFF1684C4) else Color(0xFFF87171),
-                        accentLight = if (isLeak) Color(0xFF1272AC) else Color(0xFFC22F29),
-                        actionLabel = if (areaId != null) "Inspect" else "Security",
-                        onClick = { if (areaId != null) onOpenArea(areaId) else onOpenSecurity() },
-                        onAction = { if (areaId != null) onOpenArea(areaId) else onOpenSecurity() },
-                    ),
-                )
-            }
-        com.houseconsole.app.core.EntityResolver.primaryLock(cfg, entities)?.takeIf { it.state == "unlocked" }?.let { lock ->
-            add(
-                AlertItem(
-                    key = "lock:${lock.id}",
-                    critical = false,
-                    icon = "lock-open-variant",
-                    eyebrow = "ENTRY · UNLOCKED",
-                    title = lock.name,
-                    subtitle = "Currently unlocked",
-                    accentDark = Color(0xFFF2AE30),
-                    accentLight = Color(0xFFC8740A),
-                    actionLabel = "Lock",
-                    onClick = onOpenSecurity,
-                    onAction = { onLockDoor(lock.id) },
-                ),
-            )
-        }
-        if (areas.isNotEmpty()) {
-            val riskWord = if (unitPrefs.isUsEnglish) "MOLD" else "MOULD"
-            com.houseconsole.app.core.ClimateIntelligence.assessRoomMouldRisks(cfg, entities, areas, areaOf, unitPrefs = unitPrefs)
-                .filter {
-                    it.severity == com.houseconsole.app.core.ClimateIntelligence.MouldSeverity.HIGH &&
-                        !it.alreadyMitigating &&
-                        !MouldDismissStore.isDismissed(it.areaId, ctx)
-                }
-                .take(2)
-                .forEach { risk ->
-                    val preferDry = risk.exhaustEntityId == null || risk.exhaustIsOn
-                    val canAct = onMitigateMould != null && risk.primaryActionLabel != null
-                    val detailSub = buildString {
-                        if (risk.humiditySourceName.isNotBlank()) append("${risk.humiditySourceName} · ")
-                        append(risk.guidanceText)
-                    }
+    val items = remember(entities, areas, areaOf, unitPrefs, mouldRev, cfg) {
+        buildList {
+            com.houseconsole.app.core.EntityResolver.primaryAlarm(entities)?.let { alarm ->
+                if (alarm.state == "triggered" || alarm.state == "pending") {
+                    val triggered = alarm.state == "triggered"
                     add(
                         AlertItem(
-                            key = "mould:${risk.areaId}",
-                            critical = false,
-                            icon = "water-alert",
-                            eyebrow = "$riskWord RISK · ${risk.areaName.uppercase()}",
-                            title = "${risk.areaName} · ${Math.round(risk.humidityPct)}% RH",
-                            subtitle = detailSub,
-                            accentDark = Color(0xFFEC6E8A),
-                            accentLight = Color(0xFFE11D48),
-                            actionLabel = if (canAct) risk.primaryActionLabel else "Inspect",
-                            onClick = { onOpenArea(risk.areaId) },
-                            onAction = if (canAct) ({ onMitigateMould?.invoke(risk, preferDry) }) else ({ onOpenArea(risk.areaId) }),
-                            onDismiss = { MouldDismissStore.dismiss(risk.areaId, ctx) },
+                            key = "alarm:${alarm.id}",
+                            critical = true,
+                            icon = "shield-alert",
+                            eyebrow = if (triggered) "SECURITY · TRIGGERED" else "SECURITY · PENDING",
+                            title = if (triggered) "Alarm Triggered" else "Alarm Pending",
+                            subtitle = "${alarm.name} requires attention",
+                            accentDark = Color(0xFFF87171),
+                            accentLight = Color(0xFFC22F29),
+                            actionLabel = "Security",
+                            onClick = onOpenSecurity,
+                            onAction = onOpenSecurity,
                         ),
                     )
                 }
-        }
-    }.sortedBy { !it.critical }
+            }
+            entities.values
+                .filter { com.houseconsole.app.core.HouseholdMagic.isSafetyEmergencySensor(it, cfg) }
+                .forEach { sensor ->
+                    val dc = sensor.attr("device_class")?.lowercase()
+                    val (areaId, areaName) = com.houseconsole.app.core.HouseholdMagic.resolveEmergencyArea(sensor, areas, areaOf)
+                    val isLeak = dc == "moisture"
+                    val kindLabel = when (dc) {
+                        "moisture" -> "WATER LEAK"
+                        "smoke" -> "SMOKE"
+                        "carbon_monoxide", "gas" -> "GAS / CO"
+                        else -> "SAFETY"
+                    }
+                    val icon = when (dc) {
+                        "moisture" -> "water-alert"
+                        "smoke" -> "fire"
+                        else -> "alert-octagon"
+                    }
+                    val where = areaName?.let { " in $it" } ?: ""
+                    add(
+                        AlertItem(
+                            key = "safety:${sensor.id}",
+                            critical = true,
+                            icon = icon,
+                            eyebrow = if (areaName != null) "$kindLabel · ${areaName.uppercase()}" else kindLabel,
+                            title = sensor.name,
+                            subtitle = if (isLeak) "Moisture detected$where" else "Safety alert active$where",
+                            accentDark = if (isLeak) Color(0xFF1684C4) else Color(0xFFF87171),
+                            accentLight = if (isLeak) Color(0xFF1272AC) else Color(0xFFC22F29),
+                            actionLabel = if (areaId != null) "Inspect" else "Security",
+                            onClick = { if (areaId != null) onOpenArea(areaId) else onOpenSecurity() },
+                            onAction = { if (areaId != null) onOpenArea(areaId) else onOpenSecurity() },
+                        ),
+                    )
+                }
+            com.houseconsole.app.core.EntityResolver.primaryLock(cfg, entities)?.takeIf { it.state == "unlocked" }?.let { lock ->
+                add(
+                    AlertItem(
+                        key = "lock:${lock.id}",
+                        critical = false,
+                        icon = "lock-open-variant",
+                        eyebrow = "ENTRY · UNLOCKED",
+                        title = lock.name,
+                        subtitle = "Currently unlocked",
+                        accentDark = Color(0xFFF2AE30),
+                        accentLight = Color(0xFFC8740A),
+                        actionLabel = "Lock",
+                        onClick = onOpenSecurity,
+                        onAction = { onLockDoor(lock.id) },
+                    ),
+                )
+            }
+            if (areas.isNotEmpty()) {
+                val riskWord = if (unitPrefs.isUsEnglish) "MOLD" else "MOULD"
+                com.houseconsole.app.core.ClimateIntelligence.assessRoomMouldRisks(cfg, entities, areas, areaOf, unitPrefs = unitPrefs)
+                    .filter {
+                        it.severity == com.houseconsole.app.core.ClimateIntelligence.MouldSeverity.HIGH &&
+                            !it.alreadyMitigating &&
+                            !MouldDismissStore.isDismissed(it.areaId, ctx)
+                    }
+                    .take(2)
+                    .forEach { risk ->
+                        val preferDry = risk.exhaustEntityId == null || risk.exhaustIsOn
+                        val canAct = onMitigateMould != null && risk.primaryActionLabel != null
+                        val detailSub = buildString {
+                            if (risk.humiditySourceName.isNotBlank()) append("${risk.humiditySourceName} · ")
+                            append(risk.guidanceText)
+                        }
+                        add(
+                            AlertItem(
+                                key = "mould:${risk.areaId}",
+                                critical = false,
+                                icon = "water-alert",
+                                eyebrow = "$riskWord RISK · ${risk.areaName.uppercase()}",
+                                title = "${risk.areaName} · ${Math.round(risk.humidityPct)}% RH",
+                                subtitle = detailSub,
+                                accentDark = Color(0xFFEC6E8A),
+                                accentLight = Color(0xFFE11D48),
+                                actionLabel = if (canAct) risk.primaryActionLabel else "Inspect",
+                                onClick = { onOpenArea(risk.areaId) },
+                                onAction = if (canAct) ({ onMitigateMould?.invoke(risk, preferDry) }) else ({ onOpenArea(risk.areaId) }),
+                                onDismiss = { MouldDismissStore.dismiss(risk.areaId, ctx) },
+                            ),
+                        )
+                    }
+            }
+        }.sortedBy { !it.critical }
+    }
 
     if (items.isEmpty()) return
 
-    val pulse = if (LocalReducedMotion.current) 0.85f else rememberInfiniteTransition(label = "attn").animateFloat(
+    val pulseState = if (LocalReducedMotion.current) null else rememberInfiniteTransition(label = "attn").animateFloat(
         initialValue = 0.40f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(tween(1300), RepeatMode.Reverse),
         label = "attn_dot",
-    ).value
+    )
 
     Column(
         modifier = Modifier.rise().fillMaxWidth(),
@@ -338,8 +341,9 @@ fun AttentionStrip(
                         Box(
                             Modifier
                                 .size(6.5.dp)
+                                .graphicsLayer { alpha = if (item.critical) (pulseState?.value ?: 0.85f) else 0.9f }
                                 .clip(CircleShape)
-                                .background(accent.copy(alpha = if (item.critical) pulse else 0.9f)),
+                                .background(accent),
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
@@ -812,30 +816,6 @@ internal fun BatteryLevelIcon(pct: Float, charging: Boolean, modifier: Modifier 
     }
 }
 
-@Composable
-internal fun StatChip(
-    icon: String,
-    c: Color,
-    label: String,
-    value: String,
-    sub: String,
-    modifier: Modifier,
-    iconContent: (@Composable () -> Unit)? = null,
-) {
-    val t = LocalWc.current
-    Row(modifier.clip(RoundedCornerShape(16.dp)).background(t.sunken).padding(horizontal = 11.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(34.dp).clip(CircleShape).background(t.surface), contentAlignment = Alignment.Center) {
-            if (iconContent != null) iconContent() else MdiIcon(icon, c, Modifier.size(19.dp))
-        }
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(label, style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(value, style = WcType.headlineSm.copy(fontSize = 15.5.sp, fontWeight = FontWeight.Medium), color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
 /** A camera's live WebRTC (preferred) or HLS stream, falling back seamlessly to 1fps JPEG stills while connecting or if unsupported. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class) @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -979,15 +959,17 @@ fun CameraSheet(
         interacted = true
         sendingReply = true
         scope.launch {
-            runCatching { onSendQuickReply(clean) }
-                .onSuccess {
-                    customReply = ""
-                    sentFeedback = "Sent: \"$clean\"" to false
-                }
-                .onFailure { err ->
-                    sentFeedback = (err.message?.take(85) ?: "Reply failed") to true
-                }
-            sendingReply = false
+            try {
+                onSendQuickReply(clean)
+                customReply = ""
+                sentFeedback = "Sent: \"$clean\"" to false
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                sentFeedback = (err.message?.take(85) ?: "Reply failed") to true
+            } finally {
+                sendingReply = false
+            }
         }
     }
 
@@ -1007,6 +989,7 @@ fun CameraSheet(
 
     fun stopAndSendVoiceNote() {
         recordingVoice = false
+        if (sendingReply) return
         val bytes = recorder.stop()
         if (bytes == null || onSendVoiceReply == null) {
             sentFeedback = "Speak a little longer to send" to true
@@ -1014,10 +997,16 @@ fun CameraSheet(
         }
         sendingReply = true
         scope.launch {
-            runCatching { onSendVoiceReply(bytes) }
-                .onSuccess { sentFeedback = "Voice reply sent" to false }
-                .onFailure { err -> sentFeedback = (err.message?.take(85) ?: "Voice reply failed") to true }
-            sendingReply = false
+            try {
+                onSendVoiceReply(bytes)
+                sentFeedback = "Voice reply sent" to false
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                sentFeedback = (err.message?.take(85) ?: "Voice reply failed") to true
+            } finally {
+                sendingReply = false
+            }
         }
     }
 

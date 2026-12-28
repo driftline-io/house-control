@@ -55,6 +55,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val HIST_TIME = DateTimeFormatter.ofPattern("h a", java.util.Locale.ENGLISH)
+private val HIST_HHMM_FMT = DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.ENGLISH)
 
 /**
  * 4.2 Per-Entity 24-hour history sparkline dialog: plots numeric history as a smooth
@@ -207,7 +208,7 @@ fun EntityHistoryDialog(
                         Text("Recent state changes (${states.size})", style = WcType.label, color = t.inkMuted)
                         Spacer(Modifier.height(8.dp))
                         val zone = LocalHomeZone.current
-                        val tf = DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.ENGLISH)
+                        val tf = HIST_HHMM_FMT
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             states.takeLast(8).reversed().forEach { (ts, s) ->
                                 Row(

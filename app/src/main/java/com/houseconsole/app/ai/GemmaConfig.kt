@@ -498,17 +498,20 @@ object GemmaPrompts {
         return null
     }
 
+    private val TOKEN_SPLIT_REGEX = Regex("[^a-z0-9]+")
+
     private fun tokenize(text: String): Set<String> =
         text.lowercase(Locale.US)
-            .split(Regex("[^a-z0-9]+"))
+            .split(TOKEN_SPLIT_REGEX)
             .filter { it.length >= 2 && it !in STOP_WORDS }
             .toSet()
 
     private fun scoreEntityForPrompt(e: Entity, tokens: Set<String>, roomName: String? = null): Int {
         val hay = "${e.id} ${e.name} ${roomName.orEmpty()} ${e.str("device_class").orEmpty()}".lowercase(Locale.US)
+        val hayTokens = hay.split(TOKEN_SPLIT_REGEX).toHashSet()
         var score = 0
         for (tok in tokens) {
-            if (Regex("""\b${Regex.escape(tok)}""").containsMatchIn(hay)) score += 10
+            if (tok in hayTokens) score += 10
             else if (tok in hay) score += 4
         }
         if (e.domain in setOf("light", "cover", "climate", "lock")) score += 2
@@ -527,4 +530,17 @@ object GemmaPrompts {
         "the", "and", "for", "with", "when", "if", "is", "are", "was", "my", "me", "to", "in", "on", "of",
         "at", "by", "or", "all", "any", "what", "how", "can", "you", "please", "tell", "check", "turn",
     )
+
+    internal fun sha256HexFile(file: java.io.File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(128 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
 }

@@ -139,53 +139,42 @@ object UserAccessControl {
     fun shouldHideExactGps(policy: UserAccessPolicy?): Boolean = policy?.hideExactGps == true
 
     /** Resolves granular sub-view capability tags (e.g. `lights`, `covers`, `network`, `security`, `cars`). */
-    fun allowedSubViews(policy: UserAccessPolicy?): Set<String> {
-        if (policy == null) return SpaceMigration.SUBVIEWS_BY_SPACE.values.flatten().toSet()
-        return SpaceMigration.resolveAllowedSubViews(
-            allowedTabs = policy.allowedTabs,
-            allowedSubViews = policy.allowedSubViews,
-            schemaVersion = policy.schemaVersion,
-        )
-    }
+    fun allowedSubViews(policy: UserAccessPolicy?, nowMs: Long = System.currentTimeMillis()): Set<String> =
+        RoleAccessControl.allowedSubViews(policy?.toCoreRule(), nowMs)
 
-    fun isSubViewAllowed(subView: String, policy: UserAccessPolicy?): Boolean =
-        subView.trim().lowercase() in allowedSubViews(policy)
+    fun isSubViewAllowed(subView: String, policy: UserAccessPolicy?, nowMs: Long = System.currentTimeMillis()): Boolean =
+        RoleAccessControl.isSubViewAllowed(subView, policy?.toCoreRule(), nowMs)
 
-    /** Returns the set of [Tab] Spaces this user is permitted to open (migrating legacy 15-tab policies, fail-closed on unknown). */
-    fun allowedTabs(policy: UserAccessPolicy?): Set<Tab> {
-        if (policy == null || (policy.allowedTabs.isEmpty() && policy.allowedSubViews.isEmpty())) {
-            return Tab.entries.toSet()
-        }
+    /** Returns the set of [Tab] Spaces this user is permitted to open (migrating legacy 15-tab policies, fail-closed on expired/unknown). */
+    fun allowedTabs(policy: UserAccessPolicy?, nowMs: Long = System.currentTimeMillis()): Set<Tab> {
+        if (isExpiredPolicy(policy, nowMs)) return emptySet()
         val byName = Tab.entries.associateBy { it.name.lowercase() }
-        val resolvedFromTabs = policy.allowedTabs.mapNotNull { raw ->
-            SpaceMigration.migrateTabKey(raw)?.let { canon -> byName[canon.lowercase()] }
-        }.toSet()
-        if (resolvedFromTabs.isNotEmpty()) return resolvedFromTabs
-        if (policy.allowedTabs.isEmpty() && policy.allowedSubViews.isNotEmpty()) {
-            val subViews = allowedSubViews(policy)
-            val fromSubs = SpaceMigration.SUBVIEWS_BY_SPACE.entries.mapNotNull { (space, svList) ->
-                if (svList.any { it in subViews }) byName[space.lowercase()] else null
-            }.toSet()
-            return fromSubs.ifEmpty { setOf(Tab.Overview) }
-        }
-        return setOf(Tab.Overview)
+        return RoleAccessControl.allowedSpaces(policy?.toCoreRule(), nowMs)
+            .mapNotNull { space -> byName[space.lowercase()] }
+            .toSet()
     }
 
-    fun isTabAllowed(tab: Tab, policy: UserAccessPolicy?): Boolean =
-        tab in allowedTabs(policy)
+    fun isTabAllowed(tab: Tab, policy: UserAccessPolicy?, nowMs: Long = System.currentTimeMillis()): Boolean =
+        tab in allowedTabs(policy, nowMs)
 
     /** Default landing tab when a user's current tab is disallowed by their policy. */
-    fun fallbackTab(policy: UserAccessPolicy?, preferredOrder: List<Tab> = Tab.entries): Tab {
-        val allowed = allowedTabs(policy)
-        return preferredOrder.firstOrNull { it in allowed } ?: allowed.first()
+    fun fallbackTab(
+        policy: UserAccessPolicy?,
+        preferredOrder: List<Tab> = Tab.entries,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Tab {
+        val allowed = allowedTabs(policy, nowMs)
+        return preferredOrder.firstOrNull { it in allowed } ?: allowed.firstOrNull() ?: Tab.Overview
     }
 
-    fun isAreaAllowed(areaId: String, policy: UserAccessPolicy?): Boolean {
+    fun isAreaAllowed(areaId: String, policy: UserAccessPolicy?, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (isExpiredPolicy(policy, nowMs)) return false
         if (policy == null || policy.allowedAreaIds.isEmpty()) return true
         return areaId in policy.allowedAreaIds
     }
 
-    fun filterAreas(areas: List<Area>, policy: UserAccessPolicy?): List<Area> {
+    fun filterAreas(areas: List<Area>, policy: UserAccessPolicy?, nowMs: Long = System.currentTimeMillis()): List<Area> {
+        if (isExpiredPolicy(policy, nowMs)) return emptyList()
         if (policy == null || policy.allowedAreaIds.isEmpty()) return areas
         val allowed = policy.allowedAreaIds.toSet()
         return areas.filter { it.id in allowed }
@@ -216,14 +205,15 @@ object UserAccessControl {
         areaOf: Map<String, String>,
         policy: UserAccessPolicy?,
         personTrackerIds: Set<String> = emptySet(),
+        nowMs: Long = System.currentTimeMillis(),
     ): Boolean {
         if (policy == null) return true
+        if (isExpiredPolicy(policy, nowMs)) return false
         val hasAreaRules = policy.allowedAreaIds.isNotEmpty()
         val hasEntityRules = policy.allowedEntitiesByArea.values.any { it.isNotEmpty() }
         val hasTabRules = policy.allowedTabs.isNotEmpty() || policy.allowedSubViews.isNotEmpty()
         if (!hasAreaRules && !hasEntityRules && !hasTabRules) return true
 
-        val subViews = allowedSubViews(policy)
         val info = AccessEntityInfo(
             id = entity.id,
             domain = entity.domain,
@@ -235,24 +225,24 @@ object UserAccessControl {
             entity = info,
             policy = policy.toCoreRule(),
             personTrackerIds = personTrackerIds,
+            nowMs = nowMs,
         )
     }
-
-    private fun isDomainAllowedBySubViews(domain: String, subViews: Set<String>): Boolean =
-        RoleAccessControl.isDomainAllowedBySubViews(domain, subViews)
 
     fun filterEntities(
         entities: Map<String, Entity>,
         areaOf: Map<String, String>,
         policy: UserAccessPolicy?,
+        nowMs: Long = System.currentTimeMillis(),
     ): Map<String, Entity> {
         if (policy == null) return entities
+        if (isExpiredPolicy(policy, nowMs)) return emptyMap()
         val hasAreaRules = policy.allowedAreaIds.isNotEmpty()
         val hasEntityRules = policy.allowedEntitiesByArea.values.any { it.isNotEmpty() }
         val hasTabRules = policy.allowedTabs.isNotEmpty() || policy.allowedSubViews.isNotEmpty()
         if (!hasAreaRules && !hasEntityRules && !hasTabRules) return entities
         val trackers = personLinkedTrackers(entities)
-        return entities.filterValues { isEntityAllowed(it, areaOf, policy, trackers) }
+        return entities.filterValues { isEntityAllowed(it, areaOf, policy, trackers, nowMs) }
     }
 
     /** Controllable devices inside [areaId] for the Admin per-area device picker UI. */

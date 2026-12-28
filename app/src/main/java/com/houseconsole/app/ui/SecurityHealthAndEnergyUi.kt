@@ -76,7 +76,7 @@ internal fun CameraStillGridTile(cam: Entity, still: suspend (String) -> ByteArr
     var bmp by remember(cam.id) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(cam.id) {
         bmp = withContext(Dispatchers.IO) {
-            runCatching { still(cam.id).let { b -> BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() } }.getOrNull()
+            runCatching { still(cam.id).let { b -> UiBitmapLoader.decodeBytesSampled(b, maxDimPx = 640) } }.getOrNull()
         }
     }
     Box(

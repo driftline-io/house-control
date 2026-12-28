@@ -110,22 +110,24 @@ object EnergyWatchDetector {
             )
         } else null
 
-        // #2 Dynamic spot slots + Good Moment debounce
+        // #2 Dynamic spot slots + Good Moment debounce (protect shared prevGood/prevAvail under lock)
         val spotEnt = ew.spotPriceEntity.takeIf { it.isNotBlank() }?.let { entities[it] }
         val slots = parseSpotSlots(spotEnt, ew.batteryModeEntity.takeIf { it.isNotBlank() }?.let { entities[it] }, nowSec)
         val goodMoment = if (spotEnt != null) {
-            val res = CoreEnergyInsights.evaluateGoodMoment(
-                slots = slots,
-                nowSec = nowSec,
-                cheapThresholdPerKwh = ew.cheapThresholdPerKwh,
-                carChargeThresholdPerKwh = ew.carChargeThresholdPerKwh,
-                previousWasGood = prevGood,
-                previousWasAvailable = prevAvail,
-                sensorAvailableNow = spotEnt.available && (slots.isNotEmpty() || spotEnt.state.toDoubleOrNull() != null),
-            )
-            prevGood = res.isGoodNow
-            prevAvail = res.available
-            res
+            synchronized(ledgerLock) {
+                val res = CoreEnergyInsights.evaluateGoodMoment(
+                    slots = slots,
+                    nowSec = nowSec,
+                    cheapThresholdPerKwh = ew.cheapThresholdPerKwh,
+                    carChargeThresholdPerKwh = ew.carChargeThresholdPerKwh,
+                    previousWasGood = prevGood,
+                    previousWasAvailable = prevAvail,
+                    sensorAvailableNow = spotEnt.available && (slots.isNotEmpty() || spotEnt.state.toDoubleOrNull() != null),
+                )
+                prevGood = res.isGoodNow
+                prevAvail = res.available
+                res
+            }
         } else null
 
         // #3 Gap-safe cumulative meter ledger + Gas cost

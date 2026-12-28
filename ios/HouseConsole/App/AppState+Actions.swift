@@ -111,20 +111,6 @@ extension AppState {
         offerUndo(label: "\(ids.count) lights off", restoreCalls: restore)
     }
 
-    func turnOffAllClimates() {
-        let active = houseClimates.filter { $0.available && $0.state != "off" }
-        guard !active.isEmpty else {
-            showToast("All air conditioners are already off")
-            return
-        }
-        Haptics.medium()
-        let ids = active.map(\.id)
-        Task {
-            try? await ha.callService(domain: "climate", service: "turn_off", entityIds: ids)
-        }
-        showToast("Turning off \(ids.count) climate zone\(ids.count == 1 ? "" : "s")")
-    }
-
     func setRedactHardwareIds(_ enabled: Bool) {
         configStore.update { $0.redactHardwareIds = enabled }
         config = configStore.current
@@ -307,7 +293,10 @@ extension AppState {
 
     func turnOffAllClimates() {
         let active = houseClimates.filter { $0.available && $0.state != "off" }
-        guard !active.isEmpty else { return }
+        guard !active.isEmpty else {
+            showToast("All air conditioners are already off")
+            return
+        }
         Haptics.medium()
         let restore = SceneSnapshotter.buildRestoreCalls(SceneSnapshotter.captureAll(active))
         let ids = active.map(\.id)
@@ -600,8 +589,15 @@ extension AppState {
     }
 
     func setAllCovers(open: Bool) {
-        let covers = houseCovers
-        guard !covers.isEmpty else { return }
+        let covers = open
+            ? houseCovers.filter { !DomainHelpers.coverRequiresHoldToOpen($0) }
+            : houseCovers
+        guard !covers.isEmpty else {
+            if open && !houseCovers.isEmpty {
+                showToast("Open garage/entry doors individually to confirm")
+            }
+            return
+        }
         Haptics.medium()
         let restore = SceneSnapshotter.buildRestoreCalls(SceneSnapshotter.captureAll(covers))
         let ids = covers.map(\.id)

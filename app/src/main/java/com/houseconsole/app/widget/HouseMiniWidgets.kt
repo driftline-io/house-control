@@ -85,59 +85,71 @@ class EnergyMiniWidgetProvider : AppWidgetProvider() {
 class CameraMiniWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        refreshAsync(context, appWidgetIds)
+        refreshAsync(context, appWidgetIds, goAsync())
     }
 
     companion object {
         const val ACTION_REFRESH = "com.houseconsole.app.widget.CAMERA_MINI_REFRESH"
 
-        fun refreshAll(context: Context) {
+        fun refreshAll(context: Context, pendingResult: PendingResult? = null) {
             val mgr = AppWidgetManager.getInstance(context)
             val ids = mgr.getAppWidgetIds(ComponentName(context, CameraMiniWidgetProvider::class.java))
-            if (ids.isNotEmpty()) refreshAsync(context, ids)
+            if (ids.isEmpty()) {
+                pendingResult?.finish()
+                return
+            }
+            refreshAsync(context, ids, pendingResult)
         }
 
-        private fun refreshAsync(context: Context, ids: IntArray) {
-            val app = context.applicationContext as? HouseApp ?: return
+        private fun refreshAsync(context: Context, ids: IntArray, pendingResult: PendingResult? = null) {
+            val app = context.applicationContext as? HouseApp
+            if (app == null) {
+                pendingResult?.finish()
+                return
+            }
             app.scope.launch {
-                val allowed = app.ha.isTabAllowedNow(com.houseconsole.app.ui.Tab.Security) &&
-                    !app.ha.isRestrictedOrChildSession() &&
-                    !com.houseconsole.app.ui.GuestModePrefs.load(context).active
-                val cam = if (allowed) {
-                    app.ha.accessibleEntities().values
-                        .filter { it.domain == "camera" && it.available }
-                        .sortedBy { if ("doorbell" in it.id.lowercase() || "front" in it.id.lowercase()) 0 else 1 }
-                        .firstOrNull()
-                } else null
-                val bmp: Bitmap? = if (cam != null) {
-                    runCatching {
-                        val bytes = app.ha.cameraStill(cam.id)
-                        val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-                    }.getOrNull()
-                } else null
+                try {
+                    val allowed = app.ha.isTabAllowedNow(com.houseconsole.app.ui.Tab.Security) &&
+                        !app.ha.isRestrictedOrChildSession() &&
+                        !com.houseconsole.app.ui.GuestModePrefs.load(context).active
+                    val cam = if (allowed) {
+                        app.ha.accessibleEntities().values
+                            .filter { it.domain == "camera" && it.available }
+                            .sortedBy { if ("doorbell" in it.id.lowercase() || "front" in it.id.lowercase()) 0 else 1 }
+                            .firstOrNull()
+                    } else null
+                    val bmp: Bitmap? = if (cam != null) {
+                        com.houseconsole.core.ha.suspendRunCatching {
+                            val bytes = app.ha.cameraStill(cam.id)
+                            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                        }.getOrNull()
+                    } else null
 
-                val views = RemoteViews(context.packageName, R.layout.widget_camera_mini)
-                val ts = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
-                    .format(Instant.now().atZone(ZoneId.systemDefault())).lowercase()
-                views.setTextViewText(R.id.mini_cam_title, cam?.name ?: "Security Camera")
-                views.setTextViewText(R.id.mini_cam_time, if (!allowed) "Restricted" else if (bmp != null) "Updated $ts" else "Tap to view")
-                if (bmp != null) views.setImageViewBitmap(R.id.mini_cam_img, bmp)
+                    val views = RemoteViews(context.packageName, R.layout.widget_camera_mini)
+                    val ts = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+                        .format(Instant.now().atZone(ZoneId.systemDefault())).lowercase()
+                    views.setTextViewText(R.id.mini_cam_title, cam?.name ?: "Security Camera")
+                    views.setTextViewText(R.id.mini_cam_time, if (!allowed) "Restricted" else if (bmp != null) "Updated $ts" else "Tap to view")
+                    if (bmp != null) views.setImageViewBitmap(R.id.mini_cam_img, bmp)
 
-                val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse("${BuildConfig.AUTH_SCHEME}://console/security"), context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse("${BuildConfig.AUTH_SCHEME}://console/security"), context, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    }
+                    views.setOnClickPendingIntent(
+                        R.id.mini_cam_root,
+                        PendingIntent.getActivity(context, 43, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+                    )
+                    val refIntent = Intent(context, HouseWidgetActionReceiver::class.java).apply { action = ACTION_REFRESH }
+                    views.setOnClickPendingIntent(
+                        R.id.mini_cam_refresh,
+                        PendingIntent.getBroadcast(context, 44, refIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+                    )
+                    val mgr = AppWidgetManager.getInstance(context)
+                    for (id in ids) mgr.updateAppWidget(id, views)
+                } finally {
+                    pendingResult?.finish()
                 }
-                views.setOnClickPendingIntent(
-                    R.id.mini_cam_root,
-                    PendingIntent.getActivity(context, 43, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
-                )
-                val refIntent = Intent(context, HouseWidgetActionReceiver::class.java).apply { action = ACTION_REFRESH }
-                views.setOnClickPendingIntent(
-                    R.id.mini_cam_refresh,
-                    PendingIntent.getBroadcast(context, 44, refIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
-                )
-                val mgr = AppWidgetManager.getInstance(context)
-                for (id in ids) mgr.updateAppWidget(id, views)
             }
         }
     }

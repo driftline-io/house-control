@@ -35,6 +35,42 @@ brain_mod = _load_pkg_module("brain")
 push_hub_mod = _load_pkg_module("push_hub")
 
 
+def _load_ws_module():
+    if "house_control_test_pkg.websocket_api" in sys.modules:
+        return sys.modules["house_control_test_pkg.websocket_api"]
+    ha_mod = types.ModuleType("homeassistant")
+    ha_comp = types.ModuleType("homeassistant.components")
+    ha_ws = types.ModuleType("homeassistant.components.websocket_api")
+    ha_ws.websocket_command = lambda _schema: (lambda fn: fn)
+    ha_ws.require_admin = lambda fn: fn
+    ha_ws.async_response = lambda fn: fn
+    ha_ws.async_register_command = lambda *_a, **_kw: None
+    ha_ws.event_message = lambda sid, payload: {"id": sid, "type": "event", "event": payload}
+    ha_ws.ActiveConnection = object
+    ha_core = types.ModuleType("homeassistant.core")
+    ha_core.HomeAssistant = object
+    ha_core.callback = lambda fn: fn
+    vol_mod = types.ModuleType("voluptuous")
+    vol_mod.Required = lambda k, **_kw: k
+    vol_mod.Optional = lambda k, **_kw: k
+    vol_mod.Any = lambda *a: a
+    keys = ("homeassistant", "homeassistant.components", "homeassistant.components.websocket_api", "homeassistant.core", "voluptuous")
+    saved = {k: sys.modules.get(k) for k in keys}
+    try:
+        sys.modules["homeassistant"] = ha_mod
+        sys.modules["homeassistant.components"] = ha_comp
+        sys.modules["homeassistant.components.websocket_api"] = ha_ws
+        sys.modules["homeassistant.core"] = ha_core
+        sys.modules["voluptuous"] = vol_mod
+        return _load_pkg_module("websocket_api")
+    finally:
+        for k, old in saved.items():
+            if old is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = old
+
+
 class HouseControlBrainTests(unittest.TestCase):
     def test_store_atomic_baton_claim_and_promise(self):
         st = store_mod.HouseControlState()
@@ -290,6 +326,255 @@ class HouseControlBrainTests(unittest.TestCase):
                 self.assertIsInstance(parsed, dict)
                 self.assertNotIn("script", parsed)
                 self.assertIn("input_boolean", parsed)
+
+    def test_store_caps_nonfinite_thermostat_and_websocket_handlers(self):
+        st = store_mod.HouseControlState()
+        for i in range(store_mod.MAX_APPLIANCE_CLAIMS_COUNT + 10):
+            st.claim_appliance(f"switch.app_{i}", f"App {i}", "Sam", now_ms=10_000 + i)
+        self.assertLessEqual(len(st.data["appliance_claims"]), store_mod.MAX_APPLIANCE_CLAIMS_COUNT)
+        for i in range(store_mod.MAX_RESCUE_LAMPS_COUNT + 10):
+            st.set_rescue_snapshot(f"light.l_{i}", {"captured_at_ms": 10_000 + i}, now_ms=20_000)
+        self.assertLessEqual(len(st.data["rescue_lamps"]), store_mod.MAX_RESCUE_LAMPS_COUNT)
+        for i in range(store_mod.MAX_AUTOMATION_RESPECT_COUNT + 10):
+            st.set_automation_respect(f"r_{i}", f"Rule {i}", True, now_ms=30_000 + i)
+        self.assertLessEqual(len(st.data["automation_respect"]), store_mod.MAX_AUTOMATION_RESPECT_COUNT)
+
+        with self.assertRaises(ValueError):
+            brain_mod.normalize_thermostat({"switchEntityId": "switch.heater", "targetTempC": float("nan")})
+        self.assertEqual(
+            brain_mod.evaluate_thermostat({"enabled": True}, "on", 1000.0, float("nan"), now_sec=1100.0),
+            "turn_off",
+        )
+        cleaned_promise = brain_mod.validate_promise({"domain": "light", "service": "turn_on", "evil_extra": "drop_me"})
+        self.assertNotIn("evil_extra", cleaned_promise)
+
+        import asyncio
+        ws_mod = _load_ws_module()
+
+        class FakeConn:
+            def __init__(self, admin: bool = True):
+                self.user = types.SimpleNamespace(is_admin=admin, name="Admin")
+                self.subscriptions = {}
+                self.results = []
+                self.errors = []
+                self.events = []
+
+            def send_result(self, mid, res):
+                self.results.append((mid, res))
+
+            def send_error(self, mid, code, msg):
+                self.errors.append((mid, code, msg))
+
+            def send_message(self, msg):
+                self.events.append(msg)
+
+        empty_hass = types.SimpleNamespace(data={})
+        c_missing = FakeConn()
+        ws_mod.ws_get_state(empty_hass, c_missing, {"id": 1})
+        self.assertEqual(c_missing.errors[0][1], "not_loaded")
+
+        async def _run_ws_checks():
+            hub = push_hub_mod.HouseControlPushHub()
+            lock = asyncio.Lock()
+            saved_calls = []
+            notified = []
+
+            async def _save():
+                saved_calls.append(1)
+
+            hass = types.SimpleNamespace(
+                data={
+                    const.DOMAIN: {
+                        "state": st,
+                        "lock": lock,
+                        "save": _save,
+                        "notify": notified.extend,
+                        "push_hub": hub,
+                    }
+                },
+                states=types.SimpleNamespace(get=lambda _eid: None),
+            )
+            c1, c2 = FakeConn(), FakeConn()
+            ws_mod.ws_subscribe(hass, c1, {"id": 1})
+            ws_mod.ws_subscribe(hass, c2, {"id": 1})
+            self.assertEqual(hub.subscriber_count(), 2)
+            c1.subscriptions[1]()
+            self.assertEqual(hub.subscriber_count(), 1)
+
+            await ws_mod.ws_record_kept_quiet(hass, c1, {"id": 2, "rule_id": "r1", "rule_title": "Hall", "reason_code": "quiet"})
+            await ws_mod.ws_rehearse_emergency(hass, c1, {"id": 3, "room_speaker_count": 1})
+            await ws_mod.ws_set_energy_watch(hass, c1, {"id": 4, "config": {"fuse_amps": float("nan")}})
+            self.assertEqual(c1.errors[-1][1], "invalid_format")
+            self.assertTrue(any("kept_quiet" in res for _, res in c1.results))
+            self.assertTrue(any("rehearsal" in res for _, res in c1.results))
+
+            await ws_mod.ws_report_panel_state(hass, c1, {
+                "id": 5, "slug": "Hallway Tablet", "name": "Hallway", "mode": "night", "dark": True, "lux": 2.4, "battery_pct": 88,
+            })
+            self.assertEqual(c1.results[-1][1]["panel"]["slug"], "hallway_tablet")
+            await ws_mod.ws_set_panel_option(hass, c1, {
+                "id": 6, "slug": "hallway_tablet", "option": "knock_at_night", "value": True,
+            })
+            self.assertTrue(c1.results[-1][1]["panel"]["knock_at_night"])
+            await ws_mod.ws_set_panel_option(hass, c1, {
+                "id": 7, "slug": "hallway_tablet", "option": "bad_option", "value": True,
+            })
+            self.assertEqual(c1.errors[-1][1], "invalid_format")
+            c_non_admin = FakeConn(admin=False)
+            await ws_mod.ws_report_panel_state(hass, c_non_admin, {"id": 8, "slug": "hallway"})
+            self.assertEqual(c_non_admin.errors[-1][1], "unauthorized")
+
+        asyncio.run(_run_ws_checks())
+
+    def test_wall_panel_state_hysteresis_store_redaction_and_py_compile(self):
+        from datetime import time as dtime
+        import py_compile
+
+        panel_mod = _load_pkg_module("panel_state")
+        self.assertEqual(panel_mod.band_for(dtime(12, 0), dtime(7, 0), dtime(20, 0)), "day")
+        self.assertEqual(panel_mod.band_for(dtime(22, 0), dtime(7, 0), dtime(20, 0)), "evening")
+        self.assertTrue(panel_mod.next_dark(False, 3.0, 5.0, 10.0, None, 15.0))
+        self.assertTrue(panel_mod.next_dark(True, 20.0, 5.0, 10.0, 5.0, 15.0))
+        self.assertFalse(panel_mod.next_dark(True, 20.0, 5.0, 10.0, 15.0, 15.0))
+        self.assertTrue(panel_mod.night_allowed(dtime(13, 0), None, None, dtime(7, 0), dtime(20, 0)))
+        self.assertFalse(panel_mod.night_allowed(dtime(13, 0), dtime(20, 0), dtime(7, 0), dtime(7, 0), dtime(20, 0)))
+        self.assertEqual(panel_mod.next_mode("day", True, True, False, True, 30.0, 30.0, False), "night")
+        self.assertEqual(panel_mod.next_mode("day", True, True, False, False, 0.0, 30.0, True), "night")
+        self.assertFalse(panel_mod.should_settle_reload(True, False, 59.0, True, 15.0, False))
+        self.assertTrue(panel_mod.should_settle_reload(True, False, 60.0, True, 10.0, False))
+
+        st = store_mod.HouseControlState()
+        for i in range(store_mod.MAX_PANELS_COUNT + 5):
+            st.report_panel_state({"slug": f"panel_{i}", "name": f"Panel {i}", "lux": 4.2, "dark": True}, now_ms=10_000 + i)
+        self.assertLessEqual(len(st.data["wall_panels"]), store_mod.MAX_PANELS_COUNT)
+
+        st.set_panel_option("panel_36", "photos_at_night", True, now_ms=20_000)
+        self.assertTrue(st.data["wall_panels"]["panel_36"]["photos_at_night"])
+        non_admin_state = store_mod.sanitize_state_for_user(st.data, is_admin=False)
+        self.assertEqual(non_admin_state["wall_panels"], {})
+        guest_delta = store_mod.sanitize_delta_for_user(push_hub_mod.build_delta_event(st.data, ["wall_panels"]), is_admin=False)
+        self.assertIsNone(guest_delta)
+
+        # Ensure every python file in the custom integration (including entity/sensor/binary_sensor/switch) compiles cleanly
+        for py_file in sorted(COMP_DIR.glob("*.py")):
+            py_compile.compile(str(py_file), doraise=True)
+
+    def test_sentinel_webhook_redaction_scoping_and_constant_time_auth(self):
+        import asyncio
+        sentinel_mod = _load_pkg_module("sentinel")
+        ws_mod = _load_ws_module()
+
+        # Secret redaction on untrusted alert annotations/labels
+        raw_txt = "Fail https://user:pass@host.local/hook?token=supersecret Bearer eyJaaaaaaa.bbbbbbb.ccccccc"
+        red = sentinel_mod.redact_sentinel_text(raw_txt)
+        self.assertNotIn("supersecret", red)
+        self.assertNotIn("eyJaaaaaaa", red)
+        self.assertNotIn(":pass@", red)
+
+        # Fail closed when Sentinel secret is unset
+        st = store_mod.HouseControlState()
+        lock = asyncio.Lock()
+        saved = []
+        notified = []
+
+        class FakeStates:
+            def async_all(self):
+                return [
+                    types.SimpleNamespace(
+                        entity_id="binary_sensor.frigate_problem",
+                        state="on",
+                        attributes={"friendly_name": "Frigate Problem"},
+                    )
+                ]
+
+        hass = types.SimpleNamespace(
+            states=FakeStates(),
+            data={
+                const.DOMAIN: {
+                    "state": st,
+                    "lock": lock,
+                    "save": lambda: asyncio.sleep(0, result=saved.append(True)),
+                    "notify": lambda keys: notified.extend(keys),
+                }
+            },
+        )
+
+        class FakeConn:
+            def __init__(self, admin=True):
+                self.user = types.SimpleNamespace(is_admin=admin, name="Admin" if admin else "Kid")
+                self.results = []
+                self.errors = []
+
+            def send_result(self, mid, res):
+                self.results.append((mid, res))
+
+            def send_error(self, mid, code, msg):
+                self.errors.append((mid, code, msg))
+
+        async def _run_sentinel():
+            # Unconfigured webhook returns 403
+            c_disabled, _ = await ws_mod.process_sentinel_grafana_post(hass, "Bearer anything", b"{}")
+            self.assertEqual(c_disabled, 403)
+
+            # Configure generates a token, stores only sha256 digest (not raw token in state)
+            admin_conn = FakeConn(admin=True)
+            await ws_mod.ws_configure_sentinel(hass, admin_conn, {"id": 1, "action": "generate"})
+            token = admin_conn.results[-1][1]["token"]
+            self.assertTrue(token.startswith("hcsec_"))
+            self.assertNotEqual(st.data["sentinel_secret_sha256"], token)
+            self.assertNotIn("sentinel_secret_sha256", store_mod.sanitize_state_for_user(st.data, True))
+
+            # Wrong bearer token denied 403
+            c_bad, _ = await ws_mod.process_sentinel_grafana_post(hass, "Bearer wrong-token", b"{}")
+            self.assertEqual(c_bad, 403)
+
+            # Firing alert ingests cleanly with HA state correlation & non-admin isolation
+            firing_body = json.dumps({
+                "status": "firing",
+                "alerts": [{
+                    "status": "firing",
+                    "fingerprint": "fp123",
+                    "labels": {"alertname": "ContainerDown", "severity": "critical", "container": "frigate"},
+                    "annotations": {"summary": "Bearer secret123 container stopped"},
+                    "values": {"B": 1},
+                }],
+            }).encode("utf-8")
+            c_ok, body_ok = await ws_mod.process_sentinel_grafana_post(hass, f"Bearer {token}", firing_body)
+            self.assertEqual(c_ok, 200)
+            self.assertEqual(body_ok["count"], 1)
+            inc = st.data["sentinel_incidents"][0]
+            self.assertEqual(inc["status"], "firing")
+            self.assertEqual(inc["severity"], "critical")
+            self.assertFalse(any("secret123" in r["value"] for r in inc["rows"]))
+            self.assertTrue(any(r["label"] == "HA correlation" and "binary_sensor.frigate_problem=on" in r["value"] for r in inc["rows"]))
+
+            # Non-admin sees no sentinel incidents and no delta leak
+            kid_state = store_mod.sanitize_state_for_user(st.data, is_admin=False)
+            self.assertEqual(kid_state["sentinel_incidents"], [])
+            self.assertFalse(kid_state["sentinel_configured"])
+            self.assertIsNone(store_mod.sanitize_delta_for_user(push_hub_mod.build_delta_event(st.data, ["sentinel_incidents"]), is_admin=False))
+
+            # Resolved webhook updates incident cleanly & ack/clear works
+            res_body = json.dumps({
+                "status": "resolved",
+                "alerts": [{
+                    "status": "resolved",
+                    "fingerprint": "fp123",
+                    "labels": {"alertname": "ContainerDown", "container": "frigate"},
+                }],
+            }).encode("utf-8")
+            c_res, _ = await ws_mod.process_sentinel_grafana_post(hass, f"Bearer {token}", res_body)
+            self.assertEqual(c_res, 200)
+            self.assertEqual(st.data["sentinel_incidents"][0]["status"], "resolved")
+
+            await ws_mod.ws_ack_sentinel_incident(hass, admin_conn, {"id": 2, "clear_resolved": True})
+            self.assertEqual(st.data["sentinel_incidents"], [])
+
+            kid_conn = FakeConn(admin=False)
+            await ws_mod.ws_configure_sentinel(hass, kid_conn, {"id": 3, "action": "test"})
+            self.assertEqual(kid_conn.errors[-1][1], "unauthorized")
+
+        asyncio.run(_run_sentinel())
 
 
 if __name__ == "__main__":

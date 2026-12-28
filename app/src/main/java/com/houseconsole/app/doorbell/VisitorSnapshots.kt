@@ -26,6 +26,7 @@ class VisitorSnapshotStore(
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val indexFile get() = File(dir, "index.json")
+    private val indexLock = Any()
 
     fun fileFor(snapshot: VisitorSnapshot): File? {
         val base = dir.canonicalFile
@@ -64,43 +65,61 @@ class VisitorSnapshotStore(
             fileName = fileName,
             label = label.ifBlank { "Doorbell ring" },
         )
-        val merged = (listOf(entry) + list().filterNot { it.id == id }).sortedByDescending { it.ts }
-        val keep = merged.take(maxKeep.coerceAtLeast(1))
-        val drop = merged.drop(keep.size)
-        drop.forEach { snap -> fileFor(snap)?.let { runCatching { it.delete() } } }
-        writeIndex(keep)
+        val merged = synchronized(indexLock) {
+            val m = (listOf(entry) + list().filterNot { it.id == id }).sortedByDescending { it.ts }
+            val keep = m.take(maxKeep.coerceAtLeast(1))
+            val drop = m.drop(keep.size)
+            writeIndexLocked(keep)
+            drop
+        }
+        merged.forEach { snap -> fileFor(snap)?.let { runCatching { it.delete() } } }
         return entry
     }
 
     fun pruneOlderThan(ttlMs: Long, nowMs: Long = System.currentTimeMillis()): Int {
         if (ttlMs <= 0L) return 0
-        val cutoff = nowMs - ttlMs
-        val current = list()
-        val expired = current.filter { it.ts < cutoff }
-        if (expired.isEmpty()) return 0
+        val expired: List<VisitorSnapshot>
+        synchronized(indexLock) {
+            val cutoff = nowMs - ttlMs
+            val current = list()
+            expired = current.filter { it.ts < cutoff }
+            if (expired.isEmpty()) return 0
+            writeIndexLocked(current.filter { it.ts >= cutoff })
+        }
         expired.forEach { snap -> fileFor(snap)?.let { runCatching { it.delete() } } }
-        writeIndex(current.filter { it.ts >= cutoff })
         return expired.size
     }
 
     fun delete(id: String) {
-        val current = list()
-        val target = current.firstOrNull { it.id == id }
-        if (target != null) {
-            fileFor(target)?.let { runCatching { it.delete() } }
-            writeIndex(current.filterNot { it.id == id })
+        var target: VisitorSnapshot? = null
+        synchronized(indexLock) {
+            val current = list()
+            target = current.firstOrNull { it.id == id }
+            if (target != null) {
+                writeIndexLocked(current.filterNot { it.id == id })
+            }
         }
+        target?.let { snap -> fileFor(snap)?.let { runCatching { it.delete() } } }
     }
 
     fun clearAll() {
-        list().forEach { snap -> fileFor(snap)?.let { runCatching { it.delete() } } }
-        writeIndex(emptyList())
+        val prev: List<VisitorSnapshot>
+        synchronized(indexLock) {
+            prev = list()
+            writeIndexLocked(emptyList())
+        }
+        prev.forEach { snap -> fileFor(snap)?.let { runCatching { it.delete() } } }
     }
 
-    private fun writeIndex(items: List<VisitorSnapshot>) {
+    private fun writeIndexLocked(items: List<VisitorSnapshot>) {
         if (!dir.exists()) dir.mkdirs()
         runCatching {
-            indexFile.writeText(json.encodeToString(kotlinx.serialization.builtins.ListSerializer(VisitorSnapshot.serializer()), items))
+            val tmp = java.io.File(dir, "${indexFile.name}.tmp")
+            tmp.writeText(json.encodeToString(kotlinx.serialization.builtins.ListSerializer(VisitorSnapshot.serializer()), items))
+            if (!tmp.renameTo(indexFile)) {
+                indexFile.writeText(tmp.readText())
+                tmp.delete()
+            }
         }
     }
 

@@ -117,7 +117,6 @@ object EmergencyEscalationPolicy {
         nowMs: Long,
     ): Map<String, LatchedHazardSensor> {
         val next = LinkedHashMap<String, LatchedHazardSensor>()
-        val byId = readings.associateBy { it.entityId }
         for (r in readings) {
             if (r.kind !in setOf(EmergencyHazardKind.FIRE, EmergencyHazardKind.CO, EmergencyHazardKind.GAS, EmergencyHazardKind.SAFETY)) {
                 continue
@@ -294,10 +293,12 @@ object AcousticEchoSubtractor {
         return EchoCleanResult(out, safeLag, db)
     }
 
+    private val STOP_WORD_REGEXES = STOP_WORDS.map { Regex("""\b${Regex.escape(it)}\b""") }
+
     fun isStopIntent(transcript: String): Boolean {
         val norm = transcript.trim().lowercase()
         if (norm.isEmpty()) return false
-        return STOP_WORDS.any { w -> Regex("""\b${Regex.escape(w)}\b""").containsMatchIn(norm) }
+        return STOP_WORD_REGEXES.any { it.containsMatchIn(norm) }
     }
 }
 
@@ -326,6 +327,8 @@ data class AutomationRespectWindow(
 )
 
 object PromptInjectionFirewall {
+    private val WHITESPACE_CTRL_REGEX = Regex("[\r\n\t]+")
+    private val CTRL_CHARS_REGEX = Regex("[\\x00-\\x1F\\x7F]")
     private val INJECTION_PATTERNS = listOf(
         Regex("""(?i)ignore\s+(all\s+|previous\s+|prior\s+)*instructions?"""),
         Regex("""(?i)</?\s*(system|tool_call|function_call|assistant|developer)[^>]*>"""),
@@ -335,7 +338,7 @@ object PromptInjectionFirewall {
     fun isToolExecutionAllowed(mode: AiPromptMode): Boolean = mode == AiPromptMode.INTERACTIVE_USER_QUERY
 
     fun sanitizeUntrustedHaText(raw: String, maxLen: Int = 160): String {
-        var cleaned = raw.replace(Regex("[\r\n\t]+"), " ").replace(Regex("[\\x00-\\x1F\\x7F]"), "")
+        var cleaned = raw.replace(WHITESPACE_CTRL_REGEX, " ").replace(CTRL_CHARS_REGEX, "")
         for (pat in INJECTION_PATTERNS) {
             cleaned = cleaned.replace(pat, "[filtered]")
         }
@@ -435,10 +438,12 @@ object VoiceIdentityAndTone {
         }
     }
 
+    private val SPEAKER_SPLIT_REGEX = Regex("""\s*[;|/]\s*|\s+(?=(?:no,?\s+|actually\s+|[A-Z][a-z]+:))""")
+
     fun splitMultiSpeakerUtterance(text: String): List<SpeakerSegment> {
         val cleaned = text.trim()
         if (cleaned.isEmpty()) return emptyList()
-        val parts = cleaned.split(Regex("""\s*[;|/]\s*|\s+(?=(?:no,?\s+|actually\s+|[A-Z][a-z]+:))"""))
+        val parts = cleaned.split(SPEAKER_SPLIT_REGEX)
             .map { it.trim() }
             .filter { it.isNotEmpty() }
         return parts.map { seg ->

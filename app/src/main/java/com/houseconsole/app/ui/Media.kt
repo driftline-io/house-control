@@ -64,24 +64,44 @@ import kotlinx.serialization.json.JsonPrimitive
 
 data class MediaDevice(val id: String, val name: String, val kind: String)
 
+private val MEDIA_KEY_BRACKETS_RE = Regex("\\[[^\\]]*\\]")
+private val MEDIA_KEY_BRACKETS_SP_RE = Regex("\\[[^\\]]*\\]\\s*")
+private val MEDIA_KEY_HASH_LOWER_RE = Regex("\\.[a-z0-9]{5,}$")
+private val MEDIA_KEY_HASH_UPPER_RE = Regex("\\.[A-Z0-9]{5,}$")
+private val MEDIA_KEY_LG_PREFIX_RE = Regex("^lge?\\s+")
+private val MEDIA_KEY_APOSTROPHE_RE = Regex("[’']")
+private val MEDIA_KEY_WS_RE = Regex("\\s+")
+private val MEDIA_MODEL_GROUP_RE = Regex("group", RegexOption.IGNORE_CASE)
+private val MEDIA_MODEL_DISPLAY_RE = Regex("dashboard display", RegexOption.IGNORE_CASE)
+private val MEDIA_TV_KIND_RE = Regex("\\btv\\b|chromecast|streamer|oled|webos", RegexOption.IGNORE_CASE)
+private val MEDIA_OTHER_KIND_RE = Regex("tablet|hub|display|mac|laptop|phone", RegexOption.IGNORE_CASE)
+private val MEDIA_SHEET_TV_RE = Regex("\\btv\\b|oled|webos|chromecast|streamer", RegexOption.IGNORE_CASE)
+
 /** media-tab.js mediaDevices: one entry per real device (the best of its copies), groups and the dashboard left out, the car too. */
 fun mediaDevices(entities: Map<String, Entity>, deviceOf: Map<String, HaSocket.Device>): List<MediaDevice> {
-    fun key(n: String) = n.lowercase().replace(Regex("\\[[^\\]]*\\]"), " ").replace(Regex("\\.[a-z0-9]{5,}$"), "").replace(Regex("^lge?\\s+"), "").replace(Regex("[’']"), "").replace(Regex("\\s+"), " ").trim().replace(Regex("^lge?\\s+"), "")
+    fun key(n: String) = n.lowercase()
+        .replace(MEDIA_KEY_BRACKETS_RE, " ")
+        .replace(MEDIA_KEY_HASH_LOWER_RE, "")
+        .replace(MEDIA_KEY_LG_PREFIX_RE, "")
+        .replace(MEDIA_KEY_APOSTROPHE_RE, "")
+        .replace(MEDIA_KEY_WS_RE, " ")
+        .trim()
+        .replace(MEDIA_KEY_LG_PREFIX_RE, "")
     val score = mapOf("playing" to 50, "paused" to 45, "buffering" to 45, "on" to 40, "idle" to 30, "standby" to 20, "off" to 10)
     data class C(val id: String, val name: String, val score: Int, var kind: String)
     val by = LinkedHashMap<String, C>()
     val cfg = com.houseconsole.app.core.Endpoints.currentConfig()
     for (e in entities.values.filter { it.domain == "media_player" && !com.houseconsole.app.core.EntityResolver.isEvEntity(cfg, it.id) }) {
         val dev = deviceOf[e.id]
-        if (dev != null && (Regex("group", RegexOption.IGNORE_CASE).containsMatchIn(dev.model ?: "") || Regex("dashboard display", RegexOption.IGNORE_CASE).containsMatchIn(dev.model ?: "") || dev.manufacturer == "Music Assistant")) continue
+        if (dev != null && (MEDIA_MODEL_GROUP_RE.containsMatchIn(dev.model ?: "") || MEDIA_MODEL_DISPLAY_RE.containsMatchIn(dev.model ?: "") || dev.manufacturer == "Music Assistant")) continue
         val name = dev?.name?.takeIf { it.isNotBlank() } ?: e.name
         val k = key(name).ifEmpty { continue }
         val s = if (e.state == "unavailable" || e.state == "unknown") -1 else (score[e.state] ?: 25) + 1
         val text = "${dev?.model ?: ""} ${dev?.name ?: ""} ${e.name}"
-        val kind = if ((e.attrs["device_class"] as? JsonPrimitive)?.content == "tv" || Regex("\\btv\\b|chromecast|streamer|oled|webos", RegexOption.IGNORE_CASE).containsMatchIn(text)) "tv"
-            else if (Regex("tablet|hub|display|mac|laptop|phone", RegexOption.IGNORE_CASE).containsMatchIn(text)) "other" else "speaker"
+        val kind = if ((e.attrs["device_class"] as? JsonPrimitive)?.content == "tv" || MEDIA_TV_KIND_RE.containsMatchIn(text)) "tv"
+            else if (MEDIA_OTHER_KIND_RE.containsMatchIn(text)) "other" else "speaker"
         val cur = by[k]
-        val pick = if (cur == null || s > cur.score) C(e.id, name.replace(Regex("\\[[^\\]]*\\]\\s*"), "").replace(Regex("\\.[A-Z0-9]{5,}$"), ""), s, kind) else cur
+        val pick = if (cur == null || s > cur.score) C(e.id, name.replace(MEDIA_KEY_BRACKETS_SP_RE, "").replace(MEDIA_KEY_HASH_UPPER_RE, ""), s, kind) else cur
         pick.kind = if (cur?.kind == "tv" || kind == "tv") "tv" else cur?.kind ?: kind
         by[k] = pick
     }
@@ -98,93 +118,33 @@ interface MediaActions {
     fun unjoin(memberId: String) {}
 }
 
-private object ArtworkCache {
-    private val map = object : LinkedHashMap<String, ImageBitmap>(24, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?) = size > 16
-    }
-    @Synchronized fun get(url: String): ImageBitmap? = map[url]
-    @Synchronized fun put(url: String, bmp: ImageBitmap) { map[url] = bmp }
-    @Synchronized fun clear() { map.clear() }
-}
-
-fun clearMediaArtworkCache() { ArtworkCache.clear(); BlurredArtworkCache.clear() }
-
-private object BlurredArtworkCache {
-    private val map = object : LinkedHashMap<String, ImageBitmap>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?) = size > 24
-    }
-    @Synchronized fun get(url: String): ImageBitmap? = map[url]
-    @Synchronized fun put(url: String, bmp: ImageBitmap) { map[url] = bmp }
-    @Synchronized fun clear() { map.clear() }
-}
-
-/** Loads a one-shot pre-blurred backdrop for an HA entity_picture (zero per-frame GPU blur). */
-@Composable
-fun rememberBlurredArtwork(url: String?, loader: (suspend (String) -> ByteArray)?): ImageBitmap? {
-    var bmp by remember(url) { mutableStateOf(url?.let { BlurredArtworkCache.get(it) }) }
-    LaunchedEffect(url, loader) {
-        if (url.isNullOrBlank() || loader == null) { bmp = null; return@LaunchedEffect }
-        BlurredArtworkCache.get(url)?.let { bmp = it; return@LaunchedEffect }
-        val decoded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            runCatching {
-                val b = loader(url)
-                if (b.isEmpty()) null else createBlurredBackdrop(b, targetSize = 80, radius = 4, passes = 3)
-            }.getOrNull()
-        }
-        if (decoded != null) BlurredArtworkCache.put(url, decoded)
-        bmp = decoded
-    }
-    return bmp
-}
-
-/** Loads an HA entity_picture (e.g. album or TV art) lazily, cached in memory to prevent scroll flicker/jumps. */
-@Composable
-fun rememberArtwork(url: String?, loader: (suspend (String) -> ByteArray)?): ImageBitmap? {
-    var bmp by remember(url) { mutableStateOf(url?.let { ArtworkCache.get(it) }) }
-    LaunchedEffect(url, loader) {
-        if (url.isNullOrBlank() || loader == null) { bmp = null; return@LaunchedEffect }
-        ArtworkCache.get(url)?.let { bmp = it; return@LaunchedEffect }
-        val decoded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            runCatching {
-                val b = loader(url)
-                if (b.isEmpty()) return@runCatching null
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(b, 0, b.size, bounds)
-                var sample = 1
-                while (bounds.outWidth / sample > 640 || bounds.outHeight / sample > 640) sample *= 2
-                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-                BitmapFactory.decodeByteArray(b, 0, b.size, opts)?.asImageBitmap()
-            }.getOrNull()
-        }
-        if (decoded != null) ArtworkCache.put(url, decoded)
-        bmp = decoded
-    }
-    return bmp
-}
-
-private fun fmtMediaSecs(secs: Int): String {
-    val s = secs.coerceAtLeast(0)
-    val h = s / 3600
-    val m = (s % 3600) / 60
-    val r = s % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, r) else "%d:%02d".format(m, r)
-}
-
-/** Animated 4-bar equalizer waveform shown while a media player is actively playing. */
+/** Animated 4-bar equalizer waveform shown while a media player is actively playing (draw-phase only, zero per-frame recomposition). */
 @Composable
 fun MediaEqualizer(color: Color, modifier: Modifier = Modifier) {
     val reduced = LocalReducedMotion.current
-    val bars = if (reduced) listOf(0.5f, 0.85f, 0.45f, 0.72f) else {
-        val inf = rememberInfiniteTransition(label = "eq")
-        listOf(
-            inf.animateFloat(0.25f, 1f, infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse), label = "eq0").value,
-            inf.animateFloat(0.95f, 0.2f, infiniteRepeatable(tween(560, easing = LinearEasing), RepeatMode.Reverse), label = "eq1").value,
-            inf.animateFloat(0.35f, 0.9f, infiniteRepeatable(tween(370, easing = LinearEasing), RepeatMode.Reverse), label = "eq2").value,
-            inf.animateFloat(0.8f, 0.25f, infiniteRepeatable(tween(490, easing = LinearEasing), RepeatMode.Reverse), label = "eq3").value,
-        )
-    }
-    Row(modifier.height(12.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
-        bars.forEach { h -> Box(Modifier.width(2.5.dp).height((12f * h).dp).clip(RoundedCornerShape(50)).background(color)) }
+    val inf = if (!reduced) rememberInfiniteTransition(label = "eq") else null
+    val bar0 = inf?.animateFloat(0.25f, 1f, infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse), label = "eq0")
+    val bar1 = inf?.animateFloat(0.95f, 0.2f, infiniteRepeatable(tween(560, easing = LinearEasing), RepeatMode.Reverse), label = "eq1")
+    val bar2 = inf?.animateFloat(0.35f, 0.9f, infiniteRepeatable(tween(370, easing = LinearEasing), RepeatMode.Reverse), label = "eq2")
+    val bar3 = inf?.animateFloat(0.8f, 0.25f, infiniteRepeatable(tween(490, easing = LinearEasing), RepeatMode.Reverse), label = "eq3")
+    androidx.compose.foundation.Canvas(modifier.width(16.dp).height(12.dp)) {
+        val fracs0 = bar0?.value ?: 0.5f
+        val fracs1 = bar1?.value ?: 0.85f
+        val fracs2 = bar2?.value ?: 0.45f
+        val fracs3 = bar3?.value ?: 0.72f
+        val barW = 2.5.dp.toPx()
+        val gap = 2.dp.toPx()
+        val rad = androidx.compose.ui.geometry.CornerRadius(barW / 2f, barW / 2f)
+        val fracs = floatArrayOf(fracs0, fracs1, fracs2, fracs3)
+        for (i in 0..3) {
+            val h = size.height * fracs[i]
+            drawRoundRect(
+                color = color,
+                topLeft = androidx.compose.ui.geometry.Offset(i * (barW + gap), size.height - h),
+                size = androidx.compose.ui.geometry.Size(barW, h),
+                cornerRadius = rad,
+            )
+        }
     }
 }
 
@@ -209,18 +169,15 @@ fun MediaProgressBar(e: Entity, accent: Color, modifier: Modifier = Modifier) {
         }
     }
 
-    val shimmer = if (playing && !LocalReducedMotion.current) {
+    val shimmerState = if (playing && !LocalReducedMotion.current) {
         val inf = rememberInfiniteTransition(label = "media_wave")
-        val s by inf.animateFloat(
+        inf.animateFloat(
             initialValue = -0.35f,
             targetValue = 1.35f,
             animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart),
             label = "shimmer",
         )
-        s
-    } else {
-        -0.35f
-    }
+    } else null
 
     Column(modifier.fillMaxWidth()) {
         if (dur != null && basePos != null) {
@@ -242,8 +199,8 @@ fun MediaProgressBar(e: Entity, accent: Color, modifier: Modifier = Modifier) {
                         ),
                         size = androidx.compose.ui.geometry.Size(fillW, size.height),
                     )
-                    if (playing) {
-                        val sx = fillW * shimmer
+                    if (playing && shimmerState != null) {
+                        val sx = fillW * shimmerState.value
                         drawRect(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.45f), Color.Transparent),
@@ -268,11 +225,11 @@ fun MediaProgressBar(e: Entity, accent: Color, modifier: Modifier = Modifier) {
                     color = t.inkMuted,
                 )
             }
-        } else if (playing) {
+        } else if (playing && shimmerState != null) {
             // Indeterminate smooth pulse wave for streams without duration
             Canvas(Modifier.fillMaxWidth().height(3.5.dp).clip(RoundedCornerShape(50))) {
                 drawRect(t.ink.copy(alpha = if (t.dark) 0.14f else 0.10f))
-                val cx = size.width * shimmer
+                val cx = size.width * shimmerState.value
                 val band = size.width * 0.38f
                 drawRect(
                     brush = Brush.horizontalGradient(
@@ -720,7 +677,7 @@ fun MediaSheet(
     val playing = e.state == "playing"
     fun a(k: String) = cleanMediaStr(e.str(k))
     val art = rememberArtwork(a("entity_picture"), image)
-    val isTv = a("device_class") == "tv" || Regex("\\btv\\b|oled|webos|chromecast|streamer", RegexOption.IGNORE_CASE).containsMatchIn("${e.id} ${e.name}")
+    val isTv = a("device_class") == "tv" || MEDIA_SHEET_TV_RE.containsMatchIn("${e.id} ${e.name}")
     val title = a("media_title") ?: a("app_name") ?: a("source") ?: e.state.replaceFirstChar(Char::uppercase)
     val subtitle = listOfNotNull(a("media_artist"), a("media_album_name"), a("app_name")?.takeIf { it != title }).joinToString(" · ")
     val sources = e.strings("source_list")

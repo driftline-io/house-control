@@ -347,16 +347,7 @@ class OnDeviceGemmaManager(
                         bytesPerSec = 0L,
                         statusNote = "Verifying model integrity…",
                     )
-                    val digest = java.security.MessageDigest.getInstance("SHA-256")
-                    partFile.inputStream().use { input ->
-                        val buf = ByteArray(128 * 1024)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n <= 0) break
-                            digest.update(buf, 0, n)
-                        }
-                    }
-                    val actualHex = digest.digest().joinToString("") { "%02x".format(it) }
+                    val actualHex = GemmaPrompts.sha256HexFile(partFile)
                     if (!actualHex.equals(expectedSha, ignoreCase = true)) {
                         partFile.delete()
                         etagFile.delete()
@@ -435,16 +426,20 @@ class OnDeviceGemmaManager(
     }
 
     fun deleteModel(modelId: String) {
-        unloadNow()
+        idleUnloadJob?.cancel()
+        idleUnloadJob = null
         scope.launch(Dispatchers.IO) {
-            if (modelId == GemmaModelCatalog.MODEL_CUSTOM) {
-                val path = _settings.value.customModelPath
-                if (path.isNotBlank()) runCatching { File(path).delete() }
-                updateSettings { it.copy(customModelPath = "", customModelName = "", selectedModelId = GemmaModelCatalog.MODEL_GEMMA_4_E2B) }
-            } else {
-                val spec = GemmaModelCatalog.byId(modelId) ?: return@launch
-                runCatching { File(modelsDir, spec.fileName).delete() }
-                runCatching { File(modelsDir, "${spec.fileName}.part").delete() }
+            inferenceMutex.withLock {
+                closeEngineLocked()
+                if (modelId == GemmaModelCatalog.MODEL_CUSTOM) {
+                    val path = _settings.value.customModelPath
+                    if (path.isNotBlank()) runCatching { File(path).delete() }
+                    updateSettings { it.copy(customModelPath = "", customModelName = "", selectedModelId = GemmaModelCatalog.MODEL_GEMMA_4_E2B) }
+                } else {
+                    val spec = GemmaModelCatalog.byId(modelId) ?: return@withLock
+                    runCatching { File(modelsDir, spec.fileName).delete() }
+                    runCatching { File(modelsDir, "${spec.fileName}.part").delete() }
+                }
             }
             _downloadedIds.value = scanDownloadedModels()
             _partialBytes.value = scanPartialDownloads()
@@ -552,7 +547,7 @@ class OnDeviceGemmaManager(
 
     /** Quick smoke test from Settings to confirm model load & decode speed. */
     suspend fun runSelfTest(): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
+        com.houseconsole.core.ha.suspendRunCatching {
             inferenceMutex.withLock {
                 val t0 = System.currentTimeMillis()
                 val eng = ensureEngineLocked(needVision = false)
@@ -585,7 +580,7 @@ class OnDeviceGemmaManager(
         areas: List<Area>,
         config: AppConfig,
     ): Result<HouseFlow> = withContext(Dispatchers.IO) {
-        runCatching {
+        com.houseconsole.core.ha.suspendRunCatching {
             inferenceMutex.withLock {
                 val eng = ensureEngineLocked(needVision = false)
                 _engineState.value = EngineState.Busy("Building flow…")
@@ -599,7 +594,7 @@ class OnDeviceGemmaManager(
                         enableResponseFormat = true,
                     ),
                 ).use { conv ->
-                    val msg = runCatching {
+                    val msg = com.houseconsole.core.ha.suspendRunCatching {
                         conv.sendMessage(
                             contents = Contents.of(userMsg),
                             thinkingConfig = ThinkingConfig(enableThinking = false),
@@ -632,7 +627,7 @@ class OnDeviceGemmaManager(
         areaOf: Map<String, String>,
         config: AppConfig,
     ): Result<AiHouseAnswer> = withContext(Dispatchers.IO) {
-        runCatching {
+        com.houseconsole.core.ha.suspendRunCatching {
             inferenceMutex.withLock {
                 val eng = ensureEngineLocked(needVision = false)
                 _engineState.value = EngineState.Busy("Thinking…")
@@ -646,7 +641,7 @@ class OnDeviceGemmaManager(
                         enableResponseFormat = true,
                     ),
                 ).use { conv ->
-                    val msg = runCatching {
+                    val msg = com.houseconsole.core.ha.suspendRunCatching {
                         conv.sendMessage(
                             contents = Contents.of(userMsg),
                             thinkingConfig = ThinkingConfig(enableThinking = false),
@@ -677,7 +672,7 @@ class OnDeviceGemmaManager(
         isDoorbell: Boolean,
         question: String? = null,
     ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
+        com.houseconsole.core.ha.suspendRunCatching {
             check(activeModelSupportsVision()) { "Selected model is text-only. Switch to Gemma 4 E2B or E4B for camera vision." }
             val scaledBytes = downscaleJpegForVision(jpegBytes, maxDim = 512)
             inferenceMutex.withLock {

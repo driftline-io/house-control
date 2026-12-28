@@ -41,6 +41,11 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+private val CLIMATE_SUFFIX_REGEX = Regex("\\s*(Air Conditioner|Aircon|Climate|AC)$", RegexOption.IGNORE_CASE)
+
+private fun shortClimateZoneName(name: String): String =
+    name.replace(CLIMATE_SUFFIX_REGEX, "").trim().ifBlank { name }
+
 /* ========================================================================== */
 /* PURE SUMMARY MODELS (100% generic & unit-testable)                         */
 /* ========================================================================== */
@@ -145,10 +150,7 @@ fun computeClimateSummary(
         }
         ActiveClimateChip(
             entityId = e.id,
-            name = e.name
-                .replace(Regex("\\s*(Air Conditioner|Aircon|Climate|AC)$", RegexOption.IGNORE_CASE), "")
-                .trim()
-                .ifBlank { e.name },
+            name = shortClimateZoneName(e.name),
             mode = e.state.lowercase(),
             targetTemp = e.double("temperature"),
             currentTemp = e.double("current_temperature"),
@@ -598,15 +600,7 @@ private fun SummaryChipPill(
     }
 }
 
-private fun fmtDeg(v: Double): String = "${"%.1f".format(Locale.US, v)}°"
-
-private fun climateModeColor(mode: String): Color = when (mode) {
-    "cool" -> Color(0xFF1684C4)
-    "heat" -> Color(0xFFDF840C)
-    "dry" -> Color(0xFF14B8A6)
-    "fan_only" -> Color(0xFF8B5CF6)
-    else -> Color(0xFF119B67)
-}
+private fun fmtDeg(v: Double): String = com.houseconsole.app.core.HouseUnits.formatShortTempDeg(v)
 
 /* ========================================================================== */
 /* 1. CLIMATE SUMMARY CARD                                                    */
@@ -717,7 +711,7 @@ fun ClimateSummaryCard(
                 ),
             )
             if (summary.warmestZoneName != null && summary.maxInsideTemp != null) {
-                val shortWarm = summary.warmestZoneName.replace(Regex("\\s*(Air Conditioner|Aircon|Climate|AC)$", RegexOption.IGNORE_CASE), "").trim()
+                val shortWarm = shortClimateZoneName(summary.warmestZoneName)
                 add(
                     SummaryKpi(
                         label = "WARMEST",
@@ -735,7 +729,7 @@ fun ClimateSummaryCard(
                     ),
                 )
             } else if (summary.coolestZoneName != null && summary.minInsideTemp != null) {
-                val shortCool = summary.coolestZoneName.replace(Regex("\\s*(Air Conditioner|Aircon|Climate|AC)$", RegexOption.IGNORE_CASE), "").trim()
+                val shortCool = shortClimateZoneName(summary.coolestZoneName)
                 add(
                     SummaryKpi(
                         label = "COOLEST",

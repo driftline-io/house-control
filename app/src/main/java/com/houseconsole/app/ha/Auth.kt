@@ -82,6 +82,10 @@ class Auth(
 
     fun hasLongLivedToken(): Boolean = secrets.get(LLAT) != null
 
+    /** Non-blocking snapshot of cached OAuth access token or LLAT for Media3 interceptor use. */
+    fun cachedAccessToken(): String? =
+        access?.takeIf { System.currentTimeMillis() < expiresAt - 30_000 } ?: secrets.get(LLAT)
+
     /** Stores an encrypted Long-Lived Access Token for a saved HomeProfile (never serialized in AppConfig JSON). */
     fun saveHomeToken(homeId: String, token: String) {
         val clean = token.trim()

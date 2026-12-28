@@ -460,7 +460,12 @@ class FamilyLocatorManager(private val app: HouseApp) {
         val snapshot = synchronized(bufferLock) { buffer.toList() }
         withContext(Dispatchers.IO) {
             runCatching {
-                bufferFile.writeText(json.encodeToString(ListSerializer(GpsPoint.serializer()), snapshot))
+                val tmp = java.io.File(bufferFile.parentFile, "${bufferFile.name}.tmp")
+                tmp.writeText(json.encodeToString(ListSerializer(GpsPoint.serializer()), snapshot))
+                if (!tmp.renameTo(bufferFile)) {
+                    bufferFile.writeText(tmp.readText())
+                    tmp.delete()
+                }
             }
         }
     }

@@ -192,7 +192,8 @@ public enum FamilyLocatorEngine {
         config: AppConfig,
         entities: [String: Entity],
         nowSec: Double = Date().timeIntervalSince1970,
-        includeHidden: Bool = false
+        includeHidden: Bool = false,
+        requireTracker: Bool = true
     ) -> [FamilyMemberStatus] {
         let fl = config.entities.familyLocator
         let hidden = Set(fl.hiddenPersonIds)
@@ -202,11 +203,15 @@ public enum FamilyLocatorEngine {
         let allPersons = entities.values
             .filter { $0.domain == "person" && !$0.name.isEmpty }
             .sorted { $0.name.lowercased() < $1.name.lowercased() }
-        let trackedPersons = allPersons.filter { p in
-            let src = p.str("source")?.nilIfBlank
-            let trackers = p.strings("device_trackers")
-            let hasCoords = p.double("latitude") != nil && p.double("longitude") != nil
-            return src != nil || !trackers.isEmpty || hasCoords
+        let trackedPersons = if requireTracker {
+            allPersons.filter { p in
+                let src = p.str("source")?.nilIfBlank
+                let trackers = p.strings("device_trackers")
+                let hasCoords = p.double("latitude") != nil && p.double("longitude") != nil
+                return src != nil || !trackers.isEmpty || hasCoords
+            }
+        } else {
+            allPersons
         }
         let people = trackedPersons.filter { includeHidden || !hidden.contains($0.id) }
 

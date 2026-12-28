@@ -132,9 +132,8 @@ public struct ParsedSentryDsn: Equatable, Sendable {
 
 public enum SentryEnvelopeBuilder {
     public static func buildEnvelope(for report: CrashReport) -> Data? {
-        let iso = ISO8601DateFormatter()
         let tsDate = Date(timeIntervalSince1970: Double(report.timestampMs) / 1000.0)
-        let isoTs = iso.string(from: tsDate)
+        let isoTs = DomainFormatterCache.shared.formatISO8601(tsDate, fractional: false)
         let cleanId = report.id.replacingOccurrences(of: "-", with: "").lowercased()
         let eventId = String(cleanId.prefix(32)).padding(toLength: 32, withPad: "0", startingAt: 0)
 
@@ -145,7 +144,7 @@ public enum SentryEnvelopeBuilder {
         let itemHeader: [String: Any] = ["type": "event"]
         let crumbDicts: [[String: Any]] = report.breadcrumbs.suffix(20).map { b in
             [
-                "timestamp": iso.string(from: Date(timeIntervalSince1970: Double(b.timestampMs) / 1000.0)),
+                "timestamp": DomainFormatterCache.shared.formatISO8601(Date(timeIntervalSince1970: Double(b.timestampMs) / 1000.0), fractional: false),
                 "category": b.category,
                 "message": b.message,
             ]
@@ -328,7 +327,7 @@ public final class CrashVaultStore: @unchecked Sendable {
         deviceModel: String
     ) -> String {
         let bundle = RedactedSupportBundle(
-            generatedAtIso: ISO8601DateFormatter().string(from: Date()),
+            generatedAtIso: DomainFormatterCache.shared.formatISO8601(Date(), fractional: false),
             platform: "ios",
             appVersion: appVersion,
             buildNumber: buildNumber,

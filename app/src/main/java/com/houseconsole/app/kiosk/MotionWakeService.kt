@@ -74,6 +74,9 @@ class MotionWakeService : LifecycleService() {
     private val resetPreviousLuma = AtomicBoolean(false)
     private var previousLuma: ByteArray? = null
     private var facePixelsBuf: IntArray? = null
+    private var faceBmpCache: Bitmap? = null
+    private var faceDetectorCache: FaceDetector? = null
+    private var faceDetectorDims: Long = -1L
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent?) {
@@ -386,22 +389,31 @@ class MotionWakeService : LifecycleService() {
                 pixels[dstOff + x] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
             }
         }
-        val rawBmp = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
+        val rawBmp = faceBmpCache?.takeIf { !it.isRecycled && it.width == w && it.height == h }
+            ?: Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565).also {
+                faceBmpCache?.recycle()
+                faceBmpCache = it
+            }
         rawBmp.setPixels(pixels, 0, w, 0, 0, w, h)
         val bmp = if (rotationDeg != 0) {
             val m = Matrix().apply { postRotate(rotationDeg.toFloat()) }
             val rotated = Bitmap.createBitmap(rawBmp, 0, 0, w, h, m, false)
-            rawBmp.recycle()
             if (rotated.width and 1 != 0) {
                 val even = Bitmap.createBitmap(rotated, 0, 0, rotated.width - 1, rotated.height)
                 rotated.recycle()
                 even
             } else rotated
         } else rawBmp
+        val dimsKey = (bmp.width.toLong() shl 32) or (bmp.height.toLong() and 0xFFFFFFFFL)
+        val detector = faceDetectorCache?.takeIf { faceDetectorDims == dimsKey }
+            ?: FaceDetector(bmp.width, bmp.height, 1).also {
+                faceDetectorCache = it
+                faceDetectorDims = dimsKey
+            }
         val faces = arrayOfNulls<FaceDetector.Face>(1)
-        val found = FaceDetector(bmp.width, bmp.height, 1).findFaces(bmp, faces)
+        val found = detector.findFaces(bmp, faces)
         val confident = found > 0 && (faces[0]?.confidence() ?: 0f) >= FACE_CONFIDENCE_THRESHOLD
-        bmp.recycle()
+        if (bmp !== rawBmp) bmp.recycle()
         confident
     }.getOrDefault(false)
 

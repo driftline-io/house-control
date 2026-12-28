@@ -212,9 +212,6 @@ public actor HaAuth {
         guard !candidates.isEmpty else {
             return .failure(HaAuthError.invalidInput("No URL configured for \(profile.name)"))
         }
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let isoFallback = ISO8601DateFormatter()
         var lastErr: Error = HaAuthError.rejected("Unable to reach \(profile.name)")
 
         for base in candidates {
@@ -244,10 +241,7 @@ public actor HaAuth {
                     let attrs = obj["attributes"]?.objectValue ?? [:]
                     let lcSec: Double = {
                         guard let raw = obj.str("last_changed") else { return 0 }
-                        if let d = iso.date(from: raw) ?? isoFallback.date(from: raw) {
-                            return d.timeIntervalSince1970
-                        }
-                        return 0
+                        return DomainFormatterCache.shared.parseISO8601(raw)?.timeIntervalSince1970 ?? 0
                     }()
                     return Entity(id: id, state: st, attrs: attrs, lastChanged: lcSec)
                 }

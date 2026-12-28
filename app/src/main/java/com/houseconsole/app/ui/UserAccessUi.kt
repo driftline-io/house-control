@@ -73,6 +73,7 @@ fun UserAccessSettingsCard(
     val t = LocalWc.current
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
+    var syncError by remember { mutableStateOf<String?>(null) }
     var editingAccount by remember { mutableStateOf<AccessAccountOption?>(null) }
 
     val accounts = remember(haAccounts, allEntities, policies, labelsOf) {
@@ -100,8 +101,16 @@ fun UserAccessSettingsCard(
                     .clickable(enabled = !refreshing) {
                         scope.launch {
                             refreshing = true
-                            runCatching { onRefreshAccounts() }
-                            refreshing = false
+                            syncError = null
+                            try {
+                                onRefreshAccounts()
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (err: Throwable) {
+                                syncError = err.message?.take(100) ?: "Account sync failed"
+                            } finally {
+                                refreshing = false
+                            }
                         }
                     }
                     .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -111,6 +120,10 @@ fun UserAccessSettingsCard(
                 Spacer(Modifier.width(5.dp))
                 Text(if (refreshing) "…" else "Sync", style = WcType.label.copy(fontSize = 11.sp), color = t.inkMuted)
             }
+        }
+        if (!syncError.isNullOrBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(syncError!!, style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.alert)
         }
 
         Spacer(Modifier.height(14.dp))

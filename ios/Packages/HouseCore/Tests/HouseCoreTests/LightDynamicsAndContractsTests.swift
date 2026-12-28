@@ -100,5 +100,11 @@ final class LightDynamicsAndContractsTests: XCTestCase {
                 XCTAssertEqual(SpaceMigration.resolveAllowedSubViews(allowedTabs: [input]), wantSubs, "subViews(\(input))")
             }
         }
+        if let hc = obj["haBrainContract"] as? [String: Any] {
+            let caps = Set(hc["capabilities"] as? [String] ?? [])
+            let secs = Set(hc["trackedSections"] as? [String] ?? [])
+            XCTAssertEqual(caps, HouseControlProtocol.expectedCapabilities)
+            XCTAssertEqual(secs, HouseControlProtocol.trackedSections)
+        }
     }
 }

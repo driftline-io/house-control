@@ -291,10 +291,7 @@ public enum FrigateApiParser {
            let r3 = Range(m.range(at: 3), in: combined) {
             let ss = Range(m.range(at: 4), in: combined).map { String(combined[$0]) } ?? "00"
             let iso = "\(combined[r1])T\(combined[r2]):\(combined[r3]):\(ss)"
-            let fmt = DateFormatter()
-            fmt.locale = Locale(identifier: "en_US_POSIX")
-            fmt.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-            if let dt = fmt.date(from: iso) {
+            if let dt = DomainFormatterCache.shared.parseDate(iso, format: "yyyy-MM-dd'T'HH:mm:ss", timeZone: .current) {
                 return Int64(dt.timeIntervalSince1970 * 1000.0)
             }
         }

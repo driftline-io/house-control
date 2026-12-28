@@ -102,6 +102,8 @@ fun SpaceSubViewBar(
     }
 }
 
+private val SEC_HOME_IGNORE_RE = Regex("""\b(?:hob|stove|oven|cooktop|microwave|fridge|freezer|dishwasher|washer|washing|dryer|vacuum|carpet|carbon|faceplate|joinery|cupboard|wardrobe|closet|cabinet|pantry|drawer|battery|tamper|linkquality|rssi|lqi|signal|update|firmware)\b""")
+
 @Composable
 fun HomeTodaySecuritySubPane(
     allEntities: Map<String, Entity>,
@@ -114,14 +116,13 @@ fun HomeTodaySecuritySubPane(
     val t = LocalWc.current
     val dockClearance = LocalBottomDockClearance.current
     val secItems = remember(allEntities, areaOf, appConfig) {
-        val ignoreRe = Regex("""\b(?:hob|stove|oven|cooktop|microwave|fridge|freezer|dishwasher|washer|washing|dryer|vacuum|carpet|carbon|faceplate|joinery|cupboard|wardrobe|closet|cabinet|pantry|drawer|battery|tamper|linkquality|rssi|lqi|signal|update|firmware)\b""")
         allEntities.values.mapNotNull { e ->
             if (e.domain == "lock" && com.houseconsole.app.core.EntityResolver.isEvEntity(appConfig, e.id)) {
                 return@mapNotNull null
             }
             val dc = e.str("device_class")?.lowercase().orEmpty()
             val hay = "${e.id} ${e.name}".lowercase()
-            if (e.domain != "lock" && ignoreRe.containsMatchIn(hay)) {
+            if (e.domain != "lock" && SEC_HOME_IGNORE_RE.containsMatchIn(hay)) {
                 return@mapNotNull null
             }
             val kind = when {

@@ -58,6 +58,7 @@ object SpatialLensEngine {
         areas: List<Area>,
         areaOf: Map<String, String>,
         nowMs: Long = System.currentTimeMillis(),
+        fusedPresence: com.houseconsole.core.ha.HouseControlLatterProtocol.PresenceStateSnapshot? = null,
     ): Map<String, AreaLensSnapshot> {
         val byArea = HashMap<String, MutableList<Entity>>(areas.size * 2)
         for ((eid, aid) in areaOf) {
@@ -92,7 +93,7 @@ object SpatialLensEngine {
                 SpatialLens.STANDARD -> evaluateStandard(area, ents)
                 SpatialLens.THERMAL_MOULD -> evaluateThermal(area, ents, mouldByArea[area.id])
                 SpatialLens.POWER -> evaluatePower(area, ents)
-                SpatialLens.PRESENCE -> evaluatePresence(area, ents, nowSec)
+                SpatialLens.PRESENCE -> evaluatePresence(area, ents, nowSec, fusedPresence?.areas?.get(area.id))
                 SpatialLens.AUDIO -> evaluateAudio(area, ents, activeGlobalPlayer, activeGlobalAreaId)
             }
         }
@@ -235,11 +236,16 @@ object SpatialLensEngine {
         )
     }
 
-    private fun evaluatePresence(area: Area, ents: List<Entity>, nowSec: Double): AreaLensSnapshot {
+    private fun evaluatePresence(
+        area: Area,
+        ents: List<Entity>,
+        nowSec: Double,
+        fusedArea: com.houseconsole.core.ha.HouseControlLatterProtocol.PresenceAreaSnapshot? = null,
+    ): AreaLensSnapshot {
         val motionSensors = ents.filter {
             it.domain == "binary_sensor" && it.str("device_class")?.lowercase() in MOTION_CLASSES
         }
-        val activeNow = motionSensors.any { it.on }
+        val activeNow = motionSensors.any { it.on } || (fusedArea?.occupied == true)
         val recentMin = motionSensors.minOfOrNull { s ->
             if (s.on) 0
             else if (s.lastChanged > 0.0) ((nowSec - s.lastChanged) / 60.0).toInt().coerceAtLeast(1)
@@ -255,18 +261,24 @@ object SpatialLensEngine {
 
         val badge = when {
             unlockedLocks > 0 -> "$unlockedLocks unlocked"
+            fusedArea?.occupied == true -> "Occupied ${fusedArea.confidencePct}%"
             activeNow -> "Occupied"
             totalOpen > 0 -> "$totalOpen open"
             recentMin != null -> "${recentMin}m ago"
             else -> "Quiet"
         }
         val sub = buildList {
-            if (activeNow) add("Motion active")
-            else if (recentMin != null) add("Last activity ${recentMin}m ago")
+            if (fusedArea?.occupied == true && fusedArea.occupants.isNotEmpty()) {
+                add("Here: ${fusedArea.occupants.joinToString(", ")}")
+            } else if (activeNow) {
+                add("Motion & presence active")
+            } else if (recentMin != null) {
+                add("Last activity ${recentMin}m ago")
+            }
             if (unlockedLocks > 0) add("$unlockedLocks lock${if (unlockedLocks == 1) "" else "s"} unlocked")
             if (openPerimeter > 0) add("$openPerimeter door/blind open")
         }.joinToString(" · ").ifEmpty {
-            if (motionSensors.isEmpty()) "No presence sensor" else "Clear & quiet"
+            if (motionSensors.isEmpty() && fusedArea == null) "No presence sensor" else "Clear & quiet"
         }
         val tone = when {
             unlockedLocks > 0 -> 3

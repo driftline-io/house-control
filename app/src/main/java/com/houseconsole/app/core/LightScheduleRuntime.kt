@@ -26,6 +26,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.put
 import java.time.ZonedDateTime
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 /**
@@ -44,7 +45,8 @@ class LightScheduleRuntime(
     private val expectedLevels = ConcurrentHashMap<String, ExpectedLevel>()
     private val rescueSnapshots = ConcurrentHashMap<String, LightRescueSnapshot>()
     private val preSimVacSnapshots = ConcurrentHashMap<String, SavedEntityBaseline>()
-    private val firedKeys = LinkedHashSet<String>()
+    private val firedKeys = ConcurrentHashMap<String, Long>()
+    private val rampSeq = AtomicLong(0L)
     private val _logs = MutableStateFlow<List<LightScheduleLogEntry>>(emptyList())
     val logs: StateFlow<List<LightScheduleLogEntry>> = _logs
 
@@ -53,6 +55,7 @@ class LightScheduleRuntime(
         val kelvin: Int? = null,
         val fadeDown: Boolean = false,
         val writtenAtMs: Long = 0L,
+        val rampToken: Long = 0L,
     )
 
     data class SavedEntityBaseline(
@@ -187,9 +190,11 @@ class LightScheduleRuntime(
             val clampedK = rule.colorTempKelvin?.let { CoreLightScheduler.clampColorTempForBulb(it, cand) }
             val allowTrans = CoreLightScheduler.supportsTransition(cand.supportedFeatures)
             if (rule.transition.smooth && rule.transition.durationSec >= 15) {
-                activeRamps[cand.entityId] = scope.launch {
-                    runGammaRamp(cand.entityId, startPct, targetPct, rule.transition.durationSec, clampedK, rule.rgbColor, allowTrans)
+                val token = rampSeq.incrementAndGet()
+                val job = scope.launch {
+                    runGammaRamp(cand.entityId, startPct, targetPct, rule.transition.durationSec, clampedK, rule.rgbColor, allowTrans, token)
                 }
+                activeRamps[cand.entityId] = job
             } else if (targetPct <= 0) {
                 runCatching { ha.callService("light", "turn_off", cand.entityId, JsonObject(emptyMap())) }
             } else {
@@ -215,10 +220,12 @@ class LightScheduleRuntime(
         kelvin: Int?,
         rgb: List<Int>?,
         allowTransition: Boolean,
+        rampToken: Long = rampSeq.incrementAndGet(),
     ) {
         val steps = CoreLightScheduler.buildFadeSteps(startPct, targetPct, durationSec)
         var prevOffset = 0
         val fadeDown = targetPct < startPct
+        val selfJob = kotlin.coroutines.coroutineContext[Job]
         try {
             for (s in steps) {
                 val waitSec = (s.offsetSec - prevOffset).coerceAtLeast(1)
@@ -227,9 +234,11 @@ class LightScheduleRuntime(
                 val nowMs = System.currentTimeMillis()
                 if (s.omitTransitionOnFinalOff || s.targetBrightnessPct <= 0) {
                     expectedLevels.remove(entityId)
-                    runCatching { ha.callService("light", "turn_off", entityId, JsonObject(emptyMap())) }
+                    com.houseconsole.core.ha.suspendRunCatching {
+                        ha.callService("light", "turn_off", entityId, JsonObject(emptyMap()))
+                    }
                 } else {
-                    expectedLevels[entityId] = ExpectedLevel(s.targetBrightnessPct, kelvin, fadeDown, nowMs)
+                    expectedLevels[entityId] = ExpectedLevel(s.targetBrightnessPct, kelvin, fadeDown, nowMs, rampToken)
                     val payload = buildJsonObject {
                         put("brightness_pct", s.targetBrightnessPct)
                         if (s.stepIndex == 1) {
@@ -238,12 +247,19 @@ class LightScheduleRuntime(
                         }
                         if (allowTransition) put("transition", waitSec.coerceIn(1, 10))
                     }
-                    runCatching { ha.callService("light", "turn_on", entityId, payload) }
+                    com.houseconsole.core.ha.suspendRunCatching {
+                        ha.callService("light", "turn_on", entityId, payload)
+                    }
                 }
             }
         } finally {
-            activeRamps.remove(entityId)
-            expectedLevels.remove(entityId)
+            if (selfJob != null) {
+                activeRamps.remove(entityId, selfJob)
+            }
+            val exp = expectedLevels[entityId]
+            if (exp != null && exp.rampToken == rampToken) {
+                expectedLevels.remove(entityId, exp)
+            }
         }
     }
 
@@ -276,11 +292,15 @@ class LightScheduleRuntime(
             for ((phase, due) in listOf("on" to onDue, "off" to offDue)) {
                 if (!due) continue
                 val key = "${rule.id}:$phase:$slotStamp"
-                if (CoreLightScheduler.shouldSkipDstRepeatedHour(repeatedFold, key in firedKeys) || key in firedKeys) {
+                val prevFired = firedKeys[key]
+                if (CoreLightScheduler.shouldSkipDstRepeatedHour(repeatedFold, prevFired != null) || prevFired != null) {
                     continue
                 }
-                firedKeys += key
-                if (firedKeys.size > 400) firedKeys.clear()
+                firedKeys[key] = epochMin
+                if (firedKeys.size > 400) {
+                    val cutoff = epochMin - 120L
+                    firedKeys.entries.removeIf { it.value < cutoff }
+                }
                 val (shouldRun, updated) = CoreLightScheduler.applySkipOnTrigger(rule, phase)
                 if (updated != rule) onPersistScheduleState?.invoke(updated)
                 if (shouldRun) {

@@ -67,6 +67,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.houseconsole.app.house
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -124,23 +125,16 @@ private val COL_CAR: Color @Composable get() = LocalWc.current.ev
 
 fun hasEnergyData(entities: Map<String, Entity>): Boolean {
     val x = EnergyNow(entities)
-    return x.solarKw != null || x.loadKw != null || x.batteryKw != null || x.importKw != null || x.exportKw != null || x.soc != null
+    return x.solarKw != null || x.loadKw != null || x.batteryKw != null ||
+        x.importKw != null || x.exportKw != null || x.soc != null || x.vehicles.isNotEmpty()
 }
 
 /** Backward-compatible UI alias referencing the core [com.houseconsole.app.core.EnergyNow] model. */
 typealias EnergyNow = com.houseconsole.app.core.EnergyNow
 
-fun powerText(kw: Double?): String = when {
-    kw == null -> "—"
-    abs(kw) < 1.0 -> "${(abs(kw) * 1000).roundToInt()} W"
-    else -> "%.2f kW".format(abs(kw))
-}
+fun powerText(kw: Double?): String = com.houseconsole.app.core.HouseUnits.formatPowerKw(kw)
 
-private fun powerParts(kw: Double?): Pair<String, String> = when {
-    kw == null -> "—" to ""
-    abs(kw) < 1.0 -> "${(abs(kw) * 1000).roundToInt()}" to "W"
-    else -> "%.2f".format(abs(kw)) to "kW"
-}
+private fun powerParts(kw: Double?): Pair<String, String> = com.houseconsole.app.core.HouseUnits.formatPowerParts(kw)
 
 private fun kwh(v: Double?, digits: Int = if (v != null && abs(v) < 10) 1 else 1) =
     v?.let { "%.${digits}f kWh".format(it) } ?: "—"
@@ -166,6 +160,9 @@ fun energyHeadline(x: EnergyNow): Headline {
     }
 }
 
+private val ENERGY_TIME_12H = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+private val ENERGY_TIME_24H = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+
 fun batteryOutlook(x: EnergyNow, zone: ZoneId = ZoneId.systemDefault(), use12HourClock: Boolean = false): Pair<String, String> {
     val soc = x.soc ?: return "—" to ""
     val cap = x.capacity ?: return "—" to ""
@@ -175,8 +172,8 @@ fun batteryOutlook(x: EnergyNow, zone: ZoneId = ZoneId.systemDefault(), use12Hou
     fun at(hours: Double): String {
         val now = ZonedDateTime.now(zone)
         val t = now.plusSeconds((hours * 3600).toLong()).let { it.withMinute(it.minute / 5 * 5) }
-        val pattern = if (use12HourClock) "h:mm a" else "HH:mm"
-        val txt = DateTimeFormatter.ofPattern(pattern, Locale.getDefault()).format(t)
+        val fmt = if (use12HourClock) ENERGY_TIME_12H else ENERGY_TIME_24H
+        val txt = fmt.format(t)
         return (if (t.toLocalDate() == now.toLocalDate()) txt else "$txt tomorrow") + homeTag
     }
     fun dur(hours: Double): String {
@@ -856,7 +853,7 @@ private fun EnergyFlowCard(x: EnergyNow) {
         label = "flowSoc",
     )
 
-    val dashPhase = if (LocalReducedMotion.current) 0f else rememberInfiniteTransition(label = "sankey").animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart), label = "sankeyDash").value
+    val dashPhaseState = if (LocalReducedMotion.current) null else rememberInfiniteTransition(label = "sankey").animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart), label = "sankeyDash")
 
     WcCard(padding = 20.dp) {
         // Header + pill badge
@@ -1004,7 +1001,7 @@ private fun EnergyFlowCard(x: EnergyNow) {
             house = load,
             batChg = batChg,
             gridOut = gridOut,
-            dashPhase = dashPhase,
+            dashPhaseState = dashPhaseState,
         )
     }
 }
@@ -1019,7 +1016,7 @@ private fun SankeyDiagram(
     house: Double,
     batChg: Double,
     gridOut: Double,
-    dashPhase: Float,
+    dashPhaseState: State<Float>?,
 ) {
     val t = LocalWc.current
     val ribbonPath = remember { Path() }
@@ -1152,6 +1149,7 @@ private fun SankeyDiagram(
                     val midL = (ly0 + ly1) / 2f
                     val midR = (ry0 + ry1) / 2f
                     val dotCount = 12
+                    val dashPhase = dashPhaseState?.value ?: 0f
                     val dotR = 2.dp.toPx() * pFade
                     if (dotR > 0.5f) {
                         for (d in 0 until dotCount) {
@@ -1257,33 +1255,33 @@ private fun HomeBatteryCard(x: EnergyNow, soc24h: List<Pair<Long, Double>>) {
         label = "batGaugeSoc",
     )
     val active = charging || discharging
-    val wavePhase: Float
-    val flowPhase: Float
-    val pulseAlpha: Float
+    val wavePhaseState: State<Float>?
+    val flowPhaseState: State<Float>?
+    val pulseAlphaState: State<Float>?
     if (active && !LocalReducedMotion.current) {
         val inf = rememberInfiniteTransition(label = "batLiquidAnim")
-        wavePhase = inf.animateFloat(
+        wavePhaseState = inf.animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * Math.PI).toFloat(),
             animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
             label = "batWave",
-        ).value
-        flowPhase = inf.animateFloat(
+        )
+        flowPhaseState = inf.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(2000, easing = LinearEasing), RepeatMode.Restart),
             label = "batFlow",
-        ).value
-        pulseAlpha = inf.animateFloat(
+        )
+        pulseAlphaState = inf.animateFloat(
             initialValue = 0.35f,
             targetValue = 0.85f,
             animationSpec = infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "batCapPulse",
-        ).value
+        )
     } else {
-        wavePhase = 0f
-        flowPhase = 0f
-        pulseAlpha = 0f
+        wavePhaseState = null
+        flowPhaseState = null
+        pulseAlphaState = null
     }
     val statusBadge = when {
         charging -> "↑ Charge"
@@ -1322,6 +1320,9 @@ private fun HomeBatteryCard(x: EnergyNow, soc24h: List<Pair<Long, Double>>) {
             // Visual vertical battery graphic
             Box(Modifier.width(86.dp).height(146.dp), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxSize()) {
+                    val pulseAlpha = pulseAlphaState?.value ?: 0f
+                    val wavePhase = wavePhaseState?.value ?: 0f
+                    val flowPhase = flowPhaseState?.value ?: 0f
                     val capW = size.width * 0.36f
                     val capH = 9.dp.toPx()
                     val bodyTop = capH + 2.dp.toPx()
@@ -2067,37 +2068,6 @@ private fun EnergyUsageTodayCard(x: EnergyNow, hours: List<EnergyHour>) {
                 LegendDot(COL_BAT_IN, "To bat")
             }
         }
-    }
-}
-
-@Composable
-private fun UsageMiniTile(value: String, unit: String, label: String, color: Color, modifier: Modifier) {
-    val t = LocalWc.current
-    Column(modifier.clip(RoundedCornerShape(12.dp)).background(t.sunken).padding(horizontal = 12.dp, vertical = 10.dp)) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            TweenText(value, WcType.headlineSm.copy(fontWeight = FontWeight.Bold, fontSize = 19.sp), color)
-            if (unit.isNotEmpty()) {
-                Text(
-                    " $unit",
-                    style = WcType.bodySm.copy(fontSize = 11.sp),
-                    color = t.inkMuted,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(bottom = 1.dp),
-                )
-            }
-        }
-        Text(label, style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun LegendDot(color: Color, text: String) {
-    val t = LocalWc.current
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-        Spacer(Modifier.width(4.dp))
-        Text(text, style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted, maxLines = 1)
     }
 }
 

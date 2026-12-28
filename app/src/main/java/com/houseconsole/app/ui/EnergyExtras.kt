@@ -232,6 +232,7 @@ private fun TariffConfigDialog(
         )
     }
     var exportRows by remember(initial) { mutableStateOf(initial.exportWindows) }
+    var presetRevision by remember(initial) { androidx.compose.runtime.mutableIntStateOf(0) }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(
@@ -305,6 +306,7 @@ private fun TariffConfigDialog(
                                             supply = fmtRate(preset.dailySupply)
                                             importRows = preset.importWindows
                                             exportRows = preset.exportWindows
+                                            presetRevision++
                                         }
                                         .padding(horizontal = 10.dp, vertical = 5.dp),
                                 ) { Text(preset.label, style = WcType.bodySm.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = t.accent) }
@@ -334,6 +336,7 @@ private fun TariffConfigDialog(
                             title = "Import time windows",
                             emptyHint = "Using default import rate all day. Add windows for Peak, Off-Peak, or Free EV hours.",
                             windows = importRows,
+                            presetRevision = presetRevision,
                             defaultLabel = "Peak",
                             defaultRate = 0.45,
                             onChange = { importRows = it },
@@ -351,6 +354,7 @@ private fun TariffConfigDialog(
                             title = "Export time windows",
                             emptyHint = "Using default feed-in rate all day. Add windows for evening bonus or solar sponge feed-in tariffs.",
                             windows = exportRows,
+                            presetRevision = presetRevision,
                             defaultLabel = "Evening FiT",
                             defaultRate = 0.12,
                             onChange = { exportRows = it },
@@ -385,6 +389,7 @@ private fun TariffWindowListEditor(
     title: String,
     emptyHint: String,
     windows: List<TariffWindow>,
+    presetRevision: Int,
     defaultLabel: String,
     defaultRate: Double,
     onChange: (List<TariffWindow>) -> Unit,
@@ -415,10 +420,10 @@ private fun TariffWindowListEditor(
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             windows.forEachIndexed { idx, w ->
-                var labelText by remember(idx, windows.size) { mutableStateOf(w.label) }
-                var startText by remember(idx, windows.size) { mutableStateOf(w.startHour.toString()) }
-                var endText by remember(idx, windows.size) { mutableStateOf(w.endHour.toString()) }
-                var rateText by remember(idx, windows.size) { mutableStateOf(fmtRate(w.ratePerKwh)) }
+                var labelText by remember(idx, windows.size, presetRevision) { mutableStateOf(w.label) }
+                var startText by remember(idx, windows.size, presetRevision) { mutableStateOf(w.startHour.toString()) }
+                var endText by remember(idx, windows.size, presetRevision) { mutableStateOf(w.endHour.toString()) }
+                var rateText by remember(idx, windows.size, presetRevision) { mutableStateOf(fmtRate(w.ratePerKwh)) }
 
                 fun emit(l: String = labelText, s: String = startText, e: String = endText, r: String = rateText) {
                     val next = windows.toMutableList()
@@ -792,14 +797,7 @@ internal fun PowerBreakdownCard(
 }
 
 @Composable
-private fun BreakdownLegendDot(color: Color, text: String) {
-    val t = LocalWc.current
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-        Spacer(Modifier.width(4.dp))
-        Text(text, style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted, maxLines = 1)
-    }
-}
+private fun BreakdownLegendDot(color: Color, text: String) = LegendDot(color, text)
 
 @Composable
 private fun PowerConsumerRow(

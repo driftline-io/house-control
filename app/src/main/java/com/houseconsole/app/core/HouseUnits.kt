@@ -324,6 +324,28 @@ object HouseUnits {
     fun formatRainMm(mm: Double, imperial: Boolean): String =
         if (imperial) "${String.format(Locale.US, "%.2f", mm * MM_TO_IN)} in" else "${String.format(Locale.US, "%.1f", mm)} mm"
 
+    fun formatPowerKw(kw: Double?): String = when {
+        kw == null -> "—"
+        abs(kw) < 1.0 -> "${(abs(kw) * 1000).roundToInt()} W"
+        else -> "%.2f kW".format(Locale.US, abs(kw))
+    }
+
+    fun formatPowerParts(kw: Double?): Pair<String, String> = when {
+        kw == null -> "—" to ""
+        abs(kw) < 1.0 -> "${(abs(kw) * 1000).roundToInt()}" to "W"
+        else -> "%.2f".format(Locale.US, abs(kw)) to "kW"
+    }
+
+    fun formatShortTempDeg(v: Double): String = "${"%.1f".format(Locale.US, v)}°"
+
+    fun formatMmSs(secs: Int): String {
+        val s = secs.coerceAtLeast(0)
+        val h = s / 3600
+        val m = (s % 3600) / 60
+        val r = s % 60
+        return if (h > 0) "%d:%02d:%02d".format(Locale.US, h, m, r) else "%d:%02d".format(Locale.US, m, r)
+    }
+
     fun formatClockHm(epochMs: Long, zone: ZoneId = ZoneId.systemDefault(), use12Hour: Boolean = false): String {
         val pattern = if (use12Hour) "h:mm a" else "HH:mm"
         return DateTimeFormatter.ofPattern(pattern, Locale.US).withZone(zone).format(Instant.ofEpochMilli(epochMs))

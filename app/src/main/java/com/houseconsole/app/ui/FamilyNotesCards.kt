@@ -169,85 +169,65 @@ fun FamilyNotesCard(
         var text by remember { mutableStateOf("") }
         var triggerPersonId by remember { mutableStateOf("") }
         var triggerPersonName by remember { mutableStateOf("") }
-        Dialog(onDismissRequest = { showAdd = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable { showAdd = false }.padding(18.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
+        WcModalDialog(
+            title = "Leave a Family Note",
+            onClose = { showAdd = false },
+            maxWidth = 440.dp,
+            footer = {
+                Box(
                     Modifier
-                        .widthIn(max = 440.dp)
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(t.surface)
-                        .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}
-                        .verticalScroll(rememberScrollState())
-                        .padding(20.dp),
-                ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Leave a Family Note", style = WcType.headlineSm, color = t.ink, modifier = Modifier.weight(1f))
-                        Box(
-                            Modifier.size(32.dp).clip(CircleShape).background(t.sunken).clickable { showAdd = false },
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Filled.Close, "Close", tint = t.ink, modifier = Modifier.size(16.dp)) }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { text = it.take(180) },
-                        placeholder = { Text("e.g. Parcel on the bench, dinner in the oven") },
-                        modifier = Modifier.fillMaxWidth(),
-                        maxLines = 3,
-                    )
-                    if (people.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
-                        Text("SHOW WHEN", style = WcType.label.copy(fontSize = 11.sp), color = t.inkMuted)
-                        Spacer(Modifier.height(6.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val pinnedSel = triggerPersonId.isBlank()
-                            Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(if (pinnedSel) t.accent else t.sunken)
-                                    .clickable { triggerPersonId = ""; triggerPersonName = "" }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                            ) { Text("Pin immediately", style = WcType.bodySm.copy(fontSize = 12.sp), color = if (pinnedSel) Color.White else t.ink) }
-                            people.forEach { p ->
-                                val first = p.name.substringBefore(' ').ifBlank { p.name }
-                                val sel = triggerPersonId == p.id
-                                Box(
-                                    Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .background(if (sel) t.accent else t.sunken)
-                                        .clickable { triggerPersonId = p.id; triggerPersonName = first }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                ) { Text("When $first arrives", style = WcType.bodySm.copy(fontSize = 12.sp), color = if (sel) Color.White else t.ink) }
-                            }
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (text.isNotBlank()) t.accent else t.sunken)
+                        .clickable(enabled = text.isNotBlank()) {
+                            onAddNote(
+                                FamilyNote(
+                                    id = "note_${System.currentTimeMillis()}",
+                                    text = text.trim(),
+                                    author = authorName,
+                                    triggerPersonId = triggerPersonId,
+                                    triggerPersonName = triggerPersonName,
+                                    createdAt = System.currentTimeMillis(),
+                                ),
+                            )
+                            showAdd = false
                         }
-                    }
-                    Spacer(Modifier.height(16.dp))
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("Save Note", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = if (text.isNotBlank()) Color.White else t.inkMuted)
+                }
+            },
+        ) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.take(180) },
+                placeholder = { Text("e.g. Parcel on the bench, dinner in the oven") },
+                modifier = Modifier.fillMaxWidth(),
+                maxLines = 3,
+            )
+            if (people.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text("SHOW WHEN", style = WcType.label.copy(fontSize = 11.sp), color = t.inkMuted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val pinnedSel = triggerPersonId.isBlank()
                     Box(
                         Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (text.isNotBlank()) t.accent else t.sunken)
-                            .clickable(enabled = text.isNotBlank()) {
-                                onAddNote(
-                                    FamilyNote(
-                                        id = "note_${System.currentTimeMillis()}",
-                                        text = text.trim(),
-                                        author = authorName,
-                                        triggerPersonId = triggerPersonId,
-                                        triggerPersonName = triggerPersonName,
-                                        createdAt = System.currentTimeMillis(),
-                                    ),
-                                )
-                                showAdd = false
-                            }
-                            .padding(vertical = 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("Save Note", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = if (text.isNotBlank()) Color.White else t.inkMuted)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (pinnedSel) t.accent else t.sunken)
+                            .clickable { triggerPersonId = ""; triggerPersonName = "" }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) { Text("Pin immediately", style = WcType.bodySm.copy(fontSize = 12.sp), color = if (pinnedSel) Color.White else t.ink) }
+                    people.forEach { p ->
+                        val first = p.name.substringBefore(' ').ifBlank { p.name }
+                        val sel = triggerPersonId == p.id
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (sel) t.accent else t.sunken)
+                                .clickable { triggerPersonId = p.id; triggerPersonName = first }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) { Text("When $first arrives", style = WcType.bodySm.copy(fontSize = 12.sp), color = if (sel) Color.White else t.ink) }
                     }
                 }
             }

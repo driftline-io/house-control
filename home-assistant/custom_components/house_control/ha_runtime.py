@@ -93,9 +93,23 @@ class LightScheduleCoordinator:
         self._notify = notify_cb
         self._lock = lock
         self._active_ramps: dict[str, asyncio.Task[None]] = {}
+        self._ramp_tokens: dict[str, int] = {}
+        self._next_ramp_token = 0
         self._expected: dict[str, dict[str, Any]] = {}
-        self._fired_keys: set[str] = set()
+        self._fired_keys: dict[str, int] = {}
+        self._schedule_mutated = False
         self._unsubs: list[Any] = []
+
+    def pop_dirty_schedule_changes(self) -> bool:
+        mutated = self._schedule_mutated
+        self._schedule_mutated = False
+        return mutated
+
+    async def _persist_rescue_snapshot(self, entity_id: str, snap: dict[str, Any] | None) -> None:
+        async with self._lock:
+            self._state.set_rescue_snapshot(entity_id, snap)
+            await self._save()
+        self._notify(["rescue_lamps"])
 
     def start(self) -> None:
         self._unsubs.append(self._hass.bus.async_listen(EVENT_STATE_CHANGED, self._on_state_changed))
@@ -120,8 +134,12 @@ class LightScheduleCoordinator:
         targets = raw_targets if isinstance(raw_targets, list) else ([raw_targets] if isinstance(raw_targets, str) else [])
         lamps = self._state.data.get("rescue_lamps") or {}
         for eid in targets:
-            if eid in lamps:
-                lamps[eid]["expired_or_cancelled"] = True
+            snap = lamps.get(eid)
+            if snap is not None:
+                updated = dict(snap)
+                updated["expired_or_cancelled"] = True
+                snap["expired_or_cancelled"] = True
+                self._hass.async_create_task(self._persist_rescue_snapshot(eid, updated))
 
     def _on_state_changed(self, event: Event) -> None:
         entity_id = event.data.get("entity_id") or ""
@@ -158,10 +176,14 @@ class LightScheduleCoordinator:
         if not snap:
             return
         if old_st.state == "on" and new_st.state == "off":
+            updated = dict(snap)
+            updated["off_at_ms"] = now_ms
             snap["off_at_ms"] = now_ms
+            self._hass.async_create_task(self._persist_rescue_snapshot(entity_id, updated))
         elif old_st.state == "off" and new_st.state == "on" and should_apply_rescue(snap, now_ms):
             payload = rescue_restore_payload(snap)
             lamps.pop(entity_id, None)
+            self._hass.async_create_task(self._persist_rescue_snapshot(entity_id, None))
             payload["entity_id"] = entity_id
             self._hass.async_create_task(self._hass.services.async_call("light", "turn_on", payload, blocking=False))
 
@@ -183,10 +205,23 @@ class LightScheduleCoordinator:
             "shadow_only": shadow,
             "detail": f"{'Shadow' if shadow else 'Applied'} {phase} -> {len(eids)} light(s)",
         }
+        rescue_updates: list[tuple[str, dict[str, Any]]] = []
+        if not shadow and phase == "off" and rescue_on:
+            for cand in targets:
+                eid = cand["entity_id"]
+                st = self._hass.states.get(eid)
+                if st and st.state == "on":
+                    snap = capture_rescue_snapshot(eid, st.state, dict(st.attributes), now_ms)
+                    if snap:
+                        rescue_updates.append((eid, snap))
+
         async with self._lock:
             self._state.append_schedule_log(log_entry, now_ms)
+            for eid, snap in rescue_updates:
+                self._state.set_rescue_snapshot(eid, snap, now_ms)
             await self._save()
-        self._notify(["light_schedules"])
+        notify_sections = ["light_schedules", "rescue_lamps"] if rescue_updates else ["light_schedules"]
+        self._notify(notify_sections)
         if shadow or not eids:
             return {"ok": True, "shadow": shadow, "targets": eids}
 
@@ -195,17 +230,12 @@ class LightScheduleCoordinator:
         dur_sec = int(trans.get("duration_sec") or 0)
         target_bri = 0 if phase == "off" else int(schedule.get("brightness_pct") or 80)
         kelvin_req = schedule.get("color_temp_kelvin")
-        rescue_on = bool(schedule.get("rescue_enabled", True))
 
         for cand in targets:
             eid = cand["entity_id"]
             st = self._hass.states.get(eid)
             cur_bri_raw = st.attributes.get("brightness") if st else None
             cur_pct = int(round(float(cur_bri_raw) * 100.0 / 255.0)) if (st and st.state == "on" and isinstance(cur_bri_raw, int | float)) else (100 if (st and st.state == "on") else 0)
-            if phase == "off" and rescue_on and st and st.state == "on":
-                snap = capture_rescue_snapshot(eid, st.state, dict(st.attributes), now_ms)
-                if snap:
-                    self._state.set_rescue_snapshot(eid, snap, now_ms)
 
             # Cancel prior fade on same entity (smooth hand-off)
             prev = self._active_ramps.pop(eid, None)
@@ -214,8 +244,11 @@ class LightScheduleCoordinator:
 
             clamped_k = clamp_kelvin_for_bulb(int(kelvin_req), cand) if kelvin_req is not None else None
             if smooth and dur_sec >= 15:
+                self._next_ramp_token += 1
+                tok = self._next_ramp_token
+                self._ramp_tokens[eid] = tok
                 self._active_ramps[eid] = self._hass.async_create_task(
-                    self._run_gamma_ramp(eid, cur_pct, target_bri, dur_sec, clamped_k, supports_transition(cand["supported_features"]))
+                    self._run_gamma_ramp(eid, cur_pct, target_bri, dur_sec, clamped_k, supports_transition(cand["supported_features"]), tok)
                 )
             else:
                 if target_bri <= 0:
@@ -230,7 +263,7 @@ class LightScheduleCoordinator:
         return {"ok": True, "shadow": False, "targets": eids}
 
     async def _run_gamma_ramp(
-        self, entity_id: str, start_pct: int, target_pct: int, duration_sec: int, kelvin: int | None, allow_transition: bool
+        self, entity_id: str, start_pct: int, target_pct: int, duration_sec: int, kelvin: int | None, allow_transition: bool, token: int
     ) -> None:
         steps = build_fade_steps(start_pct, target_pct, duration_sec)
         prev_offset = 0
@@ -240,6 +273,8 @@ class LightScheduleCoordinator:
                 wait_s = max(0.5, float(s["offset_sec"] - prev_offset))
                 prev_offset = s["offset_sec"]
                 await asyncio.sleep(wait_s)
+                if self._ramp_tokens.get(entity_id) != token:
+                    return
                 now_ms = int(time.time() * 1000)
                 if s["omit_transition_on_off"] or s["brightness_pct"] <= 0:
                     self._expected.pop(entity_id, None)
@@ -259,8 +294,9 @@ class LightScheduleCoordinator:
                         svc["transition"] = max(1, min(10, int(round(wait_s))))
                     await self._hass.services.async_call("light", "turn_on", svc, blocking=False)
         finally:
-            self._active_ramps.pop(entity_id, None)
-            self._expected.pop(entity_id, None)
+            if self._ramp_tokens.get(entity_id) == token:
+                self._active_ramps.pop(entity_id, None)
+                self._expected.pop(entity_id, None)
 
     async def evaluate_tick(self, now_dt: datetime) -> list[tuple[dict[str, Any], str]]:
         """Checks due light schedule start/auto-off triggers with DST fold == 1 deduplication."""
@@ -295,14 +331,21 @@ class LightScheduleCoordinator:
                     continue
                 if dedupe_key in self._fired_keys:
                     continue
-                self._fired_keys.add(dedupe_key)
+                self._fired_keys[dedupe_key] = epoch_min
                 if len(self._fired_keys) > 400:
-                    self._fired_keys.clear()
+                    cutoff_min = epoch_min - 120
+                    self._fired_keys = {k: v for k, v in self._fired_keys.items() if v >= cutoff_min}
+                    if len(self._fired_keys) > 400:
+                        oldest = sorted(self._fired_keys.items(), key=lambda kv: kv[1])[:-200]
+                        for k, _ in oldest:
+                            self._fired_keys.pop(k, None)
                 skip = sched.get("skip_mode") or "none"
                 if (phase == "on" and skip == "cycle") or (phase == "off" and skip == "off_only"):
                     sched["skip_mode"] = "none"
+                    self._schedule_mutated = True
                     continue
                 if phase == "on" and ovr is not None:
                     sched["override_next_epoch_min"] = None
+                    self._schedule_mutated = True
                 due.append((sched, phase))
         return due

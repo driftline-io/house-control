@@ -260,10 +260,15 @@ class ConsoleCommandHelper(
         runHa("run ${e.name}") { app.ha.callService(e.domain, "turn_on", e.id) }
     }
 
-    fun handoffAudio(sourceSpeakerId: String, targetSpeakerId: String, entities: Map<String, Entity>) {
+    fun handoffAudio(
+        sourceSpeakerId: String,
+        targetSpeakerId: String,
+        entities: Map<String, Entity>,
+        targetPlatform: String? = null,
+    ) {
         val src = entities[sourceSpeakerId] ?: return
         val dst = entities[targetSpeakerId] ?: return
-        val plan = ChoreographyEngine.buildAudioHandoff(src, dst) ?: return
+        val plan = ChoreographyEngine.buildAudioHandoff(src, dst, targetPlatform = targetPlatform) ?: return
         if (plan.calls.isEmpty()) return
         runHa("Throw audio to ${plan.targetName}") { app.ha.executeServiceCalls(plan.calls) }
         onActionInfo("Moved ${plan.mediaTitle} to ${plan.targetName}")

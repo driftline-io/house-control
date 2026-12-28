@@ -28,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,12 +59,12 @@ internal fun OpticalBackboneHud(
     downMetric: WanMetric?,
     modifier: Modifier = Modifier,
 ) {
-    val waveShift = if (LocalReducedMotion.current) 0f else rememberInfiniteTransition(label = "optical_wave").animateFloat(
+    val waveShiftState = if (LocalReducedMotion.current) null else rememberInfiniteTransition(label = "optical_wave").animateFloat(
         initialValue = 0f,
         targetValue = (2.0 * PI).toFloat(),
         animationSpec = infiniteRepeatable(tween(4600, easing = LinearEasing), RepeatMode.Restart),
         label = "wave_shift",
-    ).value
+    )
 
     val tp = snap.throughput
     val (heroNumber, heroUnit) = when {
@@ -117,15 +118,18 @@ internal fun OpticalBackboneHud(
 
         val waveP = NetObsidian.current
         val hasRealWave = throughputHistory.size >= 3 && throughputHistory.any { it.downloadMbps > 0.001 || it.uploadMbps > 0.001 }
+        val dnPath = remember { Path() }
+        val dnFill = remember { Path() }
+        val upPath = remember { Path() }
         Canvas(Modifier.fillMaxWidth().height(36.dp)) {
             val w = size.width
             val h = size.height
             if (hasRealWave) {
                 val maxVal = throughputHistory.maxOf { maxOf(it.downloadMbps, it.uploadMbps) }.coerceAtLeast(0.5)
                 val n = throughputHistory.size
-                val dnPath = Path()
-                val dnFill = Path()
-                val upPath = Path()
+                dnPath.reset()
+                dnFill.reset()
+                upPath.reset()
                 var lastDn = Offset.Zero
                 throughputHistory.forEachIndexed { i, pt ->
                     val x = w * (i.toFloat() / (n - 1).coerceAtLeast(1))
@@ -152,9 +156,12 @@ internal fun OpticalBackboneHud(
                 drawCircle(waveP.cyan.copy(alpha = 0.30f), radius = 5.dp.toPx(), center = lastDn)
                 drawCircle(if (waveP.dark) Color.White else waveP.cyan, radius = 2.dp.toPx(), center = lastDn)
             } else {
+                val waveShift = waveShiftState?.value ?: 0f
                 val steps = 42
-                val path = Path()
-                val fillPath = Path()
+                dnPath.reset()
+                dnFill.reset()
+                val path = dnPath
+                val fillPath = dnFill
                 var leadPt = Offset.Zero
                 val leadIdx = (steps * 0.78f).toInt()
                 for (i in 0..steps) {

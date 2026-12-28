@@ -312,9 +312,7 @@ fun SnapshotScrapbookCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             entries.take(8).forEach { entry ->
-                val bmp = remember(entry.id) {
-                    runCatching { BitmapFactory.decodeFile(fileOf(entry).absolutePath)?.asImageBitmap() }.getOrNull()
-                }
+                val bmp = rememberDecodedFileBitmap(fileOf(entry).absolutePath, maxDimPx = 320)
                 val whenStr = SNAP_TIME.format(Instant.ofEpochMilli(entry.timestampMs).atZone(zone))
                 Column(
                     Modifier
@@ -341,9 +339,7 @@ fun SnapshotScrapbookCard(
     }
 
     viewing?.let { entry ->
-        val bmp = remember(entry.id) {
-            runCatching { BitmapFactory.decodeFile(fileOf(entry).absolutePath)?.asImageBitmap() }.getOrNull()
-        }
+        val bmp = rememberDecodedFileBitmap(fileOf(entry).absolutePath, maxDimPx = 1280)
         val whenStr = SNAP_TIME.format(Instant.ofEpochMilli(entry.timestampMs).atZone(zone))
         Dialog(onDismissRequest = { viewing = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Box(

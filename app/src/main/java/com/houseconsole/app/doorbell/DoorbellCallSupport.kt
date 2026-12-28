@@ -88,13 +88,25 @@ object DoorbellCallPolicy {
 
     fun isQuietHour(hourOfDay: Int): Boolean = hourOfDay >= 22 || hourOfDay < 7
 
-    /** #2 Evaluates whether the doorbell call should ring audibly or show silently using [QuietHoursConfig]. */
+    /** Evaluates whether the doorbell call should ring audibly across Whisper/Nap, Quiet Hours & panel night-knock settings. */
     fun shouldRingAudibly(
         config: AppConfig,
         now: java.time.ZonedDateTime = java.time.ZonedDateTime.now(),
+        nowMs: Long = System.currentTimeMillis(),
+        panelInNightMode: Boolean = com.houseconsole.app.kiosk.WallPanelRuntime.isPanelNightNow,
+        knockAtNight: Boolean = true,
     ): Boolean {
-        if (!config.entities.doorbellRingSound) return false
-        return !com.houseconsole.app.core.QuietHoursPolicy.shouldMuteDoorbell(config.entities.quietHours, now)
+        val quietHour = isQuietHour(now.hour) ||
+            com.houseconsole.app.core.QuietHoursPolicy.shouldMuteDoorbell(config.entities.quietHours, now)
+        val napActive = com.houseconsole.app.core.LifeEventModesEngine.activeModes(config, nowMs)
+            .any { it.kind == com.houseconsole.app.core.LifeEventModesEngine.KIND_NAP }
+        return com.houseconsole.core.ha.CoreWallPanelPolicy.shouldPlayDoorbellKnock(
+            globalRingSound = config.entities.doorbellRingSound,
+            quietHourOrNap = quietHour || napActive,
+            whisperNightMode = config.entities.whisperNightMode,
+            panelInNightMode = panelInNightMode,
+            knockAtNight = knockAtNight,
+        )
     }
 }
 

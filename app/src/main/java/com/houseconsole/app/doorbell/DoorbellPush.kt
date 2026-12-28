@@ -339,11 +339,11 @@ class DoorbellPushReceiver : BroadcastReceiver() {
                 if (camId.isBlank()) return
 
                 val now = ZonedDateTime.now(app.ha.homeZone.value)
-                val quietHour = DoorbellCallPolicy.isQuietHour(now.hour)
-                val napActive = LifeEventModesEngine.activeModes(cfg, System.currentTimeMillis())
-                    .any { it.kind == LifeEventModesEngine.KIND_NAP }
-                val playSound = cfg.entities.doorbellRingSound &&
-                    !(cfg.entities.whisperNightMode && (quietHour || napActive))
+                val playSound = DoorbellCallPolicy.shouldRingAudibly(
+                    config = cfg,
+                    now = now,
+                    knockAtNight = app.kioskPrefs.ambient.value.knockAtNight,
+                )
 
                 DoorbellCallNotifier.showIncomingCall(
                     context = context,

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.houseconsole.app.core.EntityResolver
@@ -129,7 +130,8 @@ internal fun AreasSpaceHost(
                     areaOf = env.areaOf,
                     calibration = positioningProfile,
                     detectedAreaId = detectedRoom?.areaId,
-                    onThrowAudio = { src, dst, _ -> env.cmd.handoffAudio(src, dst, entities) },
+                    fusedPresence = env.haBrainState?.presenceState,
+                    onThrowAudio = { src, dst, _ -> env.cmd.handoffAudio(src, dst, entities, env.platformOf[dst]) },
                     loadHistory = { ids, a, b -> env.app.ha.history(ids, a, b, significantChangesOnly = true, minimalResponse = true, noAttributes = true) },
                     onApplyHorizonHour = { targetHour ->
                         val target = LightDynamics.circadianTarget(targetHour, indoorLux = null)
@@ -282,6 +284,13 @@ internal fun SecuritySpaceHost(
                     onService = { d, s, data -> env.runHa("$d.$s") { env.app.ha.service(d, s, data) } },
                     historyLoader = { ids, a, b -> env.app.ha.history(ids, a, b, timeoutMs = 15_000L) },
                     onToggleRedactIds = { on -> env.app.config.update { it.copy(redactHardwareIds = on) } },
+                    wanProbeOk = if (env.app.kioskPrefs.wanMonitorEnabled.collectAsState().value && env.wanSnapshot.state != com.houseconsole.core.ha.CoreVoiceAndProviderPolicy.WanState.UNKNOWN) {
+                        env.wanSnapshot.state == com.houseconsole.core.ha.CoreVoiceAndProviderPolicy.WanState.ONLINE
+                    } else null,
+                    haBrainState = if (env.isHaAdmin) env.haBrainState else null,
+                    onAckSentinel = { incId, dismiss, clearResolved ->
+                        env.scope.launch { env.app.ha.ackSentinelIncident(incId, dismiss, clearResolved) }
+                    },
                 )
                 else -> SecurityTab(
                     entities = env.entities,

@@ -150,9 +150,9 @@ object RoleAccessControl {
         }
     }
 
-    fun allowedSubViews(policy: AccessPolicyRule?): Set<String> {
+    fun allowedSubViews(policy: AccessPolicyRule?, nowMs: Long = System.currentTimeMillis()): Set<String> {
         if (policy == null) return SpaceMigration.SUBVIEWS_BY_SPACE.values.flatten().toSet()
-        if (isExpiredPolicy(policy)) return emptySet()
+        if (isExpiredPolicy(policy, nowMs)) return emptySet()
         return SpaceMigration.resolveAllowedSubViews(
             allowedTabs = policy.allowedTabs,
             allowedSubViews = policy.allowedSubViews,
@@ -160,18 +160,18 @@ object RoleAccessControl {
         )
     }
 
-    fun isSubViewAllowed(subView: String, policy: AccessPolicyRule?): Boolean =
-        subView.trim().lowercase() in allowedSubViews(policy)
+    fun isSubViewAllowed(subView: String, policy: AccessPolicyRule?, nowMs: Long = System.currentTimeMillis()): Boolean =
+        subView.trim().lowercase() in allowedSubViews(policy, nowMs)
 
-    fun allowedSpaces(policy: AccessPolicyRule?): Set<String> {
-        if (isExpiredPolicy(policy)) return emptySet()
+    fun allowedSpaces(policy: AccessPolicyRule?, nowMs: Long = System.currentTimeMillis()): Set<String> {
+        if (isExpiredPolicy(policy, nowMs)) return emptySet()
         if (policy == null || (policy.allowedTabs.isEmpty() && policy.allowedSubViews.isEmpty())) {
             return SpaceMigration.CANONICAL_SPACES.toSet()
         }
         if (policy.allowedTabs.isNotEmpty()) {
             return SpaceMigration.migrateAllowedSpaces(policy.allowedTabs)
         }
-        val subViews = allowedSubViews(policy)
+        val subViews = allowedSubViews(policy, nowMs)
         val fromSubs = SpaceMigration.SUBVIEWS_BY_SPACE.entries.mapNotNull { (space, svList) ->
             if (svList.any { it in subViews }) space else null
         }.toSet()
@@ -201,6 +201,7 @@ object RoleAccessControl {
         personTrackerIds: Set<String> = emptySet(),
         isRestrictedChild: Boolean = false,
         enforceUnrestrictedEntityPass: Boolean = true,
+        nowMs: Long = System.currentTimeMillis(),
     ): Boolean {
         if (isRestrictedChild && entity.domain in CHILD_HARD_BLOCKED_DOMAINS) {
             return false
@@ -209,13 +210,13 @@ object RoleAccessControl {
             if (isRestrictedChild && entity.domain == "camera") return false
             return true
         }
-        if (isExpiredPolicy(policy)) return false
+        if (isExpiredPolicy(policy, nowMs)) return false
         val hasAreaRules = policy.allowedAreaIds.isNotEmpty()
         val hasEntityRules = policy.allowedEntitiesByArea.values.any { it.isNotEmpty() }
         val hasTabRules = policy.allowedTabs.isNotEmpty() || policy.allowedSubViews.isNotEmpty()
         if (!hasAreaRules && !hasEntityRules && !hasTabRules) return true
 
-        val subViews = allowedSubViews(policy)
+        val subViews = allowedSubViews(policy, nowMs)
         val securityTabAllowed = !hasTabRules || SpaceMigration.SUBVIEW_SECURITY in subViews
         val energyTabAllowed = !hasTabRules ||
             SpaceMigration.SUBVIEW_ENERGY in subViews ||
@@ -295,14 +296,15 @@ object RoleAccessControl {
         policy: AccessPolicyRule?,
         personTrackerIds: Set<String> = emptySet(),
         isRestrictedChild: Boolean = false,
+        nowMs: Long = System.currentTimeMillis(),
     ): Boolean {
         if (isRestrictedChild) return false
         if (policy == null) return true
-        if (isExpiredPolicy(policy)) return false
-        val subViews = allowedSubViews(policy)
+        if (isExpiredPolicy(policy, nowMs)) return false
+        val subViews = allowedSubViews(policy, nowMs)
         val hasTabRules = policy.allowedTabs.isNotEmpty() || policy.allowedSubViews.isNotEmpty()
         val securityTabAllowed = !hasTabRules || SpaceMigration.SUBVIEW_SECURITY in subViews
-        val areaAllowed = isEntityAllowed(entityInfo, policy, personTrackerIds, isRestrictedChild = false)
+        val areaAllowed = isEntityAllowed(entityInfo, policy, personTrackerIds, isRestrictedChild = false, nowMs = nowMs)
         val inAllowedArea = entityInfo.areaId != null && entityInfo.areaId in areaIds
         return areaAllowed && (securityTabAllowed || !hasTabRules || inAllowedArea)
     }
@@ -326,14 +328,18 @@ object RoleAccessControl {
         }
     }
 
-    fun isTabOrRouteAllowed(routeOrTab: String, policy: AccessPolicyRule?): Boolean {
-        if (isExpiredPolicy(policy)) return false
+    fun isTabOrRouteAllowed(
+        routeOrTab: String,
+        policy: AccessPolicyRule?,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (isExpiredPolicy(policy, nowMs)) return false
         if (policy == null || (policy.allowedTabs.isEmpty() && policy.allowedSubViews.isEmpty())) return true
-        val subViews = allowedSubViews(policy)
+        val subViews = allowedSubViews(policy, nowMs)
         val clean = routeOrTab.trim().lowercase()
         val canonicalSpace = SpaceMigration.migrateTabKey(clean)
         return when (clean) {
-            "overview", "home" -> SpaceMigration.SUBVIEW_OVERVIEW in subViews || allowedSpaces(policy).contains(SpaceMigration.SPACE_HOME)
+            "overview", "home" -> SpaceMigration.SUBVIEW_OVERVIEW in subViews || allowedSpaces(policy, nowMs).contains(SpaceMigration.SPACE_HOME)
             "areas", "rooms" -> setOf(
                 SpaceMigration.SUBVIEW_ROOMS,
                 SpaceMigration.SUBVIEW_LIGHTS,
@@ -355,7 +361,7 @@ object RoleAccessControl {
             "devices", "appliances" -> SpaceMigration.SUBVIEW_DEVICES in subViews
             "media" -> SpaceMigration.SUBVIEW_MEDIA in subViews
             "flows", "automations" -> SpaceMigration.SUBVIEW_FLOWS in subViews
-            else -> canonicalSpace != null && canonicalSpace in allowedSpaces(policy)
+            else -> canonicalSpace != null && canonicalSpace in allowedSpaces(policy, nowMs)
         }
     }
 }

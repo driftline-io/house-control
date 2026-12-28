@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.24.0] - 2026-12-28
+
+### Added
+- **Whole-Home BLE Occupancy Fusion, Carry Priority & Follow-Me Media Handoff (`CorePresenceFusion`, `house_control/presence.py`, `PresenceAndLatter.swift`, `PresenceFusionCard`, `FollowMeAudioCoordinator`)**: Direct HA Companion `ble_transmitter` TX compensation + `Private BLE Device` IRK tracking with unanchored Find My/FMDN cloud-beacon filtering, per-scanner 3-sample median + velocity-gated Kalman smoothing, `±25 dB` antenna trims, `6.0 dB` cross-floor penalty, multi-spot signatures (6 spots/area), `4s / 8dB` hysteresis, 5 occupancy fusion modes (incl. fail-closed `ble_and_sensor`) with anti-feedback exclusion (`HouseAreaOccupancyBinarySensor`), carry-priority arbitration (`Unplugged Wearable > Phone > Handheld > Tag > Docked`, `HousePersonAreaSensor`), opt-in `"Speak in room"` Intercom targeting for `person.<id>` / `occupied_areas`, and dwell-gated (`3–60s`) Follow-Me Music Assistant (`transfer_queue`) / speaker handoff.
+- **Native HA Repairs Audit, Portable Backup & 7-Day Lux Calibration (`repairs.py`, `PortableHouseholdBackup`, `LuxCalibrationAndBackupUi`, `CoreWallPanelPolicy`)**: Event-driven Home Assistant `issue_registry` health auditing (`strings.json` / `translations/en.json`), secret-free `house_control.backup.v1` JSON export/restore with an inline **"Download backup first"** safety check, and 7-day Recorder illuminance curve auto-calibration (`Auto-calibrate 7d lux`).
+- **Voice 8s Follow-Up, WAN Hysteresis Waterfall, Wall Panel Entities & Read-Only Sentinel (`CoreVoiceAndProviderPolicy`, `WanConnectivityMonitor`, `ProviderWaterfallRouter`, `WallPanelRuntime`, `house_control/sentinel.py`)**: 8s hands-free follow-up window respecting quiet hours and closing phrases, dual-probe WAN connectivity hysteresis (`Home Assistant Local OK · Internet Offline`), ordered AI/TTS fallback routing, dynamic HA wall-panel entities + restart settle refresh, and constant-time SHA-256 Grafana `Sentinel` webhook (`POST /api/house_control/sentinel/grafana`) with secret redaction and admin-only scoping.
+
+### Changed & Fixed
+- **Clean Architecture & Verification (`IntercomSmartTargetResolver`, `HaLatterClient`, `tools/check_module_reachability.py`)**: Consolidated Intercom speaker targeting (`MainActivity.kt` stays under cap), extracted `HaLatterClient`, and verified all cross-platform test suites (`:core-ha`, `:app`, `:tv`, `:wear`, `:launcher`, Kover, `phoneStore` lint, HA Python `25` tests, Swift `HouseCore` `133` tests), file-size (`358` public Kotlin files), strict reachability (`56/56`), and zero-secret checks.
+
 ## [0.23.0] - 2026-12-28
 
 ### Added

@@ -207,17 +207,8 @@ public enum ClimateIntelligence {
     }
 
     private static func parseIsoEpochMs(_ raw: String) -> Int64? {
-        let withFrac = ISO8601DateFormatter()
-        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = withFrac.date(from: raw) {
-            return Int64((d.timeIntervalSince1970 * 1000.0).rounded())
-        }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        if let d = plain.date(from: raw) {
-            return Int64((d.timeIntervalSince1970 * 1000.0).rounded())
-        }
-        return nil
+        guard let d = DomainFormatterCache.shared.parseISO8601(raw) else { return nil }
+        return Int64((d.timeIntervalSince1970 * 1000.0).rounded())
     }
 
     /// Resolves live countdown info for a Home Assistant `timer.*` entity, or `nil` when idle/expired.

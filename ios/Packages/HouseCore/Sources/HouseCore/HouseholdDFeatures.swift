@@ -24,9 +24,7 @@ public enum HouseholdDFeatures {
         let whenText: String
         if let lc = e?.lastChanged, lc > 1_000_000_000 {
             let dt = Date(timeIntervalSince1970: lc)
-            let fmt = DateFormatter()
-            fmt.dateFormat = "HH:mm"
-            whenText = " at \(fmt.string(from: dt))"
+            whenText = " at \(DomainFormatterCache.shared.formatDate(dt, format: "HH:mm"))"
         } else {
             whenText = ""
         }

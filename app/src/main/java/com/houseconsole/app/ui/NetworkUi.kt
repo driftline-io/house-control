@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.houseconsole.app.ha.Entity
+import com.houseconsole.core.ha.HouseControlProtocol
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -109,8 +110,15 @@ fun NetworkTab(
     onService: (domain: String, service: String, data: JsonObject) -> Unit,
     historyLoader: (suspend (List<String>, Long, Long) -> Map<String, List<JsonObject>>)? = null,
     onToggleRedactIds: ((Boolean) -> Unit)? = null,
+    wanProbeOk: Boolean? = null,
+    haBrainState: HouseControlProtocol.StateSnapshot? = null,
+    onAckSentinel: ((String, Boolean, Boolean) -> Unit)? = null,
 ) {
-    val snap = remember(entities) { NetworkDiscovery.discover(entities) }
+    val rawSnap = remember(entities) { NetworkDiscovery.discover(entities) }
+    val snap = remember(rawSnap, wanProbeOk) {
+        if (rawSnap.internetOk != null || wanProbeOk == null) rawSnap else rawSnap.copy(internetOk = wanProbeOk)
+    }
+    val hasSentinelCard = (haBrainState?.sentinelIncidents?.isNotEmpty() == true) || (haBrainState?.sentinelConfigured == true)
     val redactIds = LocalRedactHardwareIds.current
 
     var viewMode by remember { mutableStateOf(NetViewMode.Constellation) }
@@ -175,34 +183,43 @@ fun NetworkTab(
             Column(
                 Modifier
                     .rise()
-                    .widthIn(max = 460.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(NetObsidian.Card)
-                    .border(1.dp, NetObsidian.Border, RoundedCornerShape(22.dp))
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .widthIn(max = 520.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(
-                        Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(NetObsidian.Cyan.copy(alpha = 0.14f))
-                            .border(1.dp, NetObsidian.Cyan.copy(alpha = 0.38f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        MdiIcon("router-network", NetObsidian.Cyan, Modifier.size(20.dp))
-                    }
-                    Column {
-                        Text("No network telemetry", style = WcType.headlineSm, color = NetObsidian.Ink)
-                        Text("Connect a router or mesh Wi-Fi integration in Home Assistant", style = WcType.bodySm, color = NetObsidian.InkSub)
-                    }
+                if (hasSentinelCard && onAckSentinel != null) {
+                    SentinelIncidentDeck(haBrainState, onAckSentinel)
                 }
-                Text(
-                    "Gateways, switches, access points, PoE draw, Wi-Fi SSIDs, and live clients are discovered automatically.",
-                    style = WcType.bodySm,
-                    color = NetObsidian.InkMuted,
-                )
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(NetObsidian.Card)
+                        .border(1.dp, NetObsidian.Border, RoundedCornerShape(22.dp))
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(
+                            Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(NetObsidian.Cyan.copy(alpha = 0.14f))
+                                .border(1.dp, NetObsidian.Cyan.copy(alpha = 0.38f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MdiIcon("router-network", NetObsidian.Cyan, Modifier.size(20.dp))
+                        }
+                        Column {
+                            Text("No network telemetry", style = WcType.headlineSm, color = NetObsidian.Ink)
+                            Text("Connect a router or mesh Wi-Fi integration in Home Assistant", style = WcType.bodySm, color = NetObsidian.InkSub)
+                        }
+                    }
+                    Text(
+                        "Gateways, switches, access points, PoE draw, Wi-Fi SSIDs, and live clients are discovered automatically.",
+                        style = WcType.bodySm,
+                        color = NetObsidian.InkMuted,
+                    )
+                }
             }
         }
         return
@@ -237,6 +254,10 @@ fun NetworkTab(
                 }
             },
         )
+
+        if (hasSentinelCard && onAckSentinel != null) {
+            SentinelIncidentDeck(haBrainState, onAckSentinel)
+        }
 
         AnimatedContent(
             targetState = viewMode,

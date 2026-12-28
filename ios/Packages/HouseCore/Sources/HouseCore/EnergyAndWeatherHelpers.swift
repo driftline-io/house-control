@@ -377,20 +377,10 @@ public enum WeatherMath {
 
     public static func parseISO8601Ms(_ raw: String?) -> Int64? {
         guard let raw, !raw.isBlank else { return nil }
-        let fmtFrac = ISO8601DateFormatter()
-        fmtFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = fmtFrac.date(from: raw) {
+        if let d = DomainFormatterCache.shared.parseISO8601(raw) {
             return Int64(d.timeIntervalSince1970 * 1000)
         }
-        let fmt = ISO8601DateFormatter()
-        fmt.formatOptions = [.withInternetDateTime]
-        if let d = fmt.date(from: raw) {
-            return Int64(d.timeIntervalSince1970 * 1000)
-        }
-        let dateOnly = DateFormatter()
-        dateOnly.locale = Locale(identifier: "en_US_POSIX")
-        dateOnly.dateFormat = "yyyy-MM-dd"
-        if let d = dateOnly.date(from: raw) {
+        if let d = DomainFormatterCache.shared.parseDate(raw, format: "yyyy-MM-dd", timeZone: .current) {
             return Int64(d.timeIntervalSince1970 * 1000)
         }
         return nil

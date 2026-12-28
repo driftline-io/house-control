@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -112,11 +113,11 @@ private object SharedClockTicker {
 
 /** Shared 1Hz clock — reserve strictly for second-level countdowns, active timers, and ambient second indicators. */
 @Composable
-fun clockNow(): Long = SharedClockTicker.secondFlow.collectAsState().value
+fun clockNow(): Long = SharedClockTicker.secondFlow.collectAsStateWithLifecycle().value
 
 /** Shared minute-aligned clock — use for HH:mm clocks, dates, hour/tariff checks, and countdowns shown in minutes (60× fewer recompositions). */
 @Composable
-fun clockMinute(): Long = SharedClockTicker.minuteFlow.collectAsState().value
+fun clockMinute(): Long = SharedClockTicker.minuteFlow.collectAsStateWithLifecycle().value
 
 /** Prominent Overview banner shown whenever the home is in Vacation / Holiday mode. */
 @Composable
@@ -631,10 +632,7 @@ fun NowPlaying(
 fun LazyListScope.notYet(name: String) {
     item {
         val t = LocalWc.current
-        WcCard(Modifier.padding(horizontal = 16.dp), padding = 20.dp) {
-            Text(name, style = WcType.headlineSm, color = t.ink)
-        Text("Being carried over from the wall control.", style = WcType.bodySm, color = t.inkMuted)
-        }
+        WcCard(Modifier.padding(horizontal = 16.dp), padding = 20.dp) { Text(name, style = WcType.headlineSm, color = t.ink); Text("Being carried over from the wall control.", style = WcType.bodySm, color = t.inkMuted) }
     }
 }
 /** An area's own sheet (area-detail.js, first part): its lights. */
@@ -658,7 +656,7 @@ fun AreaSheet(s: AreaSummary?, entities: Map<String, Entity>, onToggle: (Entity)
             Text("No lights in this room.", Modifier.padding(horizontal = 20.dp, vertical = 16.dp), style = WcType.bodySm, color = t.inkMuted)
         } else {
             LazyColumn(Modifier.padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(lights.size) { i -> LightRow(lights[i], onToggle, onBrightness) }
+                items(lights.size, key = { lights[it].id }) { i -> LightRow(lights[i], onToggle, onBrightness) }
             }
         }
     }

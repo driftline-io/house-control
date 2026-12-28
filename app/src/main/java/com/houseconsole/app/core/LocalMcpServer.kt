@@ -3,11 +3,13 @@ package com.houseconsole.app.core
 import android.content.Context
 import android.util.Log
 import com.houseconsole.app.HouseApp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -22,7 +24,6 @@ import java.io.InputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 
@@ -102,7 +103,8 @@ object LocalMcpGateway {
         stop()
         if (!cfg.enabled) return
         serverJob = scope.launch(Dispatchers.IO) {
-            runCatching {
+            var ss: ServerSocket? = null
+            try {
                 val bindAddr = if (cfg.allowLan) {
                     val lanIp = java.net.NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
                         .filter { it.isUp && !it.isLoopback }
@@ -115,14 +117,28 @@ object LocalMcpGateway {
                 if (cfg.allowLan) {
                     Log.w(TAG, "LAN MCP enabled on ${bindAddr.hostAddress}:${cfg.port} — use only on a trusted LAN or behind TLS proxy")
                 }
-                val ss = ServerSocket(cfg.port, 16, bindAddr)
+                ss = ServerSocket(cfg.port, 16, bindAddr)
                 activeSocket = ss
-                while (isActive && !ss.isClosed) {
-                    val client = ss.accept()
-                    launch { handleClient(client, app, cfg) }
+                supervisorScope {
+                    while (isActive && !ss.isClosed) {
+                        val client = runCatching { ss.accept() }.getOrNull() ?: break
+                        launch(Dispatchers.IO) {
+                            try {
+                                handleClient(client, app, cfg)
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (_: Throwable) {
+                            }
+                        }
+                    }
                 }
-            }.onFailure { err ->
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
                 Log.w(TAG, "MCP server stopped: ${err.message}")
+            } finally {
+                runCatching { ss?.close() }
+                if (activeSocket === ss) activeSocket = null
             }
         }
     }
@@ -134,11 +150,8 @@ object LocalMcpGateway {
         activeSocket = null
     }
 
-    internal fun constantTimeEquals(a: String, b: String): Boolean {
-        val da = MessageDigest.getInstance("SHA-256").digest(a.toByteArray(Charsets.UTF_8))
-        val db = MessageDigest.getInstance("SHA-256").digest(b.toByteArray(Charsets.UTF_8))
-        return MessageDigest.isEqual(da, db)
-    }
+    internal fun constantTimeEquals(a: String, b: String): Boolean =
+        com.houseconsole.core.ha.CoreSecurityUtils.constantTimeEquals(a, b)
 
     internal suspend fun handleJsonRpc(
         rawBody: String,
@@ -376,9 +389,11 @@ object LocalMcpGateway {
         }
     }
 
+    private val SCENE_SPLIT_REGEX = Regex("[^a-z0-9]+")
+
     internal fun isSensitiveScene(entityId: String, friendlyName: String): Boolean {
         val hay = "${entityId.lowercase()} ${friendlyName.lowercase()}"
-        val tokens = hay.split(Regex("[^a-z0-9]+"))
+        val tokens = hay.split(SCENE_SPLIT_REGEX)
         return tokens.any { it in SENSITIVE_SCENE_KEYWORDS }
     }
 

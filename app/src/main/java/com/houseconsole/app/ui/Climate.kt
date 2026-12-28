@@ -89,34 +89,8 @@ import kotlin.math.sin
 object ClimateRules {
     data class Hold(val active: String, val ceiling: String, val end: String)
 
-    private fun candidateSlugs(id: String, name: String? = null): List<String> {
-        val out = LinkedHashSet<String>()
-        fun addVariants(raw: String) {
-            val base = raw.lowercase()
-                .replace("'s", "")
-                .replace("’s", "")
-                .replace("'", "")
-                .replace(Regex("[^a-z0-9]+"), "_")
-                .trim('_')
-            if (base.isBlank()) return
-            out += base
-            val noSuffix = base
-                .removeSuffix("_air_conditioner")
-                .removeSuffix("_aircon")
-                .removeSuffix("_climate")
-                .removeSuffix("_ac")
-                .trim('_')
-            if (noSuffix.isNotBlank()) out += noSuffix
-            val noRoom = noSuffix
-                .removeSuffix("_bedroom")
-                .removeSuffix("_room")
-                .trim('_')
-            if (noRoom.isNotBlank() && noRoom.length >= 3) out += noRoom
-        }
-        addVariants(id.removePrefix("climate."))
-        if (!name.isNullOrBlank()) addVariants(name)
-        return out.toList()
-    }
+    private fun candidateSlugs(id: String, name: String? = null): List<String> =
+        com.houseconsole.core.ha.CoreClimateRules.candidateSlugs(id, name)
 
     data class AutoOffTimerInfo(
         val timerId: String,
@@ -126,32 +100,12 @@ object ClimateRules {
     )
 
     /** Discovers an optional auto-off timer helper (`timer.<slug>_ac_auto_off`, `timer.<slug>_auto_off`, etc.) by entity ID or friendly name. */
-    fun timerFor(id: String, entities: Map<String, Entity>): String? {
-        val slugs = candidateSlugs(id, entities[id]?.name)
-        for (s in slugs) {
-            listOf(
-                "timer.${s}_ac_auto_off",
-                "timer.${s}_auto_off",
-                "timer.${s}_ac_timer",
-                "timer.${s}_climate_auto_off",
-                "timer.${s}_timer",
-            ).firstOrNull { entities[it] != null }?.let { return it }
-        }
-        return null
-    }
+    fun timerFor(id: String, entities: Map<String, Entity>): String? =
+        com.houseconsole.core.ha.CoreClimateRules.findAutoOffTimer(id, entities[id]?.name) { entities[it] }?.first
 
     /** Parses Home Assistant timer `remaining` / `duration` strings (`H:MM:SS`, `MM:SS`, or seconds). */
-    fun parseDurationSec(raw: String?): Long? {
-        val clean = raw?.trim().orEmpty()
-        if (clean.isEmpty() || clean.equals("none", ignoreCase = true) || clean.equals("null", ignoreCase = true)) return null
-        val parts = clean.split(":").map { it.trim().toLongOrNull() ?: return null }
-        return when (parts.size) {
-            1 -> parts[0].coerceAtLeast(0L)
-            2 -> (parts[0] * 60L + parts[1]).coerceAtLeast(0L)
-            3 -> (parts[0] * 3600L + parts[1] * 60L + parts[2]).coerceAtLeast(0L)
-            else -> null
-        }
-    }
+    fun parseDurationSec(raw: String?): Long? =
+        com.houseconsole.core.ha.CoreClimateRules.parseDurationSec(raw)
 
     /** Resolves live countdown info for a known Home Assistant `timer.*` entity, or `null` when idle/expired. */
     fun autoOffTimerInfoForEntity(
@@ -162,10 +116,7 @@ object ClimateRules {
         if (te == null || !te.available) return null
         return when (te.state.lowercase()) {
             "active" -> {
-                val finishes = te.str("finishes_at")?.let { raw ->
-                    runCatching { java.time.ZonedDateTime.parse(raw).toInstant().toEpochMilli() }.getOrNull()
-                        ?: runCatching { java.time.Instant.parse(raw).toEpochMilli() }.getOrNull()
-                }
+                val finishes = com.houseconsole.core.ha.CoreClimateRules.parseHaTimestampEpochMs(te.str("finishes_at"))
                 if (finishes != null) {
                     val leftSec = ((finishes - nowMs) / 1000L).coerceAtLeast(0L)
                     if (finishes <= nowMs && leftSec <= 0L) return null
@@ -295,6 +246,8 @@ fun ClimateTab(
     virtualThermostats: List<com.houseconsole.app.core.HousingModesEngine.VirtualThermostatState> = emptyList(),
     onToggleVirtualThermostat: ((String) -> Unit)? = null,
     onSetVirtualThermostatTarget: ((String, Double) -> Unit)? = null,
+    climateError: String? = null,
+    onClearError: (() -> Unit)? = null,
 ) {
     val t = LocalWc.current
     val cfg = com.houseconsole.app.core.Endpoints.currentConfig()
@@ -338,6 +291,30 @@ fun ClimateTab(
     val trackingAct = act
 
     TabGrid(360.dp, 14.dp, state = gridState) {
+        if (!climateError.isNullOrBlank()) {
+            item(key = "climate_error_banner", span = FullLine) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(t.alert.copy(alpha = 0.14f))
+                        .border(1.dp, t.alert.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(climateError, style = WcType.bodySm, color = t.alert, modifier = Modifier.weight(1f))
+                    if (onClearError != null) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "Dismiss",
+                            style = WcType.label,
+                            color = t.alert,
+                            modifier = Modifier.clickable(onClick = onClearError),
+                        )
+                    }
+                }
+            }
+        }
         item(key = "climate_summary", span = FullLine) {
             ClimateSummaryCard(
                 summary = summary,

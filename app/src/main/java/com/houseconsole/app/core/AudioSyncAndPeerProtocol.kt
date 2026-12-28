@@ -211,9 +211,7 @@ object LanPeerCallProtocol {
     }
 
     fun constantTimeEquals(a: String, b: String): Boolean {
-        if (a.isEmpty() || a.length != b.length) return false
-        var diff = 0
-        for (i in a.indices) diff = diff or (a[i].code xor b[i].code)
-        return diff == 0
+        if (a.isEmpty()) return false
+        return com.houseconsole.core.ha.CoreSecurityUtils.constantTimeEquals(a, b)
     }
 }

@@ -156,18 +156,8 @@ public enum CalendarHelpers {
         timeZone: TimeZone = .current
     ) -> [CalendarEventItem] {
         guard let arr = json.arrayValue else { return [] }
-        let dayFmt = DateFormatter()
-        dayFmt.locale = Locale(identifier: "en_US_POSIX")
-        dayFmt.timeZone = timeZone
-        dayFmt.dateFormat = "yyyy-MM-dd"
-
-        let isoFrac = ISO8601DateFormatter()
-        isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let isoStd = ISO8601DateFormatter()
-        isoStd.formatOptions = [.withInternetDateTime]
-
         func parseIso(_ s: String) -> Date? {
-            isoFrac.date(from: s) ?? isoStd.date(from: s)
+            DomainFormatterCache.shared.parseISO8601(s)
         }
 
         var out: [CalendarEventItem] = []
@@ -178,8 +168,8 @@ public enum CalendarHelpers {
             let startDate: Date?
             let endDate: Date?
             if allDay {
-                startDate = startObj.str("date").flatMap { dayFmt.date(from: $0) }
-                endDate = endObj?.str("date").flatMap { dayFmt.date(from: $0) }
+                startDate = startObj.str("date").flatMap { DomainFormatterCache.shared.parseDate($0, format: "yyyy-MM-dd", timeZone: timeZone) }
+                endDate = endObj?.str("date").flatMap { DomainFormatterCache.shared.parseDate($0, format: "yyyy-MM-dd", timeZone: timeZone) }
                     ?? startDate.map { $0.addingTimeInterval(86_400) }
             } else {
                 startDate = startObj.str("dateTime").flatMap(parseIso)

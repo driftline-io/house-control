@@ -69,46 +69,39 @@ internal object HaSocketHelpers {
         labelRegistry: List<JsonObject>,
         deviceRegistry: List<JsonObject>,
         entityRegistry: List<JsonObject>,
-    ): Map<String, Set<String>> {
-        fun JsonObject.strVal(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it.isString }?.content
-        fun JsonObject.strArr(k: String) = (this[k] as? JsonArray)
-            ?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
-            .orEmpty()
+    ): Map<String, Set<String>> =
+        com.houseconsole.core.ha.HaRegistryLabels.expandEntityLabels(labelRegistry, deviceRegistry, entityRegistry)
 
-        val labelTokens = mutableMapOf<String, Set<String>>()
-        for (l in labelRegistry) {
-            val id = l.strVal("label_id")?.trim() ?: continue
-            val name = l.strVal("name")?.trim().orEmpty()
-            labelTokens[id] = buildSet {
-                add(id.lowercase())
-                if (name.isNotEmpty()) add(name.lowercase())
-            }
+    suspend fun saveLovelaceDocWithCreate(
+        callHa: suspend (String, JsonObject) -> Unit,
+        urlPath: String,
+        title: String,
+        icon: String,
+        doc: JsonObject,
+    ) {
+        val savePayload = buildJsonObject {
+            put("url_path", urlPath)
+            put("config", doc)
         }
-        fun expand(rawIds: List<String>): Set<String> = buildSet {
-            for (id in rawIds) {
-                val clean = id.trim()
-                if (clean.isEmpty()) continue
-                add(clean.lowercase())
-                labelTokens[clean]?.let { addAll(it) }
-            }
+        val firstTry = com.houseconsole.core.ha.suspendRunCatching {
+            callHa("lovelace/config/save", savePayload)
         }
-
-        val devLabels = deviceRegistry.mapNotNull { d ->
-            val did = d.strVal("id") ?: return@mapNotNull null
-            val exp = expand(d.strArr("labels"))
-            if (exp.isEmpty()) null else did to exp
-        }.toMap()
-
-        val out = HashMap<String, Set<String>>()
-        for (e in entityRegistry) {
-            val eid = e.strVal("entity_id") ?: e.strVal("ei") ?: continue
-            val own = expand(e.strArr("labels").ifEmpty { e.strArr("lb") })
-            val fromDev = (e.strVal("device_id") ?: e.strVal("di"))?.let { devLabels[it] }.orEmpty()
-            if (own.isNotEmpty() || fromDev.isNotEmpty()) {
-                out[eid] = own + fromDev
+        if (firstTry.isFailure) {
+            com.houseconsole.core.ha.suspendRunCatching {
+                callHa(
+                    "lovelace/dashboards/create",
+                    buildJsonObject {
+                        put("url_path", urlPath)
+                        put("title", title)
+                        put("icon", icon)
+                        put("require_admin", false)
+                        put("show_in_sidebar", false)
+                        put("mode", "storage")
+                    },
+                )
             }
+            callHa("lovelace/config/save", savePayload)
         }
-        return out
     }
 
     fun parseIntercomEvent(ev: JsonObject): HaSocket.IntercomEvent? {
@@ -126,5 +119,65 @@ internal object HaSocketHelpers {
             mediaContentId = mediaId,
             timestamp = ts,
         )
+    }
+
+    suspend fun subscribeHaEvent(
+        eventType: String,
+        nextId: () -> Int,
+        pending: MutableMap<Int, kotlinx.coroutines.CompletableDeferred<kotlinx.serialization.json.JsonElement>>,
+        eventSubs: MutableMap<Int, (JsonObject) -> Unit>,
+        sendText: (String) -> Boolean,
+        timeoutMs: Long = 4_000L,
+        onEvent: (JsonObject) -> Unit,
+    ) {
+        com.houseconsole.core.ha.suspendRunCatching {
+            val subId = nextId()
+            val subDone = kotlinx.coroutines.CompletableDeferred<kotlinx.serialization.json.JsonElement>()
+            var acked = false
+            pending[subId] = subDone
+            eventSubs[subId] = onEvent
+            try {
+                if (sendText(com.houseconsole.core.ha.HouseControlProtocol.subscribeEventFrame(subId, eventType))) {
+                    kotlinx.coroutines.withTimeout(timeoutMs) { subDone.await() }
+                    acked = true
+                }
+            } finally {
+                pending.remove(subId)
+                if (!acked) eventSubs.remove(subId)
+            }
+        }
+    }
+
+    suspend fun callBrainJsonAndMergeSentinel(
+        isAdmin: Boolean,
+        brainActive: Boolean,
+        cmd: String,
+        payload: JsonObject,
+        currentSnapshot: () -> com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot?,
+        updateSnapshot: (com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot) -> Unit,
+        rpc: suspend (String, JsonObject) -> kotlinx.serialization.json.JsonElement,
+    ): JsonObject? {
+        if (!isAdmin || !brainActive) return null
+        val el = runCatching { rpc(cmd, payload) }.getOrNull() ?: return null
+        val res = runCatching { el as? JsonObject }.getOrNull() ?: return null
+        updateSnapshot(mergeSentinelResultIntoSnapshot(currentSnapshot(), res))
+        return res
+    }
+
+    fun mergeSentinelResultIntoSnapshot(
+        cur: com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot?,
+        res: JsonObject,
+    ): com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot {
+        val base = cur ?: com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot()
+        val fakeDelta = com.houseconsole.core.ha.HouseControlProtocol.parseDeltaEvent(
+            kotlinx.serialization.json.buildJsonObject {
+                put("version", (res["version"] as? JsonPrimitive)?.content?.toLongOrNull() ?: base.version)
+                put("updated_at_ms", System.currentTimeMillis())
+                put("changed", JsonArray(listOf(JsonPrimitive("sentinel_incidents"))))
+                res["sentinel_incidents"]?.let { put("sentinel_incidents", it) }
+                res["configured"]?.let { put("sentinel_configured", it) }
+            },
+        )
+        return com.houseconsole.core.ha.HouseControlProtocol.applyDelta(base, fakeDelta)
     }
 }

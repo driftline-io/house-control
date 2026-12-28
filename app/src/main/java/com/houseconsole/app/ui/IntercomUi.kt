@@ -134,6 +134,7 @@ data class IntercomTarget(
     val playChime: Boolean = true,
     val volumeLevel: Float? = null,
     val duckAndResume: Boolean = true,
+    val speakInPersonRoom: Boolean = false,
 )
 
 /**
@@ -143,6 +144,8 @@ data class IntercomTarget(
  *  - Pre-broadcast PA chime, broadcast volume override slider (auto-restored), smart duck/resume, & flash lights
  *  - Recent broadcasts history with 1-tap local replay & re-broadcast
  */
+private val INTERCOM_WHITESPACE_RE = Regex("\\s+")
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun IntercomCard(
@@ -191,6 +194,7 @@ fun IntercomCard(
     var pickedSpeakers by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pickedPeople by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pickedDevices by remember { mutableStateOf(false) }
+    var speakInPersonRoom by remember { mutableStateOf(false) }
 
     var flashLights by remember { mutableStateOf(false) }
     var audioOpts by remember { mutableStateOf(IntercomBroadcastPrefs.load(ctx)) }
@@ -204,7 +208,7 @@ fun IntercomCard(
 
     val isCustomMulti = pickedSpeakers.isNotEmpty() || pickedPeople.isNotEmpty() || pickedDevices
     val selected: IntercomTarget = remember(
-        presetId, pickedSpeakers, pickedPeople, pickedDevices, speakers, people, occupiedRoomNames, flashLights, audioOpts,
+        presetId, pickedSpeakers, pickedPeople, pickedDevices, speakInPersonRoom, speakers, people, occupiedRoomNames, flashLights, audioOpts,
     ) {
         if (isCustomMulti) {
             val spNames = speakers.filter { it.id in pickedSpeakers }.map { it.name }
@@ -228,6 +232,7 @@ fun IntercomCard(
                 playChime = audioOpts.playChime,
                 volumeLevel = audioOpts.volumeLevel,
                 duckAndResume = audioOpts.duckAndResume,
+                speakInPersonRoom = speakInPersonRoom,
             )
         } else {
             when (presetId) {
@@ -414,9 +419,9 @@ fun IntercomCard(
         }
     }
 
-    val msg = text.trim().replace(Regex("\\s+"), " ").take(300)
+    val msg = text.trim().replace(INTERCOM_WHITESPACE_RE, " ").take(300)
     fun sendTextNow() {
-        val toSend = text.trim().replace(Regex("\\s+"), " ").take(300)
+        val toSend = text.trim().replace(INTERCOM_WHITESPACE_RE, " ").take(300)
         if (toSend.isEmpty() || sending) return
         val dest = selected
         keyboardController?.hide()
@@ -622,6 +627,16 @@ fun IntercomCard(
                     onClick = {
                         pickedPeople = if (active) pickedPeople - person.id else pickedPeople + person.id
                     },
+                )
+            }
+            if (pickedPeople.isNotEmpty() && speakers.isNotEmpty()) {
+                TargetChipPill(
+                    label = "Speak in room",
+                    icon = Icons.Filled.Speaker,
+                    active = speakInPersonRoom,
+                    activeColor = emerald,
+                    enabled = !recording && !sending,
+                    onClick = { speakInPersonRoom = !speakInPersonRoom },
                 )
             }
         }
@@ -1566,62 +1581,5 @@ fun DoorbellQuickReplyEditorDialog(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun TargetChipPill(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    active: Boolean,
-    activeColor: Color,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val t = LocalWc.current
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (active) activeColor else t.sunken)
-            .border(1.dp, if (active) activeColor else t.border, RoundedCornerShape(50))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            icon,
-            null,
-            tint = if (active) Color.White else t.inkMuted,
-            modifier = Modifier.size(14.dp),
-        )
-        Spacer(Modifier.width(5.dp))
-        Text(
-            label,
-            style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium),
-            color = if (active) Color.White else t.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun ChipChoice(label: String, selected: Boolean, onClick: () -> Unit) {
-    val t = LocalWc.current
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) t.accent else t.sunken)
-            .border(1.dp, if (selected) t.accent else t.border, RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
-    ) {
-        Text(
-            label,
-            style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
-            color = if (selected) Color.White else t.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }

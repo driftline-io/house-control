@@ -13,7 +13,9 @@ import com.houseconsole.app.ha.Area
 import com.houseconsole.app.ha.Entity
 import com.houseconsole.app.ha.HaSocket
 import com.houseconsole.app.ui.AreaSummary
+import com.houseconsole.app.ui.IntercomPlaybackEngine
 import com.houseconsole.app.ui.Tab
+import com.houseconsole.core.ha.CoreVoiceAndProviderPolicy
 import com.houseconsole.core.ha.HouseControlProtocol
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.JsonElement
@@ -79,4 +81,8 @@ internal data class MainConsoleEnv(
     val onOpenMedia: (String) -> Unit,
     val onOpenVacuum: (String) -> Unit,
     val onExplainEntity: (String) -> Unit,
+    val wanSnapshot: CoreVoiceAndProviderPolicy.WanSnapshot = CoreVoiceAndProviderPolicy.WanSnapshot(),
+    val quietHoursActive: Boolean = false,
+    val intercomPlayer: IntercomPlaybackEngine? = null,
+    val onActionInfo: (String) -> Unit = {},
 )

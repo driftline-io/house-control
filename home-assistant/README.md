@@ -22,7 +22,7 @@ As soon as you connect, the app auto-discovers:
 
 ## 3. Optional Always-On House Control Integration & Packages (No HACS Required)
 
-House Control runs on-device by default, and **optionally** hands off One-Off Promises, Virtual Thermostat failsafes, Care/Baton atomic sync, **Lighting Schedule Studio** (`light_schedules.py`), **Energy Watch** (`energy_watch.py`), **Emergency Safeties & Kept Quiet** (`lena_safeties.py`), and Appliance claims to Home Assistant when `custom_components/house_control` is installed.
+House Control runs on-device by default, and **optionally** hands off One-Off Promises, Virtual Thermostat failsafes, Care/Baton atomic sync, **Lighting Schedule Studio** (`light_schedules.py`), **Energy Watch** (`energy_watch.py`), **Emergency Safeties & Kept Quiet** (`lena_safeties.py`), **Wall Panel Entities & 7-Day Lux Calibration** (`panel_state.py`), **Whole-Home BLE Occupancy Fusion & Carry Arbitration** (`presence.py`, `binary_sensor.py`, `sensor.py`), **Native HA Repairs Health Audits** (`repairs.py`), **Portable `house_control.backup.v1` Export/Restore**, and **Read-Only Grafana Sentinel Webhooks** (`sentinel.py` at `/api/house_control/sentinel/grafana`) to Home Assistant when `custom_components/house_control` is installed.
 
 Run the single setup script against your local `/config` folder or over SSH (no HACS needed):
 

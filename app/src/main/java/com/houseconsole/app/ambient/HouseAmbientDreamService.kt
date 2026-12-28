@@ -148,6 +148,7 @@ class HouseAmbientDreamService :
                         },
                         screenHealthCare = screenHealth,
                         isPreview = false,
+                        isNightDarkMode = com.houseconsole.app.kiosk.WallPanelRuntime.isPanelNightNow,
                     )
                     }
                 }

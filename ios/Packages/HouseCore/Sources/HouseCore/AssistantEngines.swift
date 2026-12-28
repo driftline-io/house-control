@@ -201,12 +201,7 @@ public enum DayPlanner {
         guard !entities.isEmpty else { return nil }
         guard !EntityResolver.isVacationActive(config: config, entities: entities) else { return nil }
         let ec = config.entities
-        let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "en_US_POSIX")
-        fmt.calendar = calendar
-        fmt.timeZone = calendar.timeZone
-        fmt.dateFormat = "yyyy-MM-dd"
-        let dateIso = fmt.string(from: now)
+        let dateIso = DomainFormatterCache.shared.formatDate(now, format: "yyyy-MM-dd", timeZone: calendar.timeZone)
 
         let solarForecast = entities[ec.forecastToday.nilIfBlank ?? "sensor.energy_production_today"]
             .flatMap { Double($0.state) }

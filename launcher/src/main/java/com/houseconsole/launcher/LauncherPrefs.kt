@@ -22,6 +22,9 @@ object LauncherPrefs {
     private const val GCM_PREFIX = "gcm:"
     private const val PBKDF2_ITERATIONS = 210_000
     private const val PBKDF2_KEY_BITS = 256
+    private val pinExecutor: java.util.concurrent.ExecutorService by lazy {
+        java.util.concurrent.Executors.newSingleThreadExecutor()
+    }
 
     const val PKG_HOME_ASSISTANT = "io.homeassistant.companion.android"
     const val PKG_YOUTUBE_MUSIC = "com.google.android.apps.youtube.music"
@@ -72,7 +75,25 @@ object LauncherPrefs {
         return p.getBoolean(KEY_ADMIN_PIN_CONFIGURED, false) || !p.getString(KEY_ADMIN_PIN_HASH, null).isNullOrBlank()
     }
 
-    fun setAdminPin(context: Context, pin: String?) {
+    fun setAdminPinAsync(context: Context, pin: String?, onDone: (Boolean) -> Unit) {
+        val appCtx = context.applicationContext
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        pinExecutor.execute {
+            val saved = setAdminPin(appCtx, pin)
+            handler.post { onDone(saved) }
+        }
+    }
+
+    fun verifyAdminPinAsync(context: Context, candidate: String, onResult: (String?) -> Unit) {
+        val appCtx = context.applicationContext
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        pinExecutor.execute {
+            val err = verifyAdminPin(appCtx, candidate)
+            handler.post { onResult(err) }
+        }
+    }
+
+    fun setAdminPin(context: Context, pin: String?): Boolean {
         val p = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val clean = pin?.trim().orEmpty()
         if (clean.isEmpty()) {
@@ -83,18 +104,21 @@ object LauncherPrefs {
                 .remove(KEY_ADMIN_FAILS)
                 .remove(KEY_ADMIN_LOCK_UNTIL)
                 .apply()
-            return
+            return true
         }
         val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
         val hashB64 = PBKDF2_PREFIX + android.util.Base64.encodeToString(pbkdf2Pin(clean, salt), android.util.Base64.NO_WRAP)
         val saltB64 = android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP)
+        val sealedSalt = sealSecret(saltB64) ?: return false
+        val sealedHash = sealSecret(hashB64) ?: return false
         p.edit()
             .putBoolean(KEY_ADMIN_PIN_CONFIGURED, true)
-            .putString(KEY_ADMIN_PIN_SALT, sealSecret(saltB64))
-            .putString(KEY_ADMIN_PIN_HASH, sealSecret(hashB64))
+            .putString(KEY_ADMIN_PIN_SALT, sealedSalt)
+            .putString(KEY_ADMIN_PIN_HASH, sealedHash)
             .remove(KEY_ADMIN_FAILS)
             .remove(KEY_ADMIN_LOCK_UNTIL)
             .apply()
+        return true
     }
 
     /** Returns null on success, or an error message if incorrect/locked out. */
@@ -109,8 +133,8 @@ object LauncherPrefs {
         if (!hasAdminPin(context)) return null
         val rawHash = p.getString(KEY_ADMIN_PIN_HASH, null) ?: return "PIN error"
         val rawSalt = p.getString(KEY_ADMIN_PIN_SALT, null) ?: return "PIN error"
-        val unsealedHash = unsealSecret(rawHash) ?: return "PIN error"
-        val unsealedSalt = unsealSecret(rawSalt) ?: return "PIN error"
+        val unsealedHash = unsealSecret(rawHash) ?: return "Security keystore unavailable — clear launcher data to reset PIN"
+        val unsealedSalt = unsealSecret(rawSalt) ?: return "Security keystore unavailable — clear launcher data to reset PIN"
         val salt = runCatching { android.util.Base64.decode(unsealedSalt, android.util.Base64.NO_WRAP) }.getOrNull() ?: return "PIN error"
         val clean = candidate.trim()
         val matched = if (unsealedHash.startsWith(PBKDF2_PREFIX)) {
@@ -180,7 +204,7 @@ object LauncherPrefs {
         return gen.generateKey()
     }
 
-    private fun sealSecret(plain: String): String = runCatching {
+    private fun sealSecret(plain: String): String? = runCatching {
         val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, getOrCreateKeystoreKey())
         val iv = cipher.iv
@@ -190,7 +214,7 @@ object LauncherPrefs {
         System.arraycopy(iv, 0, packed, 1, iv.size)
         System.arraycopy(ct, 0, packed, 1 + iv.size, ct.size)
         GCM_PREFIX + android.util.Base64.encodeToString(packed, android.util.Base64.NO_WRAP)
-    }.getOrElse { plain }
+    }.getOrNull()
 
     private fun unsealSecret(stored: String): String? {
         if (!stored.startsWith(GCM_PREFIX)) return stored

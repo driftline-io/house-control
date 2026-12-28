@@ -23,6 +23,17 @@ public enum HouseControlProtocol {
     public static let cmdRecordKeptQuiet = "house_control/record_kept_quiet"
     public static let cmdSetAutomationRespect = "house_control/set_automation_respect"
     public static let cmdRehearseEmergency = "house_control/rehearse_emergency"
+    public static let cmdReportPanelState = "house_control/report_panel_state"
+    public static let cmdSetPanelOption = "house_control/set_panel_option"
+    public static let cmdAckSentinelIncident = "house_control/ack_sentinel_incident"
+    public static let cmdConfigureSentinel = "house_control/configure_sentinel"
+    public static let cmdCalibratePanelLux = "house_control/calibrate_panel_lux"
+    public static let cmdExportBackup = "house_control/export_backup"
+    public static let cmdRestoreBackup = "house_control/restore_backup"
+    public static let cmdAuditRepairs = "house_control/audit_repairs"
+    public static let cmdConfigurePresence = "house_control/configure_presence"
+    public static let cmdRecordPresenceSpot = "house_control/record_presence_spot"
+    public static let cmdIngestBleSightings = "house_control/ingest_ble_sightings"
 
     public static let eventChanged = "house_control_changed"
     public static let trackedSections: Set<String> = [
@@ -36,6 +47,9 @@ public enum HouseControlProtocol {
         "energy_watch",
         "kept_quiet",
         "automation_respect",
+        "wall_panels",
+        "sentinel_incidents",
+        "presence_state",
     ]
     public static let expectedCapabilities: Set<String> = [
         "promises",
@@ -47,6 +61,12 @@ public enum HouseControlProtocol {
         "energy_watch",
         "emergency_safeties",
         "kept_quiet",
+        "wall_panels",
+        "sentinel",
+        "portable_backup",
+        "presence_fusion",
+        "repairs_audit",
+        "lux_calibration",
     ]
 
     public struct BatonEntry: Codable, Equatable, Hashable, Sendable {
@@ -77,6 +97,123 @@ public enum HouseControlProtocol {
         }
     }
 
+    public struct SentinelRowSnapshot: Codable, Equatable, Hashable, Sendable {
+        public var label: String
+        public var value: String
+        public var status: String
+        public var source: String
+
+        public init(label: String = "", value: String = "", status: String = "unknown", source: String = "") {
+            self.label = label
+            self.value = value
+            self.status = status
+            self.source = source
+        }
+    }
+
+    public struct SentinelIncidentSnapshot: Codable, Equatable, Hashable, Sendable {
+        public var id: String
+        public var title: String
+        public var status: String
+        public var severity: String
+        public var target: String
+        public var summary: String
+        public var updatedAtMs: Int64
+        public var resolvedAtMs: Int64?
+        public var acknowledged: Bool
+        public var rows: [SentinelRowSnapshot]
+
+        public init(
+            id: String = "",
+            title: String = "",
+            status: String = "firing",
+            severity: String = "warning",
+            target: String = "",
+            summary: String = "",
+            updatedAtMs: Int64 = 0,
+            resolvedAtMs: Int64? = nil,
+            acknowledged: Bool = false,
+            rows: [SentinelRowSnapshot] = []
+        ) {
+            self.id = id
+            self.title = title
+            self.status = status
+            self.severity = severity
+            self.target = target
+            self.summary = summary
+            self.updatedAtMs = updatedAtMs
+            self.resolvedAtMs = resolvedAtMs
+            self.acknowledged = acknowledged
+            self.rows = rows
+        }
+    }
+
+    public struct PresenceAreaSnapshot: Codable, Equatable, Hashable, Sendable {
+        public var areaId: String
+        public var areaName: String
+        public var occupied: Bool
+        public var confidencePct: Int
+        public var mode: String
+        public var occupants: [String]
+
+        public init(
+            areaId: String = "",
+            areaName: String = "",
+            occupied: Bool = false,
+            confidencePct: Int = 0,
+            mode: String = "weighted",
+            occupants: [String] = []
+        ) {
+            self.areaId = areaId
+            self.areaName = areaName
+            self.occupied = occupied
+            self.confidencePct = confidencePct
+            self.mode = mode
+            self.occupants = occupants
+        }
+    }
+
+    public struct PresencePersonSnapshot: Codable, Equatable, Hashable, Sendable {
+        public var personId: String
+        public var personName: String
+        public var areaId: String
+        public var areaName: String
+        public var carryKind: String
+        public var confidencePct: Int
+
+        public init(
+            personId: String = "",
+            personName: String = "",
+            areaId: String = "",
+            areaName: String = "",
+            carryKind: String = "",
+            confidencePct: Int = 0
+        ) {
+            self.personId = personId
+            self.personName = personName
+            self.areaId = areaId
+            self.areaName = areaName
+            self.carryKind = carryKind
+            self.confidencePct = confidencePct
+        }
+    }
+
+    public struct PresenceStateSnapshot: Codable, Equatable, Sendable {
+        public var areas: [String: PresenceAreaSnapshot]
+        public var people: [String: PresencePersonSnapshot]
+        public var updatedAtMs: Int64
+
+        public init(
+            areas: [String: PresenceAreaSnapshot] = [:],
+            people: [String: PresencePersonSnapshot] = [:],
+            updatedAtMs: Int64 = 0
+        ) {
+            self.areas = areas
+            self.people = people
+            self.updatedAtMs = updatedAtMs
+        }
+    }
+
     public struct DeltaEvent: Equatable, Sendable {
         public var version: Int64
         public var updatedAtMs: Int64
@@ -85,6 +222,9 @@ public enum HouseControlProtocol {
         public var changed: [String]
         public var batons: [String: BatonEntry]?
         public var applianceClaims: [String: ApplianceClaimEntry]?
+        public var sentinelIncidents: [SentinelIncidentSnapshot]?
+        public var sentinelConfigured: Bool?
+        public var presenceState: PresenceStateSnapshot?
 
         public init(
             version: Int64 = 0,
@@ -93,7 +233,10 @@ public enum HouseControlProtocol {
             claimsUpdatedAtMs: Int64? = nil,
             changed: [String] = [],
             batons: [String: BatonEntry]? = nil,
-            applianceClaims: [String: ApplianceClaimEntry]? = nil
+            applianceClaims: [String: ApplianceClaimEntry]? = nil,
+            sentinelIncidents: [SentinelIncidentSnapshot]? = nil,
+            sentinelConfigured: Bool? = nil,
+            presenceState: PresenceStateSnapshot? = nil
         ) {
             self.version = version
             self.updatedAtMs = updatedAtMs
@@ -102,6 +245,9 @@ public enum HouseControlProtocol {
             self.changed = changed
             self.batons = batons
             self.applianceClaims = applianceClaims
+            self.sentinelIncidents = sentinelIncidents
+            self.sentinelConfigured = sentinelConfigured
+            self.presenceState = presenceState
         }
     }
 
@@ -112,6 +258,9 @@ public enum HouseControlProtocol {
         public var claimsUpdatedAtMs: Int64?
         public var batons: [String: BatonEntry]
         public var applianceClaims: [String: ApplianceClaimEntry]
+        public var sentinelIncidents: [SentinelIncidentSnapshot]
+        public var sentinelConfigured: Bool
+        public var presenceState: PresenceStateSnapshot
         public var promiseCount: Int
         public var thermostatCount: Int
         public var lightScheduleCount: Int
@@ -124,6 +273,9 @@ public enum HouseControlProtocol {
             claimsUpdatedAtMs: Int64? = nil,
             batons: [String: BatonEntry] = [:],
             applianceClaims: [String: ApplianceClaimEntry] = [:],
+            sentinelIncidents: [SentinelIncidentSnapshot] = [],
+            sentinelConfigured: Bool = false,
+            presenceState: PresenceStateSnapshot = PresenceStateSnapshot(),
             promiseCount: Int = 0,
             thermostatCount: Int = 0,
             lightScheduleCount: Int = 0,
@@ -135,6 +287,9 @@ public enum HouseControlProtocol {
             self.claimsUpdatedAtMs = claimsUpdatedAtMs
             self.batons = batons
             self.applianceClaims = applianceClaims
+            self.sentinelIncidents = sentinelIncidents
+            self.sentinelConfigured = sentinelConfigured
+            self.presenceState = presenceState
             self.promiseCount = promiseCount
             self.thermostatCount = thermostatCount
             self.lightScheduleCount = lightScheduleCount
@@ -221,6 +376,9 @@ public enum HouseControlProtocol {
         }
         let batons = obj.obj("batons").map(parseBatonsMap)
         let claims = obj.obj("appliance_claims").map(parseClaimsMap)
+        let incidents = obj.arr("sentinel_incidents").map(parseSentinelIncidents)
+        let sentinelCfg = obj.bool("sentinel_configured")
+        let pState = obj.obj("presence_state").map(parsePresenceState)
         return DeltaEvent(
             version: version,
             updatedAtMs: updatedAtMs,
@@ -228,7 +386,10 @@ public enum HouseControlProtocol {
             claimsUpdatedAtMs: claimsUpdatedAtMs,
             changed: changed,
             batons: batons,
-            applianceClaims: claims
+            applianceClaims: claims,
+            sentinelIncidents: incidents,
+            sentinelConfigured: sentinelCfg,
+            presenceState: pState
         )
     }
 
@@ -241,6 +402,9 @@ public enum HouseControlProtocol {
             claimsUpdatedAtMs: st.int64("claims_updated_at_ms"),
             batons: st.obj("batons").map(parseBatonsMap) ?? [:],
             applianceClaims: st.obj("appliance_claims").map(parseClaimsMap) ?? [:],
+            sentinelIncidents: st.arr("sentinel_incidents").map(parseSentinelIncidents) ?? [],
+            sentinelConfigured: st.bool("sentinel_configured") ?? false,
+            presenceState: st.obj("presence_state").map(parsePresenceState) ?? PresenceStateSnapshot(),
             promiseCount: st.arr("promises")?.count ?? 0,
             thermostatCount: st.arr("thermostats")?.count ?? 0,
             lightScheduleCount: st.arr("light_schedules")?.count ?? 0,
@@ -273,8 +437,13 @@ public enum HouseControlProtocol {
             claimsUpdatedAtMs: maxOptionalInt64(current.claimsUpdatedAtMs, delta.claimsUpdatedAtMs),
             batons: delta.batons ?? current.batons,
             applianceClaims: delta.applianceClaims ?? current.applianceClaims,
+            sentinelIncidents: delta.sentinelIncidents ?? current.sentinelIncidents,
+            sentinelConfigured: delta.sentinelConfigured ?? current.sentinelConfigured,
+            presenceState: delta.presenceState ?? current.presenceState,
             promiseCount: current.promiseCount,
-            thermostatCount: current.thermostatCount
+            thermostatCount: current.thermostatCount,
+            lightScheduleCount: current.lightScheduleCount,
+            rescueCount: current.rescueCount
         )
     }
 
@@ -362,5 +531,76 @@ public enum HouseControlProtocol {
             )
         }
         return out
+    }
+
+    private static func parseSentinelIncidents(_ arr: [JSONValue]) -> [SentinelIncidentSnapshot] {
+        arr.compactMap { v -> SentinelIncidentSnapshot? in
+            guard let item = v.objectValue, let id = item.str("id"), !id.isEmpty else { return nil }
+            let rows = (item.arr("rows") ?? []).compactMap { rv -> SentinelRowSnapshot? in
+                guard let ro = rv.objectValue else { return nil }
+                return SentinelRowSnapshot(
+                    label: ro.str("label") ?? "",
+                    value: ro.str("value") ?? "",
+                    status: ro.str("status") ?? "unknown",
+                    source: ro.str("source") ?? ""
+                )
+            }
+            return SentinelIncidentSnapshot(
+                id: id,
+                title: item.str("title") ?? "",
+                status: item.str("status") ?? "firing",
+                severity: item.str("severity") ?? "warning",
+                target: item.str("target") ?? "",
+                summary: item.str("summary") ?? "",
+                updatedAtMs: item.int64("updated_at_ms") ?? 0,
+                resolvedAtMs: item.int64("resolved_at_ms"),
+                acknowledged: item.bool("acknowledged") ?? false,
+                rows: rows
+            )
+        }
+    }
+
+    public static func ackSentinelIncidentPayload(incidentId: String = "", dismiss: Bool = false, clearResolved: Bool = false) -> JSONObject {
+        var out: JSONObject = ["dismiss": .bool(dismiss), "clear_resolved": .bool(clearResolved)]
+        if !incidentId.isEmpty { out["incident_id"] = .string(incidentId) }
+        return out
+    }
+
+    private static func parsePresenceState(_ obj: JSONObject) -> PresenceStateSnapshot {
+        var areas: [String: PresenceAreaSnapshot] = [:]
+        if let areasObj = obj.obj("areas") {
+            for (k, v) in areasObj {
+                guard let item = v.objectValue else { continue }
+                let aid = item.str("area_id") ?? k
+                areas[aid] = PresenceAreaSnapshot(
+                    areaId: aid,
+                    areaName: item.str("area_name") ?? aid,
+                    occupied: item.bool("occupied") ?? false,
+                    confidencePct: Int(item.int64("confidence_pct") ?? 0),
+                    mode: item.str("mode") ?? "weighted",
+                    occupants: item.arr("occupants")?.compactMap(\.stringValue) ?? []
+                )
+            }
+        }
+        var people: [String: PresencePersonSnapshot] = [:]
+        if let peopleObj = obj.obj("people") {
+            for (k, v) in peopleObj {
+                guard let item = v.objectValue else { continue }
+                let pid = item.str("person_id") ?? k
+                people[pid] = PresencePersonSnapshot(
+                    personId: pid,
+                    personName: item.str("person_name") ?? pid,
+                    areaId: item.str("area_id") ?? "",
+                    areaName: item.str("area_name") ?? "",
+                    carryKind: item.str("carry_kind") ?? "",
+                    confidencePct: Int(item.int64("confidence_pct") ?? 0)
+                )
+            }
+        }
+        return PresenceStateSnapshot(areas: areas, people: people, updatedAtMs: obj.int64("updated_at_ms") ?? 0)
+    }
+
+    public static func configureSentinelPayload(action: String) -> JSONObject {
+        ["action": .string(action)]
     }
 }

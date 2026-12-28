@@ -1,71 +1,23 @@
 package com.houseconsole.wear.core
 
+import com.houseconsole.core.ha.CoreWearSyncContract
 import kotlinx.serialization.Serializable
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** Shared Wearable Data Layer paths & keys matching `:app`'s `WearSyncContract`. */
 object WearSyncContract {
-    const val PATH_CREDENTIALS_MSG = "/house/credentials"
-    const val PATH_CREDENTIALS_DATA = "/house/credentials_state"
-    const val PATH_GLANCE_DATA = "/house/glance"
-    const val PATH_REQUEST_SYNC = "/house/request_sync"
-    const val PATH_DOORBELL_MSG = "/house/doorbell"
-    const val KEY_PAYLOAD = "payload_json"
-    const val KEY_TIMESTAMP = "ts"
-    const val HA_CONFIG_STORAGE_URL_PATH = "house-console-config"
+    const val PATH_CREDENTIALS_MSG = CoreWearSyncContract.PATH_CREDENTIALS_MSG
+    const val PATH_CREDENTIALS_DATA = CoreWearSyncContract.PATH_CREDENTIALS_DATA
+    const val PATH_GLANCE_DATA = CoreWearSyncContract.PATH_GLANCE_DATA
+    const val PATH_REQUEST_SYNC = CoreWearSyncContract.PATH_REQUEST_SYNC
+    const val PATH_DOORBELL_MSG = CoreWearSyncContract.PATH_DOORBELL_MSG
+    const val KEY_PAYLOAD = CoreWearSyncContract.KEY_PAYLOAD
+    const val KEY_TIMESTAMP = CoreWearSyncContract.KEY_TIMESTAMP
+    const val HA_CONFIG_STORAGE_URL_PATH = CoreWearSyncContract.HA_CONFIG_STORAGE_URL_PATH
 }
 
-@Serializable
-data class WearDoorbellAlert(
-    val timestampMs: Long = 0L,
-    val cameraName: String = "Front Door",
-    val quickReplies: List<String> = emptyList(),
-    val speakerEntityId: String = "",
-    val porchLightId: String = "",
-)
-
-@Serializable
-data class WearCredentialPayload(
-    val homeName: String = "",
-    val haLocalUrl: String = "",
-    val haRemoteUrl: String = "",
-    val authMode: String = "token",
-    val oauthClientId: String = "",
-    val llatToken: String = "",
-    val refreshToken: String = "",
-    val accessToken: String = "",
-    val issuedAtMs: Long = 0L,
-    val signedOut: Boolean = false,
-)
-
-@Serializable
-data class WearGlanceSnapshot(
-    val homeName: String = "Home",
-    val updatedAtMs: Long = 0L,
-    val isOnline: Boolean = false,
-    val lightsOn: Int = 0,
-    val lightsTotal: Int = 0,
-    val indoorTempC: Double? = null,
-    val weatherTempC: Double? = null,
-    val weatherCondition: String? = null,
-    val primaryLockId: String? = null,
-    val primaryLockName: String? = null,
-    val primaryLockLocked: Boolean? = null,
-    val alarmState: String? = null,
-    val solarKw: Double? = null,
-    val loadKw: Double? = null,
-    val batterySoc: Double? = null,
-    val batteryKw: Double? = null,
-    val gridKw: Double? = null,
-    val freePower: Boolean = false,
-    val evName: String? = null,
-    val evBatteryPct: Double? = null,
-    val evRangeKm: Double? = null,
-    val evState: String? = null,
-    val peopleHomeCount: Int = 0,
-    val isRestricted: Boolean = false,
-    val pulseCode: Int = 0,
-)
+typealias WearDoorbellAlert = com.houseconsole.core.ha.WearDoorbellAlert
+typealias WearCredentialPayload = com.houseconsole.core.ha.WearCredentialPayload
+typealias WearGlanceSnapshot = com.houseconsole.core.ha.WearGlanceSnapshot
 
 @Serializable
 data class WearConnectionConfig(

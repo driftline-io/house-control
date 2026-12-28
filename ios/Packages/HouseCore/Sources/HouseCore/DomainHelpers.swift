@@ -70,14 +70,15 @@ public struct LightRoom: Equatable, Identifiable, Sendable {
     }
 }
 
-private final class DomainFormatterCache: @unchecked Sendable {
-    static let shared = DomainFormatterCache()
+public final class DomainFormatterCache: @unchecked Sendable {
+    public static let shared = DomainFormatterCache()
 
     private let lock = NSLock()
     private let hm: DateFormatter
     private let dayHm: DateFormatter
     private let isoFractional: ISO8601DateFormatter
     private let isoBasic: ISO8601DateFormatter
+    private var formatters: [String: DateFormatter] = [:]
 
     private init() {
         let hmFmt = DateFormatter()
@@ -99,23 +100,52 @@ private final class DomainFormatterCache: @unchecked Sendable {
         self.isoBasic = isoB
     }
 
-    func formatHm(_ date: Date, timeZone: TimeZone) -> String {
+    private func cachedFormatter(format: String, localeId: String, timeZone: TimeZone) -> DateFormatter {
+        let key = "\(format)|\(localeId)|\(timeZone.identifier)"
+        if let existing = formatters[key] { return existing }
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: localeId)
+        fmt.timeZone = timeZone
+        fmt.dateFormat = format
+        formatters[key] = fmt
+        return fmt
+    }
+
+    public func formatHm(_ date: Date, timeZone: TimeZone) -> String {
         lock.withLock {
             if hm.timeZone != timeZone { hm.timeZone = timeZone }
             return hm.string(from: date)
         }
     }
 
-    func formatDayHm(_ date: Date, timeZone: TimeZone) -> String {
+    public func formatDayHm(_ date: Date, timeZone: TimeZone) -> String {
         lock.withLock {
             if dayHm.timeZone != timeZone { dayHm.timeZone = timeZone }
             return dayHm.string(from: date)
         }
     }
 
-    func parseISO8601(_ raw: String) -> Date? {
+    public func parseISO8601(_ raw: String) -> Date? {
         lock.withLock {
             isoFractional.date(from: raw) ?? isoBasic.date(from: raw)
+        }
+    }
+
+    public func formatISO8601(_ date: Date, fractional: Bool = true) -> String {
+        lock.withLock {
+            (fractional ? isoFractional : isoBasic).string(from: date)
+        }
+    }
+
+    public func parseDate(_ raw: String, format: String, timeZone: TimeZone = TimeZone(secondsFromGMT: 0) ?? .current) -> Date? {
+        lock.withLock {
+            cachedFormatter(format: format, localeId: "en_US_POSIX", timeZone: timeZone).date(from: raw)
+        }
+    }
+
+    public func formatDate(_ date: Date, format: String, locale: Locale = Locale(identifier: "en_US_POSIX"), timeZone: TimeZone = .current) -> String {
+        lock.withLock {
+            cachedFormatter(format: format, localeId: locale.identifier, timeZone: timeZone).string(from: date)
         }
     }
 }
@@ -531,6 +561,13 @@ public enum DomainHelpers {
         if mins <= 0 { return "Almost done" }
         if mins < 60 { return "\(mins)m left" }
         return "\(mins / 60)h \(mins % 60)m"
+    }
+
+    public static func coverRequiresHoldToOpen(_ cover: Entity) -> Bool {
+        let dc = cover.str("device_class")?.lowercased() ?? ""
+        if ["garage", "gate", "door"].contains(dc) { return true }
+        let text = "\(cover.id.lowercased()) \(cover.name.lowercased())"
+        return ["garage", "gate", "door", "entry", "driveway", "roller"].contains { text.contains($0) }
     }
 
     public static func activeApplianceCycles(

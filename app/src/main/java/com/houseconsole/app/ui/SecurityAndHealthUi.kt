@@ -515,11 +515,7 @@ fun SecurityTab(
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         filtered.take(20).forEach { ev ->
-                            val thumb = remember(ev.filePath) {
-                                ev.filePath?.let { p ->
-                                    runCatching { File(p).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() } }.getOrNull()
-                                }
-                            }
+                            val thumb = rememberDecodedFileBitmap(ev.filePath, maxDimPx = 160)
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -578,8 +574,10 @@ internal fun SecChip(text: String, bg: Color, fg: Color, border: Color?, onClick
     }
 }
 
+private val SEC_CLOCK_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+
 internal fun formatSecClock(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
     if (epochMs <= 0L) return ""
     val zdt = Instant.ofEpochMilli(epochMs).atZone(zone)
-    return DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()).format(zdt).lowercase()
+    return SEC_CLOCK_FMT.withZone(zone).format(zdt).lowercase()
 }

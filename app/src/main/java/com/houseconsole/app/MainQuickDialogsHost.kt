@@ -2,6 +2,7 @@ package com.houseconsole.app
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 import com.houseconsole.app.assistant.FeedItem
 import com.houseconsole.app.assistant.OneButtonSuggestion
 import com.houseconsole.app.core.CompoundConciergeEngine
@@ -67,21 +68,26 @@ internal fun ConsoleQuickDialogsHost(
     val entities = env.entities
     val appConfig = env.appConfig
     if (openAlarm) {
-        EntityResolver.primaryAlarm(entities)?.let { alarm ->
+        val alarm = EntityResolver.primaryAlarm(entities)
+        androidx.compose.runtime.LaunchedEffect(alarm == null) {
+            if (alarm == null) onDismissAlarm()
+        }
+        alarm?.let { target ->
             AlarmPanelDialog(
-                alarm = alarm,
+                alarm = target,
                 onAction = { svc, code ->
                     env.runHa("alarm $svc") {
                         val data = if (!code.isNullOrBlank()) JsonObject(mapOf("code" to JsonPrimitive(code))) else JsonObject(emptyMap())
-                        env.app.ha.callService("alarm_control_panel", svc, alarm.id, data)
+                        env.app.ha.callService("alarm_control_panel", svc, target.id, data)
                     }
                 },
                 onClose = onDismissAlarm,
             )
-        } ?: run { onDismissAlarm() }
+        }
     }
     if (openSearch) {
         val unlockedOps = env.activeAccessPolicy == null && !env.forcedKidMode && !env.guestActive
+        val voiceCfg = appConfig.entities.voiceSatellite
         QuickSearchDialog(
             areas = env.summaries,
             entities = entities,
@@ -103,6 +109,36 @@ internal fun ConsoleQuickDialogsHost(
             onAskGemma = if (gemmaSearchReady && unlockedOps) ({ prompt ->
                 env.app.gemma.askHouseWithAi(prompt, entities, env.areas, env.areaOf, appConfig)
             }) else null,
+            onAskSmartRoute = if (unlockedOps) ({ prompt ->
+                com.houseconsole.app.assistant.ProviderWaterfallRouter.askHouseWithWaterfall(
+                    query = prompt,
+                    voiceCfg = voiceCfg,
+                    ha = env.app.ha,
+                    gemma = env.app.gemma,
+                    entities = entities,
+                    areas = env.areas,
+                    areaOf = env.areaOf,
+                    config = appConfig,
+                    opsUnlocked = unlockedOps,
+                )
+            }) else null,
+            onSpeakReply = { text, onDone ->
+                env.scope.launch {
+                    com.houseconsole.app.assistant.ProviderWaterfallRouter.speakReplyWithWaterfall(
+                        text = text,
+                        voiceCfg = voiceCfg,
+                        ha = env.app.ha,
+                        entities = entities,
+                        config = appConfig,
+                        intercomPlayer = env.intercomPlayer,
+                        opsUnlocked = unlockedOps,
+                        quietSuppressed = env.quietHoursActive,
+                        onDone = onDone,
+                    )
+                }
+            },
+            voiceCfg = voiceCfg,
+            quietHoursActive = env.quietHoursActive,
             onRunAiAction = { call -> env.runHa(call.entityId) { env.app.ha.executeServiceCalls(listOf(call)) } },
             areaOf = env.areaOf,
             onRunCompoundPlan = if (unlockedOps) ({ plan -> env.cmd.executeCompoundPlan(plan, entities) }) else null,
