@@ -24,11 +24,42 @@ import kotlin.math.abs
 object IntercomPskAuth {
     const val HEADER_TS = "X-HC-Ts"
     const val HEADER_SIG = "X-HC-Sig"
+    const val HEADER_ENC = "X-HC-Enc"
+    const val ENC_GCM_V1 = "gcm-v1"
     const val MAX_SKEW_MS = 30_000L
 
     fun generatePsk(): String {
         val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    }
+
+    private fun deriveFrameKey(psk: String): SecretKeySpec {
+        val keyBytes = MessageDigest.getInstance("SHA-256")
+            .digest("hc-intercom-frame-v1:$psk".toByteArray(Charsets.UTF_8))
+        return SecretKeySpec(keyBytes, "AES")
+    }
+
+    fun encryptFrame(psk: String, callId: String, plainBytes: ByteArray): ByteArray? {
+        if (psk.isBlank() || callId.isBlank() || plainBytes.isEmpty()) return null
+        return runCatching {
+            val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, deriveFrameKey(psk), GCMParameterSpec(128, iv))
+            cipher.updateAAD(callId.toByteArray(Charsets.UTF_8))
+            iv + cipher.doFinal(plainBytes)
+        }.getOrNull()
+    }
+
+    fun decryptFrame(psk: String, callId: String, encryptedBytes: ByteArray): ByteArray? {
+        if (psk.isBlank() || callId.isBlank() || encryptedBytes.size <= 12 + 16) return null
+        return runCatching {
+            val iv = encryptedBytes.copyOfRange(0, 12)
+            val ct = encryptedBytes.copyOfRange(12, encryptedBytes.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, deriveFrameKey(psk), GCMParameterSpec(128, iv))
+            cipher.updateAAD(callId.toByteArray(Charsets.UTF_8))
+            cipher.doFinal(ct)
+        }.getOrNull()
     }
 
     fun sign(

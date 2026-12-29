@@ -203,6 +203,28 @@ fun MotionAndScheduleSection(appConfig: AppConfig, configStore: AppConfigStore) 
             )
         }
     }
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Tactile micro-acoustics", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
+            Text("Subtle 2 ms dial clicks; automatically muted in Quiet Hours", style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted)
+        }
+        Switch(
+            checked = appConfig.tactileMicroAcoustics,
+            onCheckedChange = { on -> configStore.update { it.copy(tactileMicroAcoustics = on) } },
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Ambient Optics rim light", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
+            Text("Subtle sun and room-Kelvin rim highlight on cards", style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted)
+        }
+        Switch(
+            checked = appConfig.ambientOpticsEnabled,
+            onCheckedChange = { on -> configStore.update { it.copy(ambientOpticsEnabled = on) } },
+        )
+    }
     WallReadabilityPreviewCard(appConfig)
 }
 
@@ -376,7 +398,7 @@ fun LocalMcpAllowlistEditor(
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            "Write allowlist (optional; empty allows all non-sensitive lights & scenes)",
+            "Write allowlist (required for writes; empty stays read-only)",
             style = WcType.label.copy(fontSize = 10.5.sp),
             color = t.inkMuted,
         )

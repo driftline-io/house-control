@@ -79,6 +79,7 @@ import com.houseconsole.app.ha.Area
 import com.houseconsole.app.ha.Entity
 import com.houseconsole.app.ha.HaSocket
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Instant
@@ -360,26 +361,11 @@ fun SecurityTab(
                     Spacer(Modifier.height(12.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         locks.forEach { l ->
-                            val unverified = !l.available || l.state in setOf("unavailable", "unknown")
-                            val locked = l.state == "locked" && !unverified
-                            val chipBg = if (unverified) SEC_RED.copy(alpha = 0.14f) else if (locked) SEC_EMERALD.copy(alpha = 0.12f) else SEC_AMBER.copy(alpha = 0.16f)
-                            val chipTint = if (unverified) SEC_RED else if (locked) SEC_EMERALD else SEC_AMBER
-                            val stateText = if (unverified) "Offline" else if (locked) "Locked (hold to unlock)" else "Unlocked"
-                            Row(
-                                Modifier.clip(RoundedCornerShape(12.dp)).background(chipBg)
-                                    .combinedClickable(onClick = { if (!locked && !unverified) onToggleLock(l) }, onLongClick = { if (locked) onToggleLock(l) })
-                                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen, null, tint = chipTint, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("${l.name}: $stateText", style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium), color = t.ink)
-                                if (onExplainEntity != null) {
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("?", style = WcType.label.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = chipTint,
-                                        modifier = Modifier.clip(CircleShape).background(chipTint.copy(alpha = 0.16f)).clickable { onExplainEntity(l.id) }.padding(horizontal = 6.dp, vertical = 2.dp))
-                                }
-                            }
+                            MagneticDeadboltThrowControl(
+                                lock = l,
+                                onToggleLock = onToggleLock,
+                                onExplainEntity = onExplainEntity,
+                            )
                         }
                         openPerimeter.forEach { d ->
                             val aId = areaOf[d.id]
@@ -556,6 +542,16 @@ fun SecurityTab(
                     }
                 }
             }
+        }
+        item(span = FullLine) {
+            val shieldScope = androidx.compose.runtime.rememberCoroutineScope()
+            PrivacyShieldAndPassportCard(
+                entities = entities,
+                onToggleSwitch = { sw -> shieldScope.launch { runCatching { ha.callService("switch", "toggle", sw.id) } } },
+            )
+        }
+        item(span = FullLine) {
+            HomeDossierAndDriftCard(entities = entities)
         }
     }
 }

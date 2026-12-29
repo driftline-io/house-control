@@ -27,6 +27,26 @@ class CoreLanAuthAndPairingTest {
     }
 
     @Test
+    fun intercomFrameEncryptionRoundTripsAndRejectsTampering() {
+        val psk = IntercomPskAuth.generatePsk()
+        val otherPsk = IntercomPskAuth.generatePsk()
+        val plain = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1, 2, 3, 4, 5, 0xFF.toByte(), 0xD9.toByte())
+        val ct = IntercomPskAuth.encryptFrame(psk, "call-1", plain)
+        assertNotNull(ct)
+        assertTrue(ct!!.size > plain.size + 28 - 1)
+        assertEquals(plain.toList(), IntercomPskAuth.decryptFrame(psk, "call-1", ct)!!.toList())
+
+        assertNull(IntercomPskAuth.decryptFrame(otherPsk, "call-1", ct))
+        assertNull(IntercomPskAuth.decryptFrame(psk, "call-2", ct))
+        val tampered = ct.copyOf().also { it[it.lastIndex] = (it[it.lastIndex].toInt() xor 0xFF).toByte() }
+        assertNull(IntercomPskAuth.decryptFrame(psk, "call-1", tampered))
+        assertNull(IntercomPskAuth.decryptFrame(psk, "call-1", byteArrayOf(1, 2, 3)))
+        assertNull(IntercomPskAuth.encryptFrame("", "call-1", plain))
+        assertNull(IntercomPskAuth.encryptFrame(psk, "", plain))
+        assertNull(IntercomPskAuth.encryptFrame(psk, "call-1", ByteArray(0)))
+    }
+
+    @Test
     fun tvPairingEnvelopeCryptoRoundTripsAndRejectsMismatch() {
         val serverKp = TvPairingEnvelopeCrypto.generateKeyPair()
         val clientKp = TvPairingEnvelopeCrypto.generateKeyPair()

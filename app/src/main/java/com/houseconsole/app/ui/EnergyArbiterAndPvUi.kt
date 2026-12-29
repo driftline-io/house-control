@@ -549,5 +549,6 @@ fun EnergyArbiterPvAndShedSection(
                 isAdmin = isAdmin,
             )
         }
+        EnergyMpcPlannerCard(appConfig = appCfg)
     }
 }

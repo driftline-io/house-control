@@ -164,21 +164,18 @@ fun SpatialFloorplanView(
     detectedAreaId: String? = null,
     loadHistory: (suspend (List<String>, Long, Long) -> Map<String, List<kotlinx.serialization.json.JsonObject>>)? = null,
     onApplyHorizonHour: ((Double) -> Unit)? = null,
+    onPaintRoomLights: ((areaId: String, lightIds: List<String>, turnOn: Boolean, brightnessPct: Int, kelvin: Int) -> Unit)? = null,
+    onThrowAudio: ((srcEntityId: String, dstEntityId: String, dstAreaName: String) -> Unit)? = null,
     onSelectArea: (String) -> Unit,
 ) {
-    val t = LocalWc.current
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val homeZone = LocalHomeZone.current
+    val t = LocalWc.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val homeZone = LocalHomeZone.current
     var overlay by remember { mutableStateOf(FloorplanLayoutEngine.FloorplanOverlay.STANDARD) }
-    var rewindMode by remember { mutableStateOf(false) }
-    var hoursAgo by remember { mutableIntStateOf(0) }
+    var interactionMode by remember { mutableStateOf(FloorplanInteractionMode.EXPLORE) }
+    var paintBrush by remember { mutableStateOf(PaintLightBrush.WARM) }
+    var rewindMode by remember { mutableStateOf(false) }; var hoursAgo by remember { mutableIntStateOf(0) }
     var historyByEntity by remember { mutableStateOf<Map<String, List<com.houseconsole.app.core.HouseholdDFeatures.HistoryPoint>>>(emptyMap()) }
-    var loadingHistory by remember { mutableStateOf(false) }
-    var horizonHourOverride by remember { mutableStateOf<Double?>(null) }
-    var pendingUploadFloor by remember { mutableStateOf<String?>(null) }
-    var editingFloorName by remember { mutableStateOf<String?>(null) }
-    var selectedPinAreaId by remember { mutableStateOf<String?>(null) }
+    var loadingHistory by remember { mutableStateOf(false) }; var horizonHourOverride by remember { mutableStateOf<Double?>(null) }
+    var pendingUploadFloor by remember { mutableStateOf<String?>(null) }; var editingFloorName by remember { mutableStateOf<String?>(null) }; var selectedPinAreaId by remember { mutableStateOf<String?>(null) }
 
     val nowZdt = remember(clockMinute(), homeZone, hoursAgo) {
         java.time.ZonedDateTime.now(homeZone).minusHours(hoursAgo.toLong())
@@ -284,6 +281,7 @@ fun SpatialFloorplanView(
             if (config.entities.horizonSunArcEnabled) {
                 HorizonSunArcControl(effectiveHourFloat, { h -> horizonHourOverride = h }, { h -> horizonHourOverride = null; onApplyHorizonHour?.invoke(h) })
             }
+            LivingRippleModeBar(interactionMode, paintBrush, hasAudioDrag = onThrowAudio != null, hasLightPaint = onPaintRoomLights != null, onSelectMode = { interactionMode = it }, onSelectBrush = { paintBrush = it })
         }
         FloorplanProposalReviewBar(ctx.filesDir) { pins -> pins.forEach { p -> FloorplanUploadStore.setPin(ctx, p.areaId, p.x, p.y) } }
 
@@ -377,12 +375,7 @@ fun SpatialFloorplanView(
                                         onOpenArea = onSelectArea,
                                     )
                                 } else {
-                                    ArchitecturalFloorplanCanvas(
-                                        floor = floor,
-                                        overlay = overlay,
-                                        detectedAreaId = detectedAreaId,
-                                        onSelectArea = onSelectArea,
-                                    )
+                                    ArchitecturalFloorplanCanvas(floor, overlay, detectedAreaId, onSelectArea, interactionMode, paintBrush, entities, areaOf, onPaintRoomLights, onThrowAudio)
                                 }
                             }
                         }
@@ -411,6 +404,12 @@ private fun ArchitecturalFloorplanCanvas(
     overlay: FloorplanLayoutEngine.FloorplanOverlay,
     detectedAreaId: String?,
     onSelectArea: (String) -> Unit,
+    interactionMode: FloorplanInteractionMode = FloorplanInteractionMode.EXPLORE,
+    paintBrush: PaintLightBrush = PaintLightBrush.WARM,
+    entities: Map<String, Entity> = emptyMap(),
+    areaOf: Map<String, String> = emptyMap(),
+    onPaintRoomLights: ((areaId: String, lightIds: List<String>, turnOn: Boolean, brightnessPct: Int, kelvin: Int) -> Unit)? = null,
+    onThrowAudio: ((srcEntityId: String, dstEntityId: String, dstAreaName: String) -> Unit)? = null,
 ) {
     val t = LocalWc.current
     val paperBg = if (t.dark) Color(0xFF0C121D) else Color(0xFFF6F3EC)
@@ -644,21 +643,14 @@ private fun ArchitecturalFloorplanCanvas(
                 }
             }
         }
+        LivingRippleFloorInteractionOverlay(interactionMode, paintBrush, floor, entities, areaOf, onPaintRoomLights, onThrowAudio)
         }
     }
 }
 
-private fun DrawScope.drawRoomFurnitureCad(
-    archetype: FloorplanLayoutEngine.RoomArchetype,
-    rect: Rect,
-    strokeColor: Color,
-    poolColor: Color,
-) {
+private fun DrawScope.drawRoomFurnitureCad(archetype: FloorplanLayoutEngine.RoomArchetype, rect: Rect, strokeColor: Color, poolColor: Color) {
     val s = Stroke(width = 1.1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val l = rect.left + rect.width * 0.10f
-    val tp = rect.top + rect.height * 0.12f
-    val w = rect.width * 0.80f
-    val h = rect.height * 0.76f
+    val l = rect.left + rect.width * 0.10f; val tp = rect.top + rect.height * 0.12f; val w = rect.width * 0.80f; val h = rect.height * 0.76f
     if (w < 28f || h < 24f) return
 
     when (archetype) {

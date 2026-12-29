@@ -7,7 +7,9 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import com.houseconsole.app.core.ActiveLifeEventMode
 import com.houseconsole.app.core.AmbientSettings
@@ -429,6 +431,34 @@ internal fun ConsoleOverlaysAndModesHost(
     }
 
     BackHandler(ambientActive && !env.guestActive) { onWakeFromAmbient() }
+    var lastApproachAtMs by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    var lastApproachMotion by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var lastApproachFace by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var lastApproachFaceConf by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var approachTickMs by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        com.houseconsole.app.kiosk.MotionWakeService.presenceEvents.collect { sig ->
+            lastApproachAtMs = System.currentTimeMillis()
+            lastApproachMotion = sig.motion
+            lastApproachFace = sig.face
+            lastApproachFaceConf = sig.faceConfidence
+            approachTickMs = lastApproachAtMs
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(ambientActive, lastApproachAtMs) {
+        if (ambientActive && lastApproachAtMs > 0L) {
+            kotlinx.coroutines.delay(18_200L)
+            approachTickMs = System.currentTimeMillis()
+        }
+    }
+    val approachTier = com.houseconsole.core.ha.CoreTactileAndSpatialPhysics.ApproachBloomEngine.evaluateTier(
+        hasMotion = lastApproachMotion,
+        hasFace = lastApproachFace,
+        faceConfidence = lastApproachFaceConf,
+        bleNearestRssiDbm = null,
+        lastApproachAgoMs = if (lastApproachAtMs > 0L) (approachTickMs - lastApproachAtMs).coerceAtLeast(0L) else Long.MAX_VALUE,
+        ambientActive = ambientActive && !env.guestActive,
+    )
     val ambientMotionLvl = MotionLevel.resolve(appConfig.motionLevel, rememberReducedMotion())
     val ambientStill = ambientMotionLvl == MotionLevel.STILL
     AnimatedVisibility(
@@ -437,6 +467,7 @@ internal fun ConsoleOverlaysAndModesHost(
         exit = if (ambientStill) ExitTransition.None else androidx.compose.animation.fadeOut(tween(260)),
     ) {
         val ambientReduced = ambientMotionLvl != MotionLevel.FULL
+        val firstSummary = env.summaries.firstOrNull { it.lightsOn > 0 } ?: env.summaries.firstOrNull()
         CompositionLocalProvider(
             LocalMotionLevel provides ambientMotionLvl,
             LocalReducedMotion provides ambientReduced,
@@ -457,6 +488,27 @@ internal fun ConsoleOverlaysAndModesHost(
                 screenHealthCare = kioskActiveForAmbient && screenHealthActive,
                 isPreview = ambientPreview,
                 isNightDarkMode = wallPanelState.isNight,
+                approachTier = approachTier,
+                approachPersonName = env.appConfig.homeName.takeIf { it.isNotBlank() },
+                approachAreaName = firstSummary?.area?.name,
+                approachLightsOn = firstSummary?.lightsOn ?: env.summaries.sumOf { it.lightsOn },
+                approachTempC = firstSummary?.temp,
+                onApproachAction = { actionId ->
+                    when (actionId) {
+                        "lights" -> {
+                            val ids = firstSummary?.lightIds.orEmpty()
+                            if (ids.isNotEmpty()) {
+                                val off = (firstSummary?.lightsOn ?: 0) > 0
+                                env.runHa("approach lights") { app.ha.callService("light", if (off) "turn_off" else "turn_on", ids) }
+                            }
+                        }
+                        "media" -> {
+                            val mp = entities.values.firstOrNull { it.domain == "media_player" && it.state == "playing" }
+                            mp?.let { media.call(it.id, "media_play_pause") }
+                        }
+                        else -> onWakeFromAmbient()
+                    }
+                },
             )
         }
     }

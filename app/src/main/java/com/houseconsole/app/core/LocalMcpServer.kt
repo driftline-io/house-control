@@ -111,7 +111,7 @@ object LocalMcpGateway {
     }
 
     internal fun isWriteEntityAllowed(entityId: String, allowlist: Set<String>): Boolean {
-        if (allowlist.isEmpty()) return true
+        if (allowlist.isEmpty()) return false
         val norm = entityId.trim().lowercase()
         return allowlist.any { it.trim().lowercase() == norm }
     }

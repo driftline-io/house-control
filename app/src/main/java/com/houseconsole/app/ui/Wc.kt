@@ -292,12 +292,16 @@ object WcType {
     val pageTitle = TextStyle(fontFamily = Montserrat, fontSize = 18.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.03).em)
 }
 
+val LocalAmbientOptics = staticCompositionLocalOf { com.houseconsole.core.ha.CoreTactileAndSpatialPhysics.AmbientOpticsEngine.SurfaceRimSpec() }
+
 @Composable
 fun WcTheme(
     tokens: WcTokens,
     homeZone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     unitPrefs: com.houseconsole.app.core.ResolvedUnitPrefs = com.houseconsole.app.core.ResolvedUnitPrefs.METRIC,
     redactHardwareIds: Boolean = false,
+    ambientOptics: com.houseconsole.core.ha.CoreTactileAndSpatialPhysics.AmbientOpticsEngine.SurfaceRimSpec = com.houseconsole.core.ha.CoreTactileAndSpatialPhysics.AmbientOpticsEngine.SurfaceRimSpec(),
+    tactilePrefs: TactilePrefs = TactilePrefs(),
     content: @Composable () -> Unit,
 ) {
     val scheme = if (tokens.dark) darkColorScheme(primary = tokens.accent, background = tokens.canvas, surface = tokens.canvas, surfaceContainer = tokens.surface,
@@ -309,6 +313,8 @@ fun WcTheme(
         LocalHomeZone provides homeZone,
         LocalUnitPrefs provides unitPrefs,
         LocalRedactHardwareIds provides redactHardwareIds,
+        LocalAmbientOptics provides ambientOptics,
+        LocalTactilePrefs provides tactilePrefs,
     ) { MaterialTheme(colorScheme = scheme, typography = MontserratTypography, content = content) }
 }
 
@@ -322,12 +328,24 @@ fun WcCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val t = LocalWc.current
+    val optics = LocalAmbientOptics.current
     val shape = RoundedCornerShape(24.dp)
+    val rimModifier = if (optics.alpha > 0.005f) {
+        val rimTint = Color(optics.tintRgbHex).copy(alpha = optics.alpha)
+        Modifier.border(
+            1.25.dp,
+            androidx.compose.ui.graphics.Brush.linearGradient(
+                colors = listOf(rimTint, Color.Transparent, rimTint.copy(alpha = optics.alpha * 0.25f)),
+            ),
+            shape,
+        )
+    } else Modifier
     Column(
         (if (enter) Modifier.rise() else Modifier).then(modifier).fillMaxWidth()
             .shadow(if (t.dark) 0.dp else 3.dp, shape, ambientColor = Color(0x12111315), spotColor = Color(0x12111315))
             .clip(shape).background(t.surface)
             .border(1.dp, t.border, shape)
+            .then(rimModifier)
             .then(
                 if (onClick != null) Modifier.clickable(
                     interactionSource = remember { MutableInteractionSource() },

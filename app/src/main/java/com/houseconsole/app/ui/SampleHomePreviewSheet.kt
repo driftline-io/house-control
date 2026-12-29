@@ -52,6 +52,7 @@ fun SampleHomePreviewDialog(
 ) {
     val t = LocalWc.current
     var sample by remember { mutableStateOf(SampleHomeCatalog.SampleHomeState()) }
+    var activeTab by remember { mutableStateOf("Rooms") }
 
     Dialog(
         onDismissRequest = onExit,
@@ -85,99 +86,188 @@ fun SampleHomePreviewDialog(
                 }
             }
 
-            // Weather & Solar glance row
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                WcCard(modifier = Modifier.weight(1f), padding = 14.dp) {
-                    Text("WEATHER", style = WcType.label, color = t.inkMuted)
-                    Spacer(Modifier.height(4.dp))
-                    Text(sample.weatherSummary, style = WcType.body.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
-                }
-                WcCard(modifier = Modifier.weight(1f), padding = 14.dp) {
-                    Text("SOLAR & BATTERY", style = WcType.label, color = t.inkMuted)
-                    Spacer(Modifier.height(4.dp))
-                    Text("${sample.solarKw} kW solar · ${sample.batteryPct}%", style = WcType.body.copy(fontWeight = FontWeight.SemiBold), color = t.solar)
+            // Interactive preview tab strip
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Rooms", "Energy & Weather", "Bedtime").forEach { tab ->
+                    val selected = activeTab == tab
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) t.accent else t.sunken)
+                            .border(1.dp, if (selected) Color.Transparent else t.border, RoundedCornerShape(50))
+                            .clickable { activeTab = tab }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Text(tab, style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = if (selected) t.onAccent else t.ink)
+                    }
                 }
             }
 
-            // Comfort profiles + Bedtime check
-            WcCard(padding = 16.dp) {
-                Text("COMFORT PROFILE", style = WcType.label, color = t.inkMuted)
-                Spacer(Modifier.height(8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Home", "Eco", "Night").forEach { profile ->
-                        val active = sample.activeProfile == profile
+            if (activeTab == "Energy & Weather") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    WcCard(modifier = Modifier.weight(1f), padding = 14.dp) {
+                        Text("WEATHER", style = WcType.label, color = t.inkMuted)
+                        Spacer(Modifier.height(4.dp))
+                        Text(sample.weatherSummary, style = WcType.body.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+                    }
+                    WcCard(modifier = Modifier.weight(1f), padding = 14.dp) {
+                        Text("SOLAR & BATTERY", style = WcType.label, color = t.inkMuted)
+                        Spacer(Modifier.height(4.dp))
+                        Text("${sample.solarKw} kW solar · ${sample.batteryPct}%", style = WcType.body.copy(fontWeight = FontWeight.SemiBold), color = t.solar)
+                    }
+                }
+                WcCard(padding = 16.dp) {
+                    val surplus = (sample.solarKw - sample.homeLoadKw).coerceAtLeast(0.0)
+                    Text("LIVE ENERGY FLOW", style = WcType.label, color = t.inkMuted)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Home load ${sample.homeLoadKw} kW · Solar surplus ${"%.1f".format(surplus)} kW",
+                        style = WcType.body.copy(fontWeight = FontWeight.SemiBold),
+                        color = t.ink,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "During peak sun, surplus power charges the battery and shifts flexible loads automatically — 100% locally.",
+                        style = WcType.bodySm,
+                        color = t.inkMuted,
+                    )
+                }
+            }
+
+            if (activeTab == "Bedtime") {
+                WcCard(padding = 16.dp) {
+                    Text("BEDTIME & COMFORT CHECK", style = WcType.label, color = t.inkMuted)
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Home", "Eco", "Night").forEach { profile ->
+                            val active = sample.activeProfile == profile
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (active) t.accent else t.sunken)
+                                    .border(1.dp, if (active) Color.Transparent else t.border, RoundedCornerShape(50))
+                                    .clickable { sample = SampleHomeCatalog.applyProfile(sample, profile) }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                            ) {
+                                Text(profile, style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = if (active) t.onAccent else t.ink)
+                            }
+                        }
                         Box(
                             Modifier
                                 .clip(RoundedCornerShape(50))
-                                .background(if (active) t.accent else t.sunken)
-                                .border(1.dp, if (active) Color.Transparent else t.border, RoundedCornerShape(50))
-                                .clickable { sample = SampleHomeCatalog.applyProfile(sample, profile) }
+                                .background(if (sample.frontDoorLocked) t.battery.copy(alpha = 0.16f) else t.alert.copy(alpha = 0.16f))
+                                .clickable { sample = SampleHomeCatalog.toggleFrontDoorLock(sample) }
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                         ) {
-                            Text(profile, style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = if (active) t.onAccent else t.ink)
+                            Text(
+                                if (sample.frontDoorLocked) "Front Door Locked" else "Front Door Unlocked",
+                                style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (sample.frontDoorLocked) t.battery else t.alert,
+                            )
                         }
                     }
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(if (sample.frontDoorLocked) t.battery.copy(alpha = 0.16f) else t.alert.copy(alpha = 0.16f))
-                            .clickable { sample = SampleHomeCatalog.toggleFrontDoorLock(sample) }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            if (sample.frontDoorLocked) "Front Door Locked" else "Front Door Unlocked",
-                            style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (sample.frontDoorLocked) t.battery else t.alert,
+                            if (sample.bedtimeChecked) "Ready check: ${sample.bedtimeSummary}" else "${sample.lightsOnCount}/${sample.totalLightsCount} lights on · Tap Bedtime Check to settle",
+                            style = WcType.bodySm,
+                            color = if (sample.bedtimeChecked) t.battery else t.inkMuted,
+                            modifier = Modifier.weight(1f),
                         )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        if (sample.bedtimeChecked) "Ready check: ${sample.bedtimeSummary}" else "${sample.lightsOnCount}/${sample.totalLightsCount} lights on · Tap Bedtime Check to settle",
-                        style = WcType.bodySm,
-                        color = if (sample.bedtimeChecked) t.battery else t.inkMuted,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(t.ev.copy(alpha = 0.16f))
-                            .clickable { sample = SampleHomeCatalog.runBedtimeCheck(sample) }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                    ) {
-                        Text("Bedtime Check", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ev)
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(t.ev.copy(alpha = 0.16f))
+                                .clickable { sample = SampleHomeCatalog.runBedtimeCheck(sample) }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                        ) {
+                            Text("Bedtime Check", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ev)
+                        }
                     }
                 }
             }
 
-            // Rooms & toggleable lights
-            Text("SAMPLE ROOMS (TAP LIGHTS TO TRY)", style = WcType.label, color = t.inkMuted)
-            sample.rooms.forEach { room ->
-                WcCard(padding = 14.dp) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(room.name, style = WcType.headlineSm, color = t.ink, modifier = Modifier.weight(1f))
-                        Text("${room.tempC}°C · ${room.perimeterNote}", style = WcType.label, color = t.inkMuted)
+            if (activeTab == "Rooms") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    WcCard(modifier = Modifier.weight(1f), padding = 14.dp) {
+                        Text("WEATHER", style = WcType.label, color = t.inkMuted)
+                        Spacer(Modifier.height(4.dp))
+                        Text(sample.weatherSummary, style = WcType.body.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
                     }
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        room.lights.forEach { light ->
+                    WcCard(modifier = Modifier.weight(1f), padding = 14.dp) {
+                        Text("SOLAR & BATTERY", style = WcType.label, color = t.inkMuted)
+                        Spacer(Modifier.height(4.dp))
+                        Text("${sample.solarKw} kW solar · ${sample.batteryPct}%", style = WcType.body.copy(fontWeight = FontWeight.SemiBold), color = t.solar)
+                    }
+                }
+                Text("SAMPLE ROOMS (TAP LIGHTS OR STEP TEMP)", style = WcType.label, color = t.inkMuted)
+                sample.rooms.forEach { room ->
+                    WcCard(padding = 14.dp) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(room.name, style = WcType.headlineSm, color = t.ink)
+                                Text(room.perimeterNote, style = WcType.label, color = t.inkMuted)
+                            }
                             Row(
-                                Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (light.on) WcTokens.Amber.copy(alpha = 0.18f) else t.sunken)
-                                    .border(1.dp, if (light.on) WcTokens.Amber.copy(alpha = 0.45f) else t.border, RoundedCornerShape(14.dp))
-                                    .clickable { sample = SampleHomeCatalog.toggleLight(sample, light.id) }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                MdiIcon(if (light.on) "lightbulb-on" else "lightbulb-outline", if (light.on) WcTokens.Amber else t.inkMuted, Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    if (light.on) "${light.name} · ${light.brightnessPct}%" else "${light.name} · Off",
-                                    style = WcType.bodySm.copy(fontWeight = FontWeight.Medium),
-                                    color = if (light.on) t.ink else t.inkMuted,
-                                )
+                                Box(
+                                    Modifier.clip(RoundedCornerShape(8.dp)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(8.dp))
+                                        .clickable { sample = SampleHomeCatalog.nudgeRoomTemp(sample, room.id, -0.5) }
+                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                ) { Text("−", style = WcType.bodySm.copy(fontWeight = FontWeight.Bold), color = t.ink) }
+                                Text("${room.tempC}°C", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+                                Box(
+                                    Modifier.clip(RoundedCornerShape(8.dp)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(8.dp))
+                                        .clickable { sample = SampleHomeCatalog.nudgeRoomTemp(sample, room.id, 0.5) }
+                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                ) { Text("+", style = WcType.bodySm.copy(fontWeight = FontWeight.Bold), color = t.ink) }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            room.lights.forEach { light ->
+                                Row(
+                                    Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (light.on) WcTokens.Amber.copy(alpha = 0.18f) else t.sunken)
+                                        .border(1.dp, if (light.on) WcTokens.Amber.copy(alpha = 0.45f) else t.border, RoundedCornerShape(14.dp))
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        Modifier.clickable { sample = SampleHomeCatalog.toggleLight(sample, light.id) },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        MdiIcon(if (light.on) "lightbulb-on" else "lightbulb-outline", if (light.on) WcTokens.Amber else t.inkMuted, Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            if (light.on) "${light.name} · ${light.brightnessPct}%" else "${light.name} · Off",
+                                            style = WcType.bodySm.copy(fontWeight = FontWeight.Medium),
+                                            color = if (light.on) t.ink else t.inkMuted,
+                                        )
+                                    }
+                                    if (light.on) {
+                                        Text(
+                                            "−",
+                                            style = WcType.bodySm.copy(fontWeight = FontWeight.Bold),
+                                            color = t.ink,
+                                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(t.surface)
+                                                .clickable { sample = SampleHomeCatalog.setLightBrightness(sample, light.id, light.brightnessPct - 15) }
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                        Text(
+                                            "+",
+                                            style = WcType.bodySm.copy(fontWeight = FontWeight.Bold),
+                                            color = t.ink,
+                                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(t.surface)
+                                                .clickable { sample = SampleHomeCatalog.setLightBrightness(sample, light.id, light.brightnessPct + 15) }
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

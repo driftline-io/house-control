@@ -553,3 +553,168 @@ def evaluate_open_window_holds(
             next_holds.pop(hvac, None)
             cmds.append({"entity_id": hvac, "restore": True, "target_mode": cur.get("previous_mode"), "target_temp_c": cur.get("previous_temp_c"), "reason": "Window closed"})
     return next_holds, cmds
+
+
+def estimate_rc_thermal_envelope(samples: list[dict[str, Any]]) -> dict[str, Any]:
+    """Fit simple 1-zone RC thermal time constant tau (hours) & HVAC gain (°C/kW·h) from observations."""
+    drift_rates: list[float] = []
+    gains: list[float] = []
+    for s in samples or []:
+        if not isinstance(s, dict):
+            continue
+        try:
+            in_c = float(s["indoor_c"])
+            out_c = float(s["outdoor_c"])
+            next_c = float(s["next_indoor_c"])
+            hvac_kw = float(s.get("hvac_kw") or 0.0)
+            dt_h = float(s.get("dt_hours") or 0.5)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not all(math.isfinite(x) for x in (in_c, out_c, next_c, hvac_kw, dt_h)) or dt_h <= 0.05:
+            continue
+        slope = (next_c - in_c) / dt_h
+        delta_t = out_c - in_c
+        if abs(hvac_kw) < 0.05 and abs(delta_t) >= 1.5 and delta_t * slope > 0:
+            tau = delta_t / slope
+            if 1.0 <= tau <= 96.0:
+                drift_rates.append(tau)
+        elif abs(hvac_kw) >= 0.3:
+            gain = abs(slope) / abs(hvac_kw)
+            if 0.05 <= gain <= 8.0:
+                gains.append(gain)
+    tau_hours = round(max(2.0, min(48.0, sum(drift_rates) / len(drift_rates))), 2) if drift_rates else 12.0
+    gain_c_per_kw = round(max(0.2, min(4.0, sum(gains) / len(gains))), 2) if gains else 1.1
+    return {
+        "tau_hours": tau_hours,
+        "gain_c_per_kw": gain_c_per_kw,
+        "samples_used": len(drift_rates) + len(gains),
+    }
+
+
+def plan_energy_mpc_48step(config: dict[str, Any]) -> dict[str, Any]:
+    """48 half-hour slot MPC co-optimizing HVAC, battery, EV departure, and hard fuse headroom."""
+    cfg = config if isinstance(config, dict) else {}
+    tariffs = list(cfg.get("tariff_by_slot") or [])
+    solar = list(cfg.get("solar_kw_by_slot") or [])
+    load = list(cfg.get("base_load_kw_by_slot") or [])
+    fuse_limit_w = max(1000.0, float(cfg.get("fuse_limit_w") or 12_000.0))
+    bat_cap_kwh = max(0.0, float(cfg.get("battery_capacity_kwh") or 10.0))
+    soc_kwh = max(0.0, min(bat_cap_kwh, float(cfg.get("battery_soc_kwh") or bat_cap_kwh * 0.5)))
+    ev_need_kwh = max(0.0, float(cfg.get("ev_target_kwh") or 0.0))
+    ev_depart_slot = max(1, min(48, int(cfg.get("ev_depart_slot") or 16)))
+    ev_power_kw = max(0.0, float(cfg.get("ev_power_kw") or 7.0))
+    comfort_min = float(cfg.get("comfort_min_c") or 20.0)
+    comfort_max = max(comfort_min + 0.5, float(cfg.get("comfort_max_c") or 24.0))
+    indoor_c = float(cfg.get("indoor_c") or ((comfort_min + comfort_max) / 2.0))
+    tau_h = max(2.0, float(cfg.get("tau_hours") or 12.0))
+    gain_c_kw = max(0.2, float(cfg.get("gain_c_per_kw") or 1.1))
+    outdoor = list(cfg.get("outdoor_c_by_slot") or [])
+
+    valid_rates = [float(r) for r in tariffs if isinstance(r, (int, float)) and math.isfinite(r)]
+    median_rate = sorted(valid_rates)[len(valid_rates) // 2] if valid_rates else 0.25
+    slots: list[dict[str, Any]] = []
+    projected_cost = 0.0
+    baseline_cost = 0.0
+    peak_clipped_w = 0.0
+    ev_remaining = ev_need_kwh
+
+    for i in range(48):
+        rate = float(tariffs[i]) if i < len(tariffs) and isinstance(tariffs[i], (int, float)) else median_rate
+        sol_kw = max(0.0, float(solar[i]) if i < len(solar) and isinstance(solar[i], (int, float)) else 0.0)
+        base_kw = max(0.0, float(load[i]) if i < len(load) and isinstance(load[i], (int, float)) else 1.2)
+        out_c = float(outdoor[i]) if i < len(outdoor) and isinstance(outdoor[i], (int, float)) else 22.0
+        dt_h = 0.5
+        baseline_grid_kw = max(0.0, base_kw - sol_kw)
+        baseline_cost += baseline_grid_kw * dt_h * rate
+
+        net_kw = base_kw - sol_kw
+        headroom_kw = max(0.0, fuse_limit_w / 1000.0 - base_kw + sol_kw)
+        ev_kw = 0.0
+        bat_kw = 0.0  # +charge, -discharge
+        hvac_kw = 0.0
+        mode = "hold"
+
+        if ev_remaining > 0.05 and i < ev_depart_slot and (sol_kw >= 1.5 or rate <= median_rate * 0.9 or (ev_depart_slot - i) * ev_power_kw * dt_h <= ev_remaining + 0.5):
+            ev_kw = min(ev_power_kw, ev_remaining / dt_h, headroom_kw)
+            ev_remaining = max(0.0, ev_remaining - ev_kw * dt_h)
+            headroom_kw = max(0.0, headroom_kw - ev_kw)
+            mode = "ev_charge"
+        if sol_kw > base_kw + ev_kw and soc_kwh < bat_cap_kwh:
+            chg = min(sol_kw - (base_kw + ev_kw), 5.0, (bat_cap_kwh - soc_kwh) / dt_h)
+            bat_kw = chg
+            soc_kwh = min(bat_cap_kwh, soc_kwh + chg * dt_h)
+            if mode == "hold":
+                mode = "solar_charge"
+        elif rate >= median_rate * 1.25 and net_kw > 0.2 and soc_kwh > bat_cap_kwh * 0.15:
+            dis = min(net_kw, 5.0, (soc_kwh - bat_cap_kwh * 0.15) / dt_h)
+            bat_kw = -dis
+            soc_kwh = max(0.0, soc_kwh - dis * dt_h)
+            mode = "peak_discharge"
+
+        # Simple 1-zone thermal mass update with pre-cooling/heating bias
+        drift_c = ((out_c - indoor_c) / tau_h) * dt_h
+        indoor_next = indoor_c + drift_c
+        if indoor_next > comfort_max and headroom_kw >= 0.8:
+            hvac_kw = min(2.0, headroom_kw)
+            indoor_next -= hvac_kw * gain_c_kw * dt_h
+        elif indoor_next < comfort_min and headroom_kw >= 0.8:
+            hvac_kw = min(2.0, headroom_kw)
+            indoor_next += hvac_kw * gain_c_kw * dt_h
+        indoor_c = indoor_next
+
+        total_grid_kw = max(0.0, base_kw + ev_kw + hvac_kw + bat_kw - sol_kw)
+        if total_grid_kw * 1000.0 > fuse_limit_w:
+            clipped = total_grid_kw * 1000.0 - fuse_limit_w
+            peak_clipped_w = max(peak_clipped_w, clipped)
+            total_grid_kw = fuse_limit_w / 1000.0
+        projected_cost += total_grid_kw * dt_h * rate
+        slots.append(
+            {
+                "slot": i,
+                "mode": mode,
+                "grid_kw": round(total_grid_kw, 2),
+                "bat_kw": round(bat_kw, 2),
+                "ev_kw": round(ev_kw, 2),
+                "hvac_kw": round(hvac_kw, 2),
+                "soc_pct": round((soc_kwh / bat_cap_kwh) * 100.0, 1) if bat_cap_kwh > 0 else 0.0,
+                "indoor_c": round(indoor_c, 1),
+            }
+        )
+
+    return {
+        "slots": slots,
+        "projected_cost": round(projected_cost, 2),
+        "baseline_cost": round(baseline_cost, 2),
+        "projected_savings": round(max(0.0, baseline_cost - projected_cost), 2),
+        "peak_clipped_w": round(peak_clipped_w, 1),
+        "ev_remaining_kwh": round(ev_remaining, 2),
+    }
+
+
+def replay_counterfactual_14d(daily_samples: list[dict[str, Any]], tariff: dict[str, Any]) -> dict[str, Any]:
+    """Compare 14-day metered cost against counterfactual unshifted cost."""
+    peak_r = float((tariff or {}).get("peak_rate") or 0.35)
+    off_r = float((tariff or {}).get("off_peak_rate") or 0.18)
+    exp_r = float((tariff or {}).get("export_rate") or 0.07)
+    supply = float((tariff or {}).get("daily_supply") or 1.0)
+    days = [d for d in (daily_samples or []) if isinstance(d, dict)][:14]
+    if len(days) < 7:
+        return {"days": len(days), "has_enough_data": False, "metered_cost": 0.0, "counterfactual_cost": 0.0, "saved_amount": 0.0}
+    metered = 0.0
+    counterfactual = 0.0
+    shifted_kwh = 0.0
+    for d in days:
+        imp = max(0.0, float(d.get("import_kwh") or 0.0))
+        exp = max(0.0, float(d.get("export_kwh") or 0.0))
+        sh = max(0.0, float(d.get("shifted_kwh") or 0.0))
+        shifted_kwh += sh
+        metered += max(0.0, imp * off_r - exp * exp_r + supply)
+        counterfactual += max(0.0, (imp + sh * 0.65) * peak_r * 0.6 + imp * off_r * 0.4 - exp * exp_r + supply)
+    return {
+        "days": len(days),
+        "has_enough_data": True,
+        "metered_cost": round(metered, 2),
+        "counterfactual_cost": round(counterfactual, 2),
+        "saved_amount": round(max(0.0, counterfactual - metered), 2),
+        "shifted_kwh": round(shifted_kwh, 2),
+    }

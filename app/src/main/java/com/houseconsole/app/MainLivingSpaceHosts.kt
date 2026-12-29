@@ -210,6 +210,22 @@ internal fun AreasSpaceHost(
                     detectedAreaId = detectedRoom?.areaId,
                     fusedPresence = env.haBrainState?.presenceState,
                     onThrowAudio = { src, dst, _ -> env.cmd.handoffAudio(src, dst, entities, env.platformOf[dst]) },
+                    onPaintRoomLights = { _, lightIds, turnOn, brightnessPct, kelvin ->
+                        if (lightIds.isNotEmpty()) {
+                            env.runHa("floorplan lights") {
+                                if (turnOn) {
+                                    val bri = ((brightnessPct / 100f) * 255f).toInt().coerceIn(1, 255)
+                                    val base = buildJsonObject {
+                                        put("brightness", JsonPrimitive(bri))
+                                        put("color_temp_kelvin", JsonPrimitive(kelvin))
+                                    }
+                                    env.app.ha.callService("light", "turn_on", lightIds, LightDynamics.withTransition(base, 1))
+                                } else {
+                                    env.app.ha.callService("light", "turn_off", lightIds)
+                                }
+                            }
+                        }
+                    },
                     loadHistory = { ids, a, b -> env.app.ha.history(ids, a, b, significantChangesOnly = true, minimalResponse = true, noAttributes = true) },
                     onApplyHorizonHour = { targetHour ->
                         val target = LightDynamics.circadianTarget(targetHour, indoorLux = null)

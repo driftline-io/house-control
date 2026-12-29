@@ -771,7 +771,7 @@ private fun ClimateAutoOffTimerBanner(
 }
 
 @Composable
-private fun RoundBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+internal fun RoundBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
     val t = LocalWc.current
     Box(Modifier.size(48.dp).clip(CircleShape).background(t.sunken).clickable(onClick = onClick), contentAlignment = Alignment.Center) { Icon(icon, null, tint = t.ink) }
 }
@@ -1544,48 +1544,10 @@ private fun Dial(e: Entity, act: ClimateActions) {
     GenericDial(target, min, max, step, color, word, now) { act.setTemp(e.id, it) }
 }
 
-/** A 270° dial: the arc filled to the value, ticks round it, the label, the value and the room's now inside, − and + beneath. */
+/** A 270° dial delegated to Tactile Atelier [WeightedRotaryDial] with drag, haptics, and STILL support. */
 @Composable
 private fun GenericDial(value: Double, min: Double, max: Double, step: Double, color: Color, label: String, now: Double?, small: Boolean = false, onSet: (Double) -> Unit) {
-    val t = LocalWc.current
-    val lo = minOf(min, max)
-    val hi = maxOf(min, max)
-    val span = hi - lo
-    val safeVal = if (value.isFinite()) value else lo
-    val safeStep = if (step.isFinite() && step > 0.0) step else 0.5
-    val targetFrac = if (span > 1e-6) ((safeVal - lo) / span).toFloat().coerceIn(0f, 1f) else 0f
-    val frac by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = targetFrac,
-        animationSpec = Motion.SpringSettle,
-        label = "dial_frac",
-    )
-    val d = if (small) 230.dp else 280.dp
-    Box(Modifier.fillMaxWidth().padding(top = if (small) 8.dp else 24.dp).height(d + 20.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(d)) {
-            val r = size.minDimension / 2 - 30f
-            val c = Offset(size.width / 2, size.height / 2)
-            for (i in 0..40) {
-                val a = Math.toRadians(135.0 + 270.0 * i / 40)
-                val r0 = r + 26f; val r1 = r + (if (i % 5 == 0) 44f else 36f)
-                drawLine(if (i / 40f <= frac) color.copy(alpha = 0.5f) else t.border.copy(alpha = 0.6f), Offset(c.x + r0 * cos(a).toFloat(), c.y + r0 * sin(a).toFloat()), Offset(c.x + r1 * cos(a).toFloat(), c.y + r1 * sin(a).toFloat()), strokeWidth = 4f, cap = StrokeCap.Round)
-            }
-            drawArc(t.sunken, 135f, 270f, false, Offset(c.x - r, c.y - r), Size(2 * r, 2 * r), style = Stroke(if (small) 26f else 36f, cap = StrokeCap.Round))
-            drawArc(color, 135f, 270f * frac, false, Offset(c.x - r, c.y - r), Size(2 * r, 2 * r), style = Stroke(if (small) 26f else 36f, cap = StrokeCap.Round))
-            val a = Math.toRadians(135.0 + 270.0 * frac)
-            val k = Offset(c.x + r * cos(a).toFloat(), c.y + r * sin(a).toFloat())
-            drawCircle(Color.Black.copy(alpha = 0.08f), 34f, k.copy(y = k.y + 3f)); drawCircle(Color.White, 30f, k); drawCircle(color, 12f, k)
-            drawCircle(Color.Black.copy(alpha = 0.05f), r - 52f, c.copy(y = c.y + 8f)); drawCircle(t.surface, r - 60f, c)
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, style = WcType.label.copy(fontSize = 13.sp), color = color)
-            TweenText(fmt(safeVal), WcType.headlineXl.copy(fontWeight = FontWeight.SemiBold, fontSize = if (small) 48.sp else 60.sp), t.ink)
-            now?.let { Text("Now ${fmt(it)}", style = WcType.body, color = t.inkMuted) }
-        }
-    }
-    Row(Modifier.fillMaxWidth().padding(horizontal = if (small) 80.dp else 64.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        RoundBtn(Icons.Filled.Remove) { onSet((safeVal - safeStep).coerceAtLeast(lo)) }
-        RoundBtn(Icons.Filled.Add) { onSet((safeVal + safeStep).coerceAtMost(hi)) }
-    }
+    WeightedRotaryDial(value, min, max, step, color, label, now, small, formatValue = { fmt(it) }, onSet = onSet)
 }
 
 /* -------------------------------------------------------------------------- */

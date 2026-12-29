@@ -463,6 +463,10 @@ data class AppConfig(
     val weatherEnsembleEnabled: Boolean = false,
     /** `"glance"` (calm summaries) or `"tuning"` (charts, journals, priority arrows). */
     val densityMode: String = DENSITY_GLANCE,
+    /** Opt-in 2 ms damped impulse micro-acoustics on rotary dial/blind detents (muted in Quiet Hours). */
+    val tactileMicroAcoustics: Boolean = false,
+    /** Subtle sun-azimuth + room-Kelvin surface rim highlight on cards (static in STILL). */
+    val ambientOpticsEnabled: Boolean = true,
 ) {
     val hasHaUrl: Boolean get() = haLocalUrl.isNotBlank() || haRemoteUrl.isNotBlank()
     val hasHouseUrl: Boolean get() = houseLocalUrl.isNotBlank() || houseRemoteUrl.isNotBlank()

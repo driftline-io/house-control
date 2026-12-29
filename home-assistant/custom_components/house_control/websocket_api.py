@@ -28,14 +28,44 @@ from .store import (
     MAX_LIGHT_SCHEDULES_COUNT,
     MAX_PROMISES_COUNT,
     MAX_THERMOSTATS_COUNT,
+    is_user_allowed,
     sanitize_state_for_user,
     validate_shared_config_patch,
 )
+
+_NON_ADMIN_RECEIPT_KINDS: frozenset[str] = frozenset({"receipt", "command", "sweep"})
+_ADMIN_RECEIPT_KINDS: frozenset[str] = frozenset({"receipt", "command", "sweep", "mutation", "event"})
+_RECEIPT_RATE_LIMIT = 30
+_RECEIPT_WINDOW_SEC = 60.0
 
 
 def _is_admin(connection: websocket_api.ActiveConnection) -> bool:
     user = getattr(connection, "user", None)
     return bool(getattr(user, "is_admin", False)) if user else False
+
+
+def _user_id(connection: websocket_api.ActiveConnection) -> str:
+    user = getattr(connection, "user", None)
+    return str(getattr(user, "id", "") or "").strip()
+
+
+def _resolve_entity_area_id(hass: HomeAssistant, entity_id: str) -> str | None:
+    try:
+        from homeassistant.helpers import device_registry as dr, entity_registry as er
+
+        ent_reg = er.async_get(hass)
+        entry = ent_reg.async_get(entity_id)
+        if entry is None:
+            return None
+        if getattr(entry, "area_id", None):
+            return str(entry.area_id)
+        if getattr(entry, "device_id", None):
+            dev = dr.async_get(hass).async_get(entry.device_id)
+            if dev is not None and getattr(dev, "area_id", None):
+                return str(dev.area_id)
+    except Exception:
+        return None
+    return None
 
 
 def _actor_name(connection: websocket_api.ActiveConnection) -> str:
@@ -120,6 +150,13 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_set_active_comfort_profile)
     websocket_api.async_register_command(hass, ws_get_ledger)
     websocket_api.async_register_command(hass, ws_record_receipt)
+    websocket_api.async_register_command(hass, ws_issue_magic_pass)
+    websocket_api.async_register_command(hass, ws_revoke_magic_pass)
+    websocket_api.async_register_command(hass, ws_list_magic_passes)
+    websocket_api.async_register_command(hass, ws_explain_entity)
+    websocket_api.async_register_command(hass, ws_search_memory)
+    websocket_api.async_register_command(hass, ws_while_you_were_out)
+    websocket_api.async_register_command(hass, ws_run_energy_mpc)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "house_control/ping"})
@@ -254,6 +291,27 @@ async def ws_ack_baton(
     runtime = _get_runtime(hass, connection, msg["id"])
     if runtime is None:
         return
+    is_adm = _is_admin(connection)
+    uid = _user_id(connection)
+    allowed, reason = is_user_allowed(runtime["state"].data, uid, is_adm, sub_view="climate")
+    if not allowed:
+        connection.send_error(msg["id"], "unauthorized", reason)
+        return
+    if not is_adm and uid:
+        raw_cfg = runtime["state"].data.get("shared_config") or {}
+        raw_policies = raw_cfg.get("user_access_policies")
+        if raw_policies is None:
+            raw_policies = raw_cfg.get("userAccessPolicies")
+        if isinstance(raw_policies, list):
+            for p in raw_policies:
+                if isinstance(p, dict) and bool(p.get("enabled", True)) and str(p.get("user_id") or p.get("userId") or "").strip() == uid:
+                    areas = p.get("allowed_area_ids")
+                    if areas is None:
+                        areas = p.get("allowedAreaIds")
+                    if isinstance(areas, list) and len(areas) > 0:
+                        connection.send_error(msg["id"], "unauthorized", "Room-scoped users cannot change whole-home comfort profile")
+                        return
+                    break
     actor = _actor_name(connection)
     async with runtime["lock"]:
         entry = runtime["state"].ack_baton(
@@ -290,6 +348,27 @@ async def ws_claim_appliance(
     runtime = _get_runtime(hass, connection, msg["id"])
     if runtime is None:
         return
+    is_adm = _is_admin(connection)
+    uid = _user_id(connection)
+    allowed, reason = is_user_allowed(runtime["state"].data, uid, is_adm, sub_view="climate")
+    if not allowed:
+        connection.send_error(msg["id"], "unauthorized", reason)
+        return
+    if not is_adm and uid:
+        raw_cfg = runtime["state"].data.get("shared_config") or {}
+        raw_policies = raw_cfg.get("user_access_policies")
+        if raw_policies is None:
+            raw_policies = raw_cfg.get("userAccessPolicies")
+        if isinstance(raw_policies, list):
+            for p in raw_policies:
+                if isinstance(p, dict) and bool(p.get("enabled", True)) and str(p.get("user_id") or p.get("userId") or "").strip() == uid:
+                    areas = p.get("allowed_area_ids")
+                    if areas is None:
+                        areas = p.get("allowedAreaIds")
+                    if isinstance(areas, list) and len(areas) > 0:
+                        connection.send_error(msg["id"], "unauthorized", "Room-scoped users cannot change whole-home comfort profile")
+                        return
+                    break
     actor = _actor_name(connection)
     async with runtime["lock"]:
         claim = runtime["state"].claim_appliance(eid, msg["appliance_name"].strip()[:120], actor)
@@ -1255,6 +1334,16 @@ async def ws_tv_command(
     if room is None:
         connection.send_error(msg["id"], "not_found", f"TV room '{rid}' not found")
         return
+    allowed, reason = is_user_allowed(
+        runtime["state"].data,
+        _user_id(connection),
+        _is_admin(connection),
+        area_id=room.get("area_id"),
+        sub_view="media",
+    )
+    if not allowed:
+        connection.send_error(msg["id"], "unauthorized", reason)
+        return
 
     tv_mgr = runtime.get("tv_manager") or TvRoomManager(
         call_service=lambda d, s, data: hass.services.async_call(d, s, data, blocking=False),
@@ -1492,6 +1581,17 @@ async def ws_arm_timed_command(hass: HomeAssistant, connection: websocket_api.Ac
     ):
         connection.send_error(msg["id"], "unauthorized", "Admin required for timed cover/switch commands")
         return
+    allowed, reason = is_user_allowed(
+        runtime["state"].data,
+        _user_id(connection),
+        _is_admin(connection),
+        area_id=_resolve_entity_area_id(hass, eid),
+        entity_id=eid,
+        sub_view="climate" if dom == "climate" else "lights" if dom == "light" else None,
+    )
+    if not allowed:
+        connection.send_error(msg["id"], "unauthorized", reason)
+        return
     try:
         async with runtime["lock"]:
             entry = runtime["state"].arm_timed_command(raw_cmd, actor=_actor_name(connection))
@@ -1512,6 +1612,18 @@ async def ws_cancel_timed_command(hass: HomeAssistant, connection: websocket_api
     eid = str(msg["entity_id"]).strip().lower()
     if not _is_admin(connection) and eid.startswith(("cover.", "switch.")):
         connection.send_error(msg["id"], "unauthorized", "Admin required to cancel timed cover/switch commands")
+        return
+    dom = eid.split(".", 1)[0]
+    allowed, reason = is_user_allowed(
+        runtime["state"].data,
+        _user_id(connection),
+        _is_admin(connection),
+        area_id=_resolve_entity_area_id(hass, eid),
+        entity_id=eid,
+        sub_view="climate" if dom == "climate" else "lights" if dom == "light" else None,
+    )
+    if not allowed:
+        connection.send_error(msg["id"], "unauthorized", reason)
         return
     async with runtime["lock"]:
         ok = runtime["state"].cancel_timed_command(eid)
@@ -1577,6 +1689,27 @@ async def ws_set_active_comfort_profile(
     runtime = _get_runtime(hass, connection, msg["id"])
     if runtime is None:
         return
+    is_adm = _is_admin(connection)
+    uid = _user_id(connection)
+    allowed, reason = is_user_allowed(runtime["state"].data, uid, is_adm, sub_view="climate")
+    if not allowed:
+        connection.send_error(msg["id"], "unauthorized", reason)
+        return
+    if not is_adm and uid:
+        raw_cfg = runtime["state"].data.get("shared_config") or {}
+        raw_policies = raw_cfg.get("user_access_policies")
+        if raw_policies is None:
+            raw_policies = raw_cfg.get("userAccessPolicies")
+        if isinstance(raw_policies, list):
+            for p in raw_policies:
+                if isinstance(p, dict) and bool(p.get("enabled", True)) and str(p.get("user_id") or p.get("userId") or "").strip() == uid:
+                    areas = p.get("allowed_area_ids")
+                    if areas is None:
+                        areas = p.get("allowedAreaIds")
+                    if isinstance(areas, list) and len(areas) > 0:
+                        connection.send_error(msg["id"], "unauthorized", "Room-scoped users cannot change whole-home comfort profile")
+                        return
+                    break
     actor = _actor_name(connection)
     async with runtime["lock"]:
         active = runtime["state"].set_active_comfort_profile(msg["profile_id"], actor)
@@ -1596,8 +1729,8 @@ async def ws_set_active_comfort_profile(
         vol.Optional("include_summary", default=True): bool,
     }
 )
-@callback
-def ws_get_ledger(
+@websocket_api.async_response
+async def ws_get_ledger(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
@@ -1612,8 +1745,19 @@ def ws_get_ledger(
     if ledger is None:
         connection.send_result(msg["id"], {"events": [], "summary": None})
         return
-    events = ledger.query(limit=int(msg.get("limit", 50)), kind=msg.get("kind"))
-    summary = ledger.reliability_summary() if bool(msg.get("include_summary", True)) else None
+    limit = int(msg.get("limit", 50))
+    kind = msg.get("kind")
+    include_summary = bool(msg.get("include_summary", True))
+
+    def _read() -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+        evs = ledger.query(limit=limit, kind=kind)
+        summ = ledger.reliability_summary() if include_summary else None
+        return evs, summ
+
+    if hasattr(hass, "async_add_executor_job"):
+        events, summary = await hass.async_add_executor_job(_read)
+    else:
+        events, summary = _read()
     connection.send_result(msg["id"], {"events": events, "summary": summary})
 
 
@@ -1627,8 +1771,323 @@ def ws_get_ledger(
         vol.Optional("detail"): dict,
     }
 )
+@websocket_api.async_response
+async def ws_record_receipt(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    kind = str(msg["kind"]).strip().lower()[:64]
+    is_adm = _is_admin(connection)
+    allowed_kinds = _ADMIN_RECEIPT_KINDS if is_adm else _NON_ADMIN_RECEIPT_KINDS
+    if kind not in allowed_kinds:
+        connection.send_error(msg["id"], "unauthorized", f"Receipt kind '{kind}' is not permitted")
+        return
+    ledger = runtime.get("ledger")
+    if ledger is None:
+        connection.send_result(msg["id"], {"ok": False, "reason": "ledger_unavailable"})
+        return
+    actor = _actor_name(connection)
+    uid = _user_id(connection) or actor
+    now_mono = time.monotonic()
+    rate_map: dict[str, list[float]] = runtime.setdefault("receipt_rate", {})
+    if len(rate_map) > 256:
+        stale_keys = [k for k, ts_list in rate_map.items() if not ts_list or (now_mono - ts_list[-1]) > _RECEIPT_WINDOW_SEC]
+        for k in stale_keys:
+            rate_map.pop(k, None)
+    recent = [ts for ts in rate_map.get(uid, []) if (now_mono - ts) < _RECEIPT_WINDOW_SEC]
+    if len(recent) >= _RECEIPT_RATE_LIMIT:
+        rate_map[uid] = recent
+        connection.send_error(msg["id"], "rate_limited", "Receipt rate limit exceeded")
+        return
+    recent.append(now_mono)
+    rate_map[uid] = recent
+    entity_id = str(msg["entity_id"]).strip()[:160]
+    status = str(msg["status"]).strip()[:32]
+    latency_ms = msg.get("latency_ms")
+    detail = msg.get("detail") if isinstance(msg.get("detail"), dict) else {}
+
+    def _write() -> int:
+        return ledger.append(
+            kind=kind,
+            actor=actor,
+            entity_id=entity_id,
+            status=status,
+            latency_ms=latency_ms,
+            detail=detail,
+        )
+
+    if hasattr(hass, "async_add_executor_job"):
+        row_id = await hass.async_add_executor_job(_write)
+    else:
+        row_id = _write()
+    connection.send_result(msg["id"], {"ok": True, "id": row_id})
+
+
+# ---------------------------------------------------------------------------
+# Wave 3: Tap-to-Enter Magic Pass (WS + Zero-Install HTTP Portal/Action Views)
+# ---------------------------------------------------------------------------
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/issue_magic_pass",
+        vol.Required("spec"): dict,
+    }
+)
+@websocket_api.async_response
+async def ws_issue_magic_pass(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    from .magic_pass import public_pass_summary
+    try:
+        async with runtime["lock"]:
+            rec, token = runtime["state"].issue_magic_pass(msg["spec"])
+            await runtime["save"]()
+    except (ValueError, TypeError, OverflowError) as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    runtime["notify"](["magic_passes"])
+    connection.send_result(msg["id"], {"pass": public_pass_summary(rec), "token": token, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/revoke_magic_pass",
+        vol.Required("pass_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_revoke_magic_pass(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    async with runtime["lock"]:
+        ok = runtime["state"].revoke_magic_pass(str(msg["pass_id"]))
+        if ok:
+            await runtime["save"]()
+    if ok:
+        runtime["notify"](["magic_passes"])
+    connection.send_result(msg["id"], {"ok": ok, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "house_control/list_magic_passes"})
 @callback
-def ws_record_receipt(
+def ws_list_magic_passes(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    from .magic_pass import public_pass_summary
+    passes = [public_pass_summary(v) for v in (runtime["state"].data.get("magic_passes") or {}).values() if isinstance(v, dict)]
+    connection.send_result(msg["id"], {"magic_passes": passes})
+
+
+async def process_magic_pass_action(
+    hass: HomeAssistant,
+    token: str,
+    payload: dict[str, Any],
+) -> tuple[int, dict[str, Any]]:
+    from .magic_pass import authorize_magic_pass_action, verify_magic_pass
+    runtime = hass.data.get(DOMAIN)
+    if not runtime:
+        return 503, {"error": "not_loaded"}
+    state = runtime["state"]
+    secret_hex = str(state.data.get("magic_pass_secret_hex") or "")
+    rec, err = verify_magic_pass(secret_hex, state.data.get("magic_passes") or {}, token)
+    if rec is None:
+        return 403, {"error": err}
+    action = str((payload or {}).get("action") or "").strip().lower()
+    if action == "asleep":
+        async with runtime["lock"]:
+            state.mark_magic_pass_asleep(rec["pass_id"])
+            await runtime["save"]()
+        runtime["notify"](["magic_passes"])
+        if hasattr(hass, "bus") and hasattr(hass.bus, "async_fire"):
+            hass.bus.async_fire("house_control_magic_pass_event", {"pass_id": rec["pass_id"], "event": "asleep", "label": rec.get("label")})
+        return 200, {"ok": True, "message": "Marked kids asleep ✓"}
+    if action == "checkout":
+        async with runtime["lock"]:
+            ended = state.mark_magic_pass_checkout(rec["pass_id"])
+            await runtime["save"]()
+        runtime["notify"](["magic_passes"])
+        if ended and ended.get("checkout_sweep", True):
+            area_set = {str(a).strip().lower() for a in (ended.get("area_ids") or [])}
+            for st in hass.states.async_all():
+                dom = st.entity_id.split(".", 1)[0]
+                if dom in ("light", "climate") and st.state not in ("off", "unavailable", "unknown"):
+                    ea = (_resolve_entity_area_id(hass, st.entity_id) or "").strip().lower()
+                    if ea and ea in area_set:
+                        await hass.services.async_call(dom, "turn_off", {"entity_id": st.entity_id}, blocking=False)
+        return 200, {"ok": True, "message": "Checked out — pass ended"}
+    if action == "service":
+        dom = str(payload.get("domain") or "")
+        svc = str(payload.get("service") or "")
+        eid = str(payload.get("entity_id") or "")
+        raw_data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+        ent_area = _resolve_entity_area_id(hass, eid)
+        ok, safe_data, reason = authorize_magic_pass_action(rec, dom, svc, eid, raw_data, ent_area)
+        if not ok:
+            return 403, {"error": reason}
+        await hass.services.async_call(dom, svc, safe_data, blocking=False)
+        return 200, {"ok": True, "message": "Updated"}
+    return 400, {"error": "Unsupported action"}
+
+
+class MagicPassPortalView(HomeAssistantView):
+    """Zero-install mobile HTML portal for Tap-to-Enter Magic Passes."""
+
+    requires_auth = False
+    url = "/api/house_control/pass/{token}"
+    name = "api:house_control:magic_pass_portal"
+
+    async def get(self, request: Any, token: str) -> Any:
+        from aiohttp import web
+        from .magic_pass import ALLOWED_MAGIC_PASS_DOMAINS, render_magic_pass_html, verify_magic_pass
+
+        hass = request.app["hass"]
+        runtime = hass.data.get(DOMAIN)
+        if not runtime:
+            return web.Response(text="House Control unavailable", status=503)
+        state = runtime["state"]
+        rec, err = verify_magic_pass(str(state.data.get("magic_pass_secret_hex") or ""), state.data.get("magic_passes") or {}, token)
+        headers = {"Content-Security-Policy": "default-src 'self' 'unsafe-inline'; frame-ancestors 'none'", "Cache-Control": "no-store"}
+        if rec is None:
+            return web.Response(text=f"<!doctype html><html><body><h3>Pass unavailable</h3><p>{err}</p></body></html>", content_type="text/html", status=403, headers=headers)
+        area_set = {str(a).strip().lower() for a in (rec.get("area_ids") or [])}
+        ent_allow = {str(e).strip().lower() for e in (rec.get("entity_ids") or [])}
+        scoped: list[dict[str, Any]] = []
+        for st in hass.states.async_all():
+            dom = st.entity_id.split(".", 1)[0]
+            if dom not in ALLOWED_MAGIC_PASS_DOMAINS:
+                continue
+            ea = (_resolve_entity_area_id(hass, st.entity_id) or "").strip().lower()
+            if ea not in area_set:
+                continue
+            if ent_allow and st.entity_id.lower() not in ent_allow:
+                continue
+            attrs = dict(getattr(st, "attributes", {}) or {})
+            scoped.append({"entity_id": st.entity_id, "name": attrs.get("friendly_name") or st.entity_id, "state": st.state, "temperature": attrs.get("temperature")})
+        home_name = str((state.data.get("shared_config") or {}).get("home_name") or "House Control")
+        return web.Response(text=render_magic_pass_html(rec, scoped, token, home_name), content_type="text/html", headers=headers)
+
+
+class MagicPassActionView(HomeAssistantView):
+    """Scoped JSON action endpoint for Tap-to-Enter Magic Passes."""
+
+    requires_auth = False
+    url = "/api/house_control/pass/{token}/action"
+    name = "api:house_control:magic_pass_action"
+
+    async def post(self, request: Any, token: str) -> Any:
+        from aiohttp import web
+
+        hass = request.app["hass"]
+        try:
+            body = await request.json()
+        except Exception:
+            return web.json_response({"error": "invalid_json"}, status=400)
+        code, resp = await process_magic_pass_action(hass, token, body if isinstance(body, dict) else {})
+        return web.json_response(resp, status=code)
+
+
+# ---------------------------------------------------------------------------
+# Wave 4: House Memory Black Box & 48-Step Energy MPC
+# ---------------------------------------------------------------------------
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/explain_entity",
+        vol.Required("entity_id"): str,
+        vol.Optional("limit", default=12): int,
+    }
+)
+@websocket_api.async_response
+async def ws_explain_entity(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    eid = str(msg["entity_id"]).strip().lower()[:160]
+    allowed, reason = is_user_allowed(runtime["state"].data, _user_id(connection), _is_admin(connection), area_id=_resolve_entity_area_id(hass, eid), entity_id=eid)
+    if not allowed:
+        connection.send_error(msg["id"], "unauthorized", reason)
+        return
+    ledger = runtime.get("ledger")
+    if ledger is None:
+        connection.send_result(msg["id"], {"entity_id": eid, "events": [], "causal_chain": [], "summary": "Ledger unavailable"})
+        return
+    limit = int(msg.get("limit", 12))
+    res = await hass.async_add_executor_job(ledger.explain_entity, eid, limit) if hasattr(hass, "async_add_executor_job") else ledger.explain_entity(eid, limit)
+    connection.send_result(msg["id"], res)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/search_memory",
+        vol.Required("query"): str,
+        vol.Optional("limit", default=30): int,
+    }
+)
+@websocket_api.async_response
+async def ws_search_memory(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    ledger = runtime.get("ledger")
+    if ledger is None:
+        connection.send_result(msg["id"], {"events": []})
+        return
+    q = str(msg["query"]).strip()[:100]
+    limit = int(msg.get("limit", 30))
+    events = await hass.async_add_executor_job(ledger.search, q, limit) if hasattr(hass, "async_add_executor_job") else ledger.search(q, limit)
+    connection.send_result(msg["id"], {"events": events})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/while_you_were_out",
+        vol.Required("since_ms"): int,
+        vol.Optional("limit", default=40): int,
+    }
+)
+@websocket_api.async_response
+async def ws_while_you_were_out(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
@@ -1638,14 +2097,27 @@ def ws_record_receipt(
         return
     ledger = runtime.get("ledger")
     if ledger is None:
-        connection.send_result(msg["id"], {"ok": False, "reason": "ledger_unavailable"})
+        connection.send_result(msg["id"], {"events": []})
         return
-    row_id = ledger.append(
-        kind=str(msg["kind"]).strip()[:64],
-        actor=_actor_name(connection),
-        entity_id=str(msg["entity_id"]).strip()[:160],
-        status=str(msg["status"]).strip()[:32],
-        latency_ms=msg.get("latency_ms"),
-        detail=msg.get("detail") if isinstance(msg.get("detail"), dict) else {},
-    )
-    connection.send_result(msg["id"], {"ok": True, "id": row_id})
+    since_ms = int(msg["since_ms"])
+    limit = int(msg.get("limit", 40))
+    events = await hass.async_add_executor_job(ledger.while_you_were_out, since_ms, limit) if hasattr(hass, "async_add_executor_job") else ledger.while_you_were_out(since_ms, limit)
+    connection.send_result(msg["id"], {"events": events})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/run_energy_mpc",
+        vol.Required("config"): dict,
+    }
+)
+@websocket_api.async_response
+async def ws_run_energy_mpc(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    from .energy_arbiter import plan_energy_mpc_48step
+    cfg = msg.get("config") if isinstance(msg.get("config"), dict) else {}
+    res = await hass.async_add_executor_job(plan_energy_mpc_48step, cfg) if hasattr(hass, "async_add_executor_job") else plan_energy_mpc_48step(cfg)
+    connection.send_result(msg["id"], res)

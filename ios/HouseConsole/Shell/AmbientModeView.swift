@@ -10,9 +10,9 @@ struct AmbientModeView: View {
     @Environment(AppState.self) private var app
     @Environment(\.accessibilityReduceMotion) private var osReduceMotion
     @Environment(\.houseMotionLevel) private var motionLevel
-    let onExit: () -> Void
+    let onExit: (CGPoint?) -> Void
 
-    @State private var activeDisplayMode: String = "auto" // "auto" | "clock" | "energy"
+    @State private var activeDisplayMode: String = "auto" // "auto" | "clock" | "weather" | "photos" | "energy" | "now_playing"
     @State private var slideDirection: CGFloat = 1
 
     private var effectiveMotionLevel: MotionLevel {
@@ -44,15 +44,21 @@ struct AmbientModeView: View {
             let energy = EnergySnapshot.from(config: app.config, entities: app.visibleEntities)
             let hour = app.homeCalendar.component(.hour, from: now)
             let isLateNight = hour >= 22 || hour < 6
-            let resolvedMode: String = activeDisplayMode == "auto"
-                ? ContextualAmbientResolver.resolveMode(
+            let rawCond = EntityResolver.currentWeatherCondition(config: app.config, entities: app.haState.entities) ?? "partlycloudy"
+            let weatherTemp = EntityResolver.currentWeatherTemp(config: app.config, entities: app.haState.entities).map { "\(Int($0.rounded()))°" }
+            let timeFmt = DateFormatter.ambientTimeFormatter
+            let dateFmt = DateFormatter.ambientDateFormatter
+            let resolvedMode: String = {
+                if activeDisplayMode != "auto" { return activeDisplayMode }
+                if playingMedia != nil { return "now_playing" }
+                return ContextualAmbientResolver.resolveMode(
                     hour: hour,
-                    rawCondition: EntityResolver.currentWeatherCondition(config: app.config, entities: app.haState.entities),
+                    rawCondition: rawCond,
                     isNight: isLateNight,
                     energyAvailable: energy.hasAnyData,
                     solarKw: energy.solarKw
                 )
-                : activeDisplayMode
+            }()
             let activeNap = LifeEventModesEngine.activeModes(config: app.config, nowMs: nowMs)
                 .first(where: { $0.kind == LifeEventModesEngine.kindNap })
             let homeZone = app.haState.entities["zone.home"]
@@ -64,7 +70,39 @@ struct AmbientModeView: View {
                 Color.black.ignoresSafeArea()
 
                 Group {
-                if resolvedMode == "energy" {
+                if resolvedMode == "now_playing", let mp = playingMedia {
+                    AmbientNowPlayingFullView(
+                        title: mp.str("media_title") ?? mp.name,
+                        artist: mp.str("media_artist") ?? "",
+                        isPlaying: mp.state == "playing",
+                        onPrev: { Task { try? await app.ha.callService(domain: "media_player", service: "media_previous_track", entityId: mp.id) } },
+                        onPlayPause: { Task { try? await app.ha.callService(domain: "media_player", service: "media_play_pause", entityId: mp.id) } },
+                        onNext: { Task { try? await app.ha.callService(domain: "media_player", service: "media_next_track", entityId: mp.id) } }
+                    )
+                    .id("now_playing")
+                    .transition(HouseMotion.ambientSlideTransition(direction: slideDirection, reduced: reduceMotion))
+                } else if resolvedMode == "weather" {
+                    AmbientWeatherMoodView(
+                        condition: rawCond,
+                        tempText: weatherTemp,
+                        timeText: timeFmt.string(from: now),
+                        dateText: dateFmt.string(from: now),
+                        isNight: isLateNight,
+                        isStill: isStillMotion || reduceMotion
+                    )
+                    .id("weather")
+                    .transition(HouseMotion.ambientSlideTransition(direction: slideDirection, reduced: reduceMotion))
+                } else if resolvedMode == "photos" {
+                    AmbientPhotoFrameView(
+                        image: nil,
+                        timeText: timeFmt.string(from: now),
+                        dateText: dateFmt.string(from: now),
+                        weatherText: weatherTemp.map { "\($0) · \(rawCond.capitalized)" },
+                        isStill: isStillMotion || reduceMotion
+                    )
+                    .id("photos")
+                    .transition(HouseMotion.ambientSlideTransition(direction: slideDirection, reduced: reduceMotion))
+                } else if resolvedMode == "energy" {
                     Group {
                         AmbientEnergyCanvas(energy: energy, isStill: isStillMotion || reduceMotion)
                             .ignoresSafeArea()
@@ -225,6 +263,8 @@ struct AmbientModeView: View {
                     HStack(spacing: 6) {
                         ambientModeChip(id: "auto", label: "Auto", accent: Color(hex: 0x4DB6F2))
                         ambientModeChip(id: "clock", label: "Sky", accent: Color(hex: 0x818CF8))
+                        ambientModeChip(id: "weather", label: "Weather", accent: Color(hex: 0x38BDF8))
+                        ambientModeChip(id: "photos", label: "Photos", accent: Color(hex: 0xF59E0B))
                         ambientModeChip(id: "energy", label: "Energy", accent: Color(hex: 0x2FD494))
                     }
                     .padding(.horizontal, 6)
@@ -283,18 +323,20 @@ struct AmbientModeView: View {
                 }
             }
             .contentShape(Rectangle())
-            .onTapGesture {
-                if ringingAlarm == nil {
-                    Haptics.light()
-                    onExit()
+            .gesture(
+                SpatialTapGesture().onEnded { value in
+                    if ringingAlarm == nil {
+                        Haptics.light()
+                        onExit(value.location)
+                    }
                 }
-            }
+            )
             .gesture(
                 DragGesture(minimumDistance: 30)
                     .onEnded { value in
                         if value.translation.height < -40 && ringingAlarm == nil {
                             Haptics.light()
-                            onExit()
+                            onExit(nil)
                         }
                     }
             )
@@ -1162,4 +1204,17 @@ struct AmbientModeView: View {
             }
         }
     }
+}
+
+private extension DateFormatter {
+    static let ambientTimeFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "HH:mm"
+        return df
+    }()
+    static let ambientDateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "EEEE, d MMMM"
+        return df
+    }()
 }

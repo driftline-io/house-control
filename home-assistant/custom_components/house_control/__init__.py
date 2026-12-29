@@ -37,7 +37,12 @@ from .push_hub import HouseControlPushHub
 from .repairs import async_sync_repairs
 from .store import HouseControlState
 from .tv_rooms import TvRoomManager
-from .websocket_api import SentinelGrafanaWebhookView, async_register_websocket
+from .websocket_api import (
+    MagicPassActionView,
+    MagicPassPortalView,
+    SentinelGrafanaWebhookView,
+    async_register_websocket,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,16 +58,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     def _notify(changed_keys: list[str]) -> None:
         delta = push_hub.publish(state.data, changed_keys)
-        try:
-            ledger.append(
-                kind="mutation",
-                actor="ha_brain",
-                entity_id=",".join(changed_keys[:4]),
-                status="ok",
-                detail={"changed": changed_keys, "version": delta["version"]},
-            )
-        except Exception as err:
-            _LOGGER.warning("EventLedger append failed: %s", err)
+        def _append_ledger() -> None:
+            try:
+                ledger.append(
+                    kind="mutation",
+                    actor="ha_brain",
+                    entity_id=",".join(changed_keys[:4]),
+                    status="ok",
+                    detail={"changed": changed_keys, "version": delta["version"]},
+                )
+            except Exception as err:
+                _LOGGER.warning("EventLedger append failed: %s", err)
+        if hasattr(hass, "async_add_executor_job") and hasattr(hass, "async_create_task"):
+            hass.async_create_task(hass.async_add_executor_job(_append_ledger))
+        else:
+            _append_ledger()
         hass.bus.async_fire(
             "house_control_changed",
             {
@@ -207,6 +217,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             due_timed = state.pop_due_timed_commands(now_ms)
             if due_timed:
                 changed_keys.append("timed_commands")
+            expired_passes = state.prune_expired_magic_passes(now_ms)
+            if expired_passes:
+                changed_keys.append("magic_passes")
+                from .websocket_api import _resolve_entity_area_id
+                for mp in expired_passes:
+                    area_set = {str(a).strip().lower() for a in (mp.get("area_ids") or [])}
+                    for eid, st_obj in all_states.items():
+                        dom = eid.split(".", 1)[0]
+                        if dom in ("light", "climate") and st_obj.get("state") not in ("off", "unavailable", "unknown"):
+                            ea = (_resolve_entity_area_id(hass, eid) or "").strip().lower()
+                            if ea and ea in area_set:
+                                pending_calls.append((dom, "turn_off", {"entity_id": eid}))
             # 3. Always-on Solar Surplus Arbiter & Active Load Shedding when configured & enabled
             arb = state.data.get("surplus_arbiter") or {}
             arb_cfg = arb.get("config") or {}
@@ -304,6 +326,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async_register_websocket(hass)
     if getattr(hass, "http", None) is not None and not hass.data.get("_house_control_http_registered"):
         hass.http.register_view(SentinelGrafanaWebhookView())
+        hass.http.register_view(MagicPassPortalView())
+        hass.http.register_view(MagicPassActionView())
         hass.data["_house_control_http_registered"] = True
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 

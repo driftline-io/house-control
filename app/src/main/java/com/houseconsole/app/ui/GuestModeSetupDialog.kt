@@ -326,6 +326,15 @@ fun GuestModeSetupDialog(
                                 }
                             }
                         }
+                        Spacer(Modifier.height(8.dp))
+                        MagicPassIssuerSection(
+                            haUrl = haUrl,
+                            allowedAreaIds = allowed,
+                            wifiSsid = ssid,
+                            wifiPassword = pass,
+                            welcomeNote = note,
+                            summaries = summaries,
+                        )
                     }
     }
 }

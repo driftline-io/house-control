@@ -18,6 +18,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.houseconsole.app.core.HouseholdDFeatures
+import com.houseconsole.app.house
 
 /** #22 Huge "Someone is coming" banner for Senior / Adaptive / Main screen. */
 @Composable
@@ -58,7 +61,7 @@ fun SomeoneIsComingBanner(
     }
 }
 
-/** #23 "Why did this happen?" provenance dialog with optional 1-tap rule stop. */
+/** #23 "Why did this happen?" provenance dialog with optional HA causal chain & 1-tap rule stop. */
 @Composable
 fun WhyDidThisHappenDialog(
     explanation: HouseholdDFeatures.EntityExplanation,
@@ -66,10 +69,35 @@ fun WhyDidThisHappenDialog(
     onClose: () -> Unit,
 ) {
     val t = LocalWc.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var remoteChain by androidx.compose.runtime.remember(explanation.entityId) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(explanation.entityId) {
+        val ha = runCatching { with(ctx) { ctx.house }.ha }.getOrNull() ?: return@LaunchedEffect
+        runCatching {
+            ha.call(
+                "house_control/explain_entity",
+                kotlinx.serialization.json.JsonObject(
+                    mapOf("entity_id" to kotlinx.serialization.json.JsonPrimitive(explanation.entityId)),
+                ),
+            )
+        }.onSuccess { res ->
+            val sum = ((res as? kotlinx.serialization.json.JsonObject)?.get("summary") as? kotlinx.serialization.json.JsonPrimitive)?.content
+            if (!sum.isNullOrBlank() && sum != "No recorded cause chain yet." && sum != "Ledger unavailable") {
+                remoteChain = sum
+            }
+        }
+    }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Why is ${explanation.entityName} like this?") },
-        text = { Text(explanation.summary, style = WcType.body, color = t.ink) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(explanation.summary, style = WcType.body, color = t.ink)
+                remoteChain?.let { chain ->
+                    Text("Causal chain: $chain", style = WcType.bodySm, color = t.inkMuted)
+                }
+            }
+        },
         confirmButton = {
             if (explanation.stopFlowId != null && onStopFlow != null) {
                 TextButton(onClick = { onStopFlow(explanation.stopFlowId); onClose() }) {

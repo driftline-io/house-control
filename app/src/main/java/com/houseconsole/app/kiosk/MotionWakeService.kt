@@ -349,16 +349,17 @@ class MotionWakeService : LifecycleService() {
             previousLuma = current
 
             val wantsFace = pres.wakeMode == "face" || pres.wakeMode == "motion_or_face" || pres.publishHaSensors
-            var faceDetected = false
+            var faceConf = 0f
             // Motion acts as a cheap pre-filter; also probe periodically when face-only wake is active on Ambient.
             val shouldRunFace = wantsFace && (result.motionDetected || (pres.wakeMode == "face" && now - lastFaceCheckAtMs >= FACE_POLL_MS))
             if (shouldRunFace) {
                 lastFaceCheckAtMs = now
-                faceDetected = detectFrontalFace(current, width, height, imageProxy.imageInfo.rotationDegrees)
+                faceConf = detectFrontalFaceConfidence(current, width, height, imageProxy.imageInfo.rotationDegrees)
             }
+            val faceDetected = faceConf >= FACE_CONFIDENCE_THRESHOLD
 
             if (result.motionDetected || faceDetected) {
-                _presenceEvents.tryEmit(PresenceSignal(motion = result.motionDetected, face = faceDetected))
+                _presenceEvents.tryEmit(PresenceSignal(motion = result.motionDetected, face = faceDetected, faceConfidence = faceConf))
             }
 
             val shouldWake = shouldWakeForPresence(pres.wakeMode, result.motionDetected, faceDetected)
@@ -374,12 +375,12 @@ class MotionWakeService : LifecycleService() {
         }
     }
 
-    /** Lightweight on-device frontal face check using Android's built-in RGB_565 FaceDetector (zero extra APK bloat). */
-    private fun detectFrontalFace(luma: ByteArray, width: Int, height: Int, rotationDeg: Int): Boolean = runCatching {
+    /** Lightweight on-device frontal face confidence check using Android's built-in RGB_565 FaceDetector. */
+    private fun detectFrontalFaceConfidence(luma: ByteArray, width: Int, height: Int, rotationDeg: Int): Float = runCatching {
         // Ensure even width as required by android.media.FaceDetector
         val w = width and 0xFFFE
         val h = height
-        if (w < 32 || h < 32) return false
+        if (w < 32 || h < 32) return 0f
         val needed = w * h
         val pixels = facePixelsBuf?.takeIf { it.size == needed } ?: IntArray(needed).also { facePixelsBuf = it }
         for (y in 0 until h) {
@@ -413,10 +414,10 @@ class MotionWakeService : LifecycleService() {
             }
         val faces = arrayOfNulls<FaceDetector.Face>(1)
         val found = detector.findFaces(bmp, faces)
-        val confident = found > 0 && (faces[0]?.confidence() ?: 0f) >= FACE_CONFIDENCE_THRESHOLD
+        val conf = if (found > 0) (faces[0]?.confidence() ?: 0f) else 0f
         if (bmp !== rawBmp) bmp.recycle()
-        confident
-    }.getOrDefault(false)
+        if (conf >= FACE_CONFIDENCE_THRESHOLD) conf else 0f
+    }.getOrDefault(0f)
 
     private fun pulseWakeLock() {
         runCatching {
@@ -527,7 +528,7 @@ class MotionWakeService : LifecycleService() {
             activeInstance?.syncCameraBinding()
         }
 
-        data class PresenceSignal(val motion: Boolean, val face: Boolean)
+        data class PresenceSignal(val motion: Boolean, val face: Boolean, val faceConfidence: Float = 0f)
         data class WakeEvent(val motion: Boolean, val face: Boolean)
 
         private val _presenceEvents = MutableSharedFlow<PresenceSignal>(extraBufferCapacity = 8)

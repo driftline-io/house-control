@@ -53,7 +53,7 @@
 
 | Wall Tablet (Light) | Phone (Dark) |
 | :---: | :---: |
-| ![Tablet walkthrough](docs/screenshots/demo-tablet.gif)<br>*Overview · Rooms · Weather · Energy · Media* · [HD MP4 (174 KB)](docs/screenshots/demo-tablet.mp4) | ![Phone walkthrough](docs/screenshots/demo-phone.gif)<br>*Overview · Rooms · Energy · Media · Security* · [HD MP4 (188 KB)](docs/screenshots/demo-phone.mp4) |
+| ![Tablet walkthrough](docs/screenshots/demo-tablet.gif)<br>*Overview · Floorplan · Climate · Energy · Media* · [HD MP4 (222 KB)](docs/screenshots/demo-tablet.mp4) | ![Phone walkthrough](docs/screenshots/demo-phone.gif)<br>*Overview · Floorplan · Climate · Rotary Dial · Energy* · [HD MP4 (270 KB)](docs/screenshots/demo-phone.mp4) |
 
 ### Ambient Mode · Google TV · Wear OS
 
@@ -85,6 +85,10 @@
 | **Panel Calibration, Repairs &amp; Backup** | 7-day HA Recorder illuminance auto-calibration for wall panels, native HA Repairs registry audit (`house_control`), secret-free `house_control.backup.v1` portable backup/restore, 8s Voice follow-up window, 6s WAN hysteresis waterfall, and read-only Grafana Sentinel alerts. |
 | **Unified Room TV &amp; Voice Control** | Admin-configured Room TV bundles (`TV + Streamer + Remote + AVR + HDMI`), Observed/Inferred/Hybrid power truth flagging `"TV off · Streamer awake"`, dual-mode `house_control` RPCs + sleep timers, 3-mode / dual-pane Remote &amp; Favorites sheet, 80 ms debounced capped volume, and fail-closed presence-routed TV voice commands. |
 | **Role-Aware Lighting, WLED &amp; Mood Sync** | Fixture Roles (`OVERHEAD`, `TV_BIAS`, `STRIP_ACCENT`, `PATHWAY`, `TASK`), uniform `fadeSec` fades, `_wled._tcp.` strict-RFC1918 discovery with Identify &amp; categorized gentle effects, session-only silence-frozen Music Sync DDP (`:4048`), album-art Music Mood Sync, and `MotionLevel.STILL` / developer-tools gating. |
+| **Tactile Atelier &amp; Living Ripple Canvas** | Shared rotary detent physics (`WeightedRotaryDial`), 2 ms Quiet-Hours-aware PCM micro-clicks, `DirectPullSlattedBlind`, `MagneticDeadboltThrowControl`, sun/Kelvin `AmbientOptics` rim light, progressive `Approach &amp; Bloom` wake, iOS Ambient parity, and 2D floorplan *Paint Lights*, *Drag Audio*, &amp; *Domino Wave* modes. |
+| **Tap-to-Enter Magic Pass** | Scoped HMAC-SHA256 guest passes (`hc1.<b64>.<sig>`) with QR &amp; NFC NDEF prep, mobile HTML portal with Wi-Fi card, strict domain/service/room allowlists blocking locks/alarms/cameras, clamped comfort/volume limits, expiry sweep, and 1-tap revocation. |
+| **Private House Memory &amp; 48-Step Energy MPC** | 100% local, zero-subscription causal `explain_entity` provenance chains, FTS5 *While You Were Out* memory search, Home Dossier &amp; drift notes, RC thermal 48-step Energy MPC planner with 14-day counterfactual replay, Snap-Your-Bill tariff parser, and *Weekly Solar Payback Receipt*. |
+| **Care Circle, Privacy Shield &amp; Safety Passport** | *Gentle Pulse* Dinner Bell, exact GF(256) 2-of-3 Household Heirloom Recovery, *Privacy Shield* (`0.0W Verified` camera cutoffs &amp; Silent Duress PIN), real iOS `SecTrust` SPKI TLS pinning, AES-256-GCM LAN peer intercom, and *Glasshouse Safety Passport* SHA-256 Merkle root. |
 
 ## Every Screen in the House
 

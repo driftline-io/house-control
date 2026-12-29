@@ -2,7 +2,9 @@ package com.houseconsole.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -53,6 +55,7 @@ import com.houseconsole.app.ui.EditableOverviewSlot
 import com.houseconsole.app.ui.FamilyNotesCard
 import com.houseconsole.app.ui.FamilyPresenceCard
 import com.houseconsole.app.ui.FullLine
+import com.houseconsole.app.ui.GentlePulseAndHeirloomCard
 import com.houseconsole.app.ui.IntercomCard
 import com.houseconsole.app.ui.IntercomPlaybackEngine
 import com.houseconsole.app.ui.IntercomTarget
@@ -87,6 +90,8 @@ import com.houseconsole.app.ui.TodaysPlanCard
 import com.houseconsole.app.ui.VehicleCard
 import com.houseconsole.app.ui.WcCard
 import com.houseconsole.app.ui.WeatherFacts
+import com.houseconsole.app.ui.WeeklyPaybackReceiptCard
+import com.houseconsole.app.ui.WhileYouWereOutCard
 import com.houseconsole.app.ui.clockMinute
 import com.houseconsole.app.ui.reorderOverviewKeys
 import kotlinx.coroutines.delay
@@ -456,7 +461,12 @@ internal fun LazyStaggeredGridScope.overviewGridCardItems(
                 )
             }
             "agenda" -> if (showCalendars) overviewSlot("agenda") { AgendaCard(env.rest, env.online, entities) { env.onNavigateToSpaceKey("calendar") } }
-            "power" -> if (showPower) overviewSlot("power") { PowerCard(entities, env.online) { ids, a, b, period -> env.app.ha.statistics(ids, a, b, period) } }
+            "power" -> if (showPower) overviewSlot("power") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PowerCard(entities, env.online) { ids, a, b, period -> env.app.ha.statistics(ids, a, b, period) }
+                    WeeklyPaybackReceiptCard(entities, appConfig) { env.onNavigateToSpaceKey("energy") }
+                }
+            }
             "vehicle" -> activeVehicles.forEachIndexed { idx, ev -> overviewSlot("vehicle", itemKey = "overview_vehicle_$idx") { VehicleCard(entities, ev) { env.onNavigateToSpaceKey("cars") } } }
             "parking" -> if (showParking) overviewSlot("parking") {
                 val pid = parkingId ?: return@overviewSlot
@@ -481,11 +491,18 @@ internal fun LazyStaggeredGridScope.overviewGridCardItems(
                 SnapshotScrapbookCard(entries = scrapbookEntries, fileOf = { scrapbook.fileOf(it) }, onOpenCameras = onOpenCameraWall)
             }
             "notes" -> overviewSlot("notes") {
-                FamilyNotesCard(
-                    notes = appConfig.entities.familyNotes, people = EntityResolver.people(entities), authorName = env.senderName,
-                    onAddNote = { n -> env.saveAndSyncEntityConfig(appConfig.entities.copy(familyNotes = listOf(n) + appConfig.entities.familyNotes)) },
-                    onDeleteNote = { nid -> env.saveAndSyncEntityConfig(appConfig.entities.copy(familyNotes = appConfig.entities.familyNotes.filterNot { it.id == nid })) },
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FamilyNotesCard(
+                        notes = appConfig.entities.familyNotes, people = EntityResolver.people(entities), authorName = env.senderName,
+                        onAddNote = { n -> env.saveAndSyncEntityConfig(appConfig.entities.copy(familyNotes = listOf(n) + appConfig.entities.familyNotes)) },
+                        onDeleteNote = { nid -> env.saveAndSyncEntityConfig(appConfig.entities.copy(familyNotes = appConfig.entities.familyNotes.filterNot { it.id == nid })) },
+                    )
+                    WhileYouWereOutCard(entities, env.brainLogs, env.onExplainEntity)
+                    GentlePulseAndHeirloomCard(entities) {
+                        val spks = entities.values.filter { it.domain == "media_player" && it.available }.map { it.id }.take(2)
+                        if (spks.isNotEmpty()) env.runHa("Dinner Bell") { env.app.ha.service("tts", "speak", kotlinx.serialization.json.JsonObject(mapOf("message" to kotlinx.serialization.json.JsonPrimitive("Dinner is ready."), "media_player_entity_id" to kotlinx.serialization.json.JsonPrimitive(spks.first())))) }
+                    }
+                }
             }
             "broadcast" -> overviewSlot("broadcast") {
                 val occTargets = HouseholdMagic.resolveOccupiedTargets(entities, appConfig, env.areas, areaOf, detectedRoom?.areaId, platformOf = env.platformOf, deviceOf = env.deviceOf, fusedPresence = env.haBrainState?.presenceState)

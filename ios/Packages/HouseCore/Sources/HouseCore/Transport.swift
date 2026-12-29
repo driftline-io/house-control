@@ -5,6 +5,91 @@ import FoundationNetworking
 #if canImport(Network)
 import Network
 #endif
+#if canImport(Security)
+import Security
+#endif
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
+
+// MARK: - TLS Pin Challenge Evaluator (Cross-Platform)
+
+public enum TlsChallengeDecision: Equatable, Sendable {
+    case useSystemTrust
+    case acceptPinned
+    case rejectPinMismatch
+}
+
+public enum TlsPinEvaluator {
+    public static func hostPortKey(host: String, port: Int) -> String {
+        let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let effectivePort = port > 0 ? port : 443
+        return "\(trimmed):\(effectivePort)"
+    }
+
+    public static func decide(
+        host: String,
+        port: Int,
+        presentedLeafSha256Hex: String?,
+        pins: [String: EnergyArbiterAndReliability.TlsCertPin]
+    ) -> TlsChallengeDecision {
+        let key = hostPortKey(host: host, port: port)
+        guard pins[key] != nil else {
+            return .useSystemTrust
+        }
+        guard let leafHex = presentedLeafSha256Hex?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !leafHex.isEmpty else {
+            return .rejectPinMismatch
+        }
+        switch EnergyArbiterAndReliability.verifyTlsPin(hostPort: key, presentedSha256: leafHex, pins: pins) {
+        case .matched:
+            return .acceptPinned
+        case .unpinned:
+            return .useSystemTrust
+        case .mismatch:
+            return .rejectPinMismatch
+        }
+    }
+}
+
+#if canImport(Security) && canImport(CryptoKit)
+private func evaluateServerTrustChallenge(
+    _ challenge: URLAuthenticationChallenge,
+    tlsPinStore: TlsPinStore?,
+    completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+) {
+    guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+          let tlsPinStore else {
+        completionHandler(.performDefaultHandling, nil)
+        return
+    }
+    guard let trust = challenge.protectionSpace.serverTrust else {
+        completionHandler(.cancelAuthenticationChallenge, nil)
+        return
+    }
+    let leafHex: String?
+    if let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+       let leaf = chain.first {
+        let der = SecCertificateCopyData(leaf) as Data
+        leafHex = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
+    } else {
+        leafHex = nil
+    }
+    switch TlsPinEvaluator.decide(
+        host: challenge.protectionSpace.host,
+        port: challenge.protectionSpace.port,
+        presentedLeafSha256Hex: leafHex,
+        pins: tlsPinStore.load()
+    ) {
+    case .useSystemTrust:
+        completionHandler(.performDefaultHandling, nil)
+    case .acceptPinned:
+        completionHandler(.useCredential, URLCredential(trust: trust))
+    case .rejectPinMismatch:
+        completionHandler(.cancelAuthenticationChallenge, nil)
+    }
+}
+#endif
 
 // MARK: - HTTP Transport
 
@@ -52,7 +137,15 @@ public protocol HAHTTPTransport: Sendable {
     func send(_ request: HAHTTPRequest) async throws -> HAHTTPResponse
 }
 
-private final class NoRedirectSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+private final class HouseSessionDelegate: NSObject, URLSessionDelegate, URLSessionTaskDelegate, @unchecked Sendable {
+    private let allowRedirects: Bool
+    private let tlsPinStore: TlsPinStore?
+
+    init(allowRedirects: Bool, tlsPinStore: TlsPinStore?) {
+        self.allowRedirects = allowRedirects
+        self.tlsPinStore = tlsPinStore
+    }
+
     func urlSession(
         _ session: URLSession,
         task: URLSessionTask,
@@ -60,24 +153,37 @@ private final class NoRedirectSessionDelegate: NSObject, URLSessionTaskDelegate,
         newRequest request: URLRequest,
         completionHandler: @escaping @Sendable (URLRequest?) -> Void
     ) {
-        completionHandler(nil)
+        completionHandler(allowRedirects ? request : nil)
     }
+
+    #if canImport(Security) && canImport(CryptoKit)
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        evaluateServerTrustChallenge(challenge, tlsPinStore: tlsPinStore, completionHandler: completionHandler)
+    }
+    #endif
 }
 
 public final class URLSessionHTTPTransport: HAHTTPTransport, @unchecked Sendable {
     private let redirectSession: URLSession
     private let noRedirectSession: URLSession
-    private let noRedirectDelegate: NoRedirectSessionDelegate
+    private let redirectDelegate: HouseSessionDelegate
+    private let noRedirectDelegate: HouseSessionDelegate
 
-    public init(session: URLSession? = nil) {
-        let del = NoRedirectSessionDelegate()
-        self.noRedirectDelegate = del
-        self.redirectSession = session ?? .shared
+    public init(session: URLSession? = nil, tlsPinStore: TlsPinStore? = nil) {
+        let redirDel = HouseSessionDelegate(allowRedirects: true, tlsPinStore: tlsPinStore)
+        let noRedirDel = HouseSessionDelegate(allowRedirects: false, tlsPinStore: tlsPinStore)
+        self.redirectDelegate = redirDel
+        self.noRedirectDelegate = noRedirDel
         if let session {
+            self.redirectSession = session
             self.noRedirectSession = session
         } else {
-            let cfg = URLSessionConfiguration.default
-            self.noRedirectSession = URLSession(configuration: cfg, delegate: del, delegateQueue: nil)
+            self.redirectSession = URLSession(configuration: .default, delegate: redirDel, delegateQueue: nil)
+            self.noRedirectSession = URLSession(configuration: .default, delegate: noRedirDel, delegateQueue: nil)
         }
     }
 
@@ -184,9 +290,20 @@ public final class URLSessionWebSocketConnection: HAWebSocketConnection, @unchec
 
 public final class URLSessionWebSocketTransport: HAWebSocketTransport, @unchecked Sendable {
     private let session: URLSession
+    private let delegate: HouseSessionDelegate?
 
-    public init(session: URLSession = .shared) {
-        self.session = session
+    public init(session: URLSession? = nil, tlsPinStore: TlsPinStore? = nil) {
+        if let session {
+            self.session = session
+            self.delegate = nil
+        } else if let tlsPinStore {
+            let del = HouseSessionDelegate(allowRedirects: true, tlsPinStore: tlsPinStore)
+            self.delegate = del
+            self.session = URLSession(configuration: .default, delegate: del, delegateQueue: nil)
+        } else {
+            self.session = .shared
+            self.delegate = nil
+        }
     }
 
     public func connect(url: URL) async throws -> HAWebSocketConnection {

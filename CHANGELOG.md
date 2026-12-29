@@ -6,6 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.28.0] - 2026-12-30
+
+### Added & Hardened
+- **Trust, Security & Polish Foundation**:
+  - **iOS TLS Pinning (`Transport.swift`, `AppState.swift`)**: Real `SecTrust` SPKI SHA-256 certificate pinning delegate with fail-closed mismatch rejection.
+  - **Multi-Home Keyring & Encrypted LAN Peer Intercom (`SignOutScopeManifest.kt`, `MainActivityActions.kt`, `CoreLanAuthAndPairing.kt`, `HouseApp.kt`, `LanPeerIntercomManager.kt`)**: Preserves per-home tokens, TLS pins, and encryption keys across `sweepForHomeSwitch` (`sweep()` still wipes 100%); provisions `lan_intercom_psk` and encrypts `/peer/frame` payloads with AES-256-GCM, rejecting cleartext frames.
+  - **Fail-Closed Local MCP & HA Brain Hardening (`LocalMcpServer.kt`, `ledger.py`, `store.py`, `websocket_api.py`, `__init__.py`)**: Fails closed on `LocalMcpGateway.isWriteEntityAllowed`; adds SQLite WAL + thread lock and executor offloading for the HA Brain ledger, `user_access_policies` server-side RBAC (stripped from non-admin snapshots), non-admin kind guard, `MAX_SHARED_CONFIG_BYTES=32768`, and 30/60s rate limiting.
+  - **Household & First-Launch Polish (`ClimateComfortAndRulesUi.kt`, `HouseholdCareAndHandoverUi.kt`, `SampleHomeCatalog.kt`, `SampleHomePreviewSheet.kt`)**: Unlocks Comfort Feel Pulse for non-admin members, persists the Handover Sheet locally, and enriches the interactive *Oakridge* Sample Home preview.
+- **Tactile Atelier, Approach & Bloom & Living Ripple Canvas**:
+  - **Shared Physics & Micro-Acoustics (`CoreTactileAndSpatialPhysics.kt`, `TactileAndSpatialPhysics.swift`, `TactileAudioEngine.kt`, `TactileAtelierUi.kt`)**: Adds rotary detent inertia, 2 ms damped impulse PCM micro-clicks muted during Quiet Hours, `WeightedRotaryDial`, `DirectPullSlattedBlind`, `MagneticDeadboltThrowControl`, and `AmbientOptics` sun/Kelvin rim lighting across cards.
+  - **Approach & Bloom + iOS Ambient Parity (`MotionWakeService.kt`, `ApproachBloomBar.kt`, `AmbientDisplayOverlay.kt`, `MainOverlaysAndModesHost.kt`, `AmbientModeExtras.swift`, `AmbientModeView.swift`, `RootView.swift`)**: Progressive face-confidence ambient wake bloom on wall tablets plus Photo Frame, Weather Mood, Full-Screen Now Playing (`#F0C694` warm neutral glow), and touch-origin wake bloom on iOS.
+  - **Living Ripple Canvas (`LivingRippleCanvasUi.kt`, `SpatialFloorplanUi.kt`, `Areas.kt`, `MainLivingSpaceHosts.kt`)**: Interactive 2D floorplan modes (*Explore*, *Paint Lights*, *Drag Audio*, *Domino Wave*).
+- **Tap-to-Enter Magic Pass (`magic_pass.py`, `CoreMagicPassAndMemory.kt`, `MagicPassAndMemory.swift`, `MagicPassIssuerUi.kt`, `GuestModeSetupDialog.kt`)**:
+  - Scoped HMAC-SHA256 guest passes (`hc1.<b64>.<sig>`) with QR encoding, NFC NDEF URI preparation, active list & one-tap revocation, XSS-escaped mobile HTML portal with Wi-Fi card, strict domain/service/room allowlists blocking locks/alarms/cameras/switches, clamped temperature/volume limits, and expiry sweeps.
+- **Private House Memory, Bill-Zero Energy MPC, Care Circle & Privacy Shield** *(100% local — zero feature subscriptions)*:
+  - **House Memory & Causal Black Box (`ledger.py`, `HouseMemoryBlackBoxUi.kt`, `HouseholdDFeatureUi.kt`)**: Causal chain `explain_entity` provenance dialog, optional FTS5 local memory search with `LIKE` fallback, *While You Were Out* storyline, and local Home Dossier / Equipment Drift notes.
+  - **48-Step Energy MPC & Local Bill Parser (`energy_arbiter.py`, `CoreEnergyMpcAndCare.kt`, `EnergyMpcAndCare.swift`, `EnergyMpcAndPaybackUi.kt`, `EnergyArbiterAndPvUi.kt`)**: RC thermal envelope estimator, 48-step MPC planner, 14-day counterfactual replay, local Snap-Your-Bill regex tariff parser, and Overview *Weekly Solar Payback Receipt*.
+  - **Care Circle, Privacy Shield & Safety Passport (`CareCircleAndPrivacyShieldUi.kt`, `CoreEnergyMpcAndCare.kt`, `EnergyMpcAndCare.swift`, `SecurityAndHealthUi.kt`, `MainOverviewCardsHost.kt`)**: *Gentle Pulse* Dinner Bell, exact GF(256) 2-of-3 Household Heirloom Recovery, *Privacy Shield* (`0.0W Verified` camera cutoffs & Silent Duress PIN), and *Glasshouse Safety Passport* SHA-256 Merkle root.
+
+### Documentation & Media
+- **Refreshed Screenshots & Screencasts (`docs/screenshots/`, `README.md`)**: Re-captured synthetic *Oakridge House* light/dark phone and tablet Overview, 2D Floorplan (*Living Ripple Canvas*), Climate, Weighted Rotary Dial detail, Energy, and Appearance settings stills, plus smooth crossfaded `demo-phone.{mp4,gif}` and `demo-tablet.{mp4,gif}` walkthroughs.
+
 ## [0.27.4] - 2026-12-29
 
 ### Fixed & Cleaned Up

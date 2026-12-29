@@ -28,6 +28,8 @@ ALLOWED_SHARED_CONFIG_KEYS: frozenset[str] = frozenset(
         "fixtureRoles",
         "music_mood_sync_areas",
         "musicMoodSyncAreas",
+        "user_access_policies",
+        "userAccessPolicies",
     }
 )
 
@@ -57,7 +59,7 @@ _SENSITIVE_KEY_TOKENS: tuple[str, ...] = (
 )
 
 MAX_SHARED_CONFIG_KEYS = 32
-MAX_SHARED_CONFIG_BYTES = 16384
+MAX_SHARED_CONFIG_BYTES = 32768
 MAX_BATONS_COUNT = 128
 MAX_APPLIANCE_CLAIMS_COUNT = 128
 MAX_RESCUE_LAMPS_COUNT = 128
@@ -150,6 +152,86 @@ def sanitize_presence_state(raw: Any, is_admin: bool) -> dict[str, Any]:
     }
 
 
+def is_user_allowed(
+    data: dict[str, Any],
+    user_id: str | None,
+    is_admin: bool,
+    area_id: str | None = None,
+    entity_id: str | None = None,
+    sub_view: str | None = None,
+    now_ms: int | None = None,
+) -> tuple[bool, str]:
+    """Enforce server-side UserAccessPolicy restrictions for non-admin sessions."""
+    if is_admin:
+        return True, ""
+    uid = str(user_id or "").strip()
+    if not uid:
+        return True, ""
+    raw_cfg = data.get("shared_config") or {}
+    raw_policies = raw_cfg.get("user_access_policies")
+    if raw_policies is None:
+        raw_policies = raw_cfg.get("userAccessPolicies")
+    if not isinstance(raw_policies, list):
+        return True, ""
+    policy = next(
+        (
+            p for p in raw_policies
+            if isinstance(p, dict)
+            and bool(p.get("enabled", True))
+            and str(p.get("user_id") or p.get("userId") or "").strip() == uid
+        ),
+        None,
+    )
+    if policy is None:
+        return True, ""
+    ref_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    raw_exp = policy.get("expires_at_ms")
+    if raw_exp is None:
+        raw_exp = policy.get("expiresAtMs", 0)
+    try:
+        expires_ms = int(raw_exp or 0)
+    except (TypeError, ValueError):
+        expires_ms = 0
+    if expires_ms > 0 and ref_ms > expires_ms:
+        return False, "Access pass expired"
+    raw_sub = policy.get("allowed_sub_views")
+    if raw_sub is None:
+        raw_sub = policy.get("allowedSubViews")
+    if sub_view and isinstance(raw_sub, list) and len(raw_sub) > 0:
+        allowed_subs = {str(s).strip().lower() for s in raw_sub if str(s).strip()}
+        if sub_view.strip().lower() not in allowed_subs:
+            return False, "Access restricted for this section"
+    raw_areas = policy.get("allowed_area_ids")
+    if raw_areas is None:
+        raw_areas = policy.get("allowedAreaIds")
+    allowed_areas = (
+        {str(a).strip().lower() for a in raw_areas if str(a).strip()}
+        if isinstance(raw_areas, list) and len(raw_areas) > 0
+        else set()
+    )
+    norm_area = str(area_id or "").strip().lower() if area_id else ""
+    if allowed_areas and norm_area and norm_area not in allowed_areas:
+        return False, "Access restricted for this room"
+    raw_ents = policy.get("allowed_entities_by_area")
+    if raw_ents is None:
+        raw_ents = policy.get("allowedEntitiesByArea")
+    if entity_id and isinstance(raw_ents, dict) and raw_ents:
+        norm_ent = str(entity_id).strip().lower()
+        ent_map = {
+            str(k).strip().lower(): {str(e).strip().lower() for e in v if str(e).strip()}
+            for k, v in raw_ents.items()
+            if isinstance(v, list) and len(v) > 0
+        }
+        if norm_area and norm_area in ent_map:
+            if norm_ent not in ent_map[norm_area]:
+                return False, "Access restricted for this device"
+        elif not norm_area and allowed_areas:
+            union_allowed = set().union(*(ent_map[a] for a in allowed_areas if a in ent_map)) if any(a in ent_map for a in allowed_areas) else set()
+            if union_allowed and norm_ent not in union_allowed:
+                return False, "Access restricted for this device"
+    return True, ""
+
+
 def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, Any]:
     """Return user-scoped state snapshot: non-admins only see safe config, batons, claims & room occupancy."""
     raw_cfg = data.get("shared_config") or {}
@@ -187,6 +269,7 @@ def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, A
             "load_shedding": dict(data.get("load_shedding") or {"config": {"enabled": False}, "holds": {}, "journal": []}),
             "comfort_profiles": list(data.get("comfort_profiles") or []),
             "active_comfort_profile": str(data.get("active_comfort_profile") or ""),
+            "magic_passes": _safe_magic_pass_list(data),
         }
     non_admin_cfg = {
         k: v for k, v in raw_cfg.items()
@@ -312,7 +395,17 @@ def default_state() -> dict[str, Any]:
         "load_shedding": {"config": {"enabled": False}, "holds": {}, "journal": []},
         "comfort_profiles": [],
         "active_comfort_profile": "",
+        "magic_passes": {},
+        "magic_pass_secret_hex": "",
     }
+
+
+def _safe_magic_pass_list(data: dict[str, Any]) -> list[dict[str, Any]]:
+    from .magic_pass import public_pass_summary
+    raw = data.get("magic_passes") or {}
+    if not isinstance(raw, dict):
+        return []
+    return [public_pass_summary(v) for v in raw.values() if isinstance(v, dict)]
 
 
 class HouseControlState:
@@ -981,3 +1074,87 @@ class HouseControlState:
         self.data["active_comfort_profile"] = cleaned
         self._bump(ts)
         return cleaned
+
+    def ensure_magic_pass_secret(self) -> str:
+        import secrets as _secrets
+        cur = str(self.data.get("magic_pass_secret_hex") or "").strip()
+        if len(cur) < 64:
+            cur = _secrets.token_hex(32)
+            self.data["magic_pass_secret_hex"] = cur
+        return cur
+
+    def issue_magic_pass(self, raw_spec: dict[str, Any], now_ms: int | None = None) -> tuple[dict[str, Any], str]:
+        from .magic_pass import MAX_MAGIC_PASSES, issue_magic_pass as _issue
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        secret_hex = self.ensure_magic_pass_secret()
+        record, token = _issue(secret_hex, raw_spec, now_ms=ts)
+        passes = dict(self.data.get("magic_passes") or {})
+        if len(passes) >= MAX_MAGIC_PASSES:
+            victim = min(passes.keys(), key=lambda k: int((passes[k] or {}).get("created_at_ms", 0)))
+            passes.pop(victim, None)
+        passes[record["pass_id"]] = record
+        self.data["magic_passes"] = passes
+        self._bump(ts)
+        return record, token
+
+    def revoke_magic_pass(self, pass_id: str, now_ms: int | None = None) -> bool:
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        passes = dict(self.data.get("magic_passes") or {})
+        rec = passes.get(str(pass_id).strip())
+        if not isinstance(rec, dict):
+            return False
+        updated = dict(rec)
+        updated["revoked"] = True
+        passes[updated["pass_id"]] = updated
+        self.data["magic_passes"] = passes
+        self._bump(ts)
+        return True
+
+    def mark_magic_pass_asleep(self, pass_id: str, now_ms: int | None = None) -> bool:
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        passes = dict(self.data.get("magic_passes") or {})
+        rec = passes.get(str(pass_id).strip())
+        if not isinstance(rec, dict):
+            return False
+        updated = dict(rec)
+        updated["asleep_marked_at_ms"] = ts
+        passes[updated["pass_id"]] = updated
+        self.data["magic_passes"] = passes
+        self._bump(ts)
+        return True
+
+    def mark_magic_pass_checkout(self, pass_id: str, now_ms: int | None = None) -> dict[str, Any] | None:
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        passes = dict(self.data.get("magic_passes") or {})
+        rec = passes.get(str(pass_id).strip())
+        if not isinstance(rec, dict):
+            return None
+        updated = dict(rec)
+        updated["checked_out"] = True
+        updated["revoked"] = True
+        passes[updated["pass_id"]] = updated
+        self.data["magic_passes"] = passes
+        self._bump(ts)
+        return updated
+
+    def prune_expired_magic_passes(self, now_ms: int | None = None) -> list[dict[str, Any]]:
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        passes = dict(self.data.get("magic_passes") or {})
+        sweep_due: list[dict[str, Any]] = []
+        changed = False
+        for pid, rec in list(passes.items()):
+            if not isinstance(rec, dict):
+                continue
+            exp_ms = int(rec.get("expires_at_ms") or 0)
+            if exp_ms > 0 and ts > exp_ms and not rec.get("checked_out"):
+                updated = dict(rec)
+                updated["checked_out"] = True
+                updated["revoked"] = True
+                passes[pid] = updated
+                changed = True
+                if updated.get("checkout_sweep", True):
+                    sweep_due.append(updated)
+        if changed:
+            self.data["magic_passes"] = passes
+            self._bump(ts)
+        return sweep_due

@@ -246,13 +246,18 @@ fun PrintableHandoverPacketDialog(
 ) {
     val t = LocalWc.current
     val ctx = LocalContext.current
-    var water by remember { mutableStateOf("") }
-    var gas by remember { mutableStateOf("") }
-    var breaker by remember { mutableStateOf("") }
-    var contacts by remember { mutableStateOf("") }
-    var lockTips by remember { mutableStateOf("") }
-    var expires by remember { mutableStateOf("") }
+    val handoverPrefs = remember(ctx) { ctx.getSharedPreferences("handover_packet", Context.MODE_PRIVATE) }
+    var water by remember { mutableStateOf(handoverPrefs.getString("water", "").orEmpty()) }
+    var gas by remember { mutableStateOf(handoverPrefs.getString("gas", "").orEmpty()) }
+    var breaker by remember { mutableStateOf(handoverPrefs.getString("breaker", "").orEmpty()) }
+    var contacts by remember { mutableStateOf(handoverPrefs.getString("contacts", "").orEmpty()) }
+    var lockTips by remember { mutableStateOf(handoverPrefs.getString("lock_tips", "").orEmpty()) }
+    var expires by remember { mutableStateOf(handoverPrefs.getString("expires", "").orEmpty()) }
     var status by remember { mutableStateOf<String?>(null) }
+
+    fun saveField(key: String, value: String) {
+        handoverPrefs.edit { putString(key, value) }
+    }
 
     fun buildCfg() = HandoverPacketEngine.HandoverConfig(
         homeName = homeName,
@@ -280,12 +285,12 @@ fun PrintableHandoverPacketDialog(
             Text("Handover & Outage Sheet", style = WcType.headlineSm, color = t.ink)
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Printable fridge sheet for sitters, guests, or outages.", style = WcType.bodySm, color = t.inkMuted)
-                OutlinedTextField(value = water, onValueChange = { water = it }, label = { Text("Water shutoff location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = gas, onValueChange = { gas = it }, label = { Text("Gas shutoff location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = breaker, onValueChange = { breaker = it }, label = { Text("Breaker panel location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = contacts, onValueChange = { contacts = it }, label = { Text("Emergency contacts") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = lockTips, onValueChange = { lockTips = it }, label = { Text("Manual lock / outage tips") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = expires, onValueChange = { expires = it }, label = { Text("Valid until (YYYY-MM-DD, optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = water, onValueChange = { water = it; saveField("water", it) }, label = { Text("Water shutoff location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = gas, onValueChange = { gas = it; saveField("gas", it) }, label = { Text("Gas shutoff location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = breaker, onValueChange = { breaker = it; saveField("breaker", it) }, label = { Text("Breaker panel location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = contacts, onValueChange = { contacts = it; saveField("contacts", it) }, label = { Text("Emergency contacts") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = lockTips, onValueChange = { lockTips = it; saveField("lock_tips", it) }, label = { Text("Manual lock / outage tips") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = expires, onValueChange = { expires = it; saveField("expires", it) }, label = { Text("Valid until (YYYY-MM-DD, optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 status?.let { Text(it, style = WcType.label, color = t.accent) }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
@@ -448,7 +453,7 @@ fun Day7CardVotePrompt(candidates: List<Pair<String, String>> = DEFAULT_DAY7_CAN
     }
     val eligible = System.currentTimeMillis() - firstSeen >= 7L * 86_400_000L && nextCandidate != null
     if (!eligible) return
-    val (cardKey, cardTitle) = nextCandidate!!
+    val (cardKey, cardTitle) = nextCandidate
     val t = LocalWc.current
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(12.dp)).padding(10.dp),

@@ -110,6 +110,7 @@ fun AreasGrid(
     loadHistory: (suspend (List<String>, Long, Long) -> Map<String, List<kotlinx.serialization.json.JsonObject>>)? = null,
     onApplyHorizonHour: ((Double) -> Unit)? = null,
     fusedPresence: com.houseconsole.core.ha.HouseControlLatterProtocol.PresenceStateSnapshot? = null,
+    onPaintRoomLights: ((areaId: String, lightIds: List<String>, turnOn: Boolean, brightnessPct: Int, kelvin: Int) -> Unit)? = null,
     onArea: (String) -> Unit,
 ) {
     val t = LocalWc.current
@@ -196,6 +197,8 @@ fun AreasGrid(
                     detectedAreaId = detectedAreaId,
                     loadHistory = loadHistory,
                     onApplyHorizonHour = onApplyHorizonHour,
+                    onPaintRoomLights = onPaintRoomLights,
+                    onThrowAudio = onThrowAudio,
                     onSelectArea = onArea,
                 )
             }

@@ -9,6 +9,7 @@ struct RootView: View {
     @Environment(\.colorScheme) private var systemScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.accessibilityReduceMotion) private var osReduceMotion
+    @State private var wakeBloomOrigin: CGPoint? = nil
 
     private var reduceMotion: Bool {
         MotionLevel.resolve(pref: app.config.motionLevel, osReduced: osReduceMotion) != .full
@@ -249,12 +250,18 @@ struct RootView: View {
             get: { app.showAmbientMode },
             set: { app.showAmbientMode = $0 }
         )) {
-            AmbientModeView {
+            AmbientModeView { tapPoint in
+                wakeBloomOrigin = tapPoint
                 app.showAmbientMode = false
                 app.resetAmbientIdleTimer()
             }
             .environment(app)
             .environment(\.wcTokens, tokens)
+        }
+        .overlay {
+            TouchOriginWakeBloomView(origin: wakeBloomOrigin) {
+                wakeBloomOrigin = nil
+            }
         }
     }
 

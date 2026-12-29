@@ -97,6 +97,32 @@ object SampleHomeCatalog {
         bedtimeChecked = false,
     )
 
+    fun setLightBrightness(state: SampleHomeState, lightId: String, pct: Int): SampleHomeState {
+        val clamped = pct.coerceIn(0, 100)
+        return state.copy(
+            rooms = state.rooms.map { room ->
+                room.copy(
+                    lights = room.lights.map { light ->
+                        if (light.id != lightId) light
+                        else light.copy(on = clamped > 0, brightnessPct = clamped)
+                    },
+                )
+            },
+            bedtimeChecked = false,
+        )
+    }
+
+    fun nudgeRoomTemp(state: SampleHomeState, roomId: String, deltaC: Double): SampleHomeState = state.copy(
+        rooms = state.rooms.map { room ->
+            if (room.id != roomId) room
+            else {
+                val next = ((room.tempC + deltaC) * 2.0).toInt() / 2.0
+                room.copy(tempC = next.coerceIn(16.0, 28.0))
+            }
+        },
+        bedtimeChecked = false,
+    )
+
     fun applyProfile(state: SampleHomeState, profile: String): SampleHomeState = when (profile) {
         "Night" -> state.copy(
             activeProfile = "Night",

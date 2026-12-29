@@ -177,16 +177,20 @@ class LanPeerIntercomManager(
     private fun ensureFrameSender() {
         if (frameJob?.isActive == true) return
         frameJob = scope.launch(Dispatchers.IO) {
-            val jpegType = "image/jpeg".toMediaType()
+            val octType = "application/octet-stream".toMediaType()
             for ((call, jpegBytes) in frameChannel) {
                 com.houseconsole.core.ha.suspendRunCatching {
+                    val psk = pskProvider()?.takeIf { it.isNotBlank() } ?: return@suspendRunCatching
+                    val encrypted = com.houseconsole.core.ha.IntercomPskAuth.encryptFrame(psk, call.callId, jpegBytes)
+                        ?: return@suspendRunCatching
                     val req = signedBuilder(
                         url = "http://${call.peerHost}:${call.peerPort}/peer/frame",
                         method = "POST",
                         path = "/peer/frame",
-                        body = jpegBytes,
-                    ).post(jpegBytes.toRequestBody(jpegType))
+                        body = encrypted,
+                    ).post(encrypted.toRequestBody(octType))
                         .header("X-Call-Id", call.callId)
+                        .header(com.houseconsole.core.ha.IntercomPskAuth.HEADER_ENC, com.houseconsole.core.ha.IntercomPskAuth.ENC_GCM_V1)
                         .build()
                     lanHttpClient.newCall(req).execute().use { }
                 }
@@ -428,9 +432,23 @@ class LanPeerIntercomManager(
                 }
                 method == "POST" && path == "/peer/frame" -> {
                     val callId = headers["x-call-id"].orEmpty()
+                    val enc = headers[com.houseconsole.core.ha.IntercomPskAuth.HEADER_ENC.lowercase()].orEmpty()
+                    if (enc != com.houseconsole.core.ha.IntercomPskAuth.ENC_GCM_V1) {
+                        writeHttp(s, 400, "Bad Request", """{"error":"encryption_required"}""")
+                        return
+                    }
+                    val psk = pskProvider()?.takeIf { it.isNotBlank() }
+                    val rawFrame = if (off > 0) body.copyOf(off) else ByteArray(0)
+                    val decrypted = if (psk != null && callId.isNotBlank()) {
+                        com.houseconsole.core.ha.IntercomPskAuth.decryptFrame(psk, callId, rawFrame)
+                    } else null
+                    if (decrypted == null) {
+                        writeHttp(s, 400, "Bad Request", """{"error":"decrypt_failed"}""")
+                        return
+                    }
                     val cur = _activeCall.value
-                    if (cur != null && cur.callId == callId && cur.status == "active" && cur.peerHost == peerIp && off > 0) {
-                        _remoteFrame.value = body.copyOf(off)
+                    if (cur != null && cur.callId == callId && cur.status == "active" && cur.peerHost == peerIp) {
+                        _remoteFrame.value = decrypted
                     }
                     writeHttp(s, 200, "OK", """{"ok":true}""")
                 }

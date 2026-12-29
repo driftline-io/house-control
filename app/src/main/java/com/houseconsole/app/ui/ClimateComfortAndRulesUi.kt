@@ -520,6 +520,8 @@ fun ClimateProfilesAndWindowSection(
                     )
                 }
             }
+        } else {
+            feelPulseCard()
         }
         OpenWindowHoldBanner(
             holds = pausedHolds,

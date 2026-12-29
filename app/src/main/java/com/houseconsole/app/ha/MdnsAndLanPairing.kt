@@ -211,6 +211,7 @@ object LanPairingManager {
         role: String,
         llatToken: String? = null,
         refreshToken: String? = null,
+        lanIntercomPsk: String? = null,
     ): PairingBundle {
         val transferToken = role == ROLE_ADMIN_DEVICE
         val uiMode = when (role) {
@@ -233,6 +234,7 @@ object LanPairingManager {
             inviteRole = role,
             suggestedUiMode = uiMode,
             recommendedKidMode = role == ROLE_KID,
+            lanIntercomPsk = lanIntercomPsk?.takeIf { it.isNotBlank() },
         )
     }
 

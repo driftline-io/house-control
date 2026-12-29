@@ -323,7 +323,10 @@ class MainActivity : ComponentActivity() {
             }
         }
         val needsSetup = !appConfig.setupComplete || !signedIn || !appConfig.hasHaUrl || setupOpen.value
-        com.houseconsole.app.ui.WcTheme(tokens, homeZone = homeZone, unitPrefs = unitPrefs, redactHardwareIds = appConfig.redactHardwareIds) { Surface(Modifier.fillMaxSize(), color = tokens.canvas) {
+        val opticsInput by androidx.compose.runtime.produceState(Triple(18.0, 315.0, null as Int?), app.ha) { app.ha.entities.collect { m -> val s = m["sun.sun"]; val ks = m.values.filter { it.domain == "light" && it.on }.mapNotNull { it.int("color_temp_kelvin") }; val next = Triple(s?.double("elevation") ?: 18.0, s?.double("azimuth") ?: 315.0, if (ks.isNotEmpty()) ks.average().toInt() else null); if (value != next) value = next } }
+        val ambientOptics = com.houseconsole.core.ha.CoreTactileAndSpatialPhysics.AmbientOpticsEngine.computeSurfaceRimTint(opticsInput.first, opticsInput.second, opticsInput.third, tokens.dark, appConfig.ambientOpticsEnabled, com.houseconsole.app.ui.MotionLevel.resolve(appConfig.motionLevel, com.houseconsole.app.ui.rememberReducedMotion()) == com.houseconsole.app.ui.MotionLevel.STILL)
+        val tactilePrefs = com.houseconsole.app.ui.TactilePrefs(appConfig.tactileMicroAcoustics, com.houseconsole.app.core.QuietHoursPolicy.isQuietAt(appConfig.entities.quietHours, java.time.Instant.ofEpochMilli(nowMs).atZone(homeZone)))
+        com.houseconsole.app.ui.WcTheme(tokens, homeZone = homeZone, unitPrefs = unitPrefs, redactHardwareIds = appConfig.redactHardwareIds, ambientOptics = ambientOptics, tactilePrefs = tactilePrefs) { Surface(Modifier.fillMaxSize(), color = tokens.canvas) {
             Box(Modifier.fillMaxSize()) {
                 if (needsSetup) {
                     com.houseconsole.app.ui.TlsPinHost(app, allowUnauthenticatedPin = true, isHaAdmin = false)
@@ -363,8 +366,8 @@ class MainActivity : ComponentActivity() {
                             app.ha.start()
                         },
                         onPairBundle = { bundle ->
-                            com.houseconsole.app.ui.clearMediaArtworkCache()
-                            app.ha.clearAllLocalData()
+                            com.houseconsole.app.ui.clearMediaArtworkCache(); app.ha.clearAllLocalData()
+                            if (!bundle.lanIntercomPsk.isNullOrBlank()) app.secrets.put("lan_intercom_psk", bundle.lanIntercomPsk)
                             if (bundle.llatToken != null || bundle.refreshToken != null) {
                                 app.auth.importPairedCredentials(bundle.llatToken, bundle.refreshToken)
                             } else {
@@ -706,6 +709,7 @@ class MainActivity : ComponentActivity() {
         fun saveAndSyncEntityConfig(nextEc: com.houseconsole.app.core.EntityConfig) {
             app.config.update { it.copy(entities = nextEc) }
             if (!app.ha.isAdmin.value) return
+            syncPoliciesToHaBrain(app, scope, nextEc.userAccessPolicies)
             runHa("sync household config") {
                 val shared = app.config.current.toSharedHomeConfig()
                 app.ha.saveSharedConfig(shared)
@@ -1429,33 +1433,8 @@ class MainActivity : ComponentActivity() {
         }
 
         fun switchHomeProfile(profile: com.houseconsole.app.core.HomeProfile) {
-            val prevId = appConfig.activeHomeId.ifBlank { "primary" }
-            val switchedToken = app.auth.activateHomeProfileToken(prevId, profile.id)
-            if (!switchedToken && profile.id != prevId) {
-                actionError = "No access token stored for ${profile.name} — add or re-save this home."
-                return
-            }
-            app.config.update { cur ->
-                val ensuredList = if (cur.savedHomes.any { it.id == prevId }) cur.savedHomes else {
-                    cur.savedHomes + com.houseconsole.app.core.HomeProfile(
-                        id = prevId,
-                        name = cur.homeName.ifBlank { "Primary Home" },
-                        role = "primary",
-                        haLocalUrl = cur.haLocalUrl,
-                        haRemoteUrl = cur.haRemoteUrl,
-                    )
-                }
-                cur.copy(
-                    activeHomeId = profile.id,
-                    homeName = profile.name,
-                    haLocalUrl = profile.haLocalUrl,
-                    haRemoteUrl = profile.haRemoteUrl,
-                    savedHomes = ensuredList,
-                )
-            }
-            com.houseconsole.app.core.Endpoints.reset()
-            app.ha.reconnect()
-            openHomeSwitcher = false
+            val err = performMultiHomeSwitch(this@MainActivity, app, filesDir, profile)
+            if (err != null) actionError = err else openHomeSwitcher = false
         }
 
         val haBrainPresent by app.ha.haBrainActive.collectAsState()
@@ -2300,7 +2279,7 @@ class MainActivity : ComponentActivity() {
                         onInstallUpdate = { offer -> scope.launch { app.updater.install(offer) } },
                         onBuildPairingBundle = if (isHaAdmin && !forcedKidMode) ({ role ->
                             val exp = if (role == com.houseconsole.app.ha.LanPairingManager.ROLE_ADMIN_DEVICE) app.auth.exportForWatchSync() else null
-                            com.houseconsole.app.ha.LanPairingManager.buildInviteBundle(app.config.current, role, exp?.llatToken, exp?.refreshToken)
+                            com.houseconsole.app.ha.LanPairingManager.buildInviteBundle(app.config.current, role, exp?.llatToken, exp?.refreshToken, app.ensureLanIntercomPsk())
                         }) else null,
                         activeCategory = settingsCategory.value,
                         onCategoryChange = { settingsCategory.value = it },

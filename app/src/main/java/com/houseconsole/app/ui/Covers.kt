@@ -204,9 +204,9 @@ fun CoverCard(e: Entity, act: CoverActions, modifier: Modifier = Modifier, onOpe
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf(
-                Triple("arrow-down", "Close") { act.close(e.id) },
-                Triple("stop", "Stop") { act.stop(e.id) },
-                Triple("arrow-up", "Open") { act.open(e.id) },
+                Triple("arrow-down", "Close") { CoverMotionTracker.estimator.start(e.id, pos ?: 100, 0); act.close(e.id) },
+                Triple("stop", "Stop") { CoverMotionTracker.estimator.stop(e.id); act.stop(e.id) },
+                Triple("arrow-up", "Open") { CoverMotionTracker.estimator.start(e.id, pos ?: 0, 100); act.open(e.id) },
             ).forEach { (icon, lbl, go) ->
                 Row(
                     Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(12.dp))
@@ -236,7 +236,11 @@ private fun PositionSlider(e: Entity, act: CoverActions, enabled: Boolean, modif
         modifier = modifier,
         valueRange = 0f..100f,
         onValueChangeFinished = {
-            if (enabled) drag?.let { act.position(e.id, Math.round(it).coerceIn(0, 100)) }
+            if (enabled) drag?.let {
+                val target = Math.round(it).coerceIn(0, 100)
+                CoverMotionTracker.estimator.start(e.id, e.int("current_position") ?: target, target)
+                act.position(e.id, target)
+            }
             drag = null
         },
         colors = SliderDefaults.colors(thumbColor = t.accent, activeTrackColor = t.accent, inactiveTrackColor = t.sunken),
@@ -278,11 +282,13 @@ fun CoverSheet(
             Text("POSITION", style = WcType.label.copy(fontSize = 13.sp), color = t.inkMuted, modifier = Modifier.padding(top = 24.dp))
             TweenText(e.int("current_position")?.let { "$it%" } ?: "—", WcType.headlineLg.copy(fontWeight = FontWeight.SemiBold), t.ink, Modifier.padding(top = 8.dp))
             Text(coverStatus(e), style = WcType.bodySm, color = t.inkMuted)
+            Spacer(Modifier.height(10.dp))
+            DirectPullSlattedBlind(entity = e, onCommitPosition = { pct -> act.position(e.id, pct) })
             PositionSlider(e, act, enabled = e.available, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(0, 25, 50, 75, 100).forEach { p ->
                     val on = e.int("current_position") == p
-                    Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(12.dp)).background(if (on) t.accent else t.sunken).clickable(enabled = e.available) { act.position(e.id, p) }.padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(12.dp)).background(if (on) t.accent else t.sunken).clickable(enabled = e.available) { CoverMotionTracker.estimator.start(e.id, e.int("current_position") ?: p, p); act.position(e.id, p) }.padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
                         Text(
                             when (p) { 0 -> "Closed"; 100 -> "Open"; else -> "$p%" },
                             style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),

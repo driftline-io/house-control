@@ -154,4 +154,33 @@ final class HouseholdCareAndParityTests: XCTestCase {
         _ = pins.removePin(hostPort: "192.168.1.10:8123")
         XCTAssertEqual(pins.verify(hostPort: "192.168.1.10:8123", presentedSha256: "abcd1234"), .unpinned)
     }
+
+    func testTlsPinEvaluatorDecisions() {
+        XCTAssertEqual(TlsPinEvaluator.hostPortKey(host: " HA.Local ", port: 8123), "ha.local:8123")
+        XCTAssertEqual(TlsPinEvaluator.hostPortKey(host: "ha.local", port: 0), "ha.local:443")
+
+        let pin = EnergyArbiterAndReliability.TlsCertPin(hostPort: "ha.local:8123", sha256Hex: "deadbeef0123")
+        let pins = ["ha.local:8123": pin]
+
+        XCTAssertEqual(
+            TlsPinEvaluator.decide(host: "other.local", port: 443, presentedLeafSha256Hex: "0000", pins: pins),
+            .useSystemTrust
+        )
+        XCTAssertEqual(
+            TlsPinEvaluator.decide(host: "HA.LOCAL", port: 8123, presentedLeafSha256Hex: "DEADBEEF0123", pins: pins),
+            .acceptPinned
+        )
+        XCTAssertEqual(
+            TlsPinEvaluator.decide(host: "ha.local", port: 8123, presentedLeafSha256Hex: "cafebabe", pins: pins),
+            .rejectPinMismatch
+        )
+        XCTAssertEqual(
+            TlsPinEvaluator.decide(host: "ha.local", port: 8123, presentedLeafSha256Hex: nil, pins: pins),
+            .rejectPinMismatch
+        )
+        XCTAssertEqual(
+            TlsPinEvaluator.decide(host: "ha.local", port: 8123, presentedLeafSha256Hex: "   ", pins: pins),
+            .rejectPinMismatch
+        )
+    }
 }

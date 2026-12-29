@@ -41,11 +41,14 @@ object SignOutScopeManifest {
         PrefsEntry("gemma_ai_prefs", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("ghost_automations", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("guest_mode", Scope.SESSION_OR_HOUSEHOLD),
+        PrefsEntry("handover_packet", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("heliotwin_prefs", Scope.SESSION_OR_HOUSEHOLD), // legacy cleanup
+        PrefsEntry("home_dossier", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("intercom_broadcast_prefs", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("intercom_history", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("kiosk_prefs", Scope.DEVICE_UI),
         PrefsEntry("lights_view_prefs", Scope.SESSION_OR_HOUSEHOLD),
+        PrefsEntry("living_hearth", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("local_mcp", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("mould_dismissed", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("overview_layout", Scope.SESSION_OR_HOUSEHOLD),
@@ -85,6 +88,21 @@ object SignOutScopeManifest {
     fun prefsWithRetainedKeys(): List<PrefsEntry> =
         PREFS_TABLE.filter { it.scope == Scope.DEVICE_UI && it.retainKeys.isNotEmpty() }
 
+    val MULTI_HOME_PRESERVED_SECRET_PREFIXES: List<String> = listOf(
+        "home-token-",
+        "home-refresh-",
+    )
+
+    val MULTI_HOME_PRESERVED_SECRET_KEYS: Set<String> = setOf(
+        "ha-llat",
+        "ha-refresh",
+        "tls_cert_pins",
+        "lan_intercom_psk",
+        "push_e2e_key",
+        "push_e2e_prev_key",
+        "push_e2e_prev_expires_ms",
+    )
+
     fun allDeclaredPrefsNames(): Set<String> = PREFS_TABLE.map { it.name }.toSet()
 }
 
@@ -111,16 +129,34 @@ object SignOutSweeper {
     private const val GUARD_PREFS = "account_guard"
     private const val KEY_ACTIVE_FP = "active_fingerprint"
 
-    /** Wipes every manifest-declared session/household prefs file, cache file, and WebView store. */
-    fun sweep(context: Context, filesDir: File = context.filesDir, wipeWebStorage: Boolean = true): Int {
+    /** Wipes household caches while preserving multi-home keyring entries for saved home switching. */
+    fun sweepForHomeSwitch(context: Context, filesDir: File = context.filesDir, wipeWebStorage: Boolean = true): Int {
         var clearedCount = 0
         SignOutScopeManifest.prefsToWipe().forEach { name ->
             runCatching {
                 val sp = context.getSharedPreferences(name, Context.MODE_PRIVATE)
-                sp.edit { clear() }
+                if (name == "secrets") {
+                    val toRemove = sp.all.keys.filter { key ->
+                        key !in SignOutScopeManifest.MULTI_HOME_PRESERVED_SECRET_KEYS &&
+                            SignOutScopeManifest.MULTI_HOME_PRESERVED_SECRET_PREFIXES.none { key.startsWith(it) }
+                    }
+                    sp.edit { toRemove.forEach { remove(it) } }
+                } else {
+                    sp.edit { clear() }
+                }
                 clearedCount++
             }
         }
+        return clearSharedCachesAndRetainedPrefs(context, filesDir, wipeWebStorage, clearedCount)
+    }
+
+    private fun clearSharedCachesAndRetainedPrefs(
+        context: Context,
+        filesDir: File,
+        wipeWebStorage: Boolean,
+        initialCount: Int,
+    ): Int {
+        var clearedCount = initialCount
         SignOutScopeManifest.prefsWithRetainedKeys().forEach { entry ->
             runCatching {
                 val sp = context.getSharedPreferences(entry.name, Context.MODE_PRIVATE)
@@ -154,6 +190,19 @@ object SignOutSweeper {
         runCatching { com.houseconsole.app.ui.CameraStreamPool.releaseAll() }
         runCatching { NvrClipRepository.clearCaches() }
         return clearedCount
+    }
+
+    /** Wipes every manifest-declared session/household prefs file, cache file, and WebView store. */
+    fun sweep(context: Context, filesDir: File = context.filesDir, wipeWebStorage: Boolean = true): Int {
+        var clearedCount = 0
+        SignOutScopeManifest.prefsToWipe().forEach { name ->
+            runCatching {
+                val sp = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+                sp.edit { clear() }
+                clearedCount++
+            }
+        }
+        return clearSharedCachesAndRetainedPrefs(context, filesDir, wipeWebStorage, clearedCount)
     }
 
     /** Records the active `(haUrl, userId)` fingerprint and sweeps stale data if the account changed. */

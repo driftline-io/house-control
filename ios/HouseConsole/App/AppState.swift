@@ -238,8 +238,9 @@ final class AppState {
     init() {
         let secrets = KeychainSecretStore(accessGroup: HouseSharedGroup.keychainAccessGroup)
         let kv = UserDefaultsKeyValueStore(suiteName: HouseSharedGroup.suiteName)
-        let http = URLSessionHTTPTransport()
-        let ws = URLSessionWebSocketTransport()
+        let tlsPinStore = TlsPinStore(store: kv)
+        let http = URLSessionHTTPTransport(tlsPinStore: tlsPinStore)
+        let ws = URLSessionWebSocketTransport(tlsPinStore: tlsPinStore)
 
         let store = AppConfigStore(store: kv, secrets: secrets)
         let endpoints = Endpoints(configStore: store, http: http)
@@ -247,7 +248,6 @@ final class AppState {
         let recency = EntityRecencyStore(store: kv)
         let habits = HabitTracker(store: kv)
         let widgetSnapshotStore = WidgetSnapshotStore(store: kv)
-        let tlsPinStore = TlsPinStore(store: kv)
 
         let appSupportDir = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)

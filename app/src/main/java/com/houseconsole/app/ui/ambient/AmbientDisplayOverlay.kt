@@ -95,6 +95,12 @@ fun AmbientDisplayOverlay(
     screenHealthCare: Boolean = false,
     isPreview: Boolean = false,
     isNightDarkMode: Boolean = false,
+    approachTier: com.houseconsole.core.ha.CoreTactileAndSpatialPhysics.ApproachBloomEngine.ApproachTier = com.houseconsole.core.ha.CoreTactileAndSpatialPhysics.ApproachBloomEngine.ApproachTier.FAR_GALLERY,
+    approachPersonName: String? = null,
+    approachAreaName: String? = null,
+    approachLightsOn: Int = lightsOn,
+    approachTempC: Double? = null,
+    onApproachAction: ((String) -> Unit)? = null,
 ) {
     val homeTimeZone = LocalHomeZone.current
     val nowMs = clockMinute()
@@ -442,6 +448,23 @@ fun AmbientDisplayOverlay(
                 onOpenTimers = onOpenTimers,
                 onWake = onWake,
                 modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 16.dp, end = 20.dp),
+            )
+        }
+
+        if (approachTier == com.houseconsole.core.ha.CoreTactileAndSpatialPhysics.ApproachBloomEngine.ApproachTier.NEAR_BLOOM && !suppressPhotosAtNight && onApproachAction != null) {
+            ApproachBloomBar(
+                visible = true,
+                personName = approachPersonName,
+                areaName = approachAreaName,
+                lightsOnInRoom = approachLightsOn,
+                tempC = approachTempC,
+                playingMediaTitle = playingTitle,
+                frontDoorLocked = locked,
+                onAction = onApproachAction,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 74.dp),
             )
         }
 

@@ -89,6 +89,10 @@ class HouseApp : Application() {
     fun isWallModeActive(): Boolean =
         getSharedPreferences("app", Context.MODE_PRIVATE).getBoolean("wall", false)
     val audioEndpoint by lazy { com.houseconsole.app.audio.TabletAudioEndpoint(this, secrets, scope) }
+    fun ensureLanIntercomPsk(): String =
+        secrets.get("lan_intercom_psk")?.takeIf { it.isNotBlank() }
+            ?: com.houseconsole.core.ha.IntercomPskAuth.generatePsk().also { secrets.put("lan_intercom_psk", it) }
+
     val lanPeers by lazy {
         val devId = runCatching {
             android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ANDROID_ID)
@@ -100,7 +104,7 @@ class HouseApp : Application() {
             selfDisplayName = { android.os.Build.MODEL.ifBlank { "House Control" } },
             selfRoomName = { positioning.detectedRoom.value?.roomName.orEmpty() },
             videoCapable = BuildConfig.KIOSK_EDITION,
-            pskProvider = { secrets.get("lan_intercom_psk") },
+            pskProvider = { ensureLanIntercomPsk() },
         )
     }
 
