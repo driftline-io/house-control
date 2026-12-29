@@ -13,3 +13,6 @@ DerivedData/
 .export-blocklist
 env.sh
 run.sh
+.claude/
+__pycache__/
+*.py[cod]
