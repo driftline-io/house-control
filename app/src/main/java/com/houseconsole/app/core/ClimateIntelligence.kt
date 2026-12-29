@@ -118,30 +118,14 @@ object ClimateIntelligence {
     fun expiredOverrides(overrides: List<ClimateOverride>, nowMs: Long): List<ClimateOverride> =
         overrides.filter { it.untilMs in 1L..nowMs }
 
-    fun formatRemaining(untilMs: Long, nowMs: Long): String {
-        val remMs = (untilMs - nowMs).coerceAtLeast(0L)
-        if (remMs <= 0L) return "0m"
-        val totalMin = ceil(remMs / 60_000.0).toLong().coerceAtLeast(1L)
-        return when {
-            totalMin < 60L -> "${totalMin}m"
-            else -> {
-                val h = totalMin / 60L
-                val m = totalMin % 60L
-                if (m == 0L) "${h}h" else "${h}h ${m}m"
-            }
-        }
-    }
+    fun formatRemaining(untilMs: Long, nowMs: Long): String =
+        ClimatePsychrometrics.formatRemaining(untilMs, nowMs)
 
-    fun formatClockHm(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
-        val zdt = Instant.ofEpochMilli(epochMs).atZone(zone)
-        return "%02d:%02d".format(zdt.hour, zdt.minute)
-    }
+    fun formatClockHm(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        ClimatePsychrometrics.formatClockHm(epochMs, zone)
 
-    fun supportsMode(entity: Entity, mode: String): Boolean {
-        val modes = entity.strings("hvac_modes")
-        if (modes.isEmpty()) return mode in setOf("off", "cool", "heat")
-        return modes.any { it.equals(mode, ignoreCase = true) }
-    }
+    fun supportsMode(entity: Entity, mode: String): Boolean =
+        ClimatePsychrometrics.supportsMode(entity, mode)
 
     private fun climateEntityIsFahrenheit(entity: Entity, haDefaultIsF: Boolean): Boolean =
         HouseUnits.isEntityFahrenheit(entity, haDefaultIsF) ||
@@ -413,13 +397,8 @@ object ClimateIntelligence {
      * Magnus-Tetens dew point formula in °C (`a = 17.625`, `b = 243.04`).
      * Accurate to within ±0.1°C across indoor temperatures (0°C..50°C).
      */
-    fun dewPointC(tempC: Double, rhPct: Double): Double {
-        val rh = rhPct.coerceIn(1.0, 100.0)
-        val a = 17.625
-        val b = 243.04
-        val gamma = ln(rh / 100.0) + (a * tempC) / (b + tempC)
-        return (b * gamma) / (a - gamma)
-    }
+    fun dewPointC(tempC: Double, rhPct: Double): Double =
+        ClimatePsychrometrics.dewPointC(tempC, rhPct)
 
     internal fun isOutdoorAreaName(name: String): Boolean {
         val low = name.lowercase()

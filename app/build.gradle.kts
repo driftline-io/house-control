@@ -124,6 +124,10 @@ android {
 
 dependencies {
     implementation(project(":core-ha"))
+    implementation(project(":core-transport"))
+    implementation(project(":feature-lights"))
+    implementation(project(":feature-energy"))
+    implementation(project(":feature-climate"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
     implementation(libs.compose.ui)

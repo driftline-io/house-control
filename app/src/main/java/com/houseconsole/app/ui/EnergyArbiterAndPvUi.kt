@@ -470,10 +470,21 @@ fun EnergyArbiterPvAndShedSection(
         }
         if (isTuning) {
             val residentNames = remember(entities) { entities.values.filter { it.domain == "person" }.map { it.name.substringBefore(' ') }.distinct() }
+            val monthlyBillEstimate = remember(entities, appCfg) {
+                val now = com.houseconsole.app.core.EnergyNow(entities, appCfg)
+                val imp = now.dImport
+                val exp = now.dExport
+                if (imp == null && exp == null) null
+                else {
+                    val daily = com.houseconsole.app.core.TariffCalculator.dailyNetCost(imp ?: 0.0, exp ?: 0.0, appCfg.entities.tariff)
+                    (daily * 30.0).takeIf { it.isFinite() && it > 0.0 }
+                }
+            }
             MeasuredProofAndUtilityCard(
                 currencySymbol = appCfg.entities.tariff.currencySymbol,
                 residentNames = residentNames,
-                monthlyBillEstimate = null,
+                monthlyBillEstimate = monthlyBillEstimate,
+                isAdmin = isAdmin,
             )
         }
     }

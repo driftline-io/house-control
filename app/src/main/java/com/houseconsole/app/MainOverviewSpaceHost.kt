@@ -208,9 +208,15 @@ internal fun OverviewSpaceHost(
     val nowZonedOverview = remember(livingNowMs / 60_000L, homeZone) { Instant.ofEpochMilli(livingNowMs).atZone(homeZone) }
     val todayMorningKey = nowZonedOverview.toLocalDate().toString()
     val calMorningTitles = remember(entities) { EntityResolver.calendars(entities).mapNotNull { it.str("message")?.takeIf { m -> m.isNotBlank() } } }
-    val morningBrief = remember(appConfig, entities, areas, areaOf, calMorningTitles, nowZonedOverview, env.forcedKidMode, env.guestActive) {
+    val settledStreakNights = remember(todayMorningKey, attnCtx) {
+        val prefs = attnCtx.getSharedPreferences("overview_layout", android.content.Context.MODE_PRIVATE)
+        val savedDate = prefs.getString("settled_streak_date", "").orEmpty()
+        val yesterdayKey = nowZonedOverview.toLocalDate().minusDays(1).toString()
+        if (savedDate == todayMorningKey || savedDate == yesterdayKey) prefs.getInt("settled_streak_nights", 0) else 0
+    }
+    val morningBrief = remember(appConfig, entities, areas, areaOf, calMorningTitles, nowZonedOverview, env.forcedKidMode, env.guestActive, settledStreakNights) {
         if (env.forcedKidMode || env.guestActive) null
-        else MorningWhisperEngine.evaluate(config = appConfig, entities = entities, areas = areas, areaOf = areaOf, calendarSummaries = calMorningTitles, now = nowZonedOverview, unitPrefs = unitPrefs)
+        else MorningWhisperEngine.evaluate(config = appConfig, entities = entities, areas = areas, areaOf = areaOf, calendarSummaries = calMorningTitles, now = nowZonedOverview, unitPrefs = unitPrefs, settledStreakNights = settledStreakNights)
     }
     val wallMoments = remember(entities, appConfig, livingNowMs / 60_000L, homeZone) {
         HouseholdDFeatures.evaluateWallMoments(entities, appConfig, livingNowMs, nowZonedOverview.hour)

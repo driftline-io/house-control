@@ -46,7 +46,3 @@ object Compressed {
         }
     }
 }
-
-internal fun JsonElement?.obj() = this as? JsonObject
-internal fun JsonElement?.arr() = (this as? JsonArray) ?: (this?.let { runCatching { it.jsonArray }.getOrNull() })
-internal fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content

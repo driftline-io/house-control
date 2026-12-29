@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -28,7 +29,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.houseconsole.app.ha.Area
+import com.houseconsole.app.ha.CommandReceipt
 import com.houseconsole.app.ha.Entity
 import com.houseconsole.app.ha.ReceiptStatus
 import com.houseconsole.app.house
@@ -58,8 +63,12 @@ import com.houseconsole.core.ha.SettledStreakEngine
 import com.houseconsole.core.ha.UtilitySplitEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.time.LocalDate
 import java.util.Locale
@@ -129,10 +138,11 @@ fun BedtimeQuietCheckDialog(
 ) {
     val t = LocalWc.current
     val ctx = LocalContext.current
-    val app = ctx.house
+    val app = remember(ctx) { ctx.applicationContext as? com.houseconsole.app.HouseApp }
     val scope = rememberCoroutineScope()
     val prefs = remember(ctx) { ctx.getSharedPreferences("overview_layout", Context.MODE_PRIVATE) }
-    val cfg by app.config.config.collectAsState()
+    val cfgFlow = remember(app) { app?.config?.config ?: MutableStateFlow(com.houseconsole.app.core.AppConfig()) }
+    val cfg by cfgFlow.collectAsState()
     var status by remember { mutableStateOf<String?>(null) }
 
     val plan = remember(areas, entities, areaOf, cfg.entities.tvRooms) {
@@ -170,11 +180,14 @@ fun BedtimeQuietCheckDialog(
         confirmButton = {
             TextButton(onClick = {
                 scope.launch {
-                    plan.dimLightIds.forEach { lid ->
-                        runCatching { app.ha.callService("light", "turn_on", lid, buildJsonObject { put("brightness_pct", JsonPrimitive(15)) }) }
-                    }
-                    plan.livingTvCaps.forEach { rid ->
-                        runCatching { app.ha.call(CoreTvAndMediaControl.CMD_TV_COMMAND, buildJsonObject { put("room_id", rid); put("action", "volume"); put("param", 35) }) }
+                    val haClient = app?.ha
+                    if (haClient != null) {
+                        plan.dimLightIds.forEach { lid ->
+                            runCatching { haClient.callService("light", "turn_on", lid, buildJsonObject { put("brightness_pct", JsonPrimitive(15)) }) }
+                        }
+                        plan.livingTvCaps.forEach { rid ->
+                            runCatching { haClient.call(CoreTvAndMediaControl.CMD_TV_COMMAND, buildJsonObject { put("room_id", rid); put("action", "volume"); put("param", 35) }) }
+                        }
                     }
                     val allLocked = entities.values.filter { it.domain == "lock" }.all { it.state == "locked" }
                     val prev = SettledStreakEngine.StreakState(
@@ -221,11 +234,19 @@ fun PrintableHandoverPacketDialog(
         expiresAtIso = expires,
     )
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Handover & Outage Sheet", style = WcType.headlineSm, color = t.ink) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier
+                .fillMaxWidth(0.94f)
+                .heightIn(max = 680.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(t.surface)
+                .border(1.dp, t.border, RoundedCornerShape(24.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Handover & Outage Sheet", style = WcType.headlineSm, color = t.ink)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Printable fridge sheet for sitters, guests, or outages.", style = WcType.bodySm, color = t.inkMuted)
                 OutlinedTextField(value = water, onValueChange = { water = it }, label = { Text("Water shutoff location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = gas, onValueChange = { gas = it }, label = { Text("Gas shutoff location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -235,35 +256,31 @@ fun PrintableHandoverPacketDialog(
                 OutlinedTextField(value = expires, onValueChange = { expires = it }, label = { Text("Valid until (YYYY-MM-DD, optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 status?.let { Text(it, style = WcType.label, color = t.accent) }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val html = HandoverPacketEngine.buildPrintableHtml(buildCfg())
-                runCatching {
-                    val webView = WebView(ctx)
-                    webView.webViewClient = object : WebViewClient() {
-                        override fun onPageFinished(view: WebView, url: String) {
-                            val pm = ctx.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
-                            val adapter = view.createPrintDocumentAdapter("House_Handover_Sheet")
-                            pm.print("House Handover Sheet", adapter, PrintAttributes.Builder().build())
-                        }
-                    }
-                    webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
-                    status = "Opening print / Save as PDF…"
-                }.onFailure { status = "Print unavailable: ${it.message}" }
-            }) { Text("Print / PDF") }
-        },
-        dismissButton = {
-            Row {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = {
                     val md = HandoverPacketEngine.buildMarkdown(buildCfg())
                     ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Handover Sheet", md))
                     status = "Copied Markdown handover sheet."
                 }) { Text("Copy Text") }
                 TextButton(onClick = onDismiss) { Text("Close") }
+                TextButton(onClick = {
+                    val html = HandoverPacketEngine.buildPrintableHtml(buildCfg())
+                    runCatching {
+                        val webView = WebView(ctx)
+                        webView.webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(view: WebView, url: String) {
+                                val pm = ctx.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
+                                val adapter = view.createPrintDocumentAdapter("House_Handover_Sheet")
+                                pm.print("House Handover Sheet", adapter, PrintAttributes.Builder().build())
+                            }
+                        }
+                        webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                        status = "Opening print / Save as PDF…"
+                    }.onFailure { status = "Print unavailable: ${it.message}" }
+                }) { Text("Print / PDF") }
             }
-        },
-    )
+        }
+    }
 }
 
 /** #1 + #2 + #34 Measured Bill Impact, Shared-House Utility Split & Live Reliability Scorecard (Tuning mode). */
@@ -272,11 +289,45 @@ fun MeasuredProofAndUtilityCard(
     currencySymbol: String,
     residentNames: List<String>,
     monthlyBillEstimate: Double?,
+    dailySamples: List<MeasuredBillImpactEngine.DailyMeterSample> = emptyList(),
+    isAdmin: Boolean = false,
 ) {
     val t = LocalWc.current
     val ctx = LocalContext.current
-    val receipts by ctx.house.optimisticOverlay.recentReceipts.collectAsState()
-    val scorecard = remember(receipts) {
+    val house = remember(ctx) { ctx.applicationContext as? com.houseconsole.app.HouseApp }
+    val ha = house?.ha
+    val brainActiveFlow = remember(ha) { ha?.haBrainActive ?: MutableStateFlow(false) }
+    val receiptsFlow = remember(house) { house?.optimisticOverlay?.recentReceipts ?: MutableStateFlow(emptyList<CommandReceipt>()) }
+    val brainActive by brainActiveFlow.collectAsState()
+    val receipts by receiptsFlow.collectAsState()
+    var ledgerScorecard by remember(ha, brainActive, isAdmin) { mutableStateOf<ReliabilityScorecardEngine.Scorecard?>(null) }
+    LaunchedEffect(ha, brainActive, isAdmin) {
+        if (ha == null || !brainActive || !isAdmin) {
+            ledgerScorecard = null
+            return@LaunchedEffect
+        }
+        val raw = runCatching {
+            ha.call(HouseControlProtocol.CMD_GET_LEDGER, buildJsonObject {
+                put("limit", 200)
+                put("include_summary", true)
+            })
+        }.getOrNull() as? JsonObject ?: return@LaunchedEffect
+        val summary = raw["summary"] as? JsonObject ?: return@LaunchedEffect
+        val total = (summary["total"] as? JsonPrimitive)?.intOrNull ?: 0
+        if (total <= 0) return@LaunchedEffect
+        val verified = (summary["verified_10s"] as? JsonPrimitive)?.intOrNull ?: 0
+        val failed = (summary["failed"] as? JsonPrimitive)?.intOrNull ?: 0
+        val pct = (summary["verified_pct"] as? JsonPrimitive)?.doubleOrNull ?: 0.0
+        val median = (summary["median_latency_ms"] as? JsonPrimitive)?.longOrNull
+        val enough = total >= ReliabilityScorecardEngine.MIN_ACTIONS
+        val badge = if (!enough) {
+            "Collecting data ($total/${ReliabilityScorecardEngine.MIN_ACTIONS} verified actions)"
+        } else {
+            "${pct}% verified in 10s" + (median?.let { " · ${it}ms median" }.orEmpty())
+        }
+        ledgerScorecard = ReliabilityScorecardEngine.Scorecard(total, verified, failed, pct, median, enough, badge)
+    }
+    val scorecard = ledgerScorecard ?: remember(receipts) {
         ReliabilityScorecardEngine.evaluate(
             receipts.map { r ->
                 ReliabilityScorecardEngine.ReceiptSample(
@@ -286,8 +337,8 @@ fun MeasuredProofAndUtilityCard(
             },
         )
     }
-    val billProof = remember(currencySymbol) {
-        MeasuredBillImpactEngine.evaluate(emptyList(), currencySymbol)
+    val billProof = remember(dailySamples, currencySymbol) {
+        MeasuredBillImpactEngine.evaluate(dailySamples, currencySymbol)
     }
     val splits = remember(monthlyBillEstimate, residentNames) {
         if (monthlyBillEstimate != null && residentNames.size >= 2) {

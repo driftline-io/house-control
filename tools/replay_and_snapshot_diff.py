@@ -94,6 +94,40 @@ def diff_snapshots(baseline: Any, candidate: Any, path: str = "$") -> list[str]:
     return diffs
 
 
+REQUIRED_UI_GOLDENS = (
+    "sample_home_light",
+    "sample_home_dark",
+    "energy_glance_light",
+    "energy_proof_tuning_dark",
+    "first_week_admin_light",
+    "first_week_member_dark_130",
+    "command_receipt_tray_light",
+    "comfort_and_ownership_dark",
+    "bedtime_quiet_light_130",
+    "handover_sheet_light",
+    "wall_readability_dark_130",
+    "tactile_craft_still",
+)
+
+
+def check_ui_goldens(path: pathlib.Path | None = None) -> int:
+    golden_path = path or (ROOT / "app/src/test/resources/golden_ui_snapshots.json")
+    if not golden_path.exists():
+        print(f"ERROR: missing golden UI snapshot file: {golden_path}", file=sys.stderr)
+        return 1
+    data = json.loads(golden_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        print("ERROR: golden_ui_snapshots.json root must be an object", file=sys.stderr)
+        return 1
+    missing = [k for k in REQUIRED_UI_GOLDENS if k not in data]
+    empty = [k for k in REQUIRED_UI_GOLDENS if k in data and (not isinstance(data[k], list) or not data[k])]
+    if missing or empty:
+        print(f"ERROR: golden UI snapshot issues missing={missing} empty={empty}", file=sys.stderr)
+        return 1
+    print(f"OK: Verified {len(REQUIRED_UI_GOLDENS)} golden UI snapshots in {golden_path.relative_to(ROOT)}.")
+    return 0
+
+
 def _self_test() -> int:
     sample = [
         {"ts_ms": 1_000, "kind": "shared_config", "detail": {"home_name": "Oakridge"}},
@@ -111,15 +145,20 @@ def _self_test() -> int:
     diffs = diff_snapshots(snap_a, mutated)
     assert any("$.shared_config.home_name" in d for d in diffs), f"Expected diff detection, got {diffs}"
     print(f"OK: Event replay & snapshot diff self-test passed (v={snap_a['version']}, detected {len(diffs)} intentional diff).")
+    if (ROOT / "app/src/test/resources/golden_ui_snapshots.json").exists():
+        return check_ui_goldens()
     return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Replay scrubbed House Control events and diff snapshots.")
     parser.add_argument("--self-test", action="store_true", help="Run built-in deterministic replay self-test.")
+    parser.add_argument("--check-ui-goldens", action="store_true", help="Verify all 12 golden UI snapshot entries.")
     parser.add_argument("--events", type=pathlib.Path, help="Path to scrubbed events JSON array.")
     parser.add_argument("--baseline", type=pathlib.Path, help="Optional baseline snapshot JSON to diff against.")
     args = parser.parse_args()
+    if args.check_ui_goldens:
+        return check_ui_goldens()
     if args.self_test:
         return _self_test()
     if not args.events:

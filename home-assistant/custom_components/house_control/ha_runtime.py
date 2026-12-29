@@ -13,7 +13,7 @@ import time
 from typing import Any
 
 from homeassistant.const import EVENT_CALL_SERVICE, EVENT_STATE_CHANGED
-from homeassistant.core import Event, HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar, entity_registry as er
 from homeassistant.util import dt as dt_util
 
@@ -123,6 +123,7 @@ class LightScheduleCoordinator:
             task.cancel()
         self._active_ramps.clear()
 
+    @callback
     def _on_call_service(self, event: Event) -> None:
         data = event.data or {}
         if data.get("domain") != "light" or data.get("service") not in ("turn_on", "toggle"):
@@ -141,6 +142,7 @@ class LightScheduleCoordinator:
                 snap["expired_or_cancelled"] = True
                 self._hass.async_create_task(self._persist_rescue_snapshot(eid, updated))
 
+    @callback
     def _on_state_changed(self, event: Event) -> None:
         entity_id = event.data.get("entity_id") or ""
         if not entity_id.startswith("light."):

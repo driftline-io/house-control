@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.27.1] - 2026-12-29
+
+### Added & Refactored
+- **4-Module Gradle Extraction with Kover Floors (`:core-transport`, `:feature-lights`, `:feature-energy`, `:feature-climate`, `settings.gradle.kts`, `app/build.gradle.kts`, `android.yml`)**: Extracted pure-JVM HA/overlay/reliability/sync transport, lighting dynamics & quiet hours, virtual power modeling, and climate psychrometrics (`ClimatePsychrometrics.kt`) out of `:app` into standalone Kotlin JVM modules with `minBound(50)` Kover gates and updated static CI/export gates (`export-public.sh`, `check_file_size.py`, `check_module_reachability.py`, `check_motion_tokens.py`).
+- **12-Screen Golden UI Snapshot Regression Suite (`GoldenUiSnapshotRegressionTest.kt`, `golden_ui_snapshots.json`, `replay_and_snapshot_diff.py`)**: Deterministic Compose semantic golden snapshot verification across Light, Dark, `1.3×` large font, and `MotionLevel.STILL`, wired into `replay_and_snapshot_diff.py --self-test` (`--check-ui-goldens`).
+
+### Fixed & Polished
+- **Home Assistant Event-Loop Thread Safety (`__init__.py`, `ha_runtime.py`)**: Fixed executor-thread `hass.async_create_task` bus listener errors by passing `async def _run_repairs_audit` directly and decorating `_on_call_service`/`_on_state_changed` with `@callback`.
+- **Live Ledger, Meter, Streak & Dialog Polish (`HouseholdCareAndHandoverUi.kt`, `EnergyArbiterAndPvUi.kt`, `MainOverviewSpaceHost.kt`, `HouseholdOnboardingAndReceiptsUi.kt`)**: Wired `MeasuredProofAndUtilityCard` to live `house_control/get_ledger` reliability summaries (with local receipt fallback) and real measured `dailyNetCost * 30.0` estimates, wired persisted `settled_streak_nights` into `MorningWhisperEngine`, converted `PrintableHandoverPacketDialog` to the standard bounded `Dialog` shell, and hardened `FirstWeekChecklistCard` / `BedtimeQuietCheckDialog` for non-`HouseApp` preview/test contexts.
+
+### Documentation & Media
+- **Refreshed `v0.27` Synthetic Screenshots & Walkthroughs (`docs/screenshots/`, `README.md`)**: Added `mobile-sample-home.png`, refreshed phone/tablet light & dark Overview, Energy, and Appearance stills, and transcoded compact `demo-phone.mp4/.gif` (`188 KB`) and `demo-tablet.mp4/.gif` (`174 KB`) walkthroughs.
+
+### Release Builds
+- **Signed Release APKs (`release.sh`, `versionCode 521552`)**: Built and verified signed release APKs and OTA manifests for Wall Tablet Kiosk (`house.apk`, `0.27.521552`), Phone (`house-phone.apk`, `0.27.521552-phone`), Google TV (`house-tv.apk`, `0.27.521552-tv`), Wear OS (`house-wear.apk`, `0.27.521552-wear`), and Kiosk Launcher (`house-launcher.apk`, `1.0.521552`).
+
 ## [0.27.0] - 2026-12-29
 
 ### Added

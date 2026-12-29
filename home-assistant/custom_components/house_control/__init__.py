@@ -310,11 +310,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await async_sync_repairs(hass, state.data)
 
     bus_unsubs = [
-        hass.bus.async_listen("entity_registry_updated", lambda ev: hass.async_create_task(_run_repairs_audit(ev))),
-        hass.bus.async_listen("area_registry_updated", lambda ev: hass.async_create_task(_run_repairs_audit(ev))),
+        hass.bus.async_listen("entity_registry_updated", _run_repairs_audit),
+        hass.bus.async_listen("area_registry_updated", _run_repairs_audit),
     ]
     if not getattr(hass, "is_running", False):
-        bus_unsubs.append(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, lambda ev: hass.async_create_task(_run_repairs_audit(ev))))
+        bus_unsubs.append(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _run_repairs_audit))
     hass.data[DOMAIN]["bus_unsubs"] = bus_unsubs
     if getattr(hass, "is_running", False):
         await async_sync_repairs(hass, state.data)

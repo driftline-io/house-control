@@ -4,6 +4,10 @@ on:
   push:
     paths:
       - "core-ha/**"
+      - "core-transport/**"
+      - "feature-lights/**"
+      - "feature-energy/**"
+      - "feature-climate/**"
       - "app/**"
       - "launcher/**"
       - "tv/**"
@@ -19,6 +23,10 @@ on:
   pull_request:
     paths:
       - "core-ha/**"
+      - "core-transport/**"
+      - "feature-lights/**"
+      - "feature-energy/**"
+      - "feature-climate/**"
       - "app/**"
       - "launcher/**"
       - "tv/**"
@@ -84,6 +92,10 @@ jobs:
             --no-daemon --no-parallel --max-workers=1 --console=plain
             -Dkotlin.daemon.jvmargs="-Xmx4096m -XX:+UseG1GC"
             :core-ha:test
+            :core-transport:test
+            :feature-lights:test
+            :feature-energy:test
+            :feature-climate:test
             :app:testPhoneDebugUnitTest
             :app:testPhoneStoreDebugUnitTest
             :app:testKioskDebugUnitTest
@@ -91,6 +103,10 @@ jobs:
             :wear:testDebugUnitTest
             :launcher:testDebugUnitTest
             :core-ha:koverVerify
+            :core-transport:koverVerify
+            :feature-lights:koverVerify
+            :feature-energy:koverVerify
+            :feature-climate:koverVerify
             :app:koverVerifyPhoneDebug
             :tv:koverVerifyDebug
             :wear:koverVerifyDebug

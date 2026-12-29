@@ -31,7 +31,7 @@ def main() -> int:
     errors: list[str] = []
 
     # 1. No duplicated primary ease-out curve outside canonical token files.
-    for mod in ("app", "tv", "wear"):
+    for mod in ("core-transport", "feature-lights", "feature-energy", "feature-climate", "app", "tv", "wear"):
         src_dir = ROOT / mod / "src" / "main" / "java"
         if not src_dir.exists():
             continue

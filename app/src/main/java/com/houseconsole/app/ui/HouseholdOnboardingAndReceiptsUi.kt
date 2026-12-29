@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,11 +52,13 @@ fun FirstWeekChecklistCard(
     onGo: (Tab) -> Unit,
     hasSolar: Boolean = false,
     hasClimate: Boolean = true,
+    isAdminOverride: Boolean? = null,
 ) {
     val ctx = LocalContext.current
-    val ha = ctx.house.ha
-    val isAdminRaw by ha.isAdmin.collectAsState()
-    val isAdmin = isAdminRaw && !ha.isRestrictedOrChildSession()
+    val ha = remember(ctx) { (ctx.applicationContext as? com.houseconsole.app.HouseApp)?.ha }
+    val isAdminFlow = remember(ha) { ha?.isAdmin ?: MutableStateFlow(false) }
+    val isAdminRaw by isAdminFlow.collectAsState()
+    val isAdmin = isAdminOverride ?: (isAdminRaw && ha?.isRestrictedOrChildSession() != true)
     var dismissed by remember { mutableStateOf(FirstWeekChecklistEngine.isDismissed(ctx)) }
     var doneIds by remember(isAdmin) { mutableStateOf(FirstWeekChecklistEngine.completedIds(ctx, isAdmin)) }
     if (dismissed) return

@@ -53,7 +53,7 @@
 
 | Wall Tablet (Light) | Phone (Dark) |
 | :---: | :---: |
-| ![Tablet walkthrough](docs/screenshots/demo-tablet.gif)<br>*Overview · Rooms &amp; Climate · Weather · Energy · Media* · [HD MP4 (461 KB)](docs/screenshots/demo-tablet.mp4) | ![Phone walkthrough](docs/screenshots/demo-phone.gif)<br>*Overview · Weather · Energy · Media &amp; TV Rooms* · [HD MP4 (558 KB)](docs/screenshots/demo-phone.mp4) |
+| ![Tablet walkthrough](docs/screenshots/demo-tablet.gif)<br>*Overview · Rooms · Weather · Energy · Media* · [HD MP4 (174 KB)](docs/screenshots/demo-tablet.mp4) | ![Phone walkthrough](docs/screenshots/demo-phone.gif)<br>*Overview · Rooms · Energy · Media · Security* · [HD MP4 (188 KB)](docs/screenshots/demo-phone.mp4) |
 
 ### Ambient Mode · Google TV · Wear OS
 
@@ -244,9 +244,9 @@ For extra features, see the full guide in **[`home-assistant/README.md`](home-as
 | :---: | :---: |
 | ![Mobile BLE Occupancy Fusion Settings](docs/screenshots/mobile-settings-kiosk-latter-light.png) | ![Mobile Portable Backup &amp; Repairs Settings](docs/screenshots/mobile-settings-rooms-light.png) |
 
-| Media &amp; Unified TV Rooms | TV Remote Sheet | Appearance, Motion &amp; Developer Gate |
-| :---: | :---: | :---: |
-| ![Mobile Media &amp; TV Rooms](docs/screenshots/mobile-media.png) | ![Mobile TV Remote Sheet](docs/screenshots/mobile-tv-remote.png) | ![Mobile Appearance &amp; Motion Level](docs/screenshots/mobile-settings-appearance-light.png) |
+| Media &amp; Unified TV Rooms | TV Remote Sheet | Sample Home Preview | Appearance, Motion &amp; Developer Gate |
+| :---: | :---: | :---: | :---: |
+| ![Mobile Media &amp; TV Rooms](docs/screenshots/mobile-media.png) | ![Mobile TV Remote Sheet](docs/screenshots/mobile-tv-remote.png) | ![Mobile Sample Home Preview](docs/screenshots/mobile-sample-home.png) | ![Mobile Appearance &amp; Motion Level](docs/screenshots/mobile-settings-appearance-light.png) |
 
 </details>
 
