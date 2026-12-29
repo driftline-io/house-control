@@ -22,13 +22,13 @@
   <img src="https://img.shields.io/badge/Android-Kotlin%20%C2%B7%20Compose-2FD494?logo=android&logoColor=white" alt="Android Kotlin Jetpack Compose" />
   <img src="https://img.shields.io/badge/iOS%20%26%20Watch-Swift%206%20%C2%B7%20SwiftUI-649EFF?logo=apple&logoColor=white" alt="iOS Swift 6 SwiftUI" />
   <img src="https://img.shields.io/badge/Wear%20OS%20%C2%B7%20Google%20TV-Supported-F2AE30" alt="Wear OS and Google TV" />
-  <img src="https://img.shields.io/badge/Auto%20%C2%B7%20CarPlay-Supported-EC6E8A" alt="Android Auto and CarPlay" />
+  <img src="https://img.shields.io/badge/Android%20Auto-Supported-EC6E8A" alt="Android Auto" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-PolyForm%20Noncommercial-9387F7" alt="PolyForm Noncommercial License 1.0.0" /></a>
 </p>
 
 ## One native app. Every screen in your home.
 
-**House Control is a fast, calm, local-first native smart-home app for Home Assistant.** Connect once with your Home Assistant URL and token (or OAuth2) and your rooms, lights, solar/battery flow, climate, cameras, EVs, family locator, weather, calendars, and network appear automatically — across Android phones, wall tablets, Google TV, Wear OS, iPhone, iPad, Apple Watch, Android Auto, and CarPlay. **Zero YAML dashboards required.**
+**House Control is a fast, calm, local-first native smart-home app for Home Assistant.** Connect once with your Home Assistant URL and token (or OAuth2) and your rooms, lights, solar/battery flow, climate, cameras, EVs, family locator, weather, calendars, and network appear automatically — across Android phones, wall tablets, Google TV, Wear OS, iPhone, iPad, Apple Watch, and Android Auto (CarPlay preview awaiting Apple entitlement). **Zero YAML dashboards required.**
 
 <p align="center">
   <a href="#live-demos">
@@ -93,7 +93,7 @@
 | **Android Phone & Tablet** | Native Kotlin / Jetpack Compose console across **7 unified Spaces** (*Home*, *Rooms*, *Family*, *Security*, *Weather*, *Energy*, *Manage*) with phone bottom dock, tablet nav rail, **Setup Doctor**, Home Screen widgets, Android Auto (`HouseCarAppService`), and Play-Protect-safe sideload or store builds. |
 | **Google TV / Android TV** (`tv/`) | 10-foot D-pad hub with LAN QR phone pairing, live 2×2/3×2 camera theater, animated energy conduits, dimming/climate controls, and native `DreamService` screensavers with live lyrics. |
 | **Wear OS** (`wear/`) | Lean true-black OLED watch app with automatic phone sync, direct Wi-Fi/LTE HA connection, rotary dimmer & thermostat dial, EV/Energy/Security/Family, voice assist, Tile & Complications. |
-| **iOS, iPadOS & watchOS** (`ios/`) | Native Swift 6 / SwiftUI apps sharing the same household config — **7 unified Spaces** (*Home*, *Rooms*, *Family*, *Security*, *Weather*, *Energy*, *Manage*), MapKit Family Locator, foreground **BLE Proximity Radar**, Frigate clip timeline, Live Activities, CarPlay, Apple Watch app, and Smart Stack widgets. |
+| **iOS, iPadOS & watchOS** (`ios/`) | Native Swift 6 / SwiftUI apps sharing the same household config — **7 unified Spaces** (*Home*, *Rooms*, *Family*, *Security*, *Weather*, *Energy*, *Manage*), MapKit Family Locator, foreground **BLE Proximity Radar**, Frigate clip timeline, Live Activities, CarPlay preview (entitlement pending), Apple Watch app, and Smart Stack widgets. |
 
 <p align="center"><img src="docs/brand/divider.svg" width="100%" height="6" alt="" /></p>
 

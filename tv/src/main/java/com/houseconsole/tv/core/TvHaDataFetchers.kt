@@ -183,6 +183,26 @@ internal object TvHaDataFetchers {
         val base = baseUrl.trimEnd('/')
         val cleanPath = path.trim()
         if (base.isBlank() || token.isNullOrBlank() || cleanPath.isBlank()) return null
+        if (cleanPath.any { it.code < 0x20 || it.code == 0x7F }) return null
+        val lowerRaw = cleanPath.lowercase()
+        if (".." in cleanPath || "\\" in cleanPath || "%2e" in lowerRaw || "%2f" in lowerRaw || "%5c" in lowerRaw) {
+            return null
+        }
+        val pathPart = if (cleanPath.startsWith("http://", true) || cleanPath.startsWith("https://", true)) {
+            runCatching { java.net.URI(cleanPath).rawPath.orEmpty() }.getOrNull() ?: return null
+        } else {
+            cleanPath.substringBefore('?').substringBefore('#')
+        }.lowercase()
+        val blockedPrefixes = listOf(
+            "/api/config",
+            "/api/auth",
+            "/api/services",
+            "/api/states",
+            "/api/lovelace",
+            "/api/websocket",
+            "/api/hassio",
+        )
+        if (blockedPrefixes.any { p -> pathPart == p || pathPart.startsWith("$p/") }) return null
         val camMatch = Regex("""/api/camera_proxy(?:_stream)?/(camera\.[a-zA-Z0-9_]+)""").find(cleanPath)
         if (camMatch != null && !isCameraAllowed(camMatch.groupValues[1])) return null
         val fullUrl = when {

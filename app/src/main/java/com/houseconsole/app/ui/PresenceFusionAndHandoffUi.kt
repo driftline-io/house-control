@@ -87,6 +87,7 @@ fun PresenceFusionCard(
         mutableStateOf(EntityResolver.people(entities).firstOrNull()?.id.orEmpty())
     }
     var newScannerId by remember { mutableStateOf("") }
+    var advancedScannerOpen by remember { mutableStateOf(false) }
     var syncMsg by remember { mutableStateOf<String?>(null) }
 
     val people = remember(entities) { EntityResolver.people(entities) }
@@ -104,14 +105,15 @@ fun PresenceFusionCard(
     WcCard(padding = 20.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("BLE OCCUPANCY FUSION & FOLLOW-ME AUDIO", style = WcType.label.copy(fontSize = 12.sp, letterSpacing = 1.1.sp), color = t.inkMuted)
+                Text("ROOM PRESENCE & FOLLOW-ME AUDIO", style = WcType.label.copy(fontSize = 12.sp, letterSpacing = 1.1.sp), color = t.inkMuted)
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "Multi-scanner Kalman fusion, carry priority & Music Assistant handoff",
+                    "Knows which room you're in and moves music along with you",
                     style = WcType.bodySm,
                     color = t.inkDim,
                 )
             }
+            PlainExplainerButton("Room Presence & Follow-Me Audio", "Combines room motion sensors and optional Bluetooth trackers so the house knows which room is occupied.")
             Switch(
                 checked = fusionConfig.enabled,
                 onCheckedChange = { on -> pushToHaBrain(fusionConfig.copy(enabled = on)) },
@@ -212,8 +214,16 @@ fun PresenceFusionCard(
                 }
             }
 
-            // Per-scanner antenna trim (+/- 25 dB)
-            Spacer(Modifier.height(12.dp))
+            // Per-scanner antenna trim & IRK (advanced installer controls)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                if (advancedScannerOpen) "Hide advanced scanner setup" else "Advanced scanner setup (trim & IRK)",
+                style = WcType.label.copy(fontWeight = FontWeight.SemiBold),
+                color = t.inkMuted,
+                modifier = Modifier.clickable { advancedScannerOpen = !advancedScannerOpen }.padding(vertical = 4.dp),
+            )
+            if (advancedScannerOpen) {
+            Spacer(Modifier.height(8.dp))
             Text("SCANNER ANTENNA TRIM (-25..+25 dB)", style = WcType.label.copy(fontSize = 10.5.sp), color = t.inkMuted)
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -313,6 +323,7 @@ fun PresenceFusionCard(
                     newDeviceId = ""
                     newIrk = ""
                 }
+            }
             }
 
             // Follow-Me Media Area Handoff

@@ -146,7 +146,7 @@ internal fun selectSecurityPerimeterSensors(
 ): Pair<List<Entity>, Boolean> {
     val hasAnySecurityTag = labelsOf.values.any { "security" in it }
     val candidates = entities.values.filter { e ->
-        e.available && !EntityResolver.isEvEntity(config, e.id) &&
+        !EntityResolver.isEvEntity(config, e.id) &&
             (
                 (e.domain == "binary_sensor" && e.str("device_class")?.lowercase() in PERIMETER_DEVICE_CLASSES) ||
                     (e.domain == "cover" && hasSecurityLabel(e.id, labelsOf))

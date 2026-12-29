@@ -239,6 +239,19 @@ class AssistantTest {
 
         val cold = DayPlanner.build(morning, ents, AppConfig(), null, todayMaxTemp = 12.0, memory = mem)!!
         assertTrue(cold.steps.any { it.id == "preheat" && it.timeMinute in (15 * 60)..(15 * 60 + 20) })
+
+        val fEnts = ents + mapOf(
+            "climate.living_ac" to ent("climate.living_ac", "off", buildJsonObject {
+                put("friendly_name", "Living AC")
+                put("temperature_unit", "°F")
+            }),
+        )
+        val hotF = DayPlanner.build(morning, fEnts, AppConfig(), null, todayMaxTemp = 95.0, memory = mem, haIsFahrenheit = true)!!
+        val coolFTemp = hotF.steps.first { it.id == "precool" }.calls.first().data["temperature"]!!.toString().toDouble()
+        assertEquals(73.0, coolFTemp, 0.1)
+        val coldF = DayPlanner.build(morning, fEnts, AppConfig(), null, todayMaxTemp = 50.0, memory = mem, haIsFahrenheit = true)!!
+        val heatFTemp = coldF.steps.first { it.id == "preheat" }.calls.first().data["temperature"]!!.toString().toDouble()
+        assertEquals(70.0, heatFTemp, 0.1)
     }
 
     @Test

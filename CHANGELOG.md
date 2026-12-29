@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.27.0] - 2026-12-29
+
+### Added
+- **Event Ledger, Replay Diff & Household Care / Handover (`ledger.py`, `CoreEventReplayAndScorecard`, `CoreHouseholdCareAndHandover`, `HouseholdCareAndHandoverUi`, `replay_and_snapshot_diff.py`)**: SQLite-backed, scrubbed, bounded HA event ledger (`house_control/get_ledger`, `house_control/record_receipt`, `"event_ledger"` capability), offline replay & snapshot diff verifier, `ReliabilityScorecardEngine`, `MeasuredBillImpactEngine`, `UtilitySplitEngine`, actionable alert ownership (`"I've got it"` / `"Snooze 20m"`), `"Seen ✓"` urgent read receipts, Kids' Bedtime Quiet Check + Settled Streak, printable/Markdown Outage & Handover Sheet (`PrintManager`), and Day-7 calm card vote.
+- **Calm UX, Sample Home Preview, Glance/Tuning Density & Live Command Receipts (`SampleHomeCatalog`, `SampleHomePreviewSheet`, `CalmUxAndExplainersUi`, `FirstWeekAndFeelPulse`, `HouseholdOnboardingAndReceiptsUi`, `OptimisticStateOverlay`, `MenuOrder`)**: Interactive `"Try a sample home"` setup preview, plain-language titles and `?` explainers, `DENSITY_GLANCE` default with Glance/Tuning toggle and progressive disclosure, 3 one-tap Phone Dock presets (unlocked for non-kid members), First-Week setup checklist, 2-column Comfort + Feel Pulse with Undo, Waste Bin mapper dialog, and last-5 live Command Receipt tray.
+- **Authenticated LAN, Encrypted Pairing/Backups & Contract Schema (`CoreLanAuthAndPairing`, `PortableHouseholdBackup`, `TvPairingServer`, `LanPeerIntercomManager`, `SettingsHubSections`, `shared-contracts/schema.json`, `verify_contracts.py`)**: Ephemeral P-256 ECDH/HKDF/AES-GCM TV `/pair-v2` (default `426 Upgrade Required` on LAN cleartext `/pair`), HMAC-SHA256 PSK LAN intercom auth, encrypted `SCHEMA_ENC_V1` portable household backups, `LocalMcpAllowlistEditor`, `TlsPinInspectorDialog`, 24h push E2E key rotation grace + 128-ref durable replay ledger, JSON contract schema + semver (`protocolVersion 2.1.0`, `minClientProtocol 2.0.0`), and CAS `expected_version` / `version_conflict` concurrency guards across 8 HA WebSocket mutators.
+- **Tactile Craft Polish (`TactileCraftPolishUi`, `MagicHomeArcAndThrowUi`, `MediaSkinsAndPartyUi`, `MainActivity`)**: Live Wall Readability Preview (`Night Dim` + `1.3× Text`), compressed 1:10 `FadePreviewArcBadge` on `HorizonSunArcControl`, `"MOVE AUDIO"` 600 ms curved handoff arc, `TouchOriginWakeBloom` from swallowed wake-touch coordinates, and `Motion.SpringFocus` animated valve radio dial needle (all gated on `MotionLevel.STILL`).
+
+### Changed & Fixed
+- **Truthfulness, Security Closure, CI & Motion Gates**: Aligned all modules to `0.27.0`, removed speculative tap-booked energy savings & CarPlay claims, auto-restored peak-shift overrides, normalized DayPlanner °F/°C, guarded malformed HA frames, closed non-admin `policyReady` Swift gap, hardened `proxyImage` traversal/path blocks and strict RFC1918 local-host checks, deleted legacy PAKE v1 helpers, restricted non-admin `"switch"` timed commands, failed closed on missing `.export-blocklist`, enforced `MotionLevel.STILL` & shared `Motion` tokens across Android/TV/iOS, added split Play Store lint baseline + Kover/Swift coverage floors + APNs entitlement, and updated all tests (`50` `:core-ha`, `453` `:app` across 3 flavors, `20` `:tv`, `13` `:wear`, `3` `:launcher`, `37` HA Python, `141` Swift 6).
+
+### Release Builds
+- **Signed Release APKs (`release.sh`, `versionCode 521421`)**: Built and verified signed release APKs and OTA manifests for Wall Tablet Kiosk (`house.apk`, `0.27.521421`), Phone (`house-phone.apk`, `0.27.521421-phone`), Google TV (`house-tv.apk`, `0.27.521421-tv`), Wear OS (`house-wear.apk`, `0.27.521421-wear`), and Kiosk Launcher (`house-launcher.apk`, `1.0.521421`).
+
 ## [0.26.2] - 2026-12-29
 
 ### Removed & Cleaned Up

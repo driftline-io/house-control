@@ -497,19 +497,13 @@ fun GuestWelcomePackDialog(
     }
     var checkedOut by remember { mutableStateOf(setOf<String>()) }
     var revealWifiPass by remember(guestStay.wifiPassword) { mutableStateOf(false) }
-    val qrPayload = remember(draft.wifiSsid, draft.wifiPassword) {
-        HousingModesEngine.buildWifiQrString(draft.wifiSsid, draft.wifiPassword)
-    }
+    var handoverOpen by remember { mutableStateOf(false) }
+    val qrPayload = remember(draft.wifiSsid, draft.wifiPassword) { HousingModesEngine.buildWifiQrString(draft.wifiSsid, draft.wifiPassword) }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
-            Modifier
-                .fillMaxWidth(0.94f)
-                .heightIn(max = 720.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(t.surface)
-                .border(1.dp, t.border, RoundedCornerShape(24.dp))
-                .padding(20.dp),
+            Modifier.fillMaxWidth(0.94f).heightIn(max = 720.dp).clip(RoundedCornerShape(24.dp))
+                .background(t.surface).border(1.dp, t.border, RoundedCornerShape(24.dp)).padding(20.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -566,14 +560,9 @@ fun GuestWelcomePackDialog(
                     OutlinedTextField(value = draft.wifiSsid, onValueChange = { draft = draft.copy(wifiSsid = it) }, label = { Text("Guest Wi-Fi Network Name (SSID)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = draft.wifiPassword, onValueChange = { draft = draft.copy(wifiPassword = it) }, label = { Text("Guest Wi-Fi Password") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = draft.emergencyContacts, onValueChange = { draft = draft.copy(emergencyContacts = it) }, label = { Text("Host / Emergency contact note") }, modifier = Modifier.fillMaxWidth())
-                    Box(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(t.accent)
-                            .clickable {
-                                onSave(draft)
-                                editMode = false
-                            }.padding(vertical = 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { Text("Save Guest Welcome Pack", style = WcType.body.copy(fontWeight = FontWeight.SemiBold), color = Color.White) }
+                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(t.accent).clickable { onSave(draft); editMode = false }.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                        Text("Save Guest Welcome Pack", style = WcType.body.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
+                    }
                 } else {
                     if (qrPayload.isNotBlank()) {
                         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(18.dp)).padding(14.dp)) {
@@ -651,10 +640,18 @@ fun GuestWelcomePackDialog(
                             Text(step, style = WcType.bodySm, color = t.ink)
                         }
                     }
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(t.accent.copy(alpha = 0.14f))
+                        .border(1.dp, t.accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .clickable { handoverOpen = true }.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                        MdiIcon("text-box-outline", t.accent, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp))
+                        Text("Print Handover Sheet", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.accent)
+                    }
                 }
             }
         }
     }
+    if (handoverOpen) PrintableHandoverPacketDialog(homeName, draft.wifiSsid, draft.wifiPassword) { handoverOpen = false }
 }
 
 /* -------------------------------------------------------------------------- */

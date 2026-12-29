@@ -252,7 +252,7 @@ fun pickRandomAmbientMode(
 }
 
 private val AMBIENT_MODE_ORDER = listOf("clock", "photos", "weather", "night_sky", "energy", "now_playing")
-internal val AMBIENT_EASE_OUT = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+internal val AMBIENT_EASE_OUT get() = Motion.EaseOut
 
 /**
  * Returns +1 when moving forward along the ambient display order (Clock → Photos → Weather → Sky → Energy → Now Playing),

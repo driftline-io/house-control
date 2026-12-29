@@ -9,6 +9,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -130,6 +132,7 @@ class NavMenuOrderStore(context: Context) {
 }
 
 /** Dialog allowing the user to show, hide, and reorder menu items on this device. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MenuOrderDialog(
     initial: List<Tab>,
@@ -186,7 +189,28 @@ fun MenuOrderDialog(
                         Icon(Icons.Filled.Close, "Close", tint = t.ink, modifier = Modifier.size(18.dp))
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
+                Text("QUICK DOCK PRESETS", style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.sp), color = t.inkMuted)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "Home + Weather" to listOf(Tab.Overview, Tab.Areas, Tab.Weather, Tab.Security, Tab.Family, Tab.Energy, Tab.Devices),
+                        "Family First" to DEFAULT_FAMILY_DOCK_ORDER,
+                        "Energy & Solar" to listOf(Tab.Overview, Tab.Energy, Tab.Areas, Tab.Weather, Tab.Security, Tab.Family, Tab.Devices),
+                    ).forEach { (presetName, presetOrder) ->
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(t.sunken)
+                                .border(1.dp, t.border, RoundedCornerShape(50))
+                                .clickable { order = normalizeTabOrder(presetOrder) }
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                        ) {
+                            Text(presetName, style = WcType.label.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = t.ink, maxLines = 1)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -200,6 +224,12 @@ fun MenuOrderDialog(
                         val isVisible = isOverview || tb !in hidden
                         val isDocked = isVisible && tb in visibleDockSet
                         val isDragging = draggingTab == tb
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (idx == 0) {
+                            Text("PHONE DOCK (TOP 4 PINNED)", style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.sp), color = t.accent, modifier = Modifier.padding(top = 2.dp))
+                        } else if (idx == 4) {
+                            Text("MORE MENU", style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.sp), color = t.inkMuted, modifier = Modifier.padding(top = 6.dp))
+                        }
                         Row(
                             Modifier
                                 .zIndex(if (isDragging) 2f else 0f)
@@ -360,6 +390,7 @@ fun MenuOrderDialog(
                                     modifier = Modifier.size(17.dp),
                                 )
                             }
+                        }
                         }
                     }
                 }

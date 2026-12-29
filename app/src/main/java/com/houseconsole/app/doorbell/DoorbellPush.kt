@@ -75,16 +75,41 @@ object UnifiedPushContract {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > 128
     }
 
-    fun verifyDoorbellPayload(bytes: ByteArray, expectedSecret: String, pushE2eKeyBase64: String? = null): Boolean {
+    fun verifyDoorbellPayload(bytes: ByteArray, expectedSecret: String, pushE2eKeyBase64: String? = null): Boolean =
+        verifyDoorbellPayload(
+            bytes = bytes,
+            expectedSecret = expectedSecret,
+            validE2eKeys = listOfNotNull(pushE2eKeyBase64?.takeIf { it.isNotBlank() }),
+            context = null,
+        )
+
+    fun verifyDoorbellPayload(
+        bytes: ByteArray,
+        expectedSecret: String,
+        validE2eKeys: List<String>,
+        context: Context? = null,
+    ): Boolean {
         if (expectedSecret.length < 16) return false
         if (bytes.isEmpty() || bytes.size > MAX_PAYLOAD_BYTES) return false
         val rawText = runCatching { String(bytes, Charsets.UTF_8) }.getOrNull()?.trim() ?: return false
-        val text = if (!pushE2eKeyBase64.isNullOrBlank()) {
+        val activeKeys = validE2eKeys.filter { it.isNotBlank() }
+        val text = if (activeKeys.isNotEmpty()) {
             // Once E2E push encryption is configured, refuse plaintext downgrades and replay refs.
-            val (ref, plain) = com.houseconsole.core.ha.CoreReliabilityAndRules.PushCrypto.decryptPayload(rawText, pushE2eKeyBase64) ?: return false
+            var decrypted: Pair<String, String>? = null
+            for (k in activeKeys) {
+                val attempt = com.houseconsole.core.ha.CoreReliabilityAndRules.PushCrypto.decryptPayload(rawText, k)
+                if (attempt != null) {
+                    decrypted = attempt
+                    break
+                }
+            }
+            val (ref, plain) = decrypted ?: return false
+            if (ref.isBlank()) return false
             synchronized(recentPushRefs) {
-                if (ref.isBlank() || ref in recentPushRefs) return false
+                if (ref in recentPushRefs) return false
+                if (context != null && DoorbellPushPrefs.hasReplayRef(context, ref)) return false
                 recentPushRefs[ref] = System.currentTimeMillis()
+                if (context != null) DoorbellPushPrefs.recordReplayRef(context, ref)
             }
             plain
         } else rawText
@@ -92,6 +117,10 @@ object UnifiedPushContract {
         val type = (obj["type"] as? JsonPrimitive)?.content.orEmpty()
         val secret = (obj["secret"] as? JsonPrimitive)?.content.orEmpty()
         return type == EVENT_TYPE_DOORBELL_RING && constantTimeEquals(secret, expectedSecret)
+    }
+
+    internal fun clearInMemoryReplayRefsForTest() {
+        synchronized(recentPushRefs) { recentPushRefs.clear() }
     }
 
     fun buildHomeAssistantYaml(
@@ -137,6 +166,8 @@ object DoorbellPushPrefs {
     private const val KEY_LAST_ERROR = "last_error"
     private const val KEY_CAM_ID = "cached_cam_id"
     private const val KEY_CAM_NAME = "cached_cam_name"
+    private const val KEY_REPLAY_REFS = "e2e_replay_refs"
+    private const val MAX_REPLAY_REFS = 128
     private const val SECRET_UP_TOKEN = "doorbell_up_token"
     private const val SECRET_PAYLOAD = "doorbell_up_payload_secret"
 
@@ -210,6 +241,23 @@ object DoorbellPushPrefs {
         prefs(ctx).edit()
             .putString(KEY_LAST_ERROR, reason)
             .apply()
+    }
+
+    fun hasReplayRef(ctx: Context, ref: String): Boolean {
+        if (ref.isBlank()) return true
+        val raw = prefs(ctx).getString(KEY_REPLAY_REFS, null).orEmpty()
+        if (raw.isEmpty()) return false
+        return ref in raw.split(',')
+    }
+
+    fun recordReplayRef(ctx: Context, ref: String) {
+        if (ref.isBlank() || ',' in ref) return
+        val p = prefs(ctx)
+        val existing = p.getString(KEY_REPLAY_REFS, null).orEmpty()
+            .split(',')
+            .filter { it.isNotBlank() && it != ref }
+        val next = (existing + ref).takeLast(MAX_REPLAY_REFS)
+        p.edit().putString(KEY_REPLAY_REFS, next.joinToString(",")).apply()
     }
 
     fun clearRegistration(ctx: Context, secrets: Secrets) {
@@ -337,8 +385,8 @@ class DoorbellPushReceiver : BroadcastReceiver() {
                 val bytes = intent.getByteArrayExtra(UnifiedPushContract.EXTRA_BYTES_MESSAGE)
                     ?: intent.getStringExtra(UnifiedPushContract.EXTRA_MESSAGE)?.toByteArray(Charsets.UTF_8)
                     ?: return
-                val e2eKey = com.houseconsole.app.core.TofuTlsManager.getPushKey(app.secrets)
-                if (!UnifiedPushContract.verifyDoorbellPayload(bytes, snap.payloadSecret, e2eKey)) return
+                val validKeys = com.houseconsole.app.core.TofuTlsManager.getValidPushKeys(app.secrets)
+                if (!UnifiedPushContract.verifyDoorbellPayload(bytes, snap.payloadSecret, validKeys, context = context)) return
 
                 val cfg = app.config.current
                 val entities = app.ha.entities.value

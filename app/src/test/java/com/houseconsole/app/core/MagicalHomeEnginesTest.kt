@@ -376,20 +376,16 @@ class MagicalHomeEnginesTest {
     }
 
     @Test
-    fun lanPairing_encryptDecryptAndParseRoundTripsSafely() {
+    fun lanPairing_pakeV2AndParseRoundTripsSafely() {
         val bundle = com.houseconsole.app.ha.LanPairingManager.PairingBundle(
             homeName = "Oakridge House",
             haLocalUrl = "http://192.168.1.50:8123",
             haRemoteUrl = "https://ha.example.com",
             llatToken = "test_llat_secret_token",
             homeWifiSsid = "HomeWiFi",
+            lanIntercomPsk = "test-intercom-psk-0123456789abcdef",
         )
         val salt = "0123456789abcdef01234567"
-        val env = com.houseconsole.app.ha.LanPairingManager.encryptBundle(bundle, pin = "482910", salt = salt)
-        assertEquals(bundle, com.houseconsole.app.ha.LanPairingManager.decryptEnvelope(env, "482910"))
-
-        val wrongPin = runCatching { com.houseconsole.app.ha.LanPairingManager.decryptEnvelope(env, "000000") }
-        assertTrue(wrongPin.isFailure)
 
         val parsed = com.houseconsole.app.ha.LanPairingManager.parsePairingInput("housepair://192.168.1.50:49152/$salt")
         assertNotNull(parsed)

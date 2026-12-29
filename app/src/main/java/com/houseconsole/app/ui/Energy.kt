@@ -233,7 +233,7 @@ fun EnergyTab(
     onOpenHistory: ((Entity) -> Unit)? = null,
     onSaveEntityConfig: ((com.houseconsole.app.core.EntityConfig) -> Unit)? = null,
     onTurnOffEntity: ((String) -> Unit)? = null,
-    onRunAutopilotCalls: ((List<com.houseconsole.app.core.ServiceCallSpec>, String) -> Unit)? = null,
+    onRunAutopilotCalls: ((List<com.houseconsole.app.core.ServiceCallSpec>, List<com.houseconsole.app.core.ClimateOverride>, String) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val homeZone = LocalHomeZone.current
@@ -604,19 +604,17 @@ fun EnergyTab(
                                 .background(if (autopilotOptimizedTonight) savCol.copy(alpha = 0.16f) else savCol)
                                 .border(1.dp, if (autopilotOptimizedTonight) savCol else Color.Transparent, RoundedCornerShape(50))
                                 .clickable(enabled = !autopilotOptimizedTonight) {
-                                    onRunAutopilotCalls(autopilotPlan.applyCalls, "Optimize Tonight (${autopilotPlan.applyCalls.size} actions)")
-                                    monthlySavings = com.houseconsole.app.core.MonthlySavingsTracker.record(
-                                        savingsPrefs,
-                                        autopilotPlan.projectedSessionSavings,
-                                        homeZone,
-                                    )
+                                    onRunAutopilotCalls(autopilotPlan.applyCalls, autopilotPlan.climateOverrides, "Optimize Tonight (${autopilotPlan.applyCalls.size} actions)")
                                     autopilotOptimizedTonight = true
                                 }
                                 .padding(vertical = 10.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                if (autopilotOptimizedTonight) "✓ Tonight's Optimization Applied" else "Let House Optimize Tonight",
+                                if (autopilotOptimizedTonight) {
+                                    if (autopilotPlan.restoreAfterMinutes > 0) "✓ Applied · HVAC restores in ${autopilotPlan.restoreAfterMinutes}m"
+                                    else "✓ Tonight's Optimization Applied"
+                                } else "Let House Optimize Tonight",
                                 style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold),
                                 color = if (autopilotOptimizedTonight) savCol else Color.White,
                             )

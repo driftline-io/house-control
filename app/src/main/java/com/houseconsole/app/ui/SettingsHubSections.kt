@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,7 +41,7 @@ object SettingsCategoryCatalog {
         "appearance" -> "Appearance"
         "intercom" -> "Doorbell & Intercom"
         "rooms" -> "Rooms & Sync"
-        "ai" -> "AI & Brain"
+        "ai" -> "Assistant & Intelligence"
         "household" -> "Household"
         "kiosk" -> "Wall & Kiosk"
         "advanced" -> "Advanced & Developer"
@@ -179,7 +180,7 @@ fun MotionAndScheduleSection(appConfig: AppConfig, configStore: AppConfigStore) 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Scheduled Light/Dark (${"%02d".format(appConfig.darkStartHour)}:00–${"%02d".format(appConfig.lightStartHour)}:00)", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
-            Text("Override sun elevation when Theme is set to Auto", style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted)
+            Text("Switch light and dark theme on a fixed clock schedule", style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted)
         }
         Switch(
             checked = appConfig.themeScheduleEnabled,
@@ -202,6 +203,7 @@ fun MotionAndScheduleSection(appConfig: AppConfig, configStore: AppConfigStore) 
             )
         }
     }
+    WallReadabilityPreviewCard(appConfig)
 }
 
 /** Reactive TLS Certificate Pins & Push E2E Key controls (admin-gated, independent of UnifiedPush). */
@@ -217,8 +219,12 @@ fun SecurityTlsAndPushKeyChips(
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val pins by app.tlsManager.pinStore.pins.collectAsState()
     var statusMsg by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var inspectPins by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var diagCount by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(com.houseconsole.app.core.CrashTelemetry.listReports().count { it.kind == "non_fatal" })
+    }
     val t = LocalWc.current
-    if (showPushE2e || pins.isNotEmpty()) {
+    if (showPushE2e || pins.isNotEmpty() || diagCount > 0) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (showPushE2e) {
                 SecurityActionPill("shield-lock", "Copy E2E Key") {
@@ -231,20 +237,165 @@ fun SecurityTlsAndPushKeyChips(
                 SecurityActionPill("key-change", "Rotate E2E Key") {
                     runWithPin {
                         com.houseconsole.app.core.TofuTlsManager.rotatePushKey(app.secrets)
-                        statusMsg = "E2E key rotated — update HA push sender"
+                        statusMsg = "E2E key rotated (previous key valid 24h)"
                     }
                 }
             }
             if (pins.isNotEmpty()) {
-                SecurityActionPill("shield-check", "Clear TLS Pins (${pins.size})") {
-                    runWithPin {
-                        pins.keys.toList().forEach { app.tlsManager.pinStore.unpin(it) }
-                        statusMsg = "Cleared all pinned certificates"
-                    }
+                SecurityActionPill("shield-check", "TLS Pins (${pins.size})") {
+                    inspectPins = true
+                }
+            }
+            if (diagCount > 0) {
+                SecurityActionPill("bug-outline", "Clear Diagnostics ($diagCount)") {
+                    com.houseconsole.app.core.CrashTelemetry.clearReports()
+                    diagCount = 0
+                    statusMsg = "Cleared non-fatal diagnostic ledger"
                 }
             }
         }
         statusMsg?.let { Text(it, style = WcType.label, color = t.accent) }
+    }
+    if (inspectPins) {
+        TlsPinInspectorDialog(
+            pins = pins,
+            onUnpin = { host ->
+                runWithPin {
+                    app.tlsManager.pinStore.unpin(host)
+                    statusMsg = "Unpinned $host"
+                }
+            },
+            onClearAll = {
+                runWithPin {
+                    pins.keys.toList().forEach { app.tlsManager.pinStore.unpin(it) }
+                    statusMsg = "Cleared all pinned certificates"
+                    inspectPins = false
+                }
+            },
+            onDismiss = { inspectPins = false },
+        )
+    }
+}
+
+@Composable
+private fun TlsPinInspectorDialog(
+    pins: Map<String, com.houseconsole.core.ha.CoreReliabilityAndRules.TlsCertPin>,
+    onUnpin: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val t = LocalWc.current
+    val nowMs = System.currentTimeMillis()
+    val dateFmt = androidx.compose.runtime.remember {
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pinned TLS Certificates", style = WcType.headlineSm, color = t.ink) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (pins.isEmpty()) {
+                    Text("No custom TLS certificates pinned.", style = WcType.bodySm, color = t.inkMuted)
+                } else {
+                    pins.values.sortedBy { it.hostPort }.forEach { pin ->
+                        val remainingMs = pin.notAfterMs - nowMs
+                        val expiringSoon = pin.notAfterMs > 0L && remainingMs in 0L until (30L * 86_400_000L)
+                        val expired = pin.notAfterMs > 0L && remainingMs < 0L
+                        val expiryText = if (pin.notAfterMs > 0L) dateFmt.format(java.util.Date(pin.notAfterMs)) else "Unknown"
+                        val fpShort = pin.sha256Hex.chunked(2).joinToString(":")
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(t.sunken)
+                                .border(1.dp, if (expired) t.alert else if (expiringSoon) Color(0xFFD97706) else t.border, RoundedCornerShape(12.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(pin.hostPort, style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink, modifier = Modifier.weight(1f))
+                                Text(
+                                    "Unpin",
+                                    style = WcType.label.copy(fontWeight = FontWeight.Bold),
+                                    color = t.alert,
+                                    modifier = Modifier.clickable { onUnpin(pin.hostPort) }.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                            if (pin.subjectCn.isNotBlank() || pin.issuerCn.isNotBlank()) {
+                                Text(
+                                    "Subject: ${pin.subjectCn.ifBlank { "—" }} · Issuer: ${pin.issuerCn.ifBlank { "—" }}",
+                                    style = WcType.label.copy(fontSize = 10.5.sp),
+                                    color = t.inkMuted,
+                                )
+                            }
+                            Text(
+                                "Expires: $expiryText" + when {
+                                    expired -> " (EXPIRED)"
+                                    expiringSoon -> " (expiring <30d)"
+                                    else -> ""
+                                },
+                                style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = if (expired || expiringSoon) FontWeight.SemiBold else FontWeight.Normal),
+                                color = when {
+                                    expired -> t.alert
+                                    expiringSoon -> Color(0xFFD97706)
+                                    else -> t.inkMuted
+                                },
+                            )
+                            Text(
+                                "SHA-256: $fpShort",
+                                style = WcType.label.copy(fontSize = 10.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                                color = t.inkDim,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (pins.isNotEmpty()) {
+                androidx.compose.material3.TextButton(onClick = onClearAll) { Text("Clear All", color = t.alert) }
+            }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LocalMcpAllowlistEditor(
+    currentAllowlist: Set<String>,
+    onSaveAllowlist: (Set<String>) -> Unit,
+) {
+    val t = LocalWc.current
+    var draft by androidx.compose.runtime.remember(currentAllowlist) {
+        androidx.compose.runtime.mutableStateOf(currentAllowlist.sorted().joinToString(", "))
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            "Write allowlist (optional; empty allows all non-sensitive lights & scenes)",
+            style = WcType.label.copy(fontSize = 10.5.sp),
+            color = t.inkMuted,
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            androidx.compose.material3.OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                placeholder = { Text("light.kitchen, scene.movie_night", style = WcType.label) },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            SecurityActionPill("check", "Save") {
+                val parsed = draft.split(',', '\n', ' ')
+                    .map { it.trim().lowercase() }
+                    .filter { it.startsWith("light.") || it.startsWith("scene.") }
+                    .toSet()
+                onSaveAllowlist(parsed)
+            }
+        }
     }
 }
 

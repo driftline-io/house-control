@@ -215,20 +215,28 @@ private fun TvRoomDetailView(
                 }
                 if (room.lights.isNotEmpty()) {
                     val anyOn = room.lightsOn > 0
-                    TvFocusCard(
-                        onClick = {
-                            scope.launch {
-                                val svc = if (anyOn) "turn_off" else "turn_on"
-                                room.lights.forEach { ha.callService("light", svc, it.id) }
+                    if (anyOn) {
+                        TvHoldToConfirmCard(
+                            onConfirmed = { scope.launch { room.lights.forEach { ha.callService("light", "turn_off", it.id) } } },
+                            accent = TvColors.Amber,
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                        ) { _, holding, _ ->
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Filled.PowerSettingsNew, null, tint = TvColors.Amber, modifier = Modifier.size(20.dp))
+                                Text(if (holding) "Keep holding…" else "Hold OK: Lights Off", style = TvType.h3, color = TvColors.Ink, maxLines = 1, softWrap = false)
                             }
-                        },
-                        accent = TvColors.Amber,
-                        active = anyOn,
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Filled.PowerSettingsNew, null, tint = TvColors.Amber, modifier = Modifier.size(20.dp))
-                            Text(if (anyOn) "Turn All Lights Off" else "Turn All Lights On", style = TvType.h3, color = TvColors.Ink, maxLines = 1, softWrap = false)
+                        }
+                    } else {
+                        TvFocusCard(
+                            onClick = { scope.launch { room.lights.forEach { ha.callService("light", "turn_on", it.id) } } },
+                            accent = TvColors.Amber,
+                            active = false,
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Filled.PowerSettingsNew, null, tint = TvColors.Amber, modifier = Modifier.size(20.dp))
+                                Text("Turn All Lights On", style = TvType.h3, color = TvColors.Ink, maxLines = 1, softWrap = false)
+                            }
                         }
                     }
                 }

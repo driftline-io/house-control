@@ -870,14 +870,10 @@ fun SettingsPage(
                                 colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = t.accent),
                             )
                         }
+                        if (mcpCfg.allowWrites) { LocalMcpAllowlistEditor(mcpCfg.allowedWriteEntities) { next -> runWithAdminPinIfSet { com.houseconsole.app.core.LocalMcpGateway.saveConfig(mcpCtx, mcpCfg.enabled, mcpCfg.allowLan, mcpCfg.allowWrites, mcpCfg.port, next); mcpCfg = com.houseconsole.app.core.LocalMcpGateway.loadConfig(mcpCtx, mcpApp.secrets) } } }
                         Spacer(Modifier.height(10.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(
-                                Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(t.accent.copy(alpha = 0.14f)).clickable {
-                                    runWithAdminPinIfSet { copyText(mcpCfg.token); copiedToken = true }
-                                }.padding(horizontal = 12.dp, vertical = 9.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
+                            Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(t.accent.copy(alpha = 0.14f)).clickable { runWithAdminPinIfSet { copyText(mcpCfg.token); copiedToken = true } }.padding(horizontal = 12.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
                                 Text(if (copiedToken) "Bearer Token Copied ✓" else "Copy Bearer Token", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.accent, maxLines = 1)
                             }
                             Box(

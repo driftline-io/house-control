@@ -1,5 +1,6 @@
 package com.houseconsole.tv.core
 
+import com.houseconsole.core.ha.TvPairingEnvelopeCrypto
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -9,6 +10,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import java.io.BufferedInputStream
 import java.io.OutputStream
 import java.net.Inet4Address
@@ -18,6 +25,7 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
+import java.security.KeyPair
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicInteger
@@ -56,13 +64,16 @@ data class TvPairingSession(
  */
 class TvPairingServer(
     private val scope: CoroutineScope,
+    private val allowBrowserCleartextFallback: Boolean = false,
     private val onValidateAndSave: suspend (TvPairingSubmission) -> Result<String>,
 ) {
     private val rng = SecureRandom()
+    private val json = Json { ignoreUnknownKeys = true }
     private val _session = MutableStateFlow(TvPairingSession())
     val session: StateFlow<TvPairingSession> = _session.asStateFlow()
 
     @Volatile private var serverSocket: ServerSocket? = null
+    @Volatile private var sessionKeyPair: KeyPair? = null
     private var acceptJob: Job? = null
     private val failedAttempts = AtomicInteger(0)
     @Volatile private var lockedUntilMs = 0L
@@ -74,6 +85,7 @@ class TvPairingServer(
         val ip = detectLanIpv4()
         val pin = generatePin()
         val nonce = generateNonce()
+        sessionKeyPair = TvPairingEnvelopeCrypto.generateKeyPair()
         failedAttempts.set(0)
         lockedUntilMs = 0L
         expiresAtMs = System.currentTimeMillis() + SESSION_TTL_MS
@@ -170,7 +182,80 @@ class TvPairingServer(
                     writeHttp(out, "200 OK", "text/html; charset=utf-8", html.toByteArray(Charsets.UTF_8))
                 }
 
+                method == "GET" && path == "/pair-pubkey" -> {
+                    val kp = sessionKeyPair
+                    if (!cur.running || kp == null || System.currentTimeMillis() > expiresAtMs) {
+                        writeHttp(out, "403 Forbidden", "application/json; charset=utf-8", """{"error":"session_expired"}""".toByteArray())
+                        return
+                    }
+                    val body = buildJsonObject {
+                        put("v", 2)
+                        put("pubkey", TvPairingEnvelopeCrypto.encodePublicKey(kp.public))
+                        put("nonce", cur.nonce)
+                    }.toString()
+                    writeHttp(out, "200 OK", "application/json; charset=utf-8", body.toByteArray(Charsets.UTF_8))
+                }
+
+                method == "POST" && path == "/pair-v2" -> {
+                    val nowMs = System.currentTimeMillis()
+                    if (nowMs < lockedUntilMs) {
+                        val secs = ((lockedUntilMs - nowMs) + 999L) / 1000L
+                        writeHttp(out, "429 Too Many Requests", "application/json; charset=utf-8", """{"error":"locked","retry_after_sec":$secs}""".toByteArray())
+                        return
+                    }
+                    val req = runCatching { json.parseToJsonElement(String(bodyBytes, Charsets.UTF_8)).jsonObject }.getOrNull()
+                    val clientPub = (req?.get("client_pub") as? JsonPrimitive)?.content.orEmpty().trim()
+                    val pin = (req?.get("pin") as? JsonPrimitive)?.content.orEmpty().trim()
+                    val nonce = (req?.get("nonce") as? JsonPrimitive)?.content.orEmpty().trim()
+                    val env = (req?.get("envelope") as? JsonPrimitive)?.content.orEmpty().trim()
+                    val kp = sessionKeyPair
+                    if (kp == null || clientPub.isBlank() || env.isBlank() || !verifyCredentials(pin, nonce, nowMs)) {
+                        handlePairFailure(cur, nowMs)
+                        writeHttp(out, "403 Forbidden", "application/json; charset=utf-8", """{"error":"invalid_credentials"}""".toByteArray())
+                        return
+                    }
+                    val serverPub = TvPairingEnvelopeCrypto.encodePublicKey(kp.public)
+                    val key = runCatching {
+                        TvPairingEnvelopeCrypto.deriveKey(kp.private, clientPub, pin, nonce, serverPub, clientPub)
+                    }.getOrNull()
+                    val decrypted = key?.let { TvPairingEnvelopeCrypto.decrypt(env, it, "tv-pair-v2:$nonce") }
+                    val payload = decrypted?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
+                    if (payload == null) {
+                        handlePairFailure(cur, nowMs)
+                        writeHttp(out, "403 Forbidden", "application/json; charset=utf-8", """{"error":"decrypt_failed"}""".toByteArray())
+                        return
+                    }
+                    failedAttempts.set(0)
+                    val result = onValidateAndSave(
+                        TvPairingSubmission(
+                            homeName = (payload["home_name"] as? JsonPrimitive)?.content.orEmpty().trim(),
+                            localUrl = (payload["local_url"] as? JsonPrimitive)?.content.orEmpty().trim(),
+                            remoteUrl = (payload["remote_url"] as? JsonPrimitive)?.content.orEmpty().trim(),
+                            token = (payload["token"] as? JsonPrimitive)?.content.orEmpty().trim(),
+                        ),
+                    )
+                    if (result.isSuccess) {
+                        val connectedHome = result.getOrDefault("Home Assistant")
+                        val reply = buildJsonObject { put("ok", true); put("home", connectedHome) }.toString()
+                        writeHttp(out, "200 OK", "application/json; charset=utf-8", reply.toByteArray(Charsets.UTF_8))
+                        stop()
+                    } else {
+                        val msg = result.exceptionOrNull()?.message ?: "Could not verify Home Assistant connection."
+                        val reply = buildJsonObject { put("ok", false); put("error", msg) }.toString()
+                        writeHttp(out, "400 Bad Request", "application/json; charset=utf-8", reply.toByteArray(Charsets.UTF_8))
+                    }
+                }
+
                 method == "POST" && path == "/pair" -> {
+                    if (!s.inetAddress.isLoopbackAddress && !allowBrowserCleartextFallback) {
+                        val html = renderPairingHtml(
+                            prefillNonce = "",
+                            error = "Encrypted pairing (/pair-v2) is required over the LAN. Use the House Control mobile app to pair securely.",
+                            success = null,
+                        )
+                        writeHttp(out, "426 Upgrade Required", "text/html; charset=utf-8", html.toByteArray(Charsets.UTF_8))
+                        return
+                    }
                     val nowMs = System.currentTimeMillis()
                     if (nowMs < lockedUntilMs) {
                         val secs = ((lockedUntilMs - nowMs) + 999L) / 1000L
@@ -192,16 +277,7 @@ class TvPairingServer(
                     val token = form["token"].orEmpty().trim()
 
                     if (!verifyCredentials(pin, nonce)) {
-                        val fails = failedAttempts.incrementAndGet()
-                        if (fails >= MAX_ATTEMPTS) {
-                            failedAttempts.set(0)
-                            lockedUntilMs = nowMs + LOCKOUT_MS
-                            _session.value = cur.copy(
-                                pin = generatePin(),
-                                nonce = generateNonce(),
-                                statusMessage = "PIN rotated & locked for ${LOCKOUT_MS / 1000}s after too many invalid attempts",
-                            )
-                        }
+                        handlePairFailure(cur, nowMs)
                         val html = renderPairingHtml(
                             prefillNonce = "",
                             error = "Invalid pairing PIN or expired QR session. Rescan the QR code shown on your TV.",
@@ -244,6 +320,20 @@ class TvPairingServer(
                     writeHttp(out, "404 Not Found", "text/plain; charset=utf-8", "Not found".toByteArray())
                 }
             }
+        }
+    }
+
+    private fun handlePairFailure(cur: TvPairingSession, nowMs: Long) {
+        val fails = failedAttempts.incrementAndGet()
+        if (fails >= MAX_ATTEMPTS) {
+            failedAttempts.set(0)
+            lockedUntilMs = nowMs + LOCKOUT_MS
+            sessionKeyPair = TvPairingEnvelopeCrypto.generateKeyPair()
+            _session.value = cur.copy(
+                pin = generatePin(),
+                nonce = generateNonce(),
+                statusMessage = "PIN rotated & locked for ${LOCKOUT_MS / 1000}s after too many invalid attempts",
+            )
         }
     }
 

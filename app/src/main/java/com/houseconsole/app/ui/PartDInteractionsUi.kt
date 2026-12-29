@@ -472,7 +472,7 @@ fun LanPairingJoinCard(
     }
 
     Spacer(Modifier.height(10.dp))
-    Row(
+    Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
@@ -480,25 +480,38 @@ fun LanPairingJoinCard(
             .border(1.dp, t.accent.copy(alpha = 0.30f), RoundedCornerShape(12.dp))
             .clickable { showPairDialog = !showPairDialog }
             .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        MdiIcon("cellphone-link", t.accent, Modifier.size(18.dp))
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Have an invite or pairing link?", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.accent)
-            Text("Scan QR or import via 6-digit LAN PIN", style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            MdiIcon("cellphone-link", t.accent, Modifier.size(18.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Have an invite or pairing link?", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.accent)
+                Text("Scan QR or import with your 6-digit PIN", style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkMuted)
+            }
+            MdiIcon(if (showPairDialog) "chevron-up" else "chevron-down", t.accent, Modifier.size(18.dp))
         }
-        Box(
-            Modifier
-                .clip(RoundedCornerShape(50))
-                .background(t.accent)
-                .clickable { showQrScanner = true }
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-        ) {
-            Text("Scan QR", style = WcType.label.copy(fontWeight = FontWeight.SemiBold), color = t.onAccent)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(t.accent)
+                    .clickable { showQrScanner = true }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text("Scan QR", style = WcType.label.copy(fontWeight = FontWeight.SemiBold), color = t.onAccent)
+            }
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(t.surface)
+                    .border(1.dp, t.accent.copy(alpha = 0.35f), RoundedCornerShape(50))
+                    .clickable { showPairDialog = !showPairDialog }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(if (showPairDialog) "Hide Code Form" else "Enter Code", style = WcType.label.copy(fontWeight = FontWeight.SemiBold), color = t.accent)
+            }
         }
-        Spacer(Modifier.width(6.dp))
-        MdiIcon(if (showPairDialog) "chevron-up" else "chevron-down", t.accent, Modifier.size(18.dp))
     }
     androidx.compose.animation.AnimatedVisibility(visible = showPairDialog) {
         Column(

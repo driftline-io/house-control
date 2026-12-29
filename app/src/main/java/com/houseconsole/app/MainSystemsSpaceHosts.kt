@@ -97,9 +97,16 @@ internal fun EnergySpaceHost(
                     onOpenHistory = env.onOpenHistory,
                     onSaveEntityConfig = env.saveAndSyncEntityConfig,
                     onTurnOffEntity = { eid -> env.runHa("turn off $eid") { env.app.ha.callService(eid.substringBefore('.'), "turn_off", eid) } },
-                    onRunAutopilotCalls = if (env.activeAccessPolicy == null && !env.forcedKidMode && !env.guestActive) ({ calls, label ->
+                    onRunAutopilotCalls = if (env.activeAccessPolicy == null && !env.forcedKidMode && !env.guestActive) ({ calls, overrides, label ->
                         env.recordUndo(label, calls.mapNotNull { entities[it.entityId] })
-                        env.runHa(label) { env.app.ha.executeServiceCalls(calls) }
+                        env.runHa(label) {
+                            env.app.ha.executeServiceCalls(calls)
+                            if (overrides.isNotEmpty()) {
+                                val replaceIds = overrides.map { it.entityId }.toSet()
+                                val merged = env.appConfig.entities.climateOverrides.filterNot { it.entityId in replaceIds } + overrides
+                                env.saveAndSyncEntityConfig(env.appConfig.entities.copy(climateOverrides = merged))
+                            }
+                        }
                     }) else null,
                 )
             }

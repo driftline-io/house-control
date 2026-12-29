@@ -338,6 +338,7 @@ internal fun SecuritySpaceHost(
                 "home_today" -> HomeTodaySecuritySubPane(
                     allEntities = env.entities,
                     areaOf = env.areaOf,
+                    areas = env.areas,
                     appConfig = env.appConfig,
                     onUpdateEntityConfig = if (env.isHaAdmin && !env.forcedKidMode) env.saveAndSyncEntityConfig else null,
                     onOpenSecurity = if ("security" in allowedSubViews) ({ onSelectSubView("security") }) else null,

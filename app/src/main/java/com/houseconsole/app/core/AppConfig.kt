@@ -461,6 +461,8 @@ data class AppConfig(
     val mediaDisplaySkin: String = "modern",
     /** Opt-in multi-model & 40-member Open-Meteo weather ensemble confidence fetch. */
     val weatherEnsembleEnabled: Boolean = false,
+    /** `"glance"` (calm summaries) or `"tuning"` (charts, journals, priority arrows). */
+    val densityMode: String = DENSITY_GLANCE,
 ) {
     val hasHaUrl: Boolean get() = haLocalUrl.isNotBlank() || haRemoteUrl.isNotBlank()
     val hasHouseUrl: Boolean get() = houseLocalUrl.isNotBlank() || houseRemoteUrl.isNotBlank()
@@ -498,6 +500,7 @@ data class AppConfig(
         const val HA_CONFIG_EVENT_TYPE = "house_console_config_updated"
         const val HA_INTERCOM_EVENT_TYPE = "house_console_intercom"
         const val CONTRAST_AUTO = "auto"; const val CONTRAST_STANDARD = "standard"; const val CONTRAST_HIGH = "high"
+        const val DENSITY_GLANCE = "glance"; const val DENSITY_TUNING = "tuning"
 
         val HA_CONFIG_YAML_SNIPPET = """
             template:

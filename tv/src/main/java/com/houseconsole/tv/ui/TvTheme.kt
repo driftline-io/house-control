@@ -4,6 +4,7 @@ import android.provider.Settings
 import android.view.KeyEvent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -85,6 +86,12 @@ object TvColors {
     val Pink = Color(0xFFEC6E8A)
     val Rose = Color(0xFFF2646D)
     val Red = Color(0xFFF25F58)
+}
+
+/** Shared Google TV motion tokens aligned with phone/tablet `Motion.kt` and SwiftUI `HouseMotion`. */
+object TvMotion {
+    val EaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+    val SpringFocus = spring<Float>(dampingRatio = 0.76f, stiffness = 420f)
 }
 
 enum class TvMotionLevel(val prefKey: String, val label: String) {
@@ -218,7 +225,7 @@ fun TvFocusCard(
     val isStill = motionLevel == TvMotionLevel.STILL
     val scale by animateFloatAsState(
         targetValue = if (focused && !isStill) 1.04f else 1f,
-        animationSpec = if (isStill) tween(0) else spring(dampingRatio = 0.72f, stiffness = 420f),
+        animationSpec = if (isStill) tween(0) else TvMotion.SpringFocus,
         label = "tv_card_scale",
     )
     val bgColor by animateColorAsState(
@@ -301,8 +308,9 @@ fun TvHoldToConfirmCard(
     var holding by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val progress = remember { Animatable(0f) }
+    val isStillHold = LocalTvMotionLevel.current == TvMotionLevel.STILL
 
-    LaunchedEffect(holding) {
+    LaunchedEffect(holding, isStillHold) {
         if (holding) {
             progress.snapTo(0f)
             progress.animateTo(1f, animationSpec = tween(holdDurationMs, easing = LinearEasing))
@@ -312,11 +320,10 @@ fun TvHoldToConfirmCard(
                 progress.snapTo(0f)
             }
         } else {
-            progress.animateTo(0f, animationSpec = tween(180))
+            if (isStillHold) progress.snapTo(0f) else progress.animateTo(0f, animationSpec = tween(180))
         }
     }
 
-    val isStillHold = LocalTvMotionLevel.current == TvMotionLevel.STILL
     val scale by animateFloatAsState(
         targetValue = when {
             isStillHold -> 1f
@@ -324,7 +331,7 @@ fun TvHoldToConfirmCard(
             focused -> 1.04f
             else -> 1f
         },
-        animationSpec = if (isStillHold) tween(0) else spring(dampingRatio = 0.72f, stiffness = 420f),
+        animationSpec = if (isStillHold) tween(0) else TvMotion.SpringFocus,
         label = "tv_hold_scale",
     )
     val holdBg = compositeTvSurfaceColor(focused, active = false, accent = accent)
@@ -376,17 +383,19 @@ fun TvHoldToConfirmCard(
         if (progress.value > 0.01f) {
             val p = progress.value
             Canvas(Modifier.matchParentSize()) {
+                val outerRadius = shape.topStart.toPx(size, this)
+                val innerRadius = (outerRadius - 2.dp.toPx()).coerceAtLeast(0f)
                 drawRoundRect(
                     color = accent.copy(alpha = 0.24f),
                     topLeft = Offset.Zero,
                     size = Size(size.width * p, size.height),
-                    cornerRadius = CornerRadius(20.dp.toPx(), 20.dp.toPx()),
+                    cornerRadius = CornerRadius(outerRadius, outerRadius),
                 )
                 drawRoundRect(
                     color = accent,
                     topLeft = Offset(2.dp.toPx(), 2.dp.toPx()),
                     size = Size(size.width - 4.dp.toPx(), size.height - 4.dp.toPx()),
-                    cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
+                    cornerRadius = CornerRadius(innerRadius, innerRadius),
                     style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
                 )
             }

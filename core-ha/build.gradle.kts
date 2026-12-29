@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.kover)
 }
 
 java {
@@ -18,4 +19,19 @@ dependencies {
     implementation(libs.kxser.json)
     implementation(libs.coroutines.core)
     testImplementation(libs.junit)
+}
+
+kover {
+    reports {
+        filters {
+            excludes {
+                classes("*.BuildConfig", "*.R", "*.R$*")
+            }
+        }
+        verify {
+            rule {
+                minBound(60)
+            }
+        }
+    }
 }

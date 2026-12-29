@@ -181,6 +181,7 @@ fun RoomFixtureRoleAndMusicSyncCard(
     val syncIp by app.wled.musicSyncTargetIp.collectAsState()
     val dsp by app.wled.lastDspFrame.collectAsState()
     var expanded by remember { mutableStateOf(false) }
+    var advancedNetOpen by remember { mutableStateOf(false) }
     var manualIp by remember { mutableStateOf("") }
     var ipError by remember { mutableStateOf<String?>(null) }
     val probedStates = remember { mutableStateMapOf<String, com.houseconsole.app.ha.DiscoveredWledController>() }
@@ -202,17 +203,18 @@ fun RoomFixtureRoleAndMusicSyncCard(
             MdiIcon("waveform", if (syncIp != null || cfg.entities.musicMoodSyncAreaIds.isNotEmpty()) t.lights else t.inkMuted, Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("WLED, Roles & Music Mood Sync", style = WcType.headlineSm, color = t.ink)
+                Text("Light Strips & Mood Sync", style = WcType.headlineSm, color = t.ink)
                 Text(
                     listOfNotNull(
-                        if (allIps.isEmpty()) "No WLED discovered" else "${allIps.size} WLED controller(s)",
-                        if (syncIp != null) "Music DDP active" else null,
+                        if (allIps.isEmpty()) "No light strips found" else "${allIps.size} light strip(s)",
+                        if (syncIp != null) "Party lights active" else null,
                         if (cfg.entities.musicMoodSyncAreaIds.isNotEmpty()) "${cfg.entities.musicMoodSyncAreaIds.size} mood room(s)" else null,
                     ).joinToString(" · "),
                     style = WcType.bodySm,
                     color = t.inkMuted,
                 )
             }
+            PlainExplainerButton("Light Strips & Mood Sync", "Discovers local Wi-Fi LED strips and lets chosen rooms softly match the album art currently playing.")
             MdiIcon(if (expanded) "chevron-up" else "chevron-down", t.inkMuted, Modifier.size(20.dp))
         }
         if (expanded) {
@@ -256,7 +258,7 @@ fun RoomFixtureRoleAndMusicSyncCard(
                     }
                 }
             }
-            if (syncIp != null && dsp != null) {
+            if ((cfg.showDeveloperTools || advancedNetOpen) && syncIp != null && dsp != null) {
                 val f = dsp!!
                 Text(
                     "DSP Bass ${(f.bass * 100).toInt()}% · Mid ${(f.mid * 100).toInt()}% · Treb ${(f.treble * 100).toInt()}% · Gain ${"%.1f".format(f.gain)}x",
@@ -265,6 +267,15 @@ fun RoomFixtureRoleAndMusicSyncCard(
                 )
             }
             if (isAdmin) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if (advancedNetOpen || cfg.showDeveloperTools) "Hide advanced network setup" else "Advanced network setup (manual IP)",
+                    style = WcType.label.copy(fontWeight = FontWeight.SemiBold),
+                    color = t.inkMuted,
+                    modifier = Modifier.clickable { advancedNetOpen = !advancedNetOpen }.padding(vertical = 4.dp),
+                )
+            }
+            if (isAdmin && (advancedNetOpen || cfg.showDeveloperTools)) {
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = manualIp, onValueChange = { manualIp = it; ipError = null }, label = { Text("Add WLED LAN IP") }, singleLine = true, modifier = Modifier.weight(1f))

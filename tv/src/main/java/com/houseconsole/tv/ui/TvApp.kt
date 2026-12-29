@@ -210,7 +210,7 @@ fun HouseTvRoot(
                         targetState = activeTab,
                         transitionSpec = {
                             if (tvStill) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                            else fadeIn(tween(260, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f))) togetherWith fadeOut(tween(160))
+                            else fadeIn(tween(260, easing = TvMotion.EaseOut)) togetherWith fadeOut(tween(160))
                         },
                         label = "tv_tab_content",
                     ) { tab ->

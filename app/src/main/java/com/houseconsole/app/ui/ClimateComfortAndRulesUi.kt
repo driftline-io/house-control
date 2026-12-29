@@ -138,6 +138,10 @@ fun OpenWindowHoldBanner(
                 }
             }
         }
+        val ownKey = windowHolds.firstOrNull()?.entityId ?: openClimates.firstOrNull()?.first
+        if (ownKey != null) {
+            AlertOwnershipRow(alertKey = "window_$ownKey", alertTitle = "Open window HVAC hold ($ownKey)")
+        }
     }
 }
 
@@ -262,25 +266,40 @@ fun MeteredPlugDetailSheet(
     )
 }
 
-/** Top-level host sweeping unconfirmed lock/cover orders and rendering warnings across every tab. */
+/** Top-level host sweeping unconfirmed lock/cover orders and rendering warnings + 5-action receipt tray across every tab. */
 @Composable
 fun OrderOutcomeHost(app: com.houseconsole.app.HouseApp) {
     val overlay = app.optimisticOverlay
     val activeOutcomes by overlay.activeOutcomes.collectAsState()
+    val recentReceipts by overlay.recentReceipts.collectAsState()
+    val scope = rememberCoroutineScope()
     androidx.compose.runtime.LaunchedEffect(activeOutcomes.isNotEmpty()) {
         while (activeOutcomes.isNotEmpty()) {
             kotlinx.coroutines.delay(2_000L)
             overlay.sweepTimeouts()
         }
     }
-    if (activeOutcomes.any { it.status == OrderOutcomeStatus.NO_CONFIRMATION || it.status == OrderOutcomeStatus.FAILED }) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-            OrderOutcomeBanner(activeOutcomes) { overlay.dismissOutcome(it) }
+    val hasWarnings = activeOutcomes.any { it.status == OrderOutcomeStatus.NO_CONFIRMATION || it.status == OrderOutcomeStatus.FAILED }
+    if (hasWarnings || recentReceipts.isNotEmpty()) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (hasWarnings) OrderOutcomeBanner(activeOutcomes) { overlay.dismissOutcome(it) }
+            CommandReceiptTray(
+                receipts = recentReceipts,
+                onUndo = { r ->
+                    val undo = r.undoService ?: return@CommandReceiptTray
+                    scope.launch { runCatching { app.ha.callService(r.domain, undo, r.entityId) } }
+                },
+                onRetry = { r ->
+                    scope.launch { runCatching { app.ha.callService(r.domain, r.service, r.entityId) } }
+                },
+                onDismiss = { overlay.dismissReceipt(it) },
+            )
         }
     }
 }
 
-/** Stateful Climate Tab section wiring Comfort Profiles & Open-Window HVAC Pause/Resume controls. */
+/** Stateful Climate Tab section wiring Comfort Profiles (with Undo & Feel Pulse) & Open-Window HVAC Pause/Resume controls. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ClimateProfilesAndWindowSection(
     entities: Map<String, Entity>,
@@ -290,9 +309,12 @@ fun ClimateProfilesAndWindowSection(
     onSetModeTemp: (Entity, String, Double) -> Unit,
 ) {
     val ctx = LocalContext.current
+    val t = LocalWc.current
     val prefs = remember(ctx) { ctx.getSharedPreferences("comfort_profiles_prefs", Context.MODE_PRIVATE) }
     var activeProfileId by remember { mutableStateOf(prefs.getString("active_profile", "home")) }
     var pausedSnapshot by remember { mutableStateOf<Map<String, Pair<String, Double?>>>(emptyMap()) }
+    var undoSnapshot by remember { mutableStateOf<Pair<String, List<Triple<String, String, Double?>>>?>(null) }
+    var feelPulse by remember { mutableStateOf(com.houseconsole.app.core.FeelPulseTracker.load(ctx)) }
     var profiles by remember { mutableStateOf(defaultComfortProfiles()) }
     val ha = ctx.house.ha
     val brainActive by ha.haBrainActive.collectAsState()
@@ -318,23 +340,103 @@ fun ClimateProfilesAndWindowSection(
     val pausedHolds = remember(pausedSnapshot) {
         pausedSnapshot.map { (eid, prev) -> ShedHold(eid, "window", prev.first, prev.second, nowMs) }
     }
+    val applyProfileAction: (ComfortProfile) -> Unit = { p ->
+        val eligible = entities.values.filter { it.domain == "climate" && it.available && !ClimateRules.isVehicle(it.id) }
+        undoSnapshot = p.name to eligible.map { Triple(it.id, it.state, it.double("temperature")) }
+        activeProfileId = p.id
+        prefs.edit().putString("active_profile", p.id).apply()
+        eligible.forEach { c ->
+            val zt = p.targets[c.id] ?: p.targets["default"]
+            val supported = c.strings("hvac_modes").filter { it != "off" }
+            val fallbackMode = listOf("heat_cool", "auto", "heat", "cool").firstOrNull { it in supported } ?: supported.firstOrNull() ?: "auto"
+            val mode = zt?.hvacMode ?: if (p.id == "away") "off" else if (c.state == "off") fallbackMode else c.state
+            val isCooling = mode == "cool"
+            val targetC = zt?.targetTempC ?: when (p.id) {
+                "eco" -> if (isCooling) 25.0 else 19.5
+                "night" -> if (isCooling) 24.0 else 18.5
+                else -> 21.5
+            }
+            onSetModeTemp(c, mode, targetC)
+        }
+    }
+    val feelPulseCard: @Composable () -> Unit = {
+        WcCard(padding = 16.dp) {
+            Text("HOW DOES IT FEEL?", style = WcType.label.copy(fontSize = 10.5.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold), color = t.inkMuted)
+            Spacer(Modifier.height(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("too_warm" to "Too warm", "just_right" to "Just right", "too_cold" to "Too cold").forEach { (id, lbl) ->
+                    val sel = feelPulse.lastVote == id
+                    Box(
+                        Modifier.clip(RoundedCornerShape(50))
+                            .background(if (sel) t.accent.copy(alpha = 0.18f) else t.sunken)
+                            .border(1.dp, if (sel) t.accent else t.border, RoundedCornerShape(50))
+                            .clickable {
+                                val next = com.houseconsole.app.core.FeelPulseTracker.recordVote(feelPulse, id)
+                                feelPulse = next
+                                com.houseconsole.app.core.FeelPulseTracker.save(ctx, next)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    ) { Text(lbl, style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = if (sel) t.accent else t.ink) }
+                }
+            }
+            feelPulse.suggestedDeltaC?.let { delta ->
+                Spacer(Modifier.height(8.dp))
+                val sign = if (delta > 0) "+${delta}" else "$delta"
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(t.accent.copy(alpha = 0.10f)).padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("3 votes in a row — nudge active rooms by ${sign}°C?", style = WcType.label, color = t.ink, modifier = Modifier.weight(1f))
+                    Text(
+                        "Apply",
+                        style = WcType.label.copy(fontWeight = FontWeight.Bold),
+                        color = t.accent,
+                        modifier = Modifier.clickable {
+                            entities.values.filter { it.domain == "climate" && it.available && it.state != "off" && !ClimateRules.isVehicle(it.id) }.forEach { c ->
+                                val cur = c.double("temperature") ?: 21.5
+                                onSetModeTemp(c, c.state, (cur + delta).coerceIn(16.0, 29.0))
+                            }
+                            val cleared = com.houseconsole.app.core.FeelPulseTracker.recordVote(feelPulse, "just_right")
+                            feelPulse = cleared
+                            com.houseconsole.app.core.FeelPulseTracker.save(ctx, cleared)
+                        }.padding(4.dp),
+                    )
+                }
+            }
+        }
+    }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (canBulkControl) {
-            ComfortProfilesCard(profiles, activeProfileId) { p ->
-                activeProfileId = p.id
-                prefs.edit().putString("active_profile", p.id).apply()
-                entities.values.filter { it.domain == "climate" && it.available && !ClimateRules.isVehicle(it.id) }.forEach { c ->
-                    val zt = p.targets[c.id] ?: p.targets["default"]
-                    val supported = c.strings("hvac_modes").filter { it != "off" }
-                    val fallbackMode = listOf("heat_cool", "auto", "heat", "cool").firstOrNull { it in supported } ?: supported.firstOrNull() ?: "auto"
-                    val mode = zt?.hvacMode ?: if (p.id == "away") "off" else if (c.state == "off") fallbackMode else c.state
-                    val isCooling = mode == "cool"
-                    val targetC = zt?.targetTempC ?: when (p.id) {
-                        "eco" -> if (isCooling) 25.0 else 19.5
-                        "night" -> if (isCooling) 24.0 else 18.5
-                        else -> 21.5
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxWidth >= 600.dp) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.weight(1f)) { ComfortProfilesCard(profiles, activeProfileId, applyProfileAction) }
+                        Box(Modifier.weight(1f)) { feelPulseCard() }
                     }
-                    onSetModeTemp(c, mode, targetC)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ComfortProfilesCard(profiles, activeProfileId, applyProfileAction)
+                        feelPulseCard()
+                    }
+                }
+            }
+            undoSnapshot?.let { (appliedName, prevList) ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(t.accent.copy(alpha = 0.12f)).padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Applied $appliedName to ${prevList.size} room(s)", style = WcType.bodySm, color = t.ink, modifier = Modifier.weight(1f))
+                    Text(
+                        "Undo",
+                        style = WcType.bodySm.copy(fontWeight = FontWeight.Bold),
+                        color = t.accent,
+                        modifier = Modifier.clickable {
+                            prevList.forEach { (eid, prevMode, prevTemp) ->
+                                entities[eid]?.let { c -> onSetModeTemp(c, prevMode, prevTemp ?: 21.0) }
+                            }
+                            undoSnapshot = null
+                        }.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
                 }
             }
         }

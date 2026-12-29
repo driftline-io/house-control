@@ -111,6 +111,8 @@
   ],
   "haBrainContract": {
     "subscribeCommand": "house_control/subscribe",
+    "protocolVersion": "2.1.0",
+    "minClientProtocol": "2.0.0",
     "capabilities": [
       "promises",
       "thermostats",
@@ -134,7 +136,8 @@
       "pv_health",
       "timed_commands",
       "load_shedding",
-      "comfort_profiles"
+      "comfort_profiles",
+      "event_ledger"
     ],
     "trackedSections": [
       "shared_config",

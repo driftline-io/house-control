@@ -108,6 +108,7 @@ private val SEC_HOME_IGNORE_RE = Regex("""\b(?:hob|stove|oven|cooktop|microwave|
 fun HomeTodaySecuritySubPane(
     allEntities: Map<String, Entity>,
     areaOf: Map<String, String>,
+    areas: List<com.houseconsole.app.ha.Area> = emptyList(),
     appConfig: AppConfig,
     onUpdateEntityConfig: ((EntityConfig) -> Unit)? = null,
     onOpenSecurity: (() -> Unit)? = null,
@@ -151,17 +152,26 @@ fun HomeTodaySecuritySubPane(
         )
     }
 
+    var mapWasteOpen by remember { mutableStateOf(false) }
+    var bedtimeOpen by remember { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp + dockClearance),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "home_today_hdr") {
-            Column(Modifier.fillMaxWidth()) {
-                Text("Home Today & Readiness", style = WcType.headlineSm, color = t.ink)
-                Text("Security perimeter, waste bins, low batteries, upkeep & front-door visits", style = WcType.bodySm, color = t.inkMuted)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Home Today & Readiness", style = WcType.headlineSm, color = t.ink)
+                    Text("Security perimeter, waste bins, low batteries, upkeep & front-door visits", style = WcType.bodySm, color = t.inkMuted)
+                }
+                Box(
+                    Modifier.clip(RoundedCornerShape(50)).background(t.accent.copy(alpha = 0.14f))
+                        .clickable { bedtimeOpen = true }.padding(horizontal = 12.dp, vertical = 7.dp),
+                ) { Text("Bedtime Quiet", style = WcType.label.copy(fontWeight = FontWeight.SemiBold), color = t.accent, maxLines = 1) }
             }
         }
+        item(key = "day7_vote") { Day7CardVotePrompt() }
         item(key = "home_today_body") {
             HouseholdReadyCheckSection(
                 securityReport = secReport,
@@ -170,9 +180,20 @@ fun HomeTodaySecuritySubPane(
                 upkeepTasks = appConfig.entities.upkeepTasks,
                 visits = appConfig.entities.frontDoorVisits,
                 onUpdateUpkeep = { next -> onUpdateEntityConfig?.invoke(appConfig.entities.copy(upkeepTasks = next)) },
+                onMapWasteSensors = if (onUpdateEntityConfig != null) ({ mapWasteOpen = true }) else null,
                 onOpenVisit = onOpenVisit,
             )
         }
+    }
+    if (bedtimeOpen) {
+        BedtimeQuietCheckDialog(areas = areas, entities = allEntities, areaOf = areaOf, onDismiss = { bedtimeOpen = false })
+    }
+    if (mapWasteOpen && onUpdateEntityConfig != null) {
+        WasteBinMapperDialog(
+            initialBins = appConfig.entities.wasteBins,
+            onSave = { next -> onUpdateEntityConfig(appConfig.entities.copy(wasteBins = next)) },
+            onDismiss = { mapWasteOpen = false },
+        )
     }
 }
 

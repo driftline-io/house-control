@@ -2,6 +2,7 @@ package com.houseconsole.app.assistant
 
 import com.houseconsole.app.core.AppConfig
 import com.houseconsole.app.core.EntityResolver
+import com.houseconsole.app.core.HouseUnits
 import com.houseconsole.app.core.ServiceCallSpec
 import com.houseconsole.app.core.TariffCalculator
 import com.houseconsole.app.ha.Entity
@@ -66,6 +67,7 @@ object DayPlanner {
         todayMaxTemp: Double?,
         memory: RoutineMemory,
         labelsOf: Map<String, Set<String>> = emptyMap(),
+        haIsFahrenheit: Boolean = false,
     ): DayPlan? {
         if (entities.isEmpty()) return null
         if (EntityResolver.vacationStatus(config, entities).active) return null
@@ -74,7 +76,9 @@ object DayPlanner {
         val today = now.toLocalDate()
         val weekend = isWeekend(today)
         val nowMin = now.hour * 60 + now.minute
-        val maxT = todayMaxTemp ?: weather?.maxTempNext8h
+        val rawMaxT = todayMaxTemp ?: weather?.maxTempNext8h
+        val weatherUnit = if (todayMaxTemp != null) null else EntityResolver.weather(config, entities)?.str("temperature_unit")
+        val maxT = rawMaxT?.let { HouseUnits.tempToC(it, weatherUnit, haDefaultIsF = haIsFahrenheit) }
         val people = EntityResolver.people(entities)
         val arrivals = people.mapNotNull { p -> memory.typicalArrival(p.id, weekend, zone, today)?.let { p to it } }
         val earliestArrival = arrivals.minByOrNull { it.second.minuteOfDay }
@@ -84,6 +88,11 @@ object DayPlanner {
         val peakRate = TariffCalculator.currentPeriod(tariff, 18).ratePerKwh
         val climate = mainClimate(entities, config)
         val steps = mutableListOf<PlanStep>()
+
+        val climateUnit = climate?.let { it.str("temperature_unit") ?: it.str("unit_of_measurement") }
+        val coolSetpoint = HouseUnits.cToEntityUnit(23.0, climateUnit, haDefaultIsF = haIsFahrenheit)
+        val heatSetpoint = HouseUnits.cToEntityUnit(21.0, climateUnit, haDefaultIsF = haIsFahrenheit)
+        val dispMax = maxT?.let { if (haIsFahrenheit) "${HouseUnits.cToF(it).roundToInt()}°F" else "${it.roundToInt()}°" }.orEmpty()
 
         // 1. Pre-cool on hot days (on free solar when the sun is strong; otherwise ~2.5h before the first person home)
         val hotThreshold = ec.preCoolHotTempC.coerceIn(22.0, 45.0)
@@ -96,12 +105,12 @@ object DayPlanner {
                 id = "precool",
                 timeMinute = at,
                 title = "Pre-cool ${climate.name}",
-                note = if (strongSolar) "On free solar · ready before the ${maxT.roundToInt()}° peak" else "Ahead of the ${maxT.roundToInt()}° peak & evening tariff",
+                note = if (strongSolar) "On free solar · ready before the $dispMax peak" else "Ahead of the $dispMax peak & evening tariff",
                 icon = "snowflake",
                 calls = listOf(
                     ServiceCallSpec(
                         "climate", "set_temperature", climate.id,
-                        JsonObject(mapOf("hvac_mode" to JsonPrimitive("cool"), "temperature" to JsonPrimitive(23.0))),
+                        JsonObject(mapOf("hvac_mode" to JsonPrimitive("cool"), "temperature" to JsonPrimitive(coolSetpoint))),
                     ),
                 ),
                 autonomyKey = "plan_precool",
@@ -116,12 +125,12 @@ object DayPlanner {
                 id = "preheat",
                 timeMinute = at,
                 title = "Warm ${climate.name}",
-                note = "Cold day (max ${maxT.roundToInt()}°) · cosy before ${earliestArrival?.first?.name?.substringBefore(' ') ?: "everyone"} gets home",
+                note = "Cold day (max $dispMax) · cosy before ${earliestArrival?.first?.name?.substringBefore(' ') ?: "everyone"} gets home",
                 icon = "fire",
                 calls = listOf(
                     ServiceCallSpec(
                         "climate", "set_temperature", climate.id,
-                        JsonObject(mapOf("hvac_mode" to JsonPrimitive("heat"), "temperature" to JsonPrimitive(21.0))),
+                        JsonObject(mapOf("hvac_mode" to JsonPrimitive("heat"), "temperature" to JsonPrimitive(heatSetpoint))),
                     ),
                 ),
                 autonomyKey = "plan_preheat",

@@ -7,7 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -204,7 +204,7 @@ class LatterAppIntegrationTest {
             rule.waitForIdle()
             rule.onNodeWithText("Auto-calibrate 7d lux").performScrollTo().assertIsDisplayed()
             rule.onNodeWithText("PORTABLE BACKUP & HA REPAIRS").performScrollTo().assertIsDisplayed()
-            rule.onNodeWithText("BLE OCCUPANCY FUSION & FOLLOW-ME AUDIO").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithText("ROOM PRESENCE & FOLLOW-ME AUDIO").performScrollTo().assertIsDisplayed()
             rule.onNodeWithText("Follow-Me Media Handoff").performScrollTo().assertIsDisplayed()
 
             // Verify Restore Backup inline "Download backup first" guard blocks Restore initially

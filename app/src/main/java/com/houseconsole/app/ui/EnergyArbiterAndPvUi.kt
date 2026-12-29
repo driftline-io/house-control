@@ -85,6 +85,7 @@ fun SurplusArbiterCard(
     runtime: ArbiterRuntimeState,
     batteryRefused: Boolean,
     isAdmin: Boolean,
+    isTuning: Boolean = true,
     onUpdateConfig: (ArbiterConfig) -> Unit,
 ) {
     val t = LocalWc.current
@@ -110,13 +111,14 @@ fun SurplusArbiterCard(
             Icon(Icons.Filled.SolarPower, null, tint = t.solar, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text("Solar Surplus Arbiter", style = WcType.headlineSm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+                Text("Free Solar Scheduler", style = WcType.headlineSm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
                 Text(
-                    runtime.statusNote.ifBlank { if (config.enabled) "Waiting for solar surplus" else "Single referee for flexible solar loads" },
+                    runtime.statusNote.ifBlank { if (config.enabled) "Waiting for spare solar power" else "Runs appliances automatically when you have spare solar" },
                     style = WcType.bodySm.copy(fontSize = 11.5.sp),
                     color = if (runtime.meterStale || batteryRefused) t.alert else t.inkMuted,
                 )
             }
+            PlainExplainerButton("Free Solar Scheduler", "Turns on listed appliances only when extra rooftop solar would otherwise export to the grid.")
             if (isAdmin) {
                 Switch(checked = config.enabled, onCheckedChange = { onUpdateConfig(config.copy(enabled = it)) })
             }
@@ -134,6 +136,7 @@ fun SurplusArbiterCard(
             }
         }
 
+        if (isTuning) {
         Spacer(Modifier.height(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             var loadRank = 0
@@ -214,6 +217,7 @@ fun SurplusArbiterCard(
                 Text("• ${entry.reason}", style = WcType.label.copy(fontSize = 10.5.sp), color = t.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        }
     }
 }
 
@@ -222,6 +226,7 @@ fun PvPanelHealthCard(
     health: PvHealthState,
     dailyRatios: List<PvDailyRatio>,
     isAdmin: Boolean,
+    isTuning: Boolean = true,
     onResetBaseline: () -> Unit,
 ) {
     val t = LocalWc.current
@@ -231,10 +236,11 @@ fun PvPanelHealthCard(
             Box(Modifier.size(10.dp).clip(CircleShape).background(if (health.qualifyingDaysCount < 30) t.inkDim else accent))
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text("Solar Panel Health (Clear-Sky)", style = WcType.headlineSm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+                Text("Solar Panel Health", style = WcType.headlineSm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
                 Text(health.summary, style = WcType.bodySm.copy(fontSize = 11.5.sp), color = if (health.alertActive) t.alert else t.inkMuted)
             }
-            if (isAdmin) {
+            PlainExplainerButton("Solar Panel Health", "Checks sunny midday output against your best recent days to flag dirty or failing panels.")
+            if (isAdmin && isTuning) {
                 Box(Modifier.clip(RoundedCornerShape(50)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(50)).clickable(onClick = onResetBaseline).padding(horizontal = 10.dp, vertical = 5.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Refresh, null, tint = t.inkMuted, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp))
@@ -243,7 +249,7 @@ fun PvPanelHealthCard(
                 }
             }
         }
-        if (dailyRatios.isNotEmpty()) {
+        if (isTuning && dailyRatios.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             val ref = (health.frozenAlertRatio ?: health.baselineRatio ?: dailyRatios.maxOf { it.ratio }).coerceAtLeast(0.001)
             Canvas(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(10.dp)).background(t.sunken).padding(6.dp)) {
@@ -259,8 +265,10 @@ fun PvPanelHealthCard(
                 }
             }
         }
-        Spacer(Modifier.height(6.dp))
-        Text("Compares clear midday hours against the 80th percentile of trailing 180 qualifying days.", style = WcType.label.copy(fontSize = 10.sp), color = t.inkDim)
+        if (isTuning) {
+            Spacer(Modifier.height(6.dp))
+            Text("Compares clear midday hours against the 80th percentile of trailing 180 qualifying days.", style = WcType.label.copy(fontSize = 10.sp), color = t.inkDim)
+        }
     }
 }
 
@@ -272,6 +280,7 @@ fun LoadSheddingCard(
     holds: Map<String, ShedHold>,
     journal: List<ShedJournalEntry>,
     isAdmin: Boolean,
+    isTuning: Boolean = true,
     onUpdateConfig: (LoadSheddingConfig) -> Unit,
 ) {
     val t = LocalWc.current
@@ -286,14 +295,15 @@ fun LoadSheddingCard(
             Icon(Icons.Filled.Bolt, null, tint = barCol, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text("Active Load Shedding", style = WcType.headlineSm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+                Text("Main Fuse Guard", style = WcType.headlineSm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
                 Text(
-                    if (gridImportW != null) "${gridImportW.roundToInt()} W / ${config.subscribedPowerW.roundToInt()} W (shed at ${config.shedThresholdPct}%)"
-                    else "Sheds low-priority loads above ${config.shedThresholdPct}% main fuse",
+                    if (gridImportW != null) "${gridImportW.roundToInt()} W / ${config.subscribedPowerW.roundToInt()} W (pauses at ${config.shedThresholdPct}%)"
+                    else "Pauses non-essential loads before tripping your main breaker",
                     style = WcType.bodySm.copy(fontSize = 11.5.sp),
                     color = t.inkMuted,
                 )
             }
+            PlainExplainerButton("Main Fuse Guard", "Temporarily pauses low-priority appliances when total power approaches your main breaker limit.")
             if (isAdmin) Switch(checked = config.enabled, onCheckedChange = { onUpdateConfig(config.copy(enabled = it)) })
         }
         Spacer(Modifier.height(10.dp))
@@ -305,12 +315,12 @@ fun LoadSheddingCard(
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 holds.values.forEach { h ->
-                    val label = if (h.reason == "window") "Window hold: ${h.entityId.substringAfter('.')}" else "Shed: ${h.entityId.substringAfter('.')}"
+                    val label = if (h.reason == "window") "Window hold: ${h.entityId.substringAfter('.')}" else "Paused: ${h.entityId.substringAfter('.')}"
                     Text(label, style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold), color = amber, modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFF59E0B).copy(alpha = 0.14f)).padding(horizontal = 9.dp, vertical = 4.dp))
                 }
             }
         }
-        if (journal.isNotEmpty()) {
+        if (isTuning && journal.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
             journal.takeLast(3).reversed().forEach { e ->
                 Text("• ${e.action.uppercase()}: ${e.reason}", style = WcType.label.copy(fontSize = 10.sp), color = t.inkDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -343,12 +353,14 @@ fun EnergyArbiterPvAndShedSection(
     var holds by remember { mutableStateOf<Map<String, ShedHold>>(emptyMap()) }
     var journal by remember { mutableStateOf<List<ShedJournalEntry>>(emptyList()) }
     var batPlausState by remember { mutableStateOf(CoreEnergyArbiterAndPvHealth.BatteryPlausibilityState()) }
+    var stateVersion by remember { mutableStateOf<Long?>(null) }
     var syncError by remember { mutableStateOf<String?>(null) }
 
     val brainActive by ha.haBrainActive.collectAsState()
     LaunchedEffect(brainActive) {
         if (!brainActive) return@LaunchedEffect
         val raw = runCatching { ha.call(com.houseconsole.core.ha.HouseControlProtocol.CMD_GET_STATE) }.getOrNull() as? kotlinx.serialization.json.JsonObject ?: return@LaunchedEffect
+        (raw["version"] as? JsonPrimitive)?.content?.toLongOrNull()?.let { stateVersion = it }
         CoreEnergyProtection.parseArbiterConfigFromHa(raw["surplus_arbiter"])?.let { arbiterCfg = it }
         val (ratios, resetIso) = CoreEnergyProtection.parsePvHealthFromHa(raw["pv_health"])
         if (ratios.isNotEmpty()) dailyRatios = ratios
@@ -381,35 +393,88 @@ fun EnergyArbiterPvAndShedSection(
         if (shedRes.second.second.isNotEmpty()) journal = (journal + shedRes.second.second).takeLast(20)
     }
     val pvHealth = remember(dailyRatios, pvResetDate) { CoreEnergyArbiterAndPvHealth.evaluatePvHealth(dailyRatios, pvResetDate) }
+    val appCfg by (ctx.applicationContext as com.houseconsole.app.HouseApp).config.config.collectAsState()
+    val isTuning = appCfg.densityMode == com.houseconsole.app.core.AppConfig.DENSITY_TUNING
+    val hasSolar = remember(solarW, entities) { solarW != null || entities.values.any { it.id.contains("solar", true) || it.id.contains("pv", true) } }
+    val hasBattery = batteryW != null
+    val hasGridMeter = gridImportW != null
+    val showSolarCards = hasSolar || hasBattery || arbiterCfg.enabled || dailyRatios.isNotEmpty() || isTuning
+    val showFuseCard = hasGridMeter || shedCfg.enabled || holds.isNotEmpty() || isTuning
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("ENERGY CONTROLS", style = WcType.label.copy(fontSize = 10.5.sp, letterSpacing = 1.4.sp), color = LocalWc.current.inkMuted)
+            GlanceTuningToggleBar(isTuning = isTuning, onToggle = { t -> (ctx.applicationContext as com.houseconsole.app.HouseApp).config.update { it.copy(densityMode = if (t) com.houseconsole.app.core.AppConfig.DENSITY_TUNING else com.houseconsole.app.core.AppConfig.DENSITY_GLANCE) } })
+        }
         syncError?.let { msg -> Text(msg, style = WcType.label, color = LocalWc.current.alert) }
-        SurplusArbiterCard(arbiterCfg, runtime, batPlausState.refused, isAdmin) { next ->
+        if (showSolarCards) {
+        SurplusArbiterCard(arbiterCfg, runtime, batPlausState.refused, isAdmin, isTuning = isTuning) { next ->
             arbiterCfg = next
             prefs.edit().putString("arbiter_cfg", json.encodeToString(next)).apply()
             syncError = null
             scope.launch {
-                runCatching { ha.call(CoreEnergyArbiterAndPvHealth.CMD_CONFIGURE_SURPLUS_ARBITER, buildJsonObject { put("config", CoreEnergyProtection.arbiterConfigToHaJson(next)) }) }
-                    .onFailure { syncError = "Arbiter sync failed: ${it.message}" }
+                val payload = buildJsonObject {
+                    put("config", CoreEnergyProtection.arbiterConfigToHaJson(next))
+                    stateVersion?.let { put("expected_version", JsonPrimitive(it)) }
+                }
+                runCatching { ha.call(CoreEnergyArbiterAndPvHealth.CMD_CONFIGURE_SURPLUS_ARBITER, payload) }
+                    .onSuccess { res ->
+                        ((res as? kotlinx.serialization.json.JsonObject)?.get("version") as? JsonPrimitive)
+                            ?.content?.toLongOrNull()?.let { stateVersion = it }
+                    }
+                    .onFailure { err ->
+                        val msg = err.message.orEmpty()
+                        syncError = if (com.houseconsole.core.ha.HouseControlProtocol.ERR_VERSION_CONFLICT in msg) {
+                            "Changed on another device — reopen Energy to refresh."
+                        } else "Arbiter sync failed: $msg"
+                    }
             }
         }
-        PvPanelHealthCard(pvHealth, dailyRatios, isAdmin) {
+        PvPanelHealthCard(pvHealth, dailyRatios, isAdmin, isTuning = isTuning) {
             val today = LocalDate.now().toString()
             pvResetDate = today
             syncError = null
             scope.launch {
                 runCatching { ha.call(CoreEnergyArbiterAndPvHealth.CMD_RESET_PV_BASELINE, buildJsonObject { put("reset_date_iso", JsonPrimitive(today)) }) }
+                    .onSuccess { res ->
+                        ((res as? kotlinx.serialization.json.JsonObject)?.get("version") as? JsonPrimitive)
+                            ?.content?.toLongOrNull()?.let { stateVersion = it }
+                    }
                     .onFailure { syncError = "PV baseline reset failed: ${it.message}" }
             }
         }
-        LoadSheddingCard(shedCfg, gridImportW, holds, journal, isAdmin) { next ->
+        }
+        if (showFuseCard) {
+        LoadSheddingCard(shedCfg, gridImportW, holds, journal, isAdmin, isTuning = isTuning) { next ->
             shedCfg = next
             prefs.edit().putString("shed_cfg", json.encodeToString(next)).apply()
             syncError = null
             scope.launch {
-                runCatching { ha.call(CoreEnergyArbiterAndPvHealth.CMD_CONFIGURE_LOAD_SHEDDING, buildJsonObject { put("config", CoreEnergyProtection.loadSheddingConfigToHaJson(next)) }) }
-                    .onFailure { syncError = "Load shedding sync failed: ${it.message}" }
+                val payload = buildJsonObject {
+                    put("config", CoreEnergyProtection.loadSheddingConfigToHaJson(next))
+                    stateVersion?.let { put("expected_version", JsonPrimitive(it)) }
+                }
+                runCatching { ha.call(CoreEnergyArbiterAndPvHealth.CMD_CONFIGURE_LOAD_SHEDDING, payload) }
+                    .onSuccess { res ->
+                        ((res as? kotlinx.serialization.json.JsonObject)?.get("version") as? JsonPrimitive)
+                            ?.content?.toLongOrNull()?.let { stateVersion = it }
+                    }
+                    .onFailure { err ->
+                        val msg = err.message.orEmpty()
+                        syncError = if (com.houseconsole.core.ha.HouseControlProtocol.ERR_VERSION_CONFLICT in msg) {
+                            "Changed on another device — reopen Energy to refresh."
+                        } else "Load shedding sync failed: $msg"
+                    }
             }
+        }
+        }
+        if (isTuning) {
+            val residentNames = remember(entities) { entities.values.filter { it.domain == "person" }.map { it.name.substringBefore(' ') }.distinct() }
+            MeasuredProofAndUtilityCard(
+                currencySymbol = appCfg.entities.tariff.currencySymbol,
+                residentNames = residentNames,
+                monthlyBillEstimate = null,
+            )
         }
     }
 }

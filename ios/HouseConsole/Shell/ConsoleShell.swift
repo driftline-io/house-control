@@ -31,11 +31,34 @@ struct ConsoleShell<Content: View>: View {
             (e.domain == "cover" && e.str("device_class") == "garage" && e.state == "open") ||
                 (e.domain == "binary_sensor" && ["door", "garage_door"].contains(e.str("device_class") ?? "") && e.state == "on")
         }
+        let exportKw = ents.compactMap { e ->
+            guard e.domain == "sensor", e.id.contains("export") else { return nil }
+            guard let v = Double(e.state) else { return nil }
+            let unit = (e.str("unit_of_measurement") ?? "").lowercased()
+            return unit == "w" ? v / 1000.0 : v
+        }.first ?? 0.0
+        let solarKw = ents.compactMap { e ->
+            guard e.domain == "sensor", e.id.contains("solar") || e.id.contains("pv_power") else { return nil }
+            guard let v = Double(e.state) else { return nil }
+            let unit = (e.str("unit_of_measurement") ?? "").lowercased()
+            return unit == "w" ? v / 1000.0 : v
+        }.first ?? 0.0
+        let loadKw = ents.compactMap { e ->
+            guard e.domain == "sensor", e.id.contains("load_power") || e.id.contains("house_power") else { return nil }
+            guard let v = Double(e.state) else { return nil }
+            let unit = (e.str("unit_of_measurement") ?? "").lowercased()
+            return unit == "w" ? v / 1000.0 : v
+        }.first ?? 0.0
+        let surplus = exportKw > 0.5 || (solarKw > loadKw + 0.5)
+        let arriving = ents.contains { e in
+            (e.domain == "person" && e.state.lowercased() == "arriving") ||
+                (e.domain == "sensor" && e.id.contains("eta") && (Double(e.state).map { $0 > 0 && $0 <= 10 } ?? false))
+        }
         return HousePulseEngine.evaluate(
             hasUrgentAlert: urgent,
             hasOpenEntry: openEntry,
-            isSomeoneArrivingSoon: false,
-            hasFreeSolarSurplus: false
+            isSomeoneArrivingSoon: arriving,
+            hasFreeSolarSurplus: surplus
         )
     }
 
@@ -115,10 +138,10 @@ struct ConsoleShell<Content: View>: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.bottom, wide ? 0 : 72)
-                .animation(.spring(response: 0.3, dampingFraction: 0.84), value: app.undoAction?.id)
-                .animation(.spring(response: 0.3, dampingFraction: 0.84), value: app.toastMessage)
-                .animation(.spring(response: 0.3, dampingFraction: 0.84), value: app.activeIncomingIntercom?.id)
-                .animation(.spring(response: 0.3, dampingFraction: 0.84), value: app.activeIncomingFamilyMessage?.id)
+                .animation(motionLevel == .still ? nil : HouseMotion.springFocus, value: app.undoAction?.id)
+                .animation(motionLevel == .still ? nil : HouseMotion.springFocus, value: app.toastMessage)
+                .animation(motionLevel == .still ? nil : HouseMotion.springFocus, value: app.activeIncomingIntercom?.id)
+                .animation(motionLevel == .still ? nil : HouseMotion.springFocus, value: app.activeIncomingFamilyMessage?.id)
 
                 // 6.2 House Pulse: calm 4pt top/bottom edge aura
                 HousePulseEdgeAuraView(pulse: currentHousePulse)
@@ -804,41 +827,62 @@ private struct HousePulseEdgeAuraView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.houseMotionLevel) private var motionLevel
     let pulse: HousePulseState
-    @State private var breatheHigh = false
+    @State private var sweepProgress: CGFloat = 0
+    @State private var showDot = false
 
-    private var canBreathe: Bool { !reduceMotion && motionLevel == .full }
+    private var isStill: Bool { reduceMotion || motionLevel == .still }
 
     var body: some View {
         let base = Color(hex: pulse.hexRGB)
-        let alpha: Double = !canBreathe
-            ? (pulse == .calm ? 0.18 : 0.42)
-            : (pulse == .calm ? (breatheHigh ? 0.30 : 0.12) : (breatheHigh ? 0.68 : 0.18))
-        let height: CGFloat = pulse == .calm ? 3 : 4
-        VStack(spacing: 0) {
-            Rectangle().fill(base.opacity(alpha)).frame(height: height)
-            Spacer()
-            Rectangle().fill(base.opacity(alpha * 0.45)).frame(height: height)
+        Group {
+            if pulse == .calm {
+                EmptyView()
+            } else if isStill {
+                if showDot {
+                    VStack {
+                        HStack {
+                            Spacer()
+                            Circle()
+                                .fill(base)
+                                .frame(width: 6, height: 6)
+                                .padding(.top, 12)
+                                .padding(.trailing, 12)
+                        }
+                        Spacer()
+                    }
+                }
+            } else if sweepProgress > 0 && sweepProgress < 1 {
+                GeometryReader { geo in
+                    let w = geo.size.width
+                    let alpha = Double(1 - sweepProgress) * 0.85
+                    Rectangle()
+                        .fill(
+                            LinearGradient(
+                                colors: [.clear, base.opacity(alpha), .clear],
+                                startPoint: UnitPoint(x: max(0, sweepProgress - 0.35), y: 0.5),
+                                endPoint: UnitPoint(x: min(1, sweepProgress + 0.08), y: 0.5)
+                            )
+                        )
+                        .frame(width: w, height: 3.5)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                }
+            }
         }
         .ignoresSafeArea()
-        .onAppear {
-            guard canBreathe else { breatheHigh = false; return }
-            withAnimation(HouseMotion.easeBreath(duration: pulse.breathDurationSec).repeatForever(autoreverses: true)) {
-                breatheHigh = true
+        .task(id: "\(pulse)-\(isStill)") {
+            guard pulse != .calm else {
+                sweepProgress = 0
+                showDot = false
+                return
             }
-        }
-        .onChange(of: pulse) { _, next in
-            breatheHigh = false
-            guard canBreathe else { return }
-            withAnimation(HouseMotion.easeBreath(duration: next.breathDurationSec).repeatForever(autoreverses: true)) {
-                breatheHigh = true
-            }
-        }
-        .onChange(of: canBreathe) { _, allowed in
-            if !allowed {
-                breatheHigh = false
+            if isStill {
+                showDot = true
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                if !Task.isCancelled { showDot = false }
             } else {
-                withAnimation(HouseMotion.easeBreath(duration: pulse.breathDurationSec).repeatForever(autoreverses: true)) {
-                    breatheHigh = true
+                sweepProgress = 0.001
+                withAnimation(HouseMotion.easeOut(duration: 1.2)) {
+                    sweepProgress = 1.0
                 }
             }
         }

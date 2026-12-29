@@ -4,6 +4,10 @@ import Foundation
 /// snake_case payload builders, and delta-event parsers matching Android `:core-ha`
 /// and `home-assistant/custom_components/house_control`.
 public enum HouseControlProtocol {
+    public static let protocolVersion = "2.1.0"
+    public static let minClientProtocol = "2.0.0"
+    public static let errVersionConflict = "version_conflict"
+
     public static let cmdPing = "house_control/ping"
     public static let cmdGetState = "house_control/get_state"
     public static let cmdSubscribe = "house_control/subscribe"
@@ -36,6 +40,8 @@ public enum HouseControlProtocol {
     public static let cmdIngestBleSightings = "house_control/ingest_ble_sightings"
     public static let cmdConfigureTvRooms = "house_control/configure_tv_rooms"
     public static let cmdTvCommand = "house_control/tv_command"
+    public static let cmdGetLedger = "house_control/get_ledger"
+    public static let cmdRecordReceipt = "house_control/record_receipt"
 
     public static let eventChanged = "house_control_changed"
     public static let trackedSections: Set<String> = [
@@ -84,6 +90,7 @@ public enum HouseControlProtocol {
         "timed_commands",
         "load_shedding",
         "comfort_profiles",
+        "event_ledger",
     ]
 
     public struct BatonEntry: Codable, Equatable, Hashable, Sendable {

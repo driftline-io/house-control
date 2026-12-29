@@ -89,82 +89,50 @@ fun TvRoomsOverviewSection(
                 }
             }
         }
-        rooms.forEach { room ->
-            val tvState = room.tvEntity.takeIf { it.isNotBlank() }?.let { entities[it]?.state }
-            val streamerEnt = room.streamerMedia.takeIf { it.isNotBlank() }?.let { entities[it] }
-            val truth = CoreTvAndMediaControl.resolveTvPowerTruth(room, tvState, streamerEnt?.state)
-            val sleep = sleepTimers[room.roomId]
-            val minsLeft = sleep?.let { ((it.fireAtMs - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L) }
-
-            if (simpleOrSenior) {
-                TvQuickCompactCard(
-                    room = room,
-                    truth = truth,
-                    favorites = CoreTvAndMediaControl.effectiveFavorites(room, householdFavorites),
-                    onCommand = { action, param -> onQuickCommand(room, action, param) },
-                    onOpenFull = { onOpenRemote(room) },
-                )
-            } else {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(t.surface)
-                        .border(1.dp, if (truth.streamerAwakeWhileTvOff) t.alert.copy(alpha = 0.5f) else t.border, RoundedCornerShape(22.dp))
-                        .clickable { onOpenRemote(room) }
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (truth.isOn == true) t.ev.copy(alpha = 0.16f) else t.sunken),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        MdiIcon(if (truth.isOn == false) "television-off" else "television", if (truth.isOn == true) t.ev else t.inkMuted, Modifier.size(22.dp))
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(room.name.ifBlank { room.roomId }, style = WcType.headlineSm, color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            val pillColor = when {
-                                truth.streamerAwakeWhileTvOff -> t.alert
-                                truth.isOn == true -> t.ev
-                                else -> t.inkMuted
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val cols = if (maxWidth >= 600.dp && rooms.size >= 2) 2 else 1
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                rooms.chunked(cols).forEach { rowRooms ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        rowRooms.forEach { room ->
+                            val tvState = room.tvEntity.takeIf { it.isNotBlank() }?.let { entities[it]?.state }
+                            val streamerEnt = room.streamerMedia.takeIf { it.isNotBlank() }?.let { entities[it] }
+                            val truth = CoreTvAndMediaControl.resolveTvPowerTruth(room, tvState, streamerEnt?.state)
+                            val sleep = sleepTimers[room.roomId]
+                            val minsLeft = sleep?.let { ((it.fireAtMs - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L) }
+                            val sub = streamerEnt?.str("app_name") ?: streamerEnt?.str("media_title") ?: HouseholdCopy.formatStreamerType(room.streamerType)
+                            Box(Modifier.weight(1f)) {
+                                if (simpleOrSenior) {
+                                    TvQuickCompactCard(room, truth, CoreTvAndMediaControl.effectiveFavorites(room, householdFavorites), { a, p -> onQuickCommand(room, a, p) }, { onOpenRemote(room) })
+                                } else {
+                                    Row(
+                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(t.surface)
+                                            .border(1.dp, if (truth.streamerAwakeWhileTvOff) t.alert.copy(alpha = 0.5f) else t.border, RoundedCornerShape(22.dp))
+                                            .clickable { onOpenRemote(room) }.padding(16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(if (truth.isOn == true) t.ev.copy(alpha = 0.16f) else t.sunken), contentAlignment = Alignment.Center) {
+                                            MdiIcon(if (truth.isOn == false) "television-off" else "television", if (truth.isOn == true) t.ev else t.inkMuted, Modifier.size(22.dp))
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(room.name.ifBlank { room.roomId }, style = WcType.headlineSm, color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                                                val pillColor = if (truth.streamerAwakeWhileTvOff) t.alert else if (truth.isOn == true) t.ev else t.inkMuted
+                                                Text(truth.statusLabel, style = WcType.label.copy(fontSize = 10.sp), color = if (truth.isOn == true || truth.streamerAwakeWhileTvOff) Color.White else t.inkMuted, modifier = Modifier.clip(RoundedCornerShape(50)).background(if (truth.isOn == true || truth.streamerAwakeWhileTvOff) pillColor else t.sunken).padding(horizontal = 8.dp, vertical = 2.dp))
+                                                if (minsLeft != null) Text("Sleep ${minsLeft}m", style = WcType.label.copy(fontSize = 10.sp, fontFeatureSettings = "tnum"), color = t.accent, modifier = Modifier.clip(RoundedCornerShape(50)).background(t.accent.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 2.dp))
+                                                Text(sub, style = WcType.bodySm, color = t.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Box(Modifier.size(38.dp).clip(CircleShape).background(if (truth.isOn == true) t.ev else t.sunken).clickable { onQuickCommand(room, if (truth.isOn == true) "power_off" else "power_on", null) }, contentAlignment = Alignment.Center) {
+                                            MdiIcon("power", if (truth.isOn == true) Color.White else t.ink, Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
                             }
-                            Text(
-                                truth.statusLabel,
-                                style = WcType.label.copy(fontSize = 10.sp),
-                                color = if (truth.isOn == true || truth.streamerAwakeWhileTvOff) Color.White else t.inkMuted,
-                                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (truth.isOn == true || truth.streamerAwakeWhileTvOff) pillColor else t.sunken).padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                            if (minsLeft != null) {
-                                Text(
-                                    "Sleep ${minsLeft}m",
-                                    style = WcType.label.copy(fontSize = 10.sp, fontFeatureSettings = "tnum"),
-                                    color = t.accent,
-                                    modifier = Modifier.clip(RoundedCornerShape(50)).background(t.accent.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 2.dp),
-                                )
-                            }
-                            val sub = streamerEnt?.str("app_name") ?: streamerEnt?.str("media_title") ?: room.streamerType.replace('_', ' ')
-                            Text(sub, style = WcType.bodySm, color = t.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(if (truth.isOn == true) t.ev else t.sunken)
-                            .clickable { onQuickCommand(room, if (truth.isOn == true) "power_off" else "power_on", null) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        MdiIcon("power", if (truth.isOn == true) Color.White else t.ink, Modifier.size(18.dp))
+                        if (rowRooms.size < cols) Spacer(Modifier.weight(1f))
                     }
                 }
             }

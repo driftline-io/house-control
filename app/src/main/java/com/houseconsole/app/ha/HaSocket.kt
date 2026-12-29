@@ -1068,7 +1068,7 @@ class HaSocket(
                 put("target", buildJsonObject { put("entity_id", entityId) })
             }, timeoutMs = timeoutMs)
         } catch (err: Throwable) {
-            optimisticOverlay?.let { ov -> synchronized(entityMergeLock) { ov.forgetExpected(entityId); _entities.value = rawEntities.mapValues { ov.overlayEntity(it.value) } } }
+            optimisticOverlay?.let { ov -> synchronized(entityMergeLock) { ov.forgetExpected(entityId); ov.recordFailure(entityId, domain, service, err.message); _entities.value = rawEntities.mapValues { ov.overlayEntity(it.value) } } }; com.houseconsole.app.core.CrashTelemetry.recordNonFatal("ha_service", err, "$domain.$service/$entityId")
             throw err
         }
         if (recordHabit) emitCall(domain, service, listOf(entityId), data, pre)
@@ -1526,8 +1526,7 @@ class HaSocket(
         })
         try {
             for (text in inbox) {
-                val msg = Json.parseToJsonElement(text)
-                val list = if (msg is JsonArray) msg.map { it.jsonObject } else listOf(msg.jsonObject)
+                val list = runCatching { val msg = Json.parseToJsonElement(text); if (msg is JsonArray) msg.map { it.jsonObject } else listOf(msg.jsonObject) }.getOrElse { com.houseconsole.app.core.CrashTelemetry.recordNonFatal("ha_ws_frame", it); Log.w(TAG, "ignoring malformed WS frame: ${it.message}"); continue }
                 for (m in list) handle(ws, m)
             }
         } finally {

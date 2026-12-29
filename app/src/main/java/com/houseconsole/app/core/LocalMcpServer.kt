@@ -43,6 +43,7 @@ object LocalMcpGateway {
     private const val PREF_ALLOW_LAN = "mcp_allow_lan"
     private const val PREF_ALLOW_WRITES = "mcp_allow_writes"
     private const val PREF_PORT = "mcp_port"
+    private const val PREF_ALLOWED_WRITE_ENTITIES = "mcp_allowed_write_entities"
     private const val SECRET_TOKEN = "local_mcp_bearer_token"
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -62,6 +63,7 @@ object LocalMcpGateway {
         val allowWrites: Boolean = false,
         val port: Int = 8765,
         val token: String = "",
+        val allowedWriteEntities: Set<String> = emptySet(),
     )
 
     @Volatile private var serverJob: Job? = null
@@ -70,22 +72,47 @@ object LocalMcpGateway {
     fun loadConfig(context: Context, secrets: Secrets): Config {
         val prefs = context.getSharedPreferences("local_mcp", Context.MODE_PRIVATE)
         val token = ensureToken(secrets)
+        val allowlist = prefs.getStringSet(PREF_ALLOWED_WRITE_ENTITIES, emptySet())
+            ?.map { it.trim().lowercase() }
+            ?.filter { it.startsWith("light.") || it.startsWith("scene.") }
+            ?.toSet()
+            .orEmpty()
         return Config(
             enabled = prefs.getBoolean(PREF_ENABLED, false),
             allowLan = prefs.getBoolean(PREF_ALLOW_LAN, false),
             allowWrites = prefs.getBoolean(PREF_ALLOW_WRITES, false),
             port = prefs.getInt(PREF_PORT, 8765).coerceIn(1024, 65535),
             token = token,
+            allowedWriteEntities = allowlist,
         )
     }
 
-    fun saveConfig(context: Context, enabled: Boolean, allowLan: Boolean, allowWrites: Boolean, port: Int = 8765) {
-        context.getSharedPreferences("local_mcp", Context.MODE_PRIVATE).edit()
+    fun saveConfig(
+        context: Context,
+        enabled: Boolean,
+        allowLan: Boolean,
+        allowWrites: Boolean,
+        port: Int = 8765,
+        allowedWriteEntities: Set<String>? = null,
+    ) {
+        val editor = context.getSharedPreferences("local_mcp", Context.MODE_PRIVATE).edit()
             .putBoolean(PREF_ENABLED, enabled)
             .putBoolean(PREF_ALLOW_LAN, allowLan)
             .putBoolean(PREF_ALLOW_WRITES, allowWrites)
             .putInt(PREF_PORT, port.coerceIn(1024, 65535))
-            .apply()
+        if (allowedWriteEntities != null) {
+            val cleaned = allowedWriteEntities.map { it.trim().lowercase() }
+                .filter { it.startsWith("light.") || it.startsWith("scene.") }
+                .toSet()
+            editor.putStringSet(PREF_ALLOWED_WRITE_ENTITIES, cleaned)
+        }
+        editor.apply()
+    }
+
+    internal fun isWriteEntityAllowed(entityId: String, allowlist: Set<String>): Boolean {
+        if (allowlist.isEmpty()) return true
+        val norm = entityId.trim().lowercase()
+        return allowlist.any { it.trim().lowercase() == norm }
     }
 
     fun rotateToken(secrets: Secrets): String {
@@ -164,6 +191,7 @@ object LocalMcpGateway {
         rawBody: String,
         app: HouseApp,
         allowWrites: Boolean,
+        allowedWriteEntities: Set<String> = emptySet(),
     ): String {
         val req = runCatching { json.parseToJsonElement(rawBody).jsonObject }.getOrNull()
             ?: return jsonRpcError(null, -32700, "Parse error")
@@ -255,6 +283,10 @@ object LocalMcpGateway {
                         }
                         val dom = entityId.substringBefore('.')
                         if (dom in BLOCKED_WRITE_DOMAINS) return jsonRpcError(idEl, -32003, "Domain blocked")
+                        if (!isWriteEntityAllowed(entityId, allowedWriteEntities)) {
+                            recordAudit("BLOCKED control_light $entityId (allowlist)")
+                            return jsonRpcError(idEl, -32003, "Entity not in MCP write allowlist")
+                        }
                         val svc = if (state == "off") "turn_off" else "turn_on"
                         val callRes = runCatching { app.ha.callService("light", svc, entityId) }
                         if (callRes.isFailure) return jsonRpcError(idEl, -32000, callRes.exceptionOrNull()?.message ?: "Light call failed")
@@ -277,6 +309,10 @@ object LocalMcpGateway {
                         if (isSensitiveScene(entityId, scene.name)) {
                             recordAudit("BLOCKED activate_scene $entityId")
                             return jsonRpcError(idEl, -32003, "Scenes affecting locks, alarms, or entry covers are blocked over MCP")
+                        }
+                        if (!isWriteEntityAllowed(entityId, allowedWriteEntities)) {
+                            recordAudit("BLOCKED activate_scene $entityId (allowlist)")
+                            return jsonRpcError(idEl, -32003, "Scene not in MCP write allowlist")
                         }
                         val sceneRes = runCatching { app.ha.callService("scene", "turn_on", entityId) }
                         if (sceneRes.isFailure) return jsonRpcError(idEl, -32000, sceneRes.exceptionOrNull()?.message ?: "Scene call failed")
@@ -342,7 +378,7 @@ object LocalMcpGateway {
             s.soTimeout = 5_000
             val peerAddr = s.inetAddress
             val peerIp = peerAddr?.hostAddress.orEmpty()
-            if (peerAddr == null || !(peerAddr.isLoopbackAddress || peerAddr.isSiteLocalAddress || peerAddr.isLinkLocalAddress)) {
+            if (peerAddr == null || !(peerAddr.isLoopbackAddress || peerAddr.isSiteLocalAddress)) {
                 return
             }
             val nowMs = System.currentTimeMillis()
@@ -407,7 +443,7 @@ object LocalMcpGateway {
             }
             authFailures.remove(peerIp)
             val body = readExactBodyUtf8(input, contentLen)
-            val reply = handleJsonRpc(body, app, cfg.allowWrites)
+            val reply = handleJsonRpc(body, app, cfg.allowWrites, cfg.allowedWriteEntities)
             writeHttp(s, 200, reply)
         }
     }

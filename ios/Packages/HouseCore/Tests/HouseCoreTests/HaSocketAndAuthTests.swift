@@ -468,4 +468,23 @@ final class HaSocketAndAuthTests: XCTestCase {
         XCTAssertEqual(mergedClaim.0, "Alex")
         XCTAssertEqual(mergedClaim.1, 5_000)
     }
+
+    func testAccessibleEntitiesAndAreasFailClosedWhenPolicyNotReadyAndUserNil() async {
+        let http = MockHTTPTransport { _ in HAHTTPResponse(statusCode: 200, data: Data("{}".utf8)) }
+        let conn = MockWebSocketConnection()
+        let secrets = InMemorySecretStore()
+        let configStore = AppConfigStore(store: InMemoryKeyValueStore())
+        let auth = HaAuth(http: http, secrets: secrets, configStore: configStore)
+        let endpoints = Endpoints(configStore: configStore, http: http)
+        let socket = HaSocket(
+            http: http,
+            wsTransport: MockWebSocketTransport(connection: conn),
+            auth: auth,
+            endpoints: endpoints
+        )
+        let ents = await socket.accessibleEntities()
+        let areas = await socket.accessibleAreas()
+        XCTAssertTrue(ents.isEmpty)
+        XCTAssertTrue(areas.isEmpty)
+    }
 }

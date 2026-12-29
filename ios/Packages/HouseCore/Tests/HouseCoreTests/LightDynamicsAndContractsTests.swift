@@ -61,9 +61,11 @@ final class LightDynamicsAndContractsTests: XCTestCase {
             .deletingLastPathComponent() // ios
             .deletingLastPathComponent() // repo root
             .appendingPathComponent("shared-contracts/fixtures/core_contracts.json")
-        let dockerMount = URL(fileURLWithPath: "/work/shared-contracts/fixtures/core_contracts.json")
-        guard let fileURL = [repoRelative, dockerMount].first(where: { FileManager.default.fileExists(atPath: $0.path) }) else {
-            throw XCTSkip("shared-contracts/fixtures/core_contracts.json not mounted in this environment")
+        let dockerWorkMount = URL(fileURLWithPath: "/work/shared-contracts/fixtures/core_contracts.json")
+        let dockerSrcMount = URL(fileURLWithPath: "/src/shared-contracts/fixtures/core_contracts.json")
+        guard let fileURL = [repoRelative, dockerWorkMount, dockerSrcMount].first(where: { FileManager.default.fileExists(atPath: $0.path) }) else {
+            XCTFail("shared-contracts/fixtures/core_contracts.json is required and was not found")
+            return
         }
         let data = try Data(contentsOf: fileURL)
         let obj = try JSONSerialization.jsonObject(with: data) as! [String: Any]
@@ -105,6 +107,28 @@ final class LightDynamicsAndContractsTests: XCTestCase {
             let secs = Set(hc["trackedSections"] as? [String] ?? [])
             XCTAssertEqual(caps, HouseControlProtocol.expectedCapabilities)
             XCTAssertEqual(secs, HouseControlProtocol.trackedSections)
+            XCTAssertEqual(hc["protocolVersion"] as? String, HouseControlProtocol.protocolVersion)
+            XCTAssertEqual(hc["minClientProtocol"] as? String, HouseControlProtocol.minClientProtocol)
+        } else {
+            XCTFail("Missing haBrainContract")
+        }
+
+        XCTAssertNotNil(obj["moduleVisibility"] as? [String: Any])
+        let alarms = obj["alarmCountdown"] as? [[String: Any]] ?? []
+        XCTAssertFalse(alarms.isEmpty)
+        let vpc = obj["virtualPowerCost"] as? [[String: Any]] ?? []
+        XCTAssertFalse(vpc.isEmpty)
+        let rtc = obj["rtcLocalHostChecks"] as? [[String: Any]] ?? []
+        XCTAssertFalse(rtc.isEmpty)
+        if let charm = obj["charmAmbilightContract"] as? [String: Any] {
+            let ipCases = charm["strictPrivateIpv4Cases"] as? [[String: Any]] ?? []
+            for item in ipCases {
+                let ip = item["ip"] as! String
+                let want = item["valid"] as! Bool
+                XCTAssertEqual(TvRoomsAndLighting.isStrictPrivateIPv4(ip), want, "strictPrivateIPv4(\(ip))")
+            }
+        } else {
+            XCTFail("Missing charmAmbilightContract")
         }
     }
 }

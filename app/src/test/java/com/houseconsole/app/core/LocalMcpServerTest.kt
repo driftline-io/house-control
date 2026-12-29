@@ -17,6 +17,18 @@ class LocalMcpServerTest {
         assertFalse(cfg.allowWrites)
         assertEquals(8765, cfg.port)
         assertEquals("", cfg.token)
+        assertTrue(cfg.allowedWriteEntities.isEmpty())
+    }
+
+    @Test
+    fun writeAllowlistRestrictsLightsAndScenesWhenConfigured() {
+        assertTrue(LocalMcpGateway.isWriteEntityAllowed("light.kitchen", emptySet()))
+        val allowlist = setOf("light.kitchen", "scene.movie_night")
+        assertTrue(LocalMcpGateway.isWriteEntityAllowed("light.kitchen", allowlist))
+        assertTrue(LocalMcpGateway.isWriteEntityAllowed("LIGHT.KITCHEN", allowlist))
+        assertTrue(LocalMcpGateway.isWriteEntityAllowed("scene.movie_night", allowlist))
+        assertFalse(LocalMcpGateway.isWriteEntityAllowed("light.bedroom", allowlist))
+        assertFalse(LocalMcpGateway.isWriteEntityAllowed("scene.dinner", allowlist))
     }
 
     @Test

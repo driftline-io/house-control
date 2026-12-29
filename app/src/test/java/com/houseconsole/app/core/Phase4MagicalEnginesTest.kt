@@ -235,6 +235,26 @@ class Phase4MagicalEnginesTest {
         assertTrue(plan.projectedSessionSavings > 0.0)
         assertTrue(plan.slots.any { it.actionBadge == "CLIMATE" })
         assertTrue(plan.applyCalls.any { it.entityId == "climate.living" && it.service == "set_temperature" })
+        assertTrue(plan.restoreAfterMinutes in 30..240)
+        val livingOverride = plan.climateOverrides.firstOrNull { it.entityId == "climate.living" }
+        assertNotNull(livingOverride)
+        assertEquals("peak_shift", livingOverride!!.kind)
+        assertEquals(22.0, livingOverride.restoreTemp!!, 0.001)
+        assertTrue(livingOverride.untilMs > livingOverride.startedAtMs)
+
+        // Verify Fahrenheit climate shifts by 3°F instead of 1.5°C.
+        val fEntities = entitiesWithInfra + mapOf(
+            "climate.living" to ent(
+                "climate.living",
+                "cool",
+                "Living AC",
+                attrs = mapOf("temperature" to JsonPrimitive(72.0), "temperature_unit" to JsonPrimitive("°F")),
+            ),
+        )
+        val fPlan = EnergyAutopilotEngine.buildNightPlan(configWithSolar, fEntities, now)
+        val fOverride = fPlan.climateOverrides.first { it.entityId == "climate.living" }
+        assertEquals(75.0, fOverride.targetTemp!!, 0.001)
+        assertEquals(72.0, fOverride.restoreTemp!!, 0.001)
 
         val anomalies = ApplianceAnomalyEngine.detect(configWithSolar, entitiesWithInfra, nowMs, utc)
         assertTrue(anomalies.any { it.category == "hvac" && it.entityId == "climate.living" })

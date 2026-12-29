@@ -22,7 +22,7 @@ except ImportError:  # pragma: no cover - lightweight unit test stubs omit http 
         name = ""
 
 from .brain import is_valid_entity_id, normalize_thermostat, validate_promise
-from .const import DOMAIN
+from .const import DOMAIN, MIN_CLIENT_PROTOCOL, PROTOCOL_VERSION
 from .light_schedules import normalize_light_schedule
 from .store import (
     MAX_LIGHT_SCHEDULES_COUNT,
@@ -55,6 +55,25 @@ def _get_runtime(
         connection.send_error(msg_id, "not_loaded", "House Control runtime not initialized")
         return None
     return runtime
+
+
+def _check_expected_version(
+    runtime: dict[str, Any],
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> bool:
+    expected = msg.get("expected_version")
+    if expected is None:
+        return True
+    actual = int(runtime["state"].data.get("version", 0))
+    if isinstance(expected, bool) or not isinstance(expected, int) or expected != actual:
+        connection.send_error(
+            msg["id"],
+            "version_conflict",
+            f"Expected state version {expected}, current version is {actual}",
+        )
+        return False
+    return True
 
 
 def async_register_websocket(hass: HomeAssistant) -> None:
@@ -98,6 +117,8 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_cancel_timed_command)
     websocket_api.async_register_command(hass, ws_configure_load_shedding)
     websocket_api.async_register_command(hass, ws_configure_comfort_profiles)
+    websocket_api.async_register_command(hass, ws_get_ledger)
+    websocket_api.async_register_command(hass, ws_record_receipt)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "house_control/ping"})
@@ -114,6 +135,8 @@ def ws_ping(
         {
             "ok": True,
             "version": version,
+            "protocol_version": PROTOCOL_VERSION,
+            "min_client_protocol": MIN_CLIENT_PROTOCOL,
             "capabilities": [
                 "promises",
                 "thermostats",
@@ -138,6 +161,7 @@ def ws_ping(
                 "timed_commands",
                 "load_shedding",
                 "comfort_profiles",
+                "event_ledger",
             ],
         },
     )
@@ -183,6 +207,7 @@ def ws_subscribe(
     {
         vol.Required("type"): "house_control/update_config",
         vol.Required("patch"): dict,
+        vol.Optional("expected_version"): int,
     }
 )
 @websocket_api.async_response
@@ -200,6 +225,8 @@ async def ws_update_config(
     if runtime is None:
         return
     async with runtime["lock"]:
+        if not _check_expected_version(runtime, connection, msg):
+            return
         data = runtime["state"].update_shared_config(validated_patch)
         await runtime["save"]()
     runtime["notify"](["shared_config"])
@@ -329,6 +356,7 @@ async def ws_delete_promise(
     {
         vol.Required("type"): "house_control/sync_promises",
         vol.Required("promises"): list,
+        vol.Optional("expected_version"): int,
     }
 )
 @websocket_api.async_response
@@ -349,6 +377,8 @@ async def ws_sync_promises(
     if runtime is None:
         return
     async with runtime["lock"]:
+        if not _check_expected_version(runtime, connection, msg):
+            return
         promises = runtime["state"].sync_promises(validated)
         await runtime["save"]()
     runtime["notify"](["promises"])
@@ -360,6 +390,7 @@ async def ws_sync_promises(
     {
         vol.Required("type"): "house_control/sync_thermostats",
         vol.Required("thermostats"): list,
+        vol.Optional("expected_version"): int,
     }
 )
 @websocket_api.async_response
@@ -380,6 +411,8 @@ async def ws_sync_thermostats(
     if runtime is None:
         return
     async with runtime["lock"]:
+        if not _check_expected_version(runtime, connection, msg):
+            return
         thermostats = runtime["state"].sync_thermostats(validated)
         await runtime["save"]()
     runtime["notify"](["thermostats"])
@@ -391,6 +424,7 @@ async def ws_sync_thermostats(
     {
         vol.Required("type"): "house_control/sync_light_schedules",
         vol.Required("schedules"): list,
+        vol.Optional("expected_version"): int,
     }
 )
 @websocket_api.async_response
@@ -411,6 +445,8 @@ async def ws_sync_light_schedules(
     if runtime is None:
         return
     async with runtime["lock"]:
+        if not _check_expected_version(runtime, connection, msg):
+            return
         saved = runtime["state"].sync_light_schedules(validated)
         await runtime["save"]()
     runtime["notify"](["light_schedules"])
@@ -1156,6 +1192,7 @@ async def ws_ingest_ble_sightings(
     {
         vol.Required("type"): "house_control/configure_tv_rooms",
         vol.Required("config"): dict,
+        vol.Optional("expected_version"): int,
     }
 )
 @websocket_api.async_response
@@ -1172,6 +1209,8 @@ async def ws_configure_tv_rooms(
         return
     try:
         async with runtime["lock"]:
+            if not _check_expected_version(runtime, connection, msg):
+                return
             cfg = runtime["state"].configure_tv_rooms(msg["config"])
             await runtime["save"]()
     except (ValueError, TypeError, KeyError, OverflowError) as err:
@@ -1375,7 +1414,7 @@ async def ws_tv_command(
     connection.send_error(msg["id"], "invalid_format", f"Unsupported tv_command action: {action!r}")
 
 
-@websocket_api.websocket_command({vol.Required("type"): "house_control/configure_surplus_arbiter", vol.Required("config"): dict})
+@websocket_api.websocket_command({vol.Required("type"): "house_control/configure_surplus_arbiter", vol.Required("config"): dict, vol.Optional("expected_version"): int})
 @websocket_api.async_response
 async def ws_configure_surplus_arbiter(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     if not _is_admin(connection):
@@ -1386,6 +1425,8 @@ async def ws_configure_surplus_arbiter(hass: HomeAssistant, connection: websocke
         return
     try:
         async with runtime["lock"]:
+            if not _check_expected_version(runtime, connection, msg):
+                return
             res = runtime["state"].configure_surplus_arbiter(msg["config"])
             await runtime["save"]()
     except (ValueError, TypeError, KeyError, OverflowError) as err:
@@ -1439,8 +1480,8 @@ async def ws_arm_timed_command(hass: HomeAssistant, connection: websocket_api.Ac
         return
     raw_cmd = dict(msg["command"])
     eid = str(raw_cmd.get("entity_id") or "").strip().lower()
-    if not _is_admin(connection) and eid.split(".", 1)[0] in ("cover", "climate"):
-        connection.send_error(msg["id"], "unauthorized", "Admin required for timed cover/climate commands")
+    if not _is_admin(connection) and eid.split(".", 1)[0] in ("cover", "climate", "switch"):
+        connection.send_error(msg["id"], "unauthorized", "Admin required for timed cover/climate/switch commands")
         return
     try:
         async with runtime["lock"]:
@@ -1460,8 +1501,8 @@ async def ws_cancel_timed_command(hass: HomeAssistant, connection: websocket_api
     if runtime is None:
         return
     eid = str(msg["entity_id"]).strip().lower()
-    if not _is_admin(connection) and eid.startswith(("cover.", "climate.")):
-        connection.send_error(msg["id"], "unauthorized", "Admin required to cancel timed cover/climate commands")
+    if not _is_admin(connection) and eid.startswith(("cover.", "climate.", "switch.")):
+        connection.send_error(msg["id"], "unauthorized", "Admin required to cancel timed cover/climate/switch commands")
         return
     async with runtime["lock"]:
         ok = runtime["state"].cancel_timed_command(eid)
@@ -1472,7 +1513,7 @@ async def ws_cancel_timed_command(hass: HomeAssistant, connection: websocket_api
     connection.send_result(msg["id"], {"ok": ok, "version": runtime["state"].data["version"]})
 
 
-@websocket_api.websocket_command({vol.Required("type"): "house_control/configure_load_shedding", vol.Required("config"): dict})
+@websocket_api.websocket_command({vol.Required("type"): "house_control/configure_load_shedding", vol.Required("config"): dict, vol.Optional("expected_version"): int})
 @websocket_api.async_response
 async def ws_configure_load_shedding(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     if not _is_admin(connection):
@@ -1483,6 +1524,8 @@ async def ws_configure_load_shedding(hass: HomeAssistant, connection: websocket_
         return
     try:
         async with runtime["lock"]:
+            if not _check_expected_version(runtime, connection, msg):
+                return
             res = runtime["state"].configure_load_shedding(msg["config"])
             await runtime["save"]()
     except (ValueError, TypeError, KeyError, OverflowError) as err:
@@ -1492,7 +1535,7 @@ async def ws_configure_load_shedding(hass: HomeAssistant, connection: websocket_
     connection.send_result(msg["id"], {"load_shedding": res, "version": runtime["state"].data["version"]})
 
 
-@websocket_api.websocket_command({vol.Required("type"): "house_control/configure_comfort_profiles", vol.Required("profiles"): list})
+@websocket_api.websocket_command({vol.Required("type"): "house_control/configure_comfort_profiles", vol.Required("profiles"): list, vol.Optional("expected_version"): int})
 @websocket_api.async_response
 async def ws_configure_comfort_profiles(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     if not _is_admin(connection):
@@ -1502,7 +1545,72 @@ async def ws_configure_comfort_profiles(hass: HomeAssistant, connection: websock
     if runtime is None:
         return
     async with runtime["lock"]:
+        if not _check_expected_version(runtime, connection, msg):
+            return
         res = runtime["state"].configure_comfort_profiles(msg["profiles"])
         await runtime["save"]()
     runtime["notify"](["comfort_profiles"])
     connection.send_result(msg["id"], {"comfort_profiles": res, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/get_ledger",
+        vol.Optional("limit", default=50): int,
+        vol.Optional("kind"): str,
+        vol.Optional("include_summary", default=True): bool,
+    }
+)
+@callback
+def ws_get_ledger(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    ledger = runtime.get("ledger")
+    if ledger is None:
+        connection.send_result(msg["id"], {"events": [], "summary": None})
+        return
+    events = ledger.query(limit=int(msg.get("limit", 50)), kind=msg.get("kind"))
+    summary = ledger.reliability_summary() if bool(msg.get("include_summary", True)) else None
+    connection.send_result(msg["id"], {"events": events, "summary": summary})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/record_receipt",
+        vol.Required("kind"): str,
+        vol.Required("entity_id"): str,
+        vol.Required("status"): str,
+        vol.Optional("latency_ms"): vol.Any(int, None),
+        vol.Optional("detail"): dict,
+    }
+)
+@callback
+def ws_record_receipt(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    ledger = runtime.get("ledger")
+    if ledger is None:
+        connection.send_result(msg["id"], {"ok": False, "reason": "ledger_unavailable"})
+        return
+    row_id = ledger.append(
+        kind=str(msg["kind"]).strip()[:64],
+        actor=_actor_name(connection),
+        entity_id=str(msg["entity_id"]).strip()[:160],
+        status=str(msg["status"]).strip()[:32],
+        latency_ms=msg.get("latency_ms"),
+        detail=msg.get("detail") if isinstance(msg.get("detail"), dict) else {},
+    )
+    connection.send_result(msg["id"], {"ok": True, "id": row_id})

@@ -72,6 +72,9 @@ class TlsPinStore(private val secrets: Secrets) {
     companion object {
         const val SECRET_PINS = "tls_cert_pins"
         const val SECRET_PUSH_E2E_KEY = "push_e2e_key"
+        const val SECRET_PUSH_E2E_PREV_KEY = "push_e2e_prev_key"
+        const val SECRET_PUSH_E2E_PREV_EXPIRES_MS = "push_e2e_prev_expires_ms"
+        const val PUSH_KEY_GRACE_MS = 24L * 60L * 60L * 1000L
 
         fun sha256Hex(cert: X509Certificate): String =
             MessageDigest.getInstance("SHA-256").digest(cert.encoded)
@@ -214,10 +217,32 @@ class TofuTlsManager(val pinStore: TlsPinStore) {
             return CoreReliabilityAndRules.PushCrypto.generateKeyBase64().also { secrets.put(TlsPinStore.SECRET_PUSH_E2E_KEY, it) }
         }
 
-        fun rotatePushKey(secrets: Secrets): String =
-            CoreReliabilityAndRules.PushCrypto.generateKeyBase64().also { secrets.put(TlsPinStore.SECRET_PUSH_E2E_KEY, it) }
+        fun rotatePushKey(secrets: Secrets, nowMs: Long = System.currentTimeMillis()): String {
+            val prev = secrets.get(TlsPinStore.SECRET_PUSH_E2E_KEY)?.takeIf { it.length >= 40 }
+            if (prev != null) {
+                secrets.put(TlsPinStore.SECRET_PUSH_E2E_PREV_KEY, prev)
+                secrets.put(TlsPinStore.SECRET_PUSH_E2E_PREV_EXPIRES_MS, (nowMs + TlsPinStore.PUSH_KEY_GRACE_MS).toString())
+            }
+            return CoreReliabilityAndRules.PushCrypto.generateKeyBase64().also {
+                secrets.put(TlsPinStore.SECRET_PUSH_E2E_KEY, it)
+            }
+        }
 
         fun getPushKey(secrets: Secrets): String? =
             secrets.get(TlsPinStore.SECRET_PUSH_E2E_KEY)?.takeIf { it.length >= 40 }
+
+        fun getValidPushKeys(secrets: Secrets, nowMs: Long = System.currentTimeMillis()): List<String> = buildList {
+            getPushKey(secrets)?.let { add(it) }
+            val prev = secrets.get(TlsPinStore.SECRET_PUSH_E2E_PREV_KEY)?.takeIf { it.length >= 40 }
+            val expires = secrets.get(TlsPinStore.SECRET_PUSH_E2E_PREV_EXPIRES_MS)?.toLongOrNull() ?: 0L
+            if (prev != null) {
+                if (nowMs < expires) {
+                    if (prev !in this) add(prev)
+                } else {
+                    secrets.put(TlsPinStore.SECRET_PUSH_E2E_PREV_KEY, null)
+                    secrets.put(TlsPinStore.SECRET_PUSH_E2E_PREV_EXPIRES_MS, null)
+                }
+            }
+        }
     }
 }

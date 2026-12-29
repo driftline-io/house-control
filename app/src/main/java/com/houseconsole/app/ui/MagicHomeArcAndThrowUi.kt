@@ -1,10 +1,6 @@
 package com.houseconsole.app.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -31,8 +27,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -71,6 +69,7 @@ fun HorizonSunArcControl(
     val t = LocalWc.current
     val haptic = LocalHapticFeedback.current
     var dragging by remember { mutableStateOf(false) }
+    var commitTick by remember { mutableIntStateOf(0) }
     var liveHour by remember(hourFloat) { mutableFloatStateOf(hourFloat.toFloat().coerceIn(0f, 24f)) }
     val target = remember(liveHour) { LightDynamics.circadianTarget(liveHour.toDouble(), indoorLux = null) }
     val sunColor = remember(target.kelvin) { LightsModel.kelvinToColor(target.kelvin) }
@@ -102,6 +101,15 @@ fun HorizonSunArcControl(
                 style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
                 color = t.ink,
             )
+            if (commitTick > 0) {
+                Spacer(Modifier.width(6.dp))
+                FadePreviewArcBadge(
+                    fadeSec = 3,
+                    targetPct = target.brightnessPct,
+                    targetKelvin = target.kelvin,
+                    triggerKey = commitTick,
+                )
+            }
         }
         Spacer(Modifier.height(6.dp))
         Canvas(
@@ -113,6 +121,7 @@ fun HorizonSunArcControl(
                         onDragStart = { dragging = true },
                         onDragEnd = {
                             dragging = false
+                            commitTick += 1
                             onCommitHour(liveHour.toDouble())
                         },
                         onDragCancel = { dragging = false },
@@ -181,28 +190,52 @@ fun HousePulseEdgeAura(
     pulse: HousePulseEngine.State,
     modifier: Modifier = Modifier,
 ) {
-    val reduced = LocalReducedMotion.current
-    val breath = if (reduced) {
-        if (pulse == HousePulseEngine.State.CALM) 0.25f else 0.50f
-    } else {
-        val inf = rememberInfiniteTransition(label = "housePulse")
-        inf.animateFloat(
-            initialValue = 0.16f,
-            targetValue = if (pulse == HousePulseEngine.State.CALM) 0.34f else 0.72f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = pulse.breathDurationMs, easing = Motion.EaseBreath),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "pulseAlpha",
-        ).value
-    }
+    if (pulse == HousePulseEngine.State.CALM) return
+    val motionLevel = LocalMotionLevel.current
     val baseColor = Color(pulse.colorHex)
+
+    if (motionLevel == MotionLevel.STILL) {
+        var visible by remember(pulse) { mutableStateOf(true) }
+        LaunchedEffect(pulse) {
+            visible = true
+            kotlinx.coroutines.delay(5_000L)
+            visible = false
+        }
+        if (!visible) return
+        Box(modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 12.dp, end = 12.dp)
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(baseColor),
+            )
+        }
+        return
+    }
+
+    val sweep = remember { Animatable(0f) }
+    LaunchedEffect(pulse) {
+        sweep.snapTo(0f)
+        sweep.animateTo(1f, animationSpec = tween(durationMillis = 1_200, easing = Motion.EaseOut))
+    }
+    val p = sweep.value
+    if (p <= 0f || p >= 1f) return
+    val alpha = (1f - p) * 0.85f
     Canvas(modifier.fillMaxSize()) {
-        val thickness = if (pulse == HousePulseEngine.State.CALM) 3.dp.toPx() else 4.dp.toPx()
-        val c = baseColor.copy(alpha = breath)
-        // Razor-thin top and bottom aura rails — zero visual clutter.
-        drawRect(color = c, topLeft = Offset.Zero, size = Size(size.width, thickness))
-        drawRect(color = c.copy(alpha = breath * 0.45f), topLeft = Offset(0f, size.height - thickness), size = Size(size.width, thickness))
+        val thickness = 3.5.dp.toPx()
+        val headX = size.width * p
+        val tailW = (size.width * 0.35f).coerceAtMost(headX)
+        drawRect(
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color.Transparent, baseColor.copy(alpha = alpha), Color.Transparent),
+                startX = (headX - tailW).coerceAtLeast(0f),
+                endX = (headX + 24.dp.toPx()).coerceAtMost(size.width),
+            ),
+            topLeft = Offset.Zero,
+            size = Size(size.width, thickness),
+        )
     }
 }
 
@@ -225,19 +258,40 @@ fun FlickToRoomThrowRing(
 ) {
     val t = LocalWc.current
     val haptic = LocalHapticFeedback.current
+    val isStill = LocalMotionLevel.current == MotionLevel.STILL
     var hoveredIdx by remember { mutableStateOf<Int?>(null) }
+    var throwingTarget by remember { mutableStateOf<ThrowRoomTarget?>(null) }
+    val throwProg = remember { Animatable(0f) }
+
+    fun triggerThrow(target: ThrowRoomTarget) {
+        if (throwingTarget != null) return
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (isStill) {
+            onThrow(target)
+        } else {
+            throwingTarget = target
+        }
+    }
+
+    LaunchedEffect(throwingTarget) {
+        val target = throwingTarget ?: return@LaunchedEffect
+        throwProg.snapTo(0f)
+        throwProg.animateTo(1f, animationSpec = tween(durationMillis = 600, easing = Motion.EaseOut))
+        onThrow(target)
+        throwingTarget = null
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
-                Text("FLICK TO ROOM", style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold), color = t.accent)
+                Text("MOVE AUDIO", style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold), color = t.accent)
                 Text("From $originLabel", style = WcType.headlineSm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
             }
         },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Drag toward a room or tap it to throw sound + a 3s warm light handoff.", style = WcType.bodySm, color = t.inkMuted)
+                Text("Drag toward a room or tap it to move sound with a 3s warm light handoff.", style = WcType.bodySm, color = t.inkMuted)
                 Box(
                     Modifier
                         .size(220.dp)
@@ -248,10 +302,7 @@ fun FlickToRoomThrowRing(
                             if (targets.isEmpty()) return@pointerInput
                             detectDragGestures(
                                 onDragEnd = {
-                                    hoveredIdx?.let { idx ->
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onThrow(targets[idx])
-                                    }
+                                    hoveredIdx?.let { idx -> triggerThrow(targets[idx]) }
                                     hoveredIdx = null
                                 },
                                 onDragCancel = { hoveredIdx = null },
@@ -282,20 +333,38 @@ fun FlickToRoomThrowRing(
                         val r = size.minDimension * 0.36f
                         val center = Offset(size.width / 2f, size.height / 2f)
                         drawCircle(t.accent.copy(alpha = 0.25f), radius = 26.dp.toPx(), center = center)
-                        targets.forEachIndexed { idx, _ ->
+                        targets.forEachIndexed { idx, tgt ->
                             val ang = (2.0 * PI * idx) / targets.size.coerceAtLeast(1)
                             val px = center.x + (cos(ang) * r).toFloat()
                             val py = center.y + (sin(ang) * r).toFloat()
-                            val hot = idx == hoveredIdx
+                            val isActive = throwingTarget?.let { it.areaId == tgt.areaId && it.speakerId == tgt.speakerId } == true
+                            val hot = idx == hoveredIdx || isActive
                             drawCircle(
                                 color = if (hot) t.accent else t.border,
                                 radius = if (hot) 16.dp.toPx() else 10.dp.toPx(),
                                 center = Offset(px, py),
                             )
+                            if (isActive && !isStill) {
+                                val p = throwProg.value
+                                val arcPath = Path().apply {
+                                    moveTo(center.x, center.y)
+                                    val ctrlX = (center.x + px) / 2f + (center.y - py) * 0.25f
+                                    val ctrlY = (center.y + py) / 2f + (px - center.x) * 0.25f
+                                    val tx = (1 - p) * (1 - p) * center.x + 2 * (1 - p) * p * ctrlX + p * p * px
+                                    val ty = (1 - p) * (1 - p) * center.y + 2 * (1 - p) * p * ctrlY + p * p * py
+                                    val midX = (1 - p * 0.5f) * (1 - p * 0.5f) * center.x + 2 * (1 - p * 0.5f) * (p * 0.5f) * ctrlX + (p * 0.5f) * (p * 0.5f) * px
+                                    val midY = (1 - p * 0.5f) * (1 - p * 0.5f) * center.y + 2 * (1 - p * 0.5f) * (p * 0.5f) * ctrlY + (p * 0.5f) * (p * 0.5f) * py
+                                    quadraticTo(midX, midY, tx, ty)
+                                }
+                                drawPath(arcPath, color = t.accent, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+                                val dotX = (1 - p) * (1 - p) * center.x + 2 * (1 - p) * p * ((center.x + px) / 2f + (center.y - py) * 0.25f) + p * p * px
+                                val dotY = (1 - p) * (1 - p) * center.y + 2 * (1 - p) * p * ((center.y + py) / 2f + (px - center.x) * 0.25f) + p * p * py
+                                drawCircle(color = t.accent, radius = 6.dp.toPx(), center = Offset(dotX, dotY))
+                            }
                         }
                     }
                     Text(
-                        hoveredIdx?.let { targets[it].areaName } ?: "Drag",
+                        throwingTarget?.areaName ?: hoveredIdx?.let { targets[it].areaName } ?: "Drag",
                         style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold),
                         color = t.ink,
                         maxLines = 1,
@@ -308,10 +377,7 @@ fun FlickToRoomThrowRing(
                                 .clip(RoundedCornerShape(50))
                                 .background(t.surface)
                                 .border(1.dp, t.border, RoundedCornerShape(50))
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onThrow(target)
-                                }
+                                .clickable { triggerThrow(target) }
                                 .padding(horizontal = 12.dp, vertical = 7.dp),
                         ) {
                             Text(target.areaName, style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = t.ink)

@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
     /** True while previewing Ambient from Settings — suppresses camera motion/face auto-wake. */
     private val ambientPreview = mutableStateOf(false)
     @Volatile private var ambientEnteredAtMs: Long = 0L
-    @Volatile private var wakeSwallowUntilMs: Long = 0L
+    @Volatile private var wakeSwallowUntilMs: Long = 0L; private val wakeBloomOrigin = mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
     /** The console's Settings view shown (from the cog), and its settings on this device */
     private val settingsOpen = mutableStateOf(false)
     /** Active sub-category inside Settings ("hub" = top-level category picker). */
@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
     private val lastTouchMs = mutableStateOf(System.currentTimeMillis())
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
-        if (ev != null && !ambientActive.value && System.currentTimeMillis() < wakeSwallowUntilMs) return true
+        if (ev != null && !ambientActive.value && System.currentTimeMillis() < wakeSwallowUntilMs) { wakeBloomOrigin.value = androidx.compose.ui.geometry.Offset(ev.x, ev.y); return true }
         lastTouchMs.value = System.currentTimeMillis()
         return super.dispatchTouchEvent(ev)
     }
@@ -2102,7 +2102,7 @@ class MainActivity : ComponentActivity() {
             onIntercom = if (activeAccessPolicy == null && !forcedKidMode) ({ openIntercomDialog = true }) else null,
             onYouTubeMusic = if (kioskEnabled) ({ com.houseconsole.app.kiosk.KioskLockManager.launchYouTubeMusic(this@MainActivity) }) else null,
             onBack = topBack,
-            onCustomizeMenu = if (activeAccessPolicy == null && !forcedKidMode) ({ openCustomizeMenu = true }) else null,
+            onCustomizeMenu = if (!forcedKidMode) ({ openCustomizeMenu = true }) else null,
             adaptiveBarOnly = effectiveUiMode != com.houseconsole.app.core.AppConfig.UI_MODE_STANDARD && (openArea != null || settingsOpen.value),
             pixelShiftX = pixelShiftX,
             pixelShiftY = pixelShiftY,
@@ -2263,7 +2263,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onCustomizeOverview = if (!forcedKidMode) ({ openCustomizeOverview = true }) else null,
-                        onCustomizeMenu = if (activeAccessPolicy == null && !forcedKidMode) ({ openCustomizeMenu = true }) else null,
+                        onCustomizeMenu = if (!forcedKidMode) ({ openCustomizeMenu = true }) else null,
                         onOpenGuestMode = if (isHaAdmin && !forcedKidMode) ({ showGuestSetup = true }) else null,
                         onOpenLivingModes = if (!forcedKidMode) ({ openLivingModesHub = true }) else null,
                         onOpenDoorbellSettings = if (!forcedKidMode && activeAccessPolicy == null) ({ openDoorbellSettings = true }) else null,
@@ -3027,7 +3027,7 @@ class MainActivity : ComponentActivity() {
             )
         }
         com.houseconsole.app.ui.TlsPinHost(app, allowUnauthenticatedPin = false, isHaAdmin = isHaAdmin && !guestState.active)
-        com.houseconsole.app.ui.OrderOutcomeHost(app)
+        com.houseconsole.app.ui.OrderOutcomeHost(app); com.houseconsole.app.ui.TouchOriginWakeBloom(wakeBloomOrigin.value, { wakeBloomOrigin.value = null })
         if (openGuestWelcomePack) {
             com.houseconsole.app.ui.GuestWelcomePackDialog(
                 homeName = homeName,

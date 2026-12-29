@@ -343,7 +343,7 @@ fun HomeHeroHeader(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(10.dp)); FirstWeekChecklistCard(onGo = onGo, hasSolar = x.solarKw != null)
 
         // Presence + Live Status Glance Strip (horizontal scrollable pills, like Tunet)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -351,7 +351,7 @@ fun HomeHeroHeader(
                 val home = p.state == "home"
                 item(key = p.id) {
                     Row(
-                        Modifier.clip(RoundedCornerShape(50)).background(t.surface).border(1.dp, t.border, RoundedCornerShape(50))
+                        Modifier.clip(RoundedCornerShape(50)).background(t.surface).border(1.dp, t.border, RoundedCornerShape(50)).clickable { onGo(Tab.Family) }
                             .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

@@ -1,6 +1,8 @@
 """Constants for the House Control integration."""
 
 DOMAIN = "house_control"
+PROTOCOL_VERSION = "2.1.0"
+MIN_CLIENT_PROTOCOL = "2.0.0"
 STORAGE_KEY = "house_control.state"
 STORAGE_VERSION = 1
 

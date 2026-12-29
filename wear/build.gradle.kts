@@ -36,7 +36,7 @@ android {
         minSdk = 30
         targetSdk = 37
         versionCode = vc
-        versionName = "0.1.$vc-wear"
+        versionName = "0.27.$vc-wear"
     }
 
     signingConfigs {

@@ -13,10 +13,6 @@ import sys
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 ALLOW_PATHS = (
-    "shared-contracts/fixtures/",
-    "app/src/test/",
-    "ios/Packages/HouseCore/Tests/",
-    "docs/",
     ".gitleaks.toml",
     "tools/check_secrets.py",
 )

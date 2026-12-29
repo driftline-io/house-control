@@ -420,7 +420,7 @@ class AssistantEngine(private val app: HouseApp) {
         if (isOnVacation) {
             plan.value = null
         } else {
-            val built = DayPlanner.build(now, ents, cfg, weatherFacts.value, todayMaxTemp, memory, labelsOf)
+            val built = DayPlanner.build(now, ents, cfg, weatherFacts.value, todayMaxTemp, memory, labelsOf, haIsFahrenheit = app.ha.unitSystem.value.isFahrenheit)
             val cached = plan.value
             plan.value = when {
                 built == null -> cached?.takeIf { it.dateIso == todayIso }

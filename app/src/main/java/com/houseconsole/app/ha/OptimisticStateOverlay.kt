@@ -15,20 +15,43 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import java.util.concurrent.atomic.AtomicLong
 
+enum class ReceiptStatus(val label: String) {
+    WAITING("Waiting"),
+    CONFIRMED("Confirmed"),
+    FAILED("Failed"),
+}
+
+data class CommandReceipt(
+    val id: String,
+    val entityId: String,
+    val domain: String,
+    val service: String,
+    val label: String,
+    val status: ReceiptStatus,
+    val undoService: String? = null,
+    val error: String? = null,
+    val timestampMs: Long = System.currentTimeMillis(),
+)
+
 /**
  * Runtime overlay tracking:
  * - Optimistic [ExpectedStatesTracker] holds (prevents Zigbee/cloud bounce-back for ~20s)
  * - [CoverMotionEstimator] smooth blind/shutter travel estimation
  * - [OrderOutcomeTracker] critical gate/lock/cover confirmation watchdogs (never re-dispatches pulses)
+ * - Last-5 [CommandReceipt] tray for immediate Undo/Retry feedback
  */
 class OptimisticStateOverlay {
     private val expected = ExpectedStatesTracker(holdMs = 20_000L)
     private val covers = CoverMotionEstimator(msPerPercent = 250L, graceMs = 20_000L)
     private val outcomes = OrderOutcomeTracker()
     private val seq = AtomicLong(1L)
+    private val receipts = ArrayDeque<CommandReceipt>()
 
     private val _activeOutcomes = MutableStateFlow<List<TrackedOrder>>(emptyList())
     val activeOutcomes: StateFlow<List<TrackedOrder>> = _activeOutcomes.asStateFlow()
+
+    private val _recentReceipts = MutableStateFlow<List<CommandReceipt>>(emptyList())
+    val recentReceipts: StateFlow<List<CommandReceipt>> = _recentReceipts.asStateFlow()
 
     @Synchronized
     fun recordCommand(
@@ -81,12 +104,74 @@ class OptimisticStateOverlay {
             }
         }
         if (attrs.isNotEmpty()) expected.expect(entityId, attrs)
+        val undoSvc = when (domain to service) {
+            "light" to "turn_on", "switch" to "turn_on", "fan" to "turn_on" -> "turn_off"
+            "light" to "turn_off", "switch" to "turn_off", "fan" to "turn_off" -> "turn_on"
+            "lock" to "lock" -> "unlock"
+            "lock" to "unlock" -> "lock"
+            "cover" to "open_cover" -> "close_cover"
+            "cover" to "close_cover" -> "open_cover"
+            else -> null
+        }
+        val prettyName = currentEntity?.name?.ifBlank { entityId.substringAfter('.') } ?: entityId.substringAfter('.')
+        val receipt = CommandReceipt(
+            id = "rcpt_${seq.getAndIncrement()}",
+            entityId = entityId,
+            domain = domain,
+            service = service,
+            label = "$prettyName · ${service.replace('_', ' ')}",
+            status = ReceiptStatus.WAITING,
+            undoService = undoSvc,
+        )
+        pushReceipt(receipt)
+    }
+
+    @Synchronized
+    fun recordFailure(entityId: String, domain: String, service: String, error: String?) {
+        val idx = receipts.indexOfFirst { it.entityId == entityId && it.service == service && it.status == ReceiptStatus.WAITING }
+        if (idx >= 0) {
+            receipts[idx] = receipts[idx].copy(status = ReceiptStatus.FAILED, error = error?.take(120) ?: "Command failed")
+            _recentReceipts.value = receipts.toList()
+        } else {
+            pushReceipt(
+                CommandReceipt(
+                    id = "rcpt_${seq.getAndIncrement()}",
+                    entityId = entityId,
+                    domain = domain,
+                    service = service,
+                    label = "${entityId.substringAfter('.')} · ${service.replace('_', ' ')}",
+                    status = ReceiptStatus.FAILED,
+                    error = error?.take(120) ?: "Command failed",
+                ),
+            )
+        }
+    }
+
+    @Synchronized
+    fun dismissReceipt(id: String) {
+        receipts.removeAll { it.id == id }
+        _recentReceipts.value = receipts.toList()
+    }
+
+    private fun pushReceipt(r: CommandReceipt) {
+        receipts.addFirst(r)
+        while (receipts.size > 5) receipts.removeLast()
+        _recentReceipts.value = receipts.toList()
     }
 
     @Synchronized
     fun onEntityStateChanged(entityId: String, state: String) {
         val hit = outcomes.onEntityState(entityId, state)
         if (hit.isNotEmpty()) _activeOutcomes.value = outcomes.active()
+        var changed = false
+        for (i in receipts.indices) {
+            val r = receipts[i]
+            if (r.entityId == entityId && r.status == ReceiptStatus.WAITING) {
+                receipts[i] = r.copy(status = ReceiptStatus.CONFIRMED)
+                changed = true
+            }
+        }
+        if (changed) _recentReceipts.value = receipts.toList()
     }
 
     @Synchronized
@@ -156,6 +241,8 @@ class OptimisticStateOverlay {
         expected.clear()
         covers.clear()
         outcomes.clear()
+        receipts.clear()
         _activeOutcomes.value = emptyList()
+        _recentReceipts.value = emptyList()
     }
 }

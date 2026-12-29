@@ -2,6 +2,7 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.kover)
 }
 
 val localProps = Properties().apply {
@@ -71,4 +72,19 @@ android {
 dependencies {
     // Intentionally zero external runtime dependencies so the launcher APK stays tiny (~70 KB) and instant-booting.
     testImplementation(libs.junit)
+}
+
+kover {
+    reports {
+        filters {
+            excludes {
+                classes("*.BuildConfig", "*.R", "*.R$*")
+            }
+        }
+        verify {
+            rule {
+                minBound(1) // current measured line coverage is 1.5%; ratchets upward as launcher tests grow
+            }
+        }
+    }
 }

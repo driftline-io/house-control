@@ -141,6 +141,9 @@ fun IncomingFamilyMessageBanner(
                     Box(Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF119B67)).clickable { onQuickReply(m, com.houseconsole.app.core.HouseholdDFeatures.buildComingReply(selfName)) }.padding(horizontal = 11.dp, vertical = 6.dp)) {
                         Text("I'm on my way!", style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold), color = Color.White)
                     }
+                    Box(Modifier.clip(RoundedCornerShape(50)).background(t.surface).border(1.dp, t.accent.copy(alpha = 0.45f), RoundedCornerShape(50)).clickable { onQuickReply(m, com.houseconsole.core.ha.UrgentReceiptPolicy.formatSeenAck(selfName)) }.padding(horizontal = 11.dp, vertical = 6.dp)) {
+                        Text("Seen ✓", style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold), color = t.accent)
+                    }
                 }
                 if (m.isVoiceNote && onPlayVoice != null) {
                     Row(

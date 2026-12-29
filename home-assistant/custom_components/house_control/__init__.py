@@ -32,6 +32,7 @@ from .const import (
 )
 from .energy_arbiter import evaluate_load_shedding, evaluate_surplus_arbiter
 from .ha_runtime import LightScheduleCoordinator
+from .ledger import EventLedger
 from .push_hub import HouseControlPushHub
 from .repairs import async_sync_repairs
 from .store import HouseControlState
@@ -48,9 +49,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     state = HouseControlState(raw)
     lock = asyncio.Lock()
     push_hub = HouseControlPushHub()
+    ledger = EventLedger(hass.config.path(".storage/house_control_ledger.db"))
 
     def _notify(changed_keys: list[str]) -> None:
         delta = push_hub.publish(state.data, changed_keys)
+        try:
+            ledger.append(
+                kind="mutation",
+                actor="ha_brain",
+                entity_id=",".join(changed_keys[:4]),
+                status="ok",
+                detail={"changed": changed_keys, "version": delta["version"]},
+            )
+        except Exception as err:
+            _LOGGER.warning("EventLedger append failed: %s", err)
         hass.bus.async_fire(
             "house_control_changed",
             {
@@ -281,6 +293,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "save": _save,
         "notify": _notify,
         "push_hub": push_hub,
+        "ledger": ledger,
         "unsub": unsub,
         "lock": lock,
         "light_coord": light_coord,
@@ -321,6 +334,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         runtime["light_coord"].stop()
     if runtime and runtime.get("unsub"):
         runtime["unsub"]()
+    if runtime and runtime.get("ledger"):
+        try:
+            runtime["ledger"].close()
+        except Exception:
+            pass
     for b_unsub in (runtime or {}).get("bus_unsubs", []):
         try:
             b_unsub()

@@ -100,6 +100,7 @@ class HouseApp : Application() {
             selfDisplayName = { android.os.Build.MODEL.ifBlank { "House Control" } },
             selfRoomName = { positioning.detectedRoom.value?.roomName.orEmpty() },
             videoCapable = BuildConfig.KIOSK_EDITION,
+            pskProvider = { secrets.get("lan_intercom_psk") },
         )
     }
 

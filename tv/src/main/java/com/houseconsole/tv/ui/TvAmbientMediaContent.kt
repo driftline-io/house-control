@@ -253,7 +253,7 @@ private suspend fun fetchTvSyncedLyrics(title: String, artist: String): List<Pai
     }
 }
 
-internal val TV_NP_EASE = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+internal val TV_NP_EASE get() = TvMotion.EaseOut
 
 internal fun extractTvArtworkAccent(bytes: ByteArray): Color = runCatching {
     val defaultWarmGlow = Color(0xFFF0C694)

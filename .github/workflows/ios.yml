@@ -23,12 +23,17 @@ concurrency:
 
 jobs:
   secret-scan:
-    name: Secret Scan
+    name: Static Gates (Secrets, File Size, Reachability, Motion)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check repository secrets
-        run: python3 tools/check_secrets.py
+      - name: Check secrets, file sizes, reachability, and motion tokens
+        run: |
+          python3 -B tools/check_secrets.py
+          python3 -B tools/check_file_size.py
+          python3 -B tools/check_module_reachability.py
+          python3 -B tools/check_motion_tokens.py
+          python3 -B tools/verify_contracts.py
 
   housecore-tests:
     name: HouseCore Swift Package Tests (Linux)
@@ -38,9 +43,15 @@ jobs:
       image: swift:6.0
     steps:
       - uses: actions/checkout@v4
-      - name: Run HouseCore tests with code coverage
+      - name: Run HouseCore tests with code coverage floor
         working-directory: ios/Packages/HouseCore
-        run: swift test --enable-code-coverage
+        run: |
+          swift test --enable-code-coverage
+          PROF=$(find .build -name default.profdata | head -n 1)
+          BIN=$(find .build -path "*/debug/*PackageTests.xctest" -type f | head -n 1)
+          LINE_PCT=$(llvm-cov report "$BIN" -instr-profile="$PROF" -ignore-filename-regex="Tests/" | awk '/^TOTAL /{gsub("%","",$10); print $10}')
+          echo "HouseCore line coverage: ${LINE_PCT}%"
+          awk -v p="$LINE_PCT" 'BEGIN { if (p + 0 < 55.0) { print "ERROR: HouseCore line coverage " p "% < 55%" > "/dev/stderr"; exit 1 } }'
 
   ios-app-build:
     name: Build HouseConsole & HouseWidgets (iOS Simulator)

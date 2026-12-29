@@ -408,7 +408,7 @@ public actor HaSocket {
     }
 
     public func accessibleEntities() -> [String: Entity] {
-        if !snapshot.isAdmin && snapshot.currentUser != nil && !snapshot.policyReady {
+        if !snapshot.isAdmin && !snapshot.policyReady {
             return [:]
         }
         let base = forcedChildSession
@@ -418,7 +418,7 @@ public actor HaSocket {
     }
 
     public func accessibleAreas() -> [Area] {
-        if !snapshot.isAdmin && snapshot.currentUser != nil && !snapshot.policyReady {
+        if !snapshot.isAdmin && !snapshot.policyReady {
             return []
         }
         return UserAccessControl.filterAreas(snapshot.areas, policy: activePolicy)

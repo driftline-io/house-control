@@ -56,6 +56,7 @@ class LanPeerIntercomManager(
     private val selfDisplayName: () -> String,
     private val selfRoomName: () -> String,
     private val videoCapable: Boolean = true,
+    private val pskProvider: () -> String? = { null },
 ) {
     private val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
     private val _peers = MutableStateFlow<List<LanPeer>>(emptyList())
@@ -177,9 +178,12 @@ class LanPeerIntercomManager(
             val jpegType = "image/jpeg".toMediaType()
             for ((call, jpegBytes) in frameChannel) {
                 com.houseconsole.core.ha.suspendRunCatching {
-                    val req = Request.Builder()
-                        .url("http://${call.peerHost}:${call.peerPort}/peer/frame")
-                        .post(jpegBytes.toRequestBody(jpegType))
+                    val req = signedBuilder(
+                        url = "http://${call.peerHost}:${call.peerPort}/peer/frame",
+                        method = "POST",
+                        path = "/peer/frame",
+                        body = jpegBytes,
+                    ).post(jpegBytes.toRequestBody(jpegType))
                         .header("X-Call-Id", call.callId)
                         .build()
                     lanHttpClient.newCall(req).execute().use { }
@@ -264,9 +268,13 @@ class LanPeerIntercomManager(
             )
             com.houseconsole.core.ha.suspendRunCatching {
                 val jsonType = "application/json; charset=utf-8".toMediaType()
-                val req = Request.Builder()
-                    .url("http://$host:$port/peer/call")
-                    .post(LanPeerCallProtocol.encodeSignal(env).toRequestBody(jsonType))
+                val bodyBytes = LanPeerCallProtocol.encodeSignal(env).toByteArray(Charsets.UTF_8)
+                val req = signedBuilder(
+                    url = "http://$host:$port/peer/call",
+                    method = "POST",
+                    path = "/peer/call",
+                    body = bodyBytes,
+                ).post(bodyBytes.toRequestBody(jsonType))
                     .build()
                 lanHttpClient.newCall(req).execute().use { }
             }
@@ -314,6 +322,23 @@ class LanPeerIntercomManager(
                 val n = ins.read(body, off, len - off)
                 if (n <= 0) break
                 off += n
+            }
+
+            val reqBytes = if (off == body.size) body else body.copyOf(off)
+            val psk = pskProvider()
+            if (path in setOf("/peer/info", "/peer/call", "/peer/frame")) {
+                val ok = com.houseconsole.core.ha.IntercomPskAuth.verify(
+                    psk = psk,
+                    method = method,
+                    path = path,
+                    body = reqBytes,
+                    tsHeader = headers[com.houseconsole.core.ha.IntercomPskAuth.HEADER_TS.lowercase()],
+                    sigHeader = headers[com.houseconsole.core.ha.IntercomPskAuth.HEADER_SIG.lowercase()],
+                )
+                if (!ok) {
+                    writeHttp(s, 401, "Unauthorized", """{"error":"unauthorized"}""")
+                    return
+                }
             }
 
             when {
@@ -410,6 +435,16 @@ class LanPeerIntercomManager(
                 else -> writeHttp(s, 404, "Not Found", """{"error":"not_found"}""")
             }
         }
+    }
+
+    private fun signedBuilder(url: String, method: String, path: String, body: ByteArray): Request.Builder {
+        val builder = Request.Builder().url(url)
+        val psk = pskProvider()?.takeIf { it.isNotBlank() } ?: return builder
+        val ts = System.currentTimeMillis()
+        val sig = com.houseconsole.core.ha.IntercomPskAuth.sign(psk, method, path, body, ts)
+        return builder
+            .header(com.houseconsole.core.ha.IntercomPskAuth.HEADER_TS, ts.toString())
+            .header(com.houseconsole.core.ha.IntercomPskAuth.HEADER_SIG, sig)
     }
 
     private fun readAsciiLine(ins: BufferedInputStream): String? {

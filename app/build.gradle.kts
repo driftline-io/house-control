@@ -40,7 +40,7 @@ android {
         minSdk = 28
         targetSdk = 37
         versionCode = vc
-        versionName = "0.1.$vc"
+        versionName = "0.27.$vc"
         // Optional prefill defaults (blank in public builds; users configure URLs in Setup)
         buildConfigField("String", "DEFAULT_HA_LAN", quote(localProp("app.defaultHaLan")))
         buildConfigField("String", "DEFAULT_HA_REMOTE", quote(localProp("app.defaultHaRemote")))
@@ -107,6 +107,14 @@ android {
     }
     buildFeatures { compose = true; buildConfig = true; resValues = true }
     defaultConfig { ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") } }
+    lint {
+        baseline = file("lint-baseline.xml")
+        checkTestSources = false
+        ignoreTestSources = true
+        checkDependencies = false
+        abortOnError = true
+        warningsAsErrors = false
+    }
     testOptions {
         unitTests {
             isIncludeAndroidResources = true

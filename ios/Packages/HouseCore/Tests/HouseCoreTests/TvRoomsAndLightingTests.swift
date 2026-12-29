@@ -65,7 +65,8 @@ final class TvRoomsAndLightingTests: XCTestCase {
 
         // Additional hardening regressions
         XCTAssertFalse(Endpoints.isLocalAddress("http://10.0.0.1.evil.com:8123"))
-        XCTAssertTrue(Endpoints.isLocalAddress("http://169.254.169.254/latest/meta-data"))
+        XCTAssertFalse(Endpoints.isLocalAddress("http://169.254.169.254/latest/meta-data"))
+        XCTAssertFalse(Endpoints.isLocalAddress("http://mybox:8123"))
         XCTAssertFalse(TvRoomsAndLighting.isStrictPrivateIPv4("169.254.169.254"))
         XCTAssertFalse(Endpoints.isLocalAddress("http://[::ffff:8.8.8.8]:8123"))
         let ent = Entity(id: "light.kitchen", state: "on")

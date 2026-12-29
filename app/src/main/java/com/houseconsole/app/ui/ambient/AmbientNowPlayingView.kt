@@ -3,6 +3,8 @@ package com.houseconsole.app.ui
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -394,7 +396,8 @@ private fun NowPlayingCore(
                 AnimatedContent(
                     targetState = artwork to title,
                     transitionSpec = {
-                        (fadeIn(tween(520, easing = AMBIENT_EASE_OUT)) +
+                        if (isStill) EnterTransition.None togetherWith ExitTransition.None
+                        else (fadeIn(tween(520, easing = AMBIENT_EASE_OUT)) +
                             scaleIn(tween(560, easing = AMBIENT_EASE_OUT), initialScale = 0.92f) +
                             slideInHorizontally(tween(560, easing = AMBIENT_EASE_OUT)) { (it * 0.10f).roundToInt() }) togetherWith
                             (fadeOut(tween(340, easing = AMBIENT_EASE_OUT)) +
@@ -417,7 +420,8 @@ private fun NowPlayingCore(
         AnimatedContent(
             targetState = title to artist,
             transitionSpec = {
-                (fadeIn(tween(420, easing = AMBIENT_EASE_OUT)) +
+                if (isStill) EnterTransition.None togetherWith ExitTransition.None
+                else (fadeIn(tween(420, easing = AMBIENT_EASE_OUT)) +
                     slideInVertically(tween(420, easing = AMBIENT_EASE_OUT)) { (it * 0.25f).roundToInt() }) togetherWith
                     (fadeOut(tween(240)) + slideOutVertically(tween(240)) { -(it * 0.2f).roundToInt() })
             },

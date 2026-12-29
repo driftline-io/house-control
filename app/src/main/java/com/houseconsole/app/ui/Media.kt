@@ -184,11 +184,7 @@ fun MediaProgressBar(e: Entity, accent: Color, modifier: Modifier = Modifier) {
 
     Column(modifier.fillMaxWidth()) {
         if (dur != null && basePos != null) {
-            val elapsed = if (playing && updatedAtMs != null) {
-                (basePos + ((nowMs - updatedAtMs).coerceAtLeast(0L) / 1000.0)).coerceIn(0.0, dur)
-            } else {
-                basePos.coerceIn(0.0, dur)
-            }
+            val elapsed = computeMediaProgressSeconds(playing, basePos, dur, updatedAtMs, nowMs)
             val frac = (elapsed / dur).toFloat().coerceIn(0f, 1f)
             Canvas(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50))) {
                 drawRect(t.ink.copy(alpha = if (t.dark) 0.14f else 0.10f))
@@ -349,7 +345,7 @@ fun MediaTab(
                             .padding(horizontal = 12.dp, vertical = 5.dp),
                     ) {
                         Text(
-                            "Flick to Room",
+                            "Move Audio",
                             style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
                             color = t.accent,
                             maxLines = 1,
@@ -387,7 +383,7 @@ fun MediaTab(
                                 modifier = Modifier.weight(1f),
                             )
                             if (!compactHeader) {
-                                if (onOpenParty != null) { Spacer(Modifier.width(8.dp)); Box(Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFFC15E)).clickable(onClick = onOpenParty).padding(horizontal = 11.dp, vertical = 5.dp)) { Text("Party Jukebox", style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold), color = Color(0xFF1F140A), maxLines = 1, softWrap = false) } }
+                                if (onOpenParty != null) { Spacer(Modifier.width(8.dp)); Box(Modifier.clip(RoundedCornerShape(50)).background(WcTokens.Amber.copy(alpha = 0.20f)).clickable(onClick = onOpenParty).padding(horizontal = 11.dp, vertical = 5.dp)) { Text("Party Jukebox", style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold), color = WcTokens.Amber, maxLines = 1, softWrap = false) } }
                                 if (showThrow) { Spacer(Modifier.width(8.dp)); throwChip() }
                                 if (showBrowse) { Spacer(Modifier.width(8.dp)); browseChip() }
                             }
@@ -402,7 +398,7 @@ fun MediaTab(
                         }
                         if (compactHeader) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (onOpenParty != null) Box(Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFFC15E)).clickable(onClick = onOpenParty).padding(horizontal = 11.dp, vertical = 5.dp)) { Text("Party Jukebox", style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold), color = Color(0xFF1F140A), maxLines = 1, softWrap = false) }
+                                if (onOpenParty != null) Box(Modifier.clip(RoundedCornerShape(50)).background(WcTokens.Amber.copy(alpha = 0.20f)).clickable(onClick = onOpenParty).padding(horizontal = 11.dp, vertical = 5.dp)) { Text("Party Jukebox", style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold), color = WcTokens.Amber, maxLines = 1, softWrap = false) }
                                 if (showThrow) throwChip()
                                 if (showBrowse) browseChip()
                             }
@@ -884,3 +880,6 @@ fun MediaSheet(
         }
     }
 }
+
+internal fun computeMediaProgressSeconds(playing: Boolean, basePos: Double, duration: Double, updatedAtMs: Long?, nowMs: Long): Double =
+    if (duration <= 0.0) 0.0 else if (!playing || updatedAtMs == null) basePos.coerceIn(0.0, duration) else ((nowMs - updatedAtMs).coerceAtLeast(0L) / 1000.0).let { age -> if (basePos + age > duration + 15.0) basePos.coerceIn(0.0, duration) else (basePos + age).coerceIn(0.0, duration) }

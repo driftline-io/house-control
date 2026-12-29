@@ -160,11 +160,15 @@ object MorningWhisperEngine {
         now: ZonedDateTime = ZonedDateTime.now(),
         ignoreWindowForPreview: Boolean = false,
         unitPrefs: ResolvedUnitPrefs = ResolvedUnitPrefs.METRIC,
+        settledStreakNights: Int = 0,
     ): MorningBrief? {
         val minute = now.hour * 60 + now.minute
         if (!ignoreWindowForPreview && minute !in (5 * 60 + 30)..(10 * 60 + 30)) return null
         val x = EnergyNow(entities, config)
         val bullets = mutableListOf<String>()
+        com.houseconsole.core.ha.SettledStreakEngine.morningGreeting(
+            com.houseconsole.core.ha.SettledStreakEngine.StreakState(streakNights = settledStreakNights),
+        )?.let { (lead, sub) -> bullets += "$lead — $sub" }
 
         x.soc?.let { soc ->
             val fc = x.forecastToday?.let { " · ${String.format(Locale.US, "%.1f", it)} kWh solar forecast" }.orEmpty()
@@ -252,6 +256,8 @@ object EnergyAutopilotEngine {
         val projectedSessionSavings: Double,
         val slots: List<AutopilotSlot>,
         val applyCalls: List<ServiceCallSpec>,
+        val climateOverrides: List<ClimateOverride> = emptyList(),
+        val restoreAfterMinutes: Int = 0,
     )
 
     fun buildNightPlan(
@@ -280,22 +286,50 @@ object EnergyAutopilotEngine {
         }
         val activeClimates = climates.filter { !it.state.equals("off", ignoreCase = true) }
         val period = TariffCalculator.currentPeriod(tariff, now.hour)
+        val climateOverrides = mutableListOf<ClimateOverride>()
+        var restoreAfterMinutes = 0
         if (activeClimates.isNotEmpty()) {
+            val nowMs = now.toInstant().toEpochMilli()
+            restoreAfterMinutes = if (period.isPeak) {
+                val endHour = tariff.peakEndHour % 24
+                val curMin = now.hour * 60 + now.minute
+                val endMin = endHour * 60
+                val diff = if (endMin > curMin) endMin - curMin else (24 * 60 - curMin) + endMin
+                diff.coerceIn(30, 240)
+            } else {
+                120
+            }
+            val anyF = activeClimates.any { HouseUnits.isEntityFahrenheit(it) }
             val ecoCalls = activeClimates.map { c ->
-                val target = c.double("temperature") ?: 22.0
-                val adj = if (c.state.equals("heat", ignoreCase = true)) target - 1.5 else target + 1.5
+                val isF = HouseUnits.isEntityFahrenheit(c)
+                val target = c.double("temperature") ?: if (isF) 72.0 else 22.0
+                val delta = if (isF) 3.0 else 1.5
+                val rawAdj = if (c.state.equals("heat", ignoreCase = true)) target - delta else target + delta
+                val roundedAdj = if (isF) rawAdj.roundToInt().toDouble() else (rawAdj * 2).roundToInt() / 2.0
+                climateOverrides += ClimateOverride(
+                    entityId = c.id,
+                    zoneName = c.name,
+                    kind = "peak_shift",
+                    label = "Peak trim (auto-restores)",
+                    targetTemp = roundedAdj,
+                    targetMode = c.state,
+                    restoreMode = c.state,
+                    restoreTemp = target,
+                    startedAtMs = nowMs,
+                    untilMs = nowMs + restoreAfterMinutes * 60_000L,
+                )
                 ServiceCallSpec(
                     "climate",
                     "set_temperature",
                     c.id,
-                    buildJsonObject { put("temperature", (adj * 2).roundToInt() / 2.0) },
+                    buildJsonObject { put("temperature", roundedAdj) },
                 )
             }
             val sav = activeClimates.size * 1.15 * spread.coerceAtLeast(0.15)
             slots += AutopilotSlot(
                 windowLabel = if (period.isPeak) "Active now · Peak trim" else "Apply tonight ${String.format(Locale.US, "%02d:00–%02d:00", tariff.peakStartHour, tariff.peakEndHour % 24)}",
-                title = "Shift ${activeClimates.size} HVAC zone${if (activeClimates.size == 1) "" else "s"} by 1.5°",
-                detail = "Saves ~1.2 kWh per zone during high-tariff peak hours",
+                title = "Shift ${activeClimates.size} HVAC zone${if (activeClimates.size == 1) "" else "s"} by ${if (anyF) "3°F" else "1.5°C"}",
+                detail = "Temporary ${if (anyF) "3°F" else "1.5°C"} trim · auto-restores in ${restoreAfterMinutes}m",
                 estSavings = sav,
                 actionBadge = "CLIMATE",
                 calls = ecoCalls,
@@ -378,6 +412,8 @@ object EnergyAutopilotEngine {
             projectedSessionSavings = actionableTotal,
             slots = slots,
             applyCalls = applyCalls,
+            climateOverrides = climateOverrides,
+            restoreAfterMinutes = restoreAfterMinutes,
         )
     }
 }

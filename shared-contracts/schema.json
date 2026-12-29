@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "House Control Shared Contracts Fixture Schema",
+  "requiredTopLevelKeys": [
+    "trustedOrigins",
+    "unitConversion",
+    "fadePresetsSeconds",
+    "moduleVisibility",
+    "alarmCountdown",
+    "virtualPowerCost",
+    "rtcLocalHostChecks",
+    "haBrainContract",
+    "spaceMigration",
+    "latterPresenceContract",
+    "charmAmbilightContract"
+  ],
+  "haBrainContractRequiredKeys": [
+    "subscribeCommand",
+    "protocolVersion",
+    "minClientProtocol",
+    "capabilities",
+    "trackedSections",
+    "allowedPromiseDomains",
+    "blockedPromiseDomains",
+    "claimTtlHours",
+    "thermostatCases"
+  ],
+  "charmAmbilightContractRequiredKeys": [
+    "tvCapabilities",
+    "volumeClamp",
+    "nightStep",
+    "strictPrivateIpv4Cases"
+  ]
+}

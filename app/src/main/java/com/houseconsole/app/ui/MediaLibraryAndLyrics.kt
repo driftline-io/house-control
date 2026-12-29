@@ -2,7 +2,6 @@ package com.houseconsole.app.ui
 
 import android.graphics.BitmapFactory
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -239,8 +238,6 @@ fun rememberLyricsLookup(
     return result
 }
 
-private val LYRIC_EASE = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-
 @Composable
 fun LyricsPanel(
     entity: Entity?,
@@ -308,11 +305,12 @@ fun LyricsPanel(
             LaunchedEffect(title, artist) {
                 listState.scrollToItem(0)
             }
-            LaunchedEffect(activeIdx, halfViewportPx) {
+            LaunchedEffect(activeIdx, halfViewportPx, isStillLyrics) {
                 if (activeIdx in lines.indices) {
                     val estCenterOffset = -(halfViewportPx - with(density) { 26.dp.roundToPx() }).coerceAtLeast(0)
                     runCatching {
-                        listState.animateScrollToItem(index = activeIdx, scrollOffset = estCenterOffset)
+                        if (isStillLyrics) listState.scrollToItem(index = activeIdx, scrollOffset = estCenterOffset)
+                        else listState.animateScrollToItem(index = activeIdx, scrollOffset = estCenterOffset)
                     }
                 }
             }
@@ -348,22 +346,22 @@ fun LyricsPanel(
                     val isStillLyrics = LocalMotionLevel.current == MotionLevel.STILL
                     val scale by animateFloatAsState(
                         targetValue = targetScale,
-                        animationSpec = tween(if (isStillLyrics) 0 else 480, easing = LYRIC_EASE),
+                        animationSpec = tween(if (isStillLyrics) 0 else 480, easing = Motion.EaseOut),
                         label = "lyric_scale_$i",
                     )
                     val alpha by animateFloatAsState(
                         targetValue = targetAlpha,
-                        animationSpec = tween(if (isStillLyrics) 0 else 440, easing = LYRIC_EASE),
+                        animationSpec = tween(if (isStillLyrics) 0 else 440, easing = Motion.EaseOut),
                         label = "lyric_alpha_$i",
                     )
                     val liftDp by animateFloatAsState(
                         targetValue = targetLiftDp,
-                        animationSpec = tween(if (isStillLyrics) 0 else 520, easing = LYRIC_EASE),
+                        animationSpec = tween(if (isStillLyrics) 0 else 520, easing = Motion.EaseOut),
                         label = "lyric_lift_$i",
                     )
                     val lineColor by animateColorAsState(
                         targetValue = if (active) fg else fgMuted,
-                        animationSpec = tween(if (isStillLyrics) 0 else 400, easing = LYRIC_EASE),
+                        animationSpec = tween(if (isStillLyrics) 0 else 400, easing = Motion.EaseOut),
                         label = "lyric_color_$i",
                     )
                     val lineProgress = if (active) {

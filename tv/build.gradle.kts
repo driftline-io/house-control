@@ -34,7 +34,7 @@ android {
         minSdk = 26
         targetSdk = 37
         versionCode = vc
-        versionName = "0.1.$vc-tv"
+        versionName = "0.27.$vc-tv"
         resValue("string", "dream_settings_activity", "${applicationId}/com.houseconsole.tv.surfaces.HouseTvDreamSettingsActivity")
     }
 

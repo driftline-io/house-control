@@ -222,7 +222,7 @@ fun SetupWizardScreen(
 
             // Step indicator
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Home Assistant", "Finish").forEachIndexed { idx, label ->
+                listOf("Connect", "Finish").forEachIndexed { idx, label ->
                     val active = idx == step
                     val done = idx < step
                     Row(

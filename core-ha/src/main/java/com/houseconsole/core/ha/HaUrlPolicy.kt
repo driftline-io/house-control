@@ -62,7 +62,6 @@ object HaUrlPolicy {
         if (h == "localhost" || h == "::1" || h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".home") || h.endsWith(".internal")) {
             return true
         }
-        if ('.' !in h && ':' !in h) return true
         if (isLocalIpv6Host(h)) return true
         val parts = h.split('.')
         if (parts.size == 4) {
@@ -76,7 +75,6 @@ object HaUrlPolicy {
                 if (a == 10 || a == 127) return true
                 if (a == 192 && b == 168) return true
                 if (a == 172 && b in 16..31) return true
-                if (a == 169 && b == 254) return true
             }
         }
         return false

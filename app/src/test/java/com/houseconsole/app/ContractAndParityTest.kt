@@ -113,5 +113,10 @@ class ContractAndParityTest {
         com.houseconsole.core.ha.HouseControlProtocol.EXPECTED_CAPABILITIES.forEach { cap ->
             assertTrue("Missing capability $cap", text.contains("\"$cap\""))
         }
+        assertTrue(text.contains("\"protocolVersion\": \"${com.houseconsole.core.ha.HouseControlProtocol.PROTOCOL_VERSION}\""))
+        assertTrue(text.contains("\"minClientProtocol\": \"${com.houseconsole.core.ha.HouseControlProtocol.MIN_CLIENT_PROTOCOL}\""))
+        listOf("moduleVisibility", "alarmCountdown", "virtualPowerCost", "rtcLocalHostChecks", "charmAmbilightContract").forEach { key ->
+            assertTrue("Missing fixture section $key", text.contains("\"$key\""))
+        }
     }
 }

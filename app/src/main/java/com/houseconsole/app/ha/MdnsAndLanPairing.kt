@@ -36,9 +36,7 @@ import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
 import javax.crypto.Mac
-import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -170,7 +168,6 @@ class HaMdnsDiscovery(context: Context) {
  */
 object LanPairingManager {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private const val PBKDF2_ITERS = 120_000
     private const val SESSION_TTL_MS = 90_000L
     private const val MAX_PAKE_ATTEMPTS = 5
 
@@ -204,6 +201,7 @@ object LanPairingManager {
         val inviteRole: String = ROLE_ADMIN_DEVICE,
         val suggestedUiMode: String = AppConfig.UI_MODE_STANDARD,
         val recommendedKidMode: Boolean = false,
+        val lanIntercomPsk: String? = null,
     )
 
     fun buildInviteBundle(
@@ -533,39 +531,6 @@ object LanPairingManager {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(keyBytes, "HmacSHA256"))
         return mac.doFinal("client-proof:$salt".toByteArray(Charsets.UTF_8))
-    }
-
-    internal fun encryptBundle(bundle: PairingBundle, pin: String, salt: String): EncryptedEnvelope {
-        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
-        val key = deriveAesKey(pin, salt)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
-        val plaintext = json.encodeToString(bundle).toByteArray(Charsets.UTF_8)
-        val ct = cipher.doFinal(plaintext)
-        val b64 = Base64.getEncoder()
-        return EncryptedEnvelope(
-            v = 1,
-            salt = salt,
-            iv = b64.encodeToString(iv),
-            ciphertext = b64.encodeToString(ct),
-        )
-    }
-
-    internal fun decryptEnvelope(env: EncryptedEnvelope, pin: String): PairingBundle {
-        val b64 = Base64.getDecoder()
-        val iv = b64.decode(env.iv)
-        val ct = b64.decode(env.ciphertext)
-        val key = deriveAesKey(pin, env.salt)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
-        val plain = cipher.doFinal(ct).toString(Charsets.UTF_8)
-        return json.decodeFromString<PairingBundle>(plain)
-    }
-
-    private fun deriveAesKey(pin: String, salt: String): SecretKeySpec {
-        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val spec = PBEKeySpec(pin.toCharArray(), salt.toByteArray(Charsets.UTF_8), PBKDF2_ITERS, 256)
-        return SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
     }
 
     private fun findLocalLanIpv4(): String? = runCatching {

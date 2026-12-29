@@ -148,7 +148,7 @@ fun ConsoleShell(
                     ) {
                         orderedTabs.forEach { RailTab(it, it == tab, badges[it] ?: 0) { onTab(it) } }
                         if (onTimers != null) {
-                            Box(Modifier.padding(vertical = 2.dp).width(44.dp).height(1.dp).background(Color(0x24FFFFFF)))
+                            Box(Modifier.padding(vertical = 2.dp).width(44.dp).height(1.dp).background(t.dockInkMuted.copy(alpha = 0.24f)))
                             Column(
                                 Modifier.width(76.dp).clip(RoundedCornerShape(14.dp)).background(if (activeTimerCount > 0) Color(0x28F2AE30) else Color.Transparent).clickable(onClick = onTimers).padding(vertical = 7.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -165,7 +165,7 @@ fun ConsoleShell(
                                     }
                                 }
                                 Spacer(Modifier.height(3.dp))
-                                Text("Timers", fontSize = 10.sp, color = if (activeTimerCount > 0) Color(0xFFF2AE30) else t.dockInkMuted, maxLines = 1)
+                                Text("Timers", fontSize = 12.sp, lineHeight = 13.sp, color = if (activeTimerCount > 0) Color(0xFFF2AE30) else t.dockInkMuted, maxLines = 1)
                             }
                         }
                         if (onIntercom != null) {
@@ -185,11 +185,11 @@ fun ConsoleShell(
                                     modifier = Modifier.size(21.dp),
                                 )
                                 Spacer(Modifier.height(3.dp))
-                                Text("Intercom", fontSize = 10.sp, color = t.dockInkMuted, maxLines = 1)
+                                Text("Intercom", fontSize = 12.sp, lineHeight = 13.sp, color = t.dockInkMuted, maxLines = 1)
                             }
                         }
                         if (onYouTubeMusic != null || onHomeAssistant != null) {
-                            Box(Modifier.padding(vertical = 2.dp).width(44.dp).height(1.dp).background(Color(0x26FFFFFF)))
+                            Box(Modifier.padding(vertical = 2.dp).width(44.dp).height(1.dp).background(t.dockInkMuted.copy(alpha = 0.24f)))
                             if (onYouTubeMusic != null) {
                                 Box(
                                     Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onYouTubeMusic),
@@ -213,7 +213,7 @@ fun ConsoleShell(
                                 Modifier
                                     .width(76.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0x14FFFFFF))
+                                    .background(t.dockInk.copy(alpha = 0.10f))
                                     .clickable(onClick = onCustomizeMenu)
                                     .padding(vertical = 6.dp),
                                 horizontalArrangement = Arrangement.Center,
@@ -221,7 +221,7 @@ fun ConsoleShell(
                             ) {
                                 Icon(Icons.Filled.Tune, null, tint = t.dockInkMuted, modifier = Modifier.size(13.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Edit", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = t.dockInkMuted, maxLines = 1)
+                                Text("Edit", fontSize = 12.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium, color = t.dockInkMuted, maxLines = 1)
                             }
                         }
                     }
@@ -531,8 +531,8 @@ private fun PhoneDockItem(
         Text(
             label,
             style = WcType.bodySm.copy(
-                fontSize = 10.sp,
-                lineHeight = 11.sp,
+                fontSize = 12.sp,
+                lineHeight = 13.sp,
                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
             ),
@@ -574,8 +574,8 @@ private fun RailTab(tab: Tab, active: Boolean, badge: Int, onClick: () -> Unit) 
         Text(
             tab.shortLabel,
             style = WcType.bodySm.copy(
-                fontSize = 10.sp,
-                lineHeight = 11.sp,
+                fontSize = 12.sp,
+                lineHeight = 13.sp,
                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
             ),

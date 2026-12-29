@@ -67,11 +67,14 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Check module reachability, file-size ratchet, secrets, and HA Brain tests
+      - name: Check module reachability, file-size ratchet, secrets, motion tokens, HA protocol, and HA Brain tests
         run: |
           python3 -B tools/check_module_reachability.py
           python3 -B tools/check_file_size.py
           python3 -B tools/check_secrets.py
+          python3 -B tools/check_motion_tokens.py
+          python3 -B tools/verify_contracts.py
+          python3 -B tools/run_ha_live_protocol_check.py
           python3 -B -m unittest discover -s home-assistant/tests -v
 
       - name: Run unit tests across app, tv, wear, and launcher
@@ -87,9 +90,11 @@ jobs:
             :tv:testDebugUnitTest
             :wear:testDebugUnitTest
             :launcher:testDebugUnitTest
+            :core-ha:koverVerify
             :app:koverVerifyPhoneDebug
             :tv:koverVerifyDebug
             :wear:koverVerifyDebug
+            :launcher:koverVerifyDebug
 
       - name: Assemble debug APKs & run store-flavor lint
         uses: ./.github/actions/gradle-retry

@@ -317,6 +317,7 @@ internal fun applyScannedHaQr(
 @Composable
 internal fun SetupHaConnectionIntro() {
     val t = LocalWc.current
+    var showSample by remember { mutableStateOf(false) }
     Text("Home Assistant Connection", style = WcType.headlineSm, color = t.ink)
     Spacer(Modifier.height(4.dp))
     Text(
@@ -324,6 +325,20 @@ internal fun SetupHaConnectionIntro() {
         style = WcType.bodySm,
         color = t.inkMuted,
     )
+    Spacer(Modifier.height(10.dp))
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(t.accent.copy(alpha = 0.12f))
+            .border(1.dp, t.accent.copy(alpha = 0.35f), RoundedCornerShape(50))
+            .clickable { showSample = true }
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+    ) {
+        Text("Try a sample home", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.accent)
+    }
+    if (showSample) {
+        SampleHomePreviewDialog(onExit = { showSample = false })
+    }
 }
 
 @Composable

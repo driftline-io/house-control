@@ -729,7 +729,7 @@ struct CareHomeGlanceStrip: View {
                         }
                         .onAppear {
                             guard motionLevel == .full, !reduceMotion else { orbPulse = false; return }
-                            withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
+                            withAnimation(HouseMotion.easeBreath(duration: 2.2).repeatForever(autoreverses: true)) {
                                 orbPulse = true
                             }
                         }
@@ -737,7 +737,16 @@ struct CareHomeGlanceStrip: View {
                             if lvl != .full || reduceMotion {
                                 orbPulse = false
                             } else {
-                                withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
+                                withAnimation(HouseMotion.easeBreath(duration: 2.2).repeatForever(autoreverses: true)) {
+                                    orbPulse = true
+                                }
+                            }
+                        }
+                        .onChange(of: reduceMotion) { _, reduced in
+                            if reduced || motionLevel != .full {
+                                orbPulse = false
+                            } else {
+                                withAnimation(HouseMotion.easeBreath(duration: 2.2).repeatForever(autoreverses: true)) {
                                     orbPulse = true
                                 }
                             }

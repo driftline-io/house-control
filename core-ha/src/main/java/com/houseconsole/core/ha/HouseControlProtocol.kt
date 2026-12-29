@@ -19,6 +19,10 @@ import kotlinx.serialization.json.put
  * delta-event parsers, and timer wire helpers shared across Android, Google TV, and Wear OS.
  */
 object HouseControlProtocol {
+    const val PROTOCOL_VERSION = "2.1.0"
+    const val MIN_CLIENT_PROTOCOL = "2.0.0"
+    const val ERR_VERSION_CONFLICT = "version_conflict"
+
     const val CMD_PING = "house_control/ping"
     const val CMD_GET_STATE = "house_control/get_state"
     const val CMD_SUBSCRIBE = "house_control/subscribe"
@@ -42,50 +46,25 @@ object HouseControlProtocol {
     const val CMD_SET_PANEL_OPTION = "house_control/set_panel_option"
     const val CMD_ACK_SENTINEL_INCIDENT = "house_control/ack_sentinel_incident"
     const val CMD_CONFIGURE_SENTINEL = "house_control/configure_sentinel"
+    const val CMD_GET_LEDGER = "house_control/get_ledger"
+    const val CMD_RECORD_RECEIPT = "house_control/record_receipt"
 
     const val EVENT_CHANGED = "house_control_changed"
     const val HA_CONFIG_STORAGE_URL_PATH = "house-console-config"
 
     val TRACKED_SECTIONS = setOf(
-        "shared_config",
-        "batons",
-        "appliance_claims",
-        "promises",
-        "thermostats",
-        "light_schedules",
-        "rescue_lamps",
-        "energy_watch",
-        "kept_quiet",
-        "automation_respect",
-        "wall_panels",
-        "sentinel_incidents",
-        "presence_state",
-        "tv_rooms",
-        "tv_sleep_timers",
-        "surplus_arbiter",
-        "pv_health",
-        "timed_commands",
-        "load_shedding",
-        "comfort_profiles",
+        "shared_config", "batons", "appliance_claims", "promises",
+        "thermostats", "light_schedules", "rescue_lamps", "energy_watch",
+        "kept_quiet", "automation_respect", "wall_panels", "sentinel_incidents",
+        "presence_state", "tv_rooms", "tv_sleep_timers", "surplus_arbiter",
+        "pv_health", "timed_commands", "load_shedding", "comfort_profiles",
     )
 
     val EXPECTED_CAPABILITIES = setOf(
-        "promises",
-        "thermostats",
-        "batons",
-        "claims",
-        "subscribe",
-        "light_schedules",
-        "energy_watch",
-        "emergency_safeties",
-        "kept_quiet",
-        "wall_panels",
-        "sentinel",
-        "surplus_arbiter",
-        "pv_health",
-        "timed_commands",
-        "load_shedding",
-        "comfort_profiles",
+        "promises", "thermostats", "batons", "claims",
+        "subscribe", "light_schedules", "energy_watch", "emergency_safeties",
+        "kept_quiet", "wall_panels", "sentinel", "surplus_arbiter",
+        "pv_health", "timed_commands", "load_shedding", "comfort_profiles", "event_ledger",
     ) + HouseControlLatterProtocol.LATTER_CAPABILITIES + CoreTvAndMediaControl.TV_CAPABILITIES
 
     @Serializable

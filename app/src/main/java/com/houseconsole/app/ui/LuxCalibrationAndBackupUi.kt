@@ -28,6 +28,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
@@ -159,8 +160,12 @@ fun PortableBackupSettingsCard(
     var statusText by remember { mutableStateOf<String?>(null) }
     var repairsIssues by remember { mutableStateOf<List<HouseControlLatterProtocol.RepairIssueSnapshot>?>(null) }
     var pendingExportText by remember { mutableStateOf<String?>(null) }
+    var exportPromptMode by remember { mutableStateOf<String?>(null) } // "download" | "copy"
+    var exportPassphrase by remember { mutableStateOf("") }
+    var exportPassphraseError by remember { mutableStateOf<String?>(null) }
     var restoreOpen by remember { mutableStateOf(false) }
     var restoreDraft by remember { mutableStateOf("") }
+    var restorePassphrase by remember { mutableStateOf("") }
     var restoreError by remember { mutableStateOf<String?>(null) }
     var downloadedFirst by remember { mutableStateOf(false) }
 
@@ -208,29 +213,21 @@ fun PortableBackupSettingsCard(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionChipBtn("Download Backup", "download", enabled = !busy) {
                 onRunProtected {
-                    busy = true
-                    scope.launch {
-                        val txt = buildBackupText()
-                        pendingExportText = txt
-                        busy = false
-                        createBackupDoc.launch("house-control-backup.json")
-                    }
+                    exportPassphrase = ""
+                    exportPassphraseError = null
+                    exportPromptMode = "download"
                 }
             }
             ActionChipBtn("Copy Backup", "content-copy", enabled = !busy) {
                 onRunProtected {
-                    busy = true
-                    scope.launch {
-                        val txt = buildBackupText()
-                        clipboard?.setPrimaryClip(ClipData.newPlainText("House Control Backup", txt))
-                        downloadedFirst = true
-                        busy = false
-                        statusText = "Copied portable backup JSON to clipboard (${txt.length} chars)."
-                    }
+                    exportPassphrase = ""
+                    exportPassphraseError = null
+                    exportPromptMode = "copy"
                 }
             }
             ActionChipBtn("Restore Backup…", "restore", enabled = !busy) {
                 onRunProtected {
+                    restorePassphrase = ""
                     restoreError = null
                     restoreOpen = true
                 }
@@ -277,7 +274,76 @@ fun PortableBackupSettingsCard(
         }
     }
 
+    if (exportPromptMode != null) {
+        val mode = exportPromptMode!!
+        Dialog(onDismissRequest = { exportPromptMode = null }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(t.surface)
+                    .border(1.dp, t.border, RoundedCornerShape(22.dp))
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(if (mode == "copy") "Copy Household Backup" else "Download Household Backup", style = WcType.headlineSm, color = t.ink)
+                Text(
+                    "Optional: enter an 8+ character passphrase to encrypt with AES-256-GCM (${PortableHouseholdBackup.SCHEMA_ENC_V1}). Leave blank for plain JSON.",
+                    style = WcType.bodySm,
+                    color = t.inkMuted,
+                )
+                OutlinedTextField(
+                    value = exportPassphrase,
+                    onValueChange = { exportPassphrase = it; exportPassphraseError = null },
+                    label = { Text("Encryption passphrase (optional)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                exportPassphraseError?.let { Text(it, style = WcType.bodySm, color = t.alert) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { exportPromptMode = null }) { Text("Cancel") }
+                    TextButton(
+                        enabled = !busy,
+                        onClick = {
+                            if (exportPassphrase.isNotEmpty() && exportPassphrase.length < 8) {
+                                exportPassphraseError = "Use at least 8 characters or leave blank."
+                                return@TextButton
+                            }
+                            busy = true
+                            val pass = exportPassphrase
+                            exportPromptMode = null
+                            scope.launch {
+                                val raw = buildBackupText()
+                                val outRes = if (pass.isNotEmpty()) {
+                                    runCatching { PortableHouseholdBackup.encryptEnvelope(raw, pass) }
+                                } else Result.success(raw)
+                                busy = false
+                                outRes.onSuccess { out ->
+                                    if (mode == "copy") {
+                                        clipboard?.setPrimaryClip(ClipData.newPlainText("House Control Backup", out))
+                                        downloadedFirst = true
+                                        statusText = if (pass.isNotEmpty()) "Copied encrypted backup (${out.length} chars)." else "Copied portable backup JSON (${out.length} chars)."
+                                    } else {
+                                        pendingExportText = out
+                                        val fname = if (pass.isNotEmpty()) "house-control-backup.enc.json" else "house-control-backup.json"
+                                        createBackupDoc.launch(fname)
+                                    }
+                                }.onFailure { err ->
+                                    statusText = "Export failed: ${err.message}"
+                                }
+                            }
+                        },
+                    ) { Text(if (exportPassphrase.isEmpty()) "Export Plain" else "Encrypt & Export") }
+                }
+            }
+        }
+    }
+
     if (restoreOpen) {
+        val isEncryptedDraft = remember(restoreDraft) {
+            PortableHouseholdBackup.isEncryptedEnvelope(restoreDraft)
+        }
         Dialog(
             onDismissRequest = { restoreOpen = false },
             properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -328,9 +394,19 @@ fun PortableBackupSettingsCard(
                 OutlinedTextField(
                     value = restoreDraft,
                     onValueChange = { restoreDraft = it; restoreError = null },
-                    label = { Text("Paste backup JSON (${PortableHouseholdBackup.SCHEMA_V1})") },
+                    label = { Text("Paste backup JSON (${PortableHouseholdBackup.SCHEMA_V1} or .enc.v1)") },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp, max = 210.dp),
                 )
+                if (isEncryptedDraft) {
+                    OutlinedTextField(
+                        value = restorePassphrase,
+                        onValueChange = { restorePassphrase = it; restoreError = null },
+                        label = { Text("Decryption passphrase") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = {
                         restoreDraft = clipboard?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
@@ -341,13 +417,21 @@ fun PortableBackupSettingsCard(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { restoreOpen = false }) { Text("Cancel") }
                         TextButton(
-                            enabled = downloadedFirst && restoreDraft.isNotBlank() && !busy,
+                            enabled = downloadedFirst && restoreDraft.isNotBlank() && (!isEncryptedDraft || restorePassphrase.isNotEmpty()) && !busy,
                             onClick = {
                                 busy = true
                                 scope.launch {
+                                    val plainRes = if (isEncryptedDraft) {
+                                        PortableHouseholdBackup.decryptEnvelope(restoreDraft, restorePassphrase)
+                                    } else Result.success(restoreDraft)
+                                    if (plainRes.isFailure) {
+                                        restoreError = plainRes.exceptionOrNull()?.message ?: "Decryption failed."
+                                        busy = false
+                                        return@launch
+                                    }
                                     val res = HaLatterClient.restorePortableBackup(
                                         ha = ha,
-                                        rawJson = restoreDraft,
+                                        rawJson = plainRes.getOrThrow(),
                                         applyAppSharedConfig = { sharedObj ->
                                             val parsed = runCatching {
                                                 LuxCalibrationAndBackupUi.json.decodeFromString(SharedHomeConfig.serializer(), sharedObj.toString())

@@ -44,8 +44,7 @@ public actor Endpoints {
               let hostRaw = comps.host?.lowercased() else { return false }
         let host = hostRaw.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         if host == "localhost" || host == "127.0.0.1" || host == "::1"
-            || host.hasSuffix(".local") || host.hasSuffix(".lan") || host.hasSuffix(".home") || host.hasSuffix(".internal")
-            || (!host.contains(".") && !host.contains(":")) {
+            || host.hasSuffix(".local") || host.hasSuffix(".lan") || host.hasSuffix(".home") || host.hasSuffix(".internal") {
             return true
         }
         let cleanHost = host.hasPrefix("::ffff:") ? String(host.dropFirst(7)) : host
@@ -64,7 +63,6 @@ public actor Endpoints {
             }
             let a = octets[0], b = octets[1]
             if a == 10 || a == 127 { return true }
-            if a == 169 && b == 254 { return true }
             if a == 192 && b == 168 { return true }
             if a == 172 && (16...31).contains(b) { return true }
         }

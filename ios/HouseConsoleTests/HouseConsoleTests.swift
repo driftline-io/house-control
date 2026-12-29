@@ -49,4 +49,50 @@ final class HouseConsoleTests: XCTestCase {
         XCTAssertEqual(fleet[0].name, "Entry Console")
         XCTAssertEqual(fleet[0].batteryPct, 95)
     }
+
+    func testEndpointsRejectsLinkLocalAndSingleLabelHosts() {
+        XCTAssertFalse(Endpoints.isLocalAddress("http://169.254.169.254/latest/meta-data"))
+        XCTAssertFalse(Endpoints.isLocalAddress("http://mybox:8123"))
+        XCTAssertFalse(Endpoints.isLocalAddress("http://100.64.10.2:8123"))
+        XCTAssertTrue(Endpoints.isLocalAddress("http://192.168.1.40:8123"))
+    }
+
+    func testExpiredAccessPolicyBlocksSubViewsAndEntities() {
+        let expired = UserAccessPolicy(
+            userId: "u_guest",
+            enabled: true,
+            allowedTabs: ["Lights"],
+            expiresAtMs: 1_000,
+            allowedSubViews: ["lights"]
+        )
+        XCTAssertTrue(UserAccessControl.allowedSubViews(policy: expired, nowMs: 2_000).isEmpty)
+        let ent = Entity(id: "light.kitchen", state: "on")
+        XCTAssertTrue(UserAccessControl.filterEntities(["light.kitchen": ent], areaOf: ["light.kitchen": "kitchen"], policy: expired).isEmpty)
+    }
+
+    func testProtocolSemverAndCapabilitiesArePopulated() {
+        XCTAssertEqual(HouseControlProtocol.protocolVersion, "2.1.0")
+        XCTAssertEqual(HouseControlProtocol.minClientProtocol, "2.0.0")
+        XCTAssertEqual(HouseControlProtocol.errVersionConflict, "version_conflict")
+        XCTAssertTrue(HouseControlProtocol.expectedCapabilities.contains("tv_rooms"))
+        XCTAssertTrue(HouseControlProtocol.expectedCapabilities.contains("surplus_arbiter"))
+    }
+
+    func testSpaceMigrationMapsLegacyTabsSafely() {
+        XCTAssertEqual(SpaceMigration.migrateTabKey("Lights"), "Areas")
+        XCTAssertEqual(SpaceMigration.migrateTabKey("Weather"), "Weather")
+        XCTAssertNil(SpaceMigration.migrateTabKey("UnknownLegacyTab"))
+    }
+
+    func testUnitConversionsMatchSharedBaseline() {
+        XCTAssertEqual(HouseUnits.cToF(0.0), 32.0, accuracy: 0.01)
+        XCTAssertEqual(HouseUnits.cToF(20.0), 68.0, accuracy: 0.01)
+        XCTAssertEqual(HouseUnits.cToF(22.5), 72.5, accuracy: 0.01)
+    }
+
+    func testLightDynamicsFadePresetsAndBounds() {
+        XCTAssertEqual(LightDynamics.fadePresetsSec, [0, 1, 3, 10, 45])
+        XCTAssertEqual(LightDynamics.applyBrightnessDelta(startPct: 10, dragFraction: -0.5), 1)
+        XCTAssertEqual(LightDynamics.applyBrightnessDelta(startPct: 80, dragFraction: 0.5), 100)
+    }
 }

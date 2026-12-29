@@ -48,9 +48,9 @@ class TvDomainAndPairingTest {
     fun urlPolicyCoversEdgeSchemesLocalRangesAndHaManifest() {
         assertEquals("", TvUrlPolicy.normalizeUrl("   ", defaultHttps = true))
         assertEquals("", TvUrlPolicy.normalizeUrl("ftp://example.com", defaultHttps = true))
-        assertEquals("http://mybox:8123", TvUrlPolicy.normalizeUrl("mybox:8123", defaultHttps = true))
+        assertEquals("https://mybox:8123", TvUrlPolicy.normalizeUrl("mybox:8123", defaultHttps = true))
         assertEquals("http://172.16.0.10:8123", TvUrlPolicy.normalizeUrl("172.16.0.10:8123", defaultHttps = true))
-        assertEquals("http://169.254.1.2:8123", TvUrlPolicy.normalizeUrl("169.254.1.2:8123", defaultHttps = true))
+        assertEquals("https://169.254.1.2:8123", TvUrlPolicy.normalizeUrl("169.254.1.2:8123", defaultHttps = true))
         assertEquals("https://100.64.10.20:8123", TvUrlPolicy.normalizeUrl("100.64.10.20:8123", defaultHttps = true))
         assertEquals("http://ha.internal:8123", TvUrlPolicy.normalizeUrl("ha.internal:8123", defaultHttps = true))
         assertFalse(TvUrlPolicy.isLocalAddress(""))
@@ -291,7 +291,7 @@ class TvDomainAndPairingTest {
     fun pairingServerHandlesGetInvalidPostLockoutOriginAndSuccessEndToEnd() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         var savedName: String? = null
-        val server = TvPairingServer(scope) { sub ->
+        val server = TvPairingServer(scope, allowBrowserCleartextFallback = true) { sub ->
             savedName = sub.homeName
             Result.success(sub.homeName.ifBlank { "Oakridge House" })
         }
@@ -349,7 +349,7 @@ class TvDomainAndPairingTest {
     @Test
     fun pairingServerRotatesPinAndLocksAfterFiveFailedAttempts() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val server = TvPairingServer(scope) { Result.success("Home") }
+        val server = TvPairingServer(scope, allowBrowserCleartextFallback = true) { Result.success("Home") }
         try {
             server.start()
             val initial = waitForSession(server)
@@ -389,15 +389,31 @@ class TvDomainAndPairingTest {
 
             // Security & Lighting parity checks
             assertEquals(3, com.houseconsole.core.ha.CoreWledAndAudioDsp.computeNightMinStep(10, -10, minFloorPct = 3))
-            assertNull(
-                com.houseconsole.tv.core.TvHaDataFetchers.proxyImage(
-                    baseUrl = "http://192.168.1.20:8123",
-                    token = "tok",
-                    path = "/etc/passwd",
-                    isCameraAllowed = { true },
-                    noRedirectHttp = okhttp3.OkHttpClient(),
-                ),
-            )
+            listOf(
+                "/etc/passwd",
+                "/api/camera_proxy/camera.front/../../local/a.png",
+                "/api/camera_proxy/camera.front/%2e%2e/a.png",
+                "/api/local\\secret.png",
+                "/api/config",
+                "/api/auth/providers",
+                "/api/services",
+                "/api/states",
+                "/api/lovelace/config",
+                "/api/websocket",
+                "/api/hassio/info",
+                "/local/ok\u0000.png",
+            ).forEach { badPath ->
+                assertNull(
+                    "Expected blocked path: $badPath",
+                    com.houseconsole.tv.core.TvHaDataFetchers.proxyImage(
+                        baseUrl = "http://192.168.1.20:8123",
+                        token = "tok",
+                        path = badPath,
+                        isCameraAllowed = { true },
+                        noRedirectHttp = okhttp3.OkHttpClient(),
+                    ),
+                )
+            }
             assertNull(
                 com.houseconsole.tv.core.TvHaDataFetchers.selectReachableBaseUrl(
                     com.houseconsole.tv.core.TvConnectionConfig(haLocalUrl = "http://127.0.0.1:9"),
@@ -406,6 +422,68 @@ class TvDomainAndPairingTest {
                 ),
             )
             assertFalse(TvPairingServer.isAllowedRequestOrigin(emptyMap(), rotated))
+        } finally {
+            server.stop()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun pairingServerEnforcesEncryptedPairV2OverLan() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val saved = mutableListOf<com.houseconsole.tv.core.TvPairingSubmission>()
+        val server = TvPairingServer(scope) { sub ->
+            saved += sub
+            Result.success(sub.homeName.ifBlank { "Home" })
+        }
+        try {
+            server.start()
+            val s = waitForSession(server)
+            val cleartext = sendHttp(
+                s.lanIp, s.port, "POST", "/pair",
+                hostHeader = "${s.lanIp}:${s.port}",
+                body = "pin=${s.pin}&nonce=${s.nonce}&local_url=http%3A%2F%2F192.168.1.2%3A8123&token=t",
+            )
+            assertTrue("Expected 426 Upgrade Required, got: ${cleartext.lineSequence().firstOrNull()}", cleartext.startsWith("HTTP/1.1 426"))
+
+            val pubResp = sendHttp(s.lanIp, s.port, "GET", "/pair-pubkey", hostHeader = "${s.lanIp}:${s.port}")
+            assertTrue(pubResp.startsWith("HTTP/1.1 200 OK"))
+            val pubJson = pubResp.substringAfter("\r\n\r\n")
+            val pubObj = kotlinx.serialization.json.Json.parseToJsonElement(pubJson) as JsonObject
+            val serverPub = (pubObj["pubkey"] as JsonPrimitive).content
+            val nonce = (pubObj["nonce"] as JsonPrimitive).content
+
+            val clientKp = com.houseconsole.core.ha.TvPairingEnvelopeCrypto.generateKeyPair()
+            val clientPub = com.houseconsole.core.ha.TvPairingEnvelopeCrypto.encodePublicKey(clientKp.public)
+            val key = com.houseconsole.core.ha.TvPairingEnvelopeCrypto.deriveKey(clientKp.private, serverPub, s.pin, nonce, serverPub, clientPub)
+            val env = com.houseconsole.core.ha.TvPairingEnvelopeCrypto.encrypt(
+                buildJsonObject {
+                    put("home_name", "Cedar")
+                    put("local_url", "http://192.168.1.2:8123")
+                    put("token", "tok-v2")
+                }.toString(),
+                key,
+                "tv-pair-v2:$nonce",
+            )
+            val badBody = buildJsonObject {
+                put("client_pub", clientPub)
+                put("pin", if (s.pin == "000000") "111111" else "000000")
+                put("nonce", nonce)
+                put("envelope", env)
+            }.toString()
+            val badResp = sendHttp(s.lanIp, s.port, "POST", "/pair-v2", hostHeader = "${s.lanIp}:${s.port}", body = badBody)
+            assertTrue(badResp.startsWith("HTTP/1.1 403 Forbidden"))
+
+            val okBody = buildJsonObject {
+                put("client_pub", clientPub)
+                put("pin", s.pin)
+                put("nonce", nonce)
+                put("envelope", env)
+            }.toString()
+            val okResp = sendHttp(s.lanIp, s.port, "POST", "/pair-v2", hostHeader = "${s.lanIp}:${s.port}", body = okBody)
+            assertTrue("Expected 200 OK, got: ${okResp.lineSequence().firstOrNull()}", okResp.startsWith("HTTP/1.1 200 OK"))
+            assertEquals(1, saved.size)
+            assertEquals("tok-v2", saved.single().token)
         } finally {
             server.stop()
             scope.cancel()

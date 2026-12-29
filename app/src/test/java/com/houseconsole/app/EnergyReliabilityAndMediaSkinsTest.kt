@@ -7,7 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.houseconsole.app.core.AppConfig
 import com.houseconsole.app.core.FloorplanProposalEngine
@@ -112,9 +112,9 @@ class EnergyReliabilityAndMediaSkinsTest {
                 }
             }
         }
-        rule.onNodeWithText("Solar Surplus Arbiter").assertIsDisplayed()
-        rule.onNodeWithText("Solar Panel Health (Clear-Sky)").assertIsDisplayed()
-        rule.onNodeWithText("Active Load Shedding").assertIsDisplayed()
+        rule.onNodeWithText("Free Solar Scheduler").assertIsDisplayed()
+        rule.onNodeWithText("Solar Panel Health").assertIsDisplayed()
+        rule.onNodeWithText("Main Fuse Guard").assertIsDisplayed()
     }
 
     @Test
@@ -255,7 +255,26 @@ class EnergyReliabilityAndMediaSkinsTest {
         assertFalse(UnifiedPushContract.verifyDoorbellPayload(enc.toByteArray(), secret, pushE2eKeyBase64 = PushCrypto.generateKeyBase64()))
 
         val ctx = RuntimeEnvironment.getApplication()
-        val tls = TofuTlsManager(TlsPinStore(Secrets(ctx)))
+        val pushSecrets = Secrets(ctx).also { s ->
+            val testKey = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+            Secrets::class.java.getDeclaredField("cachedKey").apply { isAccessible = true; set(s, testKey) }
+        }
+        val k1 = TofuTlsManager.getOrCreatePushKey(pushSecrets)
+        val nowMs = 1_700_000_000_000L
+        val k2 = TofuTlsManager.rotatePushKey(pushSecrets, nowMs = nowMs)
+        assertTrue(k1 != k2)
+        val validDuringGrace = TofuTlsManager.getValidPushKeys(pushSecrets, nowMs = nowMs + 1_000L)
+        assertEquals(listOf(k2, k1), validDuringGrace)
+        val oldEnc = PushCrypto.encryptPayload(plain, ref = "grace-evt-1", keyBase64 = k1)
+        assertTrue(UnifiedPushContract.verifyDoorbellPayload(oldEnc.toByteArray(), secret, validDuringGrace, context = ctx))
+        UnifiedPushContract.clearInMemoryReplayRefsForTest()
+        assertFalse(UnifiedPushContract.verifyDoorbellPayload(oldEnc.toByteArray(), secret, validDuringGrace, context = ctx))
+        val validAfterExpiry = TofuTlsManager.getValidPushKeys(pushSecrets, nowMs = nowMs + TlsPinStore.PUSH_KEY_GRACE_MS + 1_000L)
+        assertEquals(listOf(k2), validAfterExpiry)
+        val oldEnc2 = PushCrypto.encryptPayload(plain, ref = "grace-evt-2", keyBase64 = k1)
+        assertFalse(UnifiedPushContract.verifyDoorbellPayload(oldEnc2.toByteArray(), secret, validAfterExpiry, context = ctx))
+
+        val tls = TofuTlsManager(TlsPinStore(pushSecrets))
         var threw = false
         try {
             tls.trustManager.checkServerTrusted(emptyArray<X509Certificate>(), "RSA")

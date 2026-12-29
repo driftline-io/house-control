@@ -8,8 +8,10 @@ import android.net.Uri
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -368,6 +370,11 @@ fun RetroRadioDialView(
     val t = LocalWc.current
     val isStill = LocalMotionLevel.current == MotionLevel.STILL
     val frac = if (stations.size > 1) selectedIndex.toFloat() / (stations.size - 1).toFloat() else 0.5f
+    val animatedFrac by animateFloatAsState(
+        targetValue = frac,
+        animationSpec = if (isStill) snap() else Motion.SpringFocus,
+        label = "radio_needle",
+    )
     val dialGlow = if (!isStill) Color(0xFFFFC15E) else Color(0xFFE0A44D)
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -389,7 +396,7 @@ fun RetroRadioDialView(
                     val major = i % 4 == 0
                     drawLine(dialGlow.copy(alpha = if (major) 0.9f else 0.45f), Offset(x, if (major) 8f else 16f), Offset(x, size.height - 8f), strokeWidth = if (major) 2.5f else 1.5f)
                 }
-                val nx = size.width * (0.06f + 0.88f * frac)
+                val nx = size.width * (0.06f + 0.88f * animatedFrac)
                 drawLine(Color(0xFFEF4444), Offset(nx, 2f), Offset(nx, size.height - 2f), strokeWidth = 5f)
             }
         }
