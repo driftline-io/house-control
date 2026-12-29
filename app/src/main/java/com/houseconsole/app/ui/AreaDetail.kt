@@ -138,7 +138,9 @@ fun AreaDetail(
     var inspectingPlug by remember { mutableStateOf<Entity?>(null) }
     var timingEntity by remember { mutableStateOf<Entity?>(null) }
     val areaCtx = androidx.compose.ui.platform.LocalContext.current
-    val isPhone = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
+    val isPhone = with(androidx.compose.ui.platform.LocalDensity.current) {
+        androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp()
+    } < 600.dp
     val areaScope = androidx.compose.runtime.rememberCoroutineScope()
     val climateNowMs = clockMinute()
 

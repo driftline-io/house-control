@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.27.4] - 2026-12-29
+
+### Fixed & Cleaned Up
+- **iOS Simulator CI Runner (`.github/workflows/ios.yml`)**: Switched `Build HouseConsole & HouseWidgets (iOS Simulator)` from queued/retired `macos-15-intel` to Apple Silicon `macos-15`.
+- **Play Store Lint Baseline Burn-Down (`82 → 7` entries)**: Removed `65` unused `<string>` resources (`app/src/main/res/values/strings.xml`, deleted `values-en-rUS/strings.xml`), migrated all `4` `ConfigurationScreenWidthHeight` usages (`AreaDetail.kt`, `MainActivity.kt`) to `LocalWindowInfo.current.containerSize`, resized `ic_widget_{light,bolt,lock}.xml` from `18dp` to `13dp` and refactored `widget_house_status.xml` / `widget_energy_mini.xml` roots to `RelativeLayout` with `drawableStart` tile headers (eliminating `3` `UseCompoundDrawables` and `2` `NestedWeights`), switched `OnDeviceGemmaManager.kt` free-space checks to `StorageManager.getAllocatableBytes`, and pruned `app/lint-baseline.xml` down to `7` intentional security/manifest/CarApp entries (`0` errors, `0` unbaselined warnings, `0` `LintBaselineFixed` hints).
+- **Monolith Burn-Down & File-Size Baseline Ratchet (`tools/file-size-baseline.txt`)**: Extracted `MainOverlaysAndModesHost.kt` (`506` lines; `MainActivity.kt` `3,200 → 2,873`) and `HaSocketFamilyAndComms.kt` (`408` lines; `HaSocket.kt` `2,408 → 2,050`), ratcheting `tools/file-size-baseline.txt` downward (`393` exported Kotlin files passing).
+
+### Documentation & Media
+- **Refreshed Climate Screenshots (`docs/screenshots/`, `README.md`)**: Re-captured synthetic *Oakridge House* light/dark phone and tablet Climate stills (`mobile-climate{,-dark}.png`, `tablet-climate{,-dark}.png`) plus unified rounded `24h History & Performance` detail stills (`mobile-climate-detail{,-dark}.png`).
+
 ## [0.27.3] - 2026-12-29
 
 ### Changed & Cleaned Up

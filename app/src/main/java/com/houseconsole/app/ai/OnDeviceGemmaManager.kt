@@ -208,7 +208,7 @@ class OnDeviceGemmaManager(
                     "Model download requires HTTPS"
                 }
                 // Check available storage with 500 MB safety headroom
-                val usable = modelsDir.usableSpace
+                val usable = runCatching { context.getSystemService(android.os.storage.StorageManager::class.java)?.let { it.getAllocatableBytes(it.getUuidForPath(modelsDir)) } }.getOrNull() ?: android.os.StatFs(modelsDir.path).availableBytes
                 val initialBytes = if (partFile.exists()) partFile.length() else 0L
                 val remaining = (spec.approxBytes - initialBytes).coerceAtLeast(0L)
                 if (usable < remaining + 500L * 1024L * 1024L) {

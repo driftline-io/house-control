@@ -260,6 +260,15 @@ For extra features, see the full guide in **[`home-assistant/README.md`](home-as
 </details>
 
 <details>
+<summary><strong>Climate 24h History &amp; Performance</strong></summary>
+
+| Light Mode | Dark Mode |
+| :---: | :---: |
+| ![Mobile Climate 24h History Light](docs/screenshots/mobile-climate-detail.png) | ![Mobile Climate 24h History Dark](docs/screenshots/mobile-climate-detail-dark.png) |
+
+</details>
+
+<details>
 <summary><strong>Phone — Dark Mode</strong></summary>
 
 | Overview | Doorbell Call | Spatial Lenses | Family Locator |

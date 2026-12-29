@@ -538,7 +538,11 @@ class MainActivity : ComponentActivity() {
         val rawSummaries = remember(entities, areas, areaOf, curHaF) {
             com.houseconsole.app.ui.areaSummaries(entities, areas, areaOf, haIsFahrenheit = curHaF)
         }
-        val wallLikeDisplay = wallMode.value || BuildConfig.KIOSK_EDITION || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 840
+        val winSize = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+        val (winWidthDp, winHeightDp) = with(androidx.compose.ui.platform.LocalDensity.current) {
+            winSize.width.toDp() to winSize.height.toDp()
+        }
+        val wallLikeDisplay = wallMode.value || BuildConfig.KIOSK_EDITION || winWidthDp >= 840.dp
         val hidePrivateWallAreas = remember(wallLikeDisplay, appConfig.entities.lifeEventModes, entities) {
             wallLikeDisplay && com.houseconsole.app.core.LifeEventModesEngine.shouldHidePrivateAreasOnWall(appConfig)
         }
@@ -743,8 +747,7 @@ class MainActivity : ComponentActivity() {
         androidx.compose.runtime.DisposableEffect(Unit) { onDispose { intercomPlayer.release() } }
         var incomingIntercom by remember { mutableStateOf<HaSocket.IntercomEvent?>(null) }
 
-        val cfg = androidx.compose.ui.platform.LocalConfiguration.current
-        val isTabletMode = cfg.screenWidthDp >= 840 && cfg.screenHeightDp >= 600
+        val isTabletMode = winWidthDp >= 840.dp && winHeightDp >= 600.dp
         val senderName = remember(isTabletMode) { com.houseconsole.app.ui.IntercomDeviceIdentity.senderName(this@MainActivity, isTabletMode) }
         val assistant = app.assistant
         val nowFeed by assistant.feed.collectAsState()
@@ -2498,93 +2501,17 @@ class MainActivity : ComponentActivity() {
             openPromiseDialog = openPromiseDialog, promisePreselect = promisePreselect,
             onDismissPromiseDialog = { openPromiseDialog = false; promisePreselect = null },
         )
-        captureMoodReq?.let { req ->
-            com.houseconsole.app.ui.CaptureMoodDialog(
-                scopeLabel = req.scopeLabel,
-                areaId = req.areaId,
-                candidates = req.candidates,
-                existingScene = req.existing,
-                onSave = { scene -> upsertSavedMood(scene) },
-                onDelete = req.existing?.let { ex -> { id -> deleteSavedMood(id) } },
-                onClose = { captureMoodReq = null },
-            )
-        }
-        manageMood?.let { mood ->
-            com.houseconsole.app.ui.ManageMoodDialog(
-                mood = mood,
-                onOverwriteNow = {
-                    val fresh = com.houseconsole.app.core.SceneSnapshotter.captureAll(mood.states.mapNotNull { entities[it.entityId] })
-                    if (fresh.isNotEmpty()) {
-                        upsertSavedMood(mood.copy(states = fresh, createdAt = System.currentTimeMillis()))
-                    }
-                },
-                onEdit = {
-                    val cands = if (mood.areaId != null) {
-                        areaOf.filterValues { it == mood.areaId }.keys.mapNotNull { entities[it] }
-                    } else {
-                        entities.values.filter { it.domain in com.houseconsole.app.core.SceneSnapshotter.MOOD_DOMAINS && it.available }
-                    }
-                    captureMoodReq = CaptureMoodReq(
-                        scopeLabel = mood.areaName ?: homeName,
-                        areaId = mood.areaId,
-                        candidates = cands,
-                        existing = mood,
-                    )
-                },
-                onDelete = { deleteSavedMood(mood.id) },
-                onClose = { manageMood = null },
-            )
-        }
-        if (chameleonState.isVeiled) {
-            val wxSummary = com.houseconsole.app.core.EntityResolver.currentWeatherTemp(appConfig, entities)?.let { c ->
-                "${com.houseconsole.app.core.HouseUnits.formatCanonicalTempC(c, unitPrefs, decimals = 0)} outside"
-            }
-            com.houseconsole.app.ui.ChameleonVeilOverlay(
-                homeName = com.houseconsole.app.core.EntityResolver.homeName(appConfig, entities),
-                reason = chameleonState.reason,
-                weatherSummary = wxSummary,
-                onUnlock = { chameleonOwnerUnlockMs = System.currentTimeMillis() },
-            )
-        }
-        if (showGuestSetup) {
-            com.houseconsole.app.ui.GuestModeSetupDialog(
-                initial = guestState,
-                summaries = summaries,
-                onSave = { next, newPin ->
-                    val saved = guestStore.save(next, newPin)
-                    guestState = saved
-                    if (next.wifiSsid.isNotBlank() || next.wifiPassword.isNotBlank() || next.welcomeNote.isNotBlank()) {
-                        val stay = appConfig.entities.guestStay
-                        saveAndSyncEntityConfig(
-                            appConfig.entities.copy(
-                                guestStay = stay.copy(
-                                    wifiSsid = next.wifiSsid.ifBlank { stay.wifiSsid },
-                                    wifiPassword = next.wifiPassword.ifBlank { stay.wifiPassword },
-                                ),
-                            ),
-                        )
-                    }
-                    if (saved.active) {
-                        scope.launch { house.wearSync.clearWatchCredentials() }
-                        settingsOpen.value = false
-                        ambientActive.value = false
-                        ambientPreview.value = false
-                        openCamera = null
-                        openCameraWall = false
-                        full3d = false
-                    }
-                },
-                onOpenWelcomePack = if (isHaAdmin && !forcedKidMode) ({ openGuestWelcomePack = true }) else null,
-                entities = entities,
-                areaOf = areaOf,
-                homeName = homeName,
-                haUrl = appConfig.haLocalUrl.ifBlank { appConfig.haRemoteUrl }, haAccounts = haAccounts,
-                onCreateGuestPass = if (isHaAdmin && !forcedKidMode) ({ policy ->
-                    saveAndSyncEntityConfig(appConfig.entities.copy(userAccessPolicies = com.houseconsole.app.core.GuestPassEngine.withPolicyReplaced(appConfig.entities.userAccessPolicies, policy)))
-                }) else null,
-                onClose = { showGuestSetup = false },
-            )
-        }
+        ConsoleMoodAndGuestDialogsHost(
+            env = env, captureMoodReq = captureMoodReq, onSetCaptureMoodReq = { captureMoodReq = it },
+            manageMood = manageMood, onDismissManageMood = { manageMood = null },
+            onUpsertSavedMood = ::upsertSavedMood, onDeleteSavedMood = ::deleteSavedMood,
+            chameleonState = chameleonState, onUnlockChameleon = { chameleonOwnerUnlockMs = System.currentTimeMillis() },
+            showGuestSetup = showGuestSetup, guestState = guestState, guestStore = guestStore,
+            onGuestStateChange = { guestState = it },
+            onEnteredGuestMode = { settingsOpen.value = false; ambientActive.value = false; ambientPreview.value = false; openCamera = null; openCameraWall = false; full3d = false },
+            onOpenGuestWelcomePack = { openGuestWelcomePack = true }, haAccounts = haAccounts,
+            onDismissGuestSetup = { showGuestSetup = false },
+        )
         ConsoleToolDialogsHost(
             env = env, wallLikeDisplay = wallLikeDisplay, activeTab = tab,
             ownerSel = ownerSel, onOwnerSelChange = { ownerSel = it }, onKidModeChange = { kidMode = it },
@@ -2845,287 +2772,35 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        com.houseconsole.app.ui.EmergencyOverlayHost(
-            entities = entities,
-            areas = areas,
-            areaOf = areaOf,
-            appConfig = appConfig,
-            ownerPersonId = assistant.ownerPersonId(),
-            canRunEmergencyControls = !guestState.active && activeAccessPolicy == null && !forcedKidMode,
-            canUse3d = canUse3d,
-            acknowledgedEmergencyId = acknowledgedEmergencyId,
-            onAcknowledge = { acknowledgedEmergencyId = it },
-            onRunCalls = { calls -> runHa("emergency choreography") { app.ha.executeServiceCalls(calls) } },
-            onOpenRoom = { areaId -> navigateTo(com.houseconsole.app.ui.Tab.Areas, newArea = areaId) },
-            onShowIn3d = { areaId, banner ->
-                if (areaId != null) { swoopRoomId = areaId; swoopBanner = banner }
-                full3d = true
-            },
+        ConsoleOverlaysAndModesHost(
+            env = env, rawAreas = rawAreas, haAccounts = haAccounts, weatherFacts = weatherFacts, familyMessages = familyMessages, media = media,
+            acknowledgedEmergencyId = acknowledgedEmergencyId, onAcknowledgeEmergency = { acknowledgedEmergencyId = it },
+            activateLifeModeKind = activateLifeModeKind, onDismissActivateLifeMode = { activateLifeModeKind = null },
+            onActivateLifeEventMode = ::activateLifeEventMode, onEndLifeEventMode = ::endLifeEventMode,
+            showStormSurvivalDialog = showStormSurvivalDialog, onDismissStormSurvival = { showStormSurvivalDialog = false },
+            moodPainterAreaId = moodPainterAreaId, onClearMoodPainter = { moodPainterAreaId = null },
+            openLivingModesHub = openLivingModesHub, onSetLivingModesHub = { openLivingModesHub = it },
+            openBatonsDialog = openBatonsDialog, onSetBatonsDialog = { openBatonsDialog = it },
+            openPreFlightDialog = openPreFlightDialog, onSetPreFlightDialog = { openPreFlightDialog = it },
+            openHomeSwitcher = openHomeSwitcher, onSetHomeSwitcher = { openHomeSwitcher = it },
+            openGuestWelcomePack = openGuestWelcomePack, onSetGuestWelcomePack = { openGuestWelcomePack = it },
+            activeSweepReceipt = activeSweepReceipt, onSetSweepReceipt = { activeSweepReceipt = it },
+            sweepRetryInFlight = sweepRetryInFlight, onSetSweepRetryInFlight = { sweepRetryInFlight = it },
+            dismissedComingName = dismissedComingName, onSetDismissedComingName = { dismissedComingName = it },
+            explainEntityId = explainEntityId, onSetExplainEntityId = { explainEntityId = it },
+            pendingDoubleDoseBaton = pendingDoubleDoseBaton, onSetPendingDoubleDoseBaton = { pendingDoubleDoseBaton = it },
+            onCommitBatonToggle = ::commitBatonToggle, onSwitchHomeProfile = ::switchHomeProfile,
+            onRefreshCareHomeGlances = ::refreshCareHomeGlances, onRemoveCareHomeGlance = { pid -> careHomeGlances = careHomeGlances.filterNot { it.profileId == pid } },
+            wakeBloomOrigin = wakeBloomOrigin.value, onClearWakeBloom = { wakeBloomOrigin.value = null },
+            ambientActive = ambientActive.value, ambientPreview = ambientPreview.value, ambientCfg = ambientCfg,
+            kioskActiveForAmbient = kioskActiveForAmbient, screenHealthActive = screenHealthActive,
+            wallPanelState = wallPanelState, sharedTimers = sharedTimers, sunriseProgress = sunriseProgress,
+            onWakeFromAmbient = { lastTouchMs.longValue = System.currentTimeMillis(); if (ambientCfg.swallowWakeTouch) wakeSwallowUntilMs = System.currentTimeMillis() + 350L; ambientPreview.value = false; ambientActive.value = false },
+            onOpenTimersFromAmbient = { ambientPreview.value = false; ambientActive.value = false; openTimers = true },
+            ringingTimer = ringingTimer, ringingAlarm = ringingAlarm, localAlarms = localAlarms,
+            onStopAlarmRingtone = { com.houseconsole.app.core.LocalAlarmScheduler.stopActiveRingtone(this@MainActivity) },
+            activeLanCall = activeLanCall, activeLanFrame = activeLanFrame,
         )
-
-        // #3 Life-Event Modes & Storm Survival Dialogs + #8 Mood Painter Dialog
-        activateLifeModeKind?.let { kind ->
-            com.houseconsole.app.ui.ActivateLifeModeDialog(
-                kind = kind,
-                areas = areas,
-                onConfirm = { areaId, durationMin ->
-                    activateLifeEventMode(kind, areaId, durationMin)
-                    activateLifeModeKind = null
-                },
-                onClose = { activateLifeModeKind = null },
-            )
-        }
-        if (showStormSurvivalDialog) {
-            val dialogStorm = remember(appConfig, entities) {
-                com.houseconsole.app.core.LifeEventModesEngine.evaluateStormSurvival(appConfig, entities)
-            }
-            com.houseconsole.app.ui.StormSurvivalDialog(
-                status = dialogStorm,
-                onShedSingle = { cand ->
-                    entities[cand.entityId]?.let { recordUndo("Shed ${cand.name}", listOf(it)) }
-                    runHa("shed ${cand.name}") { app.ha.executeServiceCalls(listOf(cand.shutoffCall)) }
-                },
-                onShedAllAndArm = {
-                    activateLifeEventMode(com.houseconsole.app.core.LifeEventModesEngine.KIND_STORM_OUTAGE, "", 240)
-                    showStormSurvivalDialog = false
-                },
-                onDisarm = {
-                    appConfig.entities.lifeEventModes.activeModes
-                        .firstOrNull { it.kind == com.houseconsole.app.core.LifeEventModesEngine.KIND_STORM_OUTAGE }
-                        ?.let { endLifeEventMode(it) }
-                    showStormSurvivalDialog = false
-                },
-                onClose = { showStormSurvivalDialog = false },
-            )
-        }
-        moodPainterAreaId?.let { aid ->
-            val area = areas.firstOrNull { it.id == aid }
-            if (area != null) {
-                val roomEntIds = areaOf.filterValues { it == aid }.keys
-                val roomLights = roomEntIds.mapNotNull { entities[it] }.filter { it.domain == "light" && it.available }
-                val roomCovers = roomEntIds.mapNotNull { entities[it] }.filter {
-                    it.domain == "cover" && it.available && !com.houseconsole.app.core.EntityResolver.isEvEntity(appConfig, it.id)
-                }
-                com.houseconsole.app.ui.MoodPainterDialog(
-                    roomName = area.name,
-                    lights = roomLights,
-                    covers = roomCovers,
-                    onApply = { palette, calls ->
-                        val affected = calls.mapNotNull { entities[it.entityId] }.distinctBy { it.id }
-                        if (affected.isNotEmpty()) recordUndo("Painted ${area.name} · ${palette.name}", affected)
-                        if (calls.isNotEmpty()) {
-                            runHa("paint ${area.name}") { app.ha.executeServiceCalls(calls) }
-                        }
-                        moodPainterAreaId = null
-                    },
-                    onClose = { moodPainterAreaId = null },
-                )
-            } else {
-                moodPainterAreaId = null
-            }
-        }
-
-        // #2–#10 Living Modes & Household Dialogs
-        if (openLivingModesHub) {
-            com.houseconsole.app.ui.LivingModesHubDialog(
-                appConfig = appConfig,
-                entities = entities,
-                onUpdateAppConfig = { transform -> app.config.update(transform) },
-                onSaveEntityConfig = { nextEc -> saveAndSyncEntityConfig(nextEc) },
-                onOpenBatons = { openLivingModesHub = false; openBatonsDialog = true },
-                onOpenHomeSwitcher = { openLivingModesHub = false; openHomeSwitcher = true },
-                onOpenGuestPack = { openLivingModesHub = false; openGuestWelcomePack = true },
-                onOpenPreFlight = { openLivingModesHub = false; openPreFlightDialog = true },
-                areas = rawAreas,
-                haAccounts = haAccounts,
-                onClose = { openLivingModesHub = false },
-            )
-        }
-        if (openBatonsDialog) {
-            com.houseconsole.app.ui.BatonManagerDialog(
-                config = appConfig.entities.batons,
-                onSave = { nextBatons ->
-                    saveAndSyncEntityConfig(appConfig.entities.copy(batons = nextBatons))
-                    openBatonsDialog = false
-                },
-                onClose = { openBatonsDialog = false },
-            )
-        }
-        if (openPreFlightDialog) {
-            val pfNowMs = com.houseconsole.app.ui.clockMinute()
-            val pfRain = com.houseconsole.app.ui.rainWarning(weatherFacts, entities) != null
-            val pfReport = remember(appConfig, entities, areaOf, pfRain, pfNowMs / 60_000L) {
-                com.houseconsole.app.core.HouseholdLivingEngine.evaluatePreFlightCheck(
-                    config = appConfig,
-                    entities = entities,
-                    areaOf = areaOf,
-                    rainSoon = pfRain,
-                    nowMs = pfNowMs,
-                )
-            }
-            val pfArrival = remember(appConfig, entities, pfNowMs / 60_000L) {
-                com.houseconsole.app.core.HouseholdLivingEngine.buildArrivalChoreography(
-                    config = appConfig,
-                    entities = entities,
-                    isFirstHome = true,
-                    hourOfDay = java.time.ZonedDateTime.now().hour,
-                )
-            }
-            com.houseconsole.app.ui.PreFlightLeavingDialog(
-                report = pfReport,
-                arrivalPlan = pfArrival,
-                onFixItem = { item ->
-                    if (item.fixCalls.isNotEmpty()) {
-                        val before = item.fixCalls.mapNotNull { entities[it.entityId] }
-                        recordUndo(item.title, before)
-                        runHa(item.title) { app.ha.executeServiceCalls(item.fixCalls) }
-                    }
-                },
-                onFixAll = {
-                    if (pfReport.allFixCalls.isNotEmpty()) {
-                        val before = pfReport.allFixCalls.mapNotNull { entities[it.entityId] }.distinctBy { it.id }
-                        recordUndo("Leaving (${pfReport.allFixCalls.size} actions)", before)
-                        openPreFlightDialog = false
-                        scope.launch { activeSweepReceipt = com.houseconsole.app.core.SafetyAndTruthHelpers.executeSweepWithReceipt(app.ha, "Leaving", entities, pfReport.allFixCalls, zoneId = homeZone) }
-                    }
-                },
-                onTestArrival = {
-                    if (pfArrival.calls.isNotEmpty()) {
-                        runHa(pfArrival.label) { app.ha.executeServiceCalls(pfArrival.calls) }
-                    }
-                },
-                onClose = { openPreFlightDialog = false },
-            )
-        }
-        val comingResponder = remember(familyMessages) { com.houseconsole.app.core.HouseholdDFeatures.activeResponderName(familyMessages) }
-        com.houseconsole.app.ui.PartDOverlayDialogs(
-            comingResponder?.takeIf { it != dismissedComingName }, { dismissedComingName = comingResponder }, activeSweepReceipt, sweepRetryInFlight,
-            { r -> if (!sweepRetryInFlight && r.isNotEmpty()) { sweepRetryInFlight = true; scope.launch { try { activeSweepReceipt = com.houseconsole.app.core.SafetyAndTruthHelpers.retrySweepWithReceipt(app.ha, activeSweepReceipt, entities, r, homeZone) } finally { sweepRetryInFlight = false } } } },
-            { activeSweepReceipt = null }, explainEntityId, entities, brainLogs, appConfig.entities.flows,
-            { fid -> assistant.toggleFlow(fid, false) }, { explainEntityId = null }, pendingDoubleDoseBaton,
-            { bs -> pendingDoubleDoseBaton = null; commitBatonToggle(bs) }, { pendingDoubleDoseBaton = null },
-        )
-        if (openHomeSwitcher) {
-            com.houseconsole.app.ui.HomeSwitcherDialog(
-                activeHomeId = appConfig.activeHomeId.ifBlank { "primary" },
-                activeHomeName = homeName,
-                savedHomes = appConfig.savedHomes,
-                onSwitch = { prof -> switchHomeProfile(prof) },
-                onAddHome = { prof, token ->
-                    app.auth.saveHomeToken(prof.id, token)
-                    app.config.update { cur -> cur.copy(savedHomes = cur.savedHomes.filterNot { it.id == prof.id } + prof) }
-                    if (prof.role == "care") scope.launch { refreshCareHomeGlances() }
-                },
-                onDeleteHome = { pid ->
-                    app.auth.deleteHomeToken(pid)
-                    app.config.update { cur -> cur.copy(savedHomes = cur.savedHomes.filterNot { it.id == pid }) }
-                    careHomeGlances = careHomeGlances.filterNot { it.profileId == pid }
-                },
-                onClose = { openHomeSwitcher = false },
-            )
-        }
-        com.houseconsole.app.ui.TlsPinHost(app, allowUnauthenticatedPin = false, isHaAdmin = isHaAdmin && !guestState.active)
-        com.houseconsole.app.ui.OrderOutcomeHost(app); com.houseconsole.app.ui.TouchOriginWakeBloom(wakeBloomOrigin.value, { wakeBloomOrigin.value = null })
-        if (openGuestWelcomePack) {
-            com.houseconsole.app.ui.GuestWelcomePackDialog(
-                homeName = homeName,
-                guestStay = appConfig.entities.guestStay,
-                isAdmin = isHaAdmin && !guestState.active,
-                onSave = { nextStay ->
-                    saveAndSyncEntityConfig(appConfig.entities.copy(guestStay = nextStay))
-                },
-                onClose = { openGuestWelcomePack = false },
-            )
-        }
-
-        androidx.activity.compose.BackHandler(ambientActive.value && !guestState.active) {
-            lastTouchMs.longValue = System.currentTimeMillis()
-            ambientPreview.value = false
-            ambientActive.value = false
-        }
-        val ambientMotionLvl = com.houseconsole.app.ui.MotionLevel.resolve(appConfig.motionLevel, com.houseconsole.app.ui.rememberReducedMotion())
-        val ambientStill = ambientMotionLvl == com.houseconsole.app.ui.MotionLevel.STILL
-        androidx.compose.animation.AnimatedVisibility(
-            visible = ambientActive.value && !guestState.active,
-            enter = if (ambientStill) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(450)),
-            exit = if (ambientStill) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(260)),
-        ) {
-            val ambientReduced = ambientMotionLvl != com.houseconsole.app.ui.MotionLevel.FULL
-            androidx.compose.runtime.CompositionLocalProvider(
-                com.houseconsole.app.ui.LocalMotionLevel provides ambientMotionLvl,
-                com.houseconsole.app.ui.LocalReducedMotion provides ambientReduced,
-            ) {
-            com.houseconsole.app.ui.AmbientDisplayOverlay(
-                entities = entities,
-                lightsOn = summaries.sumOf { it.lightsOn },
-                rest = rest,
-                online = online,
-                onWake = {
-                    lastTouchMs.longValue = System.currentTimeMillis()
-                    if (ambientCfg.swallowWakeTouch) wakeSwallowUntilMs = System.currentTimeMillis() + 350L
-                    ambientPreview.value = false
-                    ambientActive.value = false
-                },
-                settings = ambientCfg,
-                timers = sharedTimers,
-                sunriseProgress = sunriseProgress,
-                proxyArt = { p -> app.ha.proxyImage(p) },
-                onMediaAction = { id, svc -> media.call(id, svc) },
-                onChangeMode = { nextMode -> app.kioskPrefs.setAmbient(ambientCfg.copy(mode = nextMode)) },
-                onOpenTimers = {
-                    ambientPreview.value = false
-                    ambientActive.value = false
-                    openTimers = true
-                },
-                screenHealthCare = kioskActiveForAmbient && screenHealthActive,
-                isPreview = ambientPreview.value,
-                isNightDarkMode = wallPanelState.isNight,
-            )
-            }
-        }
-        if (!guestState.active) {
-            com.houseconsole.app.ui.RingingAlertOverlay(
-                ringingTimer = ringingTimer,
-                ringingAlarm = ringingAlarm,
-                onAddMinuteTimer = { tid ->
-                    val now = System.currentTimeMillis()
-                    saveAndSyncEntityConfig(
-                        appConfig.entities.copy(
-                            sharedTimers = sharedTimers.map { tm ->
-                                if (tm.id == tid) tm.copy(endEpochMs = now + 60_000L, durationSec = tm.durationSec + 60, dismissed = false) else tm
-                            },
-                        ),
-                    )
-                },
-                onDismissTimer = { tid ->
-                    saveAndSyncEntityConfig(appConfig.entities.copy(sharedTimers = sharedTimers.filterNot { it.id == tid }))
-                },
-                onSnoozeAlarm = { aid ->
-                    com.houseconsole.app.core.LocalAlarmScheduler.stopActiveRingtone(this@MainActivity)
-                    val snoozeUntil = System.currentTimeMillis() + 9 * 60_000L
-                    val key = com.houseconsole.app.ui.AlarmEvaluator.fireKey(java.time.ZonedDateTime.now())
-                    app.kioskPrefs.setAlarms(localAlarms.map { if (it.id == aid) it.copy(snoozedUntilMs = snoozeUntil, lastFiredKey = key) else it })
-                },
-                onStopAlarm = { aid ->
-                    com.houseconsole.app.core.LocalAlarmScheduler.stopActiveRingtone(this@MainActivity)
-                    val key = com.houseconsole.app.ui.AlarmEvaluator.fireKey(java.time.ZonedDateTime.now())
-                    app.kioskPrefs.setAlarms(
-                        localAlarms.map { a ->
-                            if (a.id != aid) a
-                            else a.copy(snoozedUntilMs = 0L, lastFiredKey = key, enabled = if (a.weekdays.isEmpty()) false else a.enabled)
-                        },
-                    )
-                },
-            )
-        }
-        activeLanCall?.let { call ->
-            com.houseconsole.app.ui.LanPeerCallOverlay(
-                call = call,
-                remoteFrameBytes = activeLanFrame,
-                onAccept = { app.lanPeers.acceptIncoming() },
-                onHangup = { app.lanPeers.declineOrHangup() },
-            )
-        }
     }
 
     @Composable
