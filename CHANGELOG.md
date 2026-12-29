@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Legacy `v0.19` Engine Cleanup (`MainActivity.kt`, `MainOverviewSpaceHost.kt`, `OverviewHighlightsUi.kt`, `SpatialFloorplanUi.kt`, `Energy.kt`, `HouseholdMagic.kt`, `HouseholdMagicCards.kt`, `MagicHomeArcAndThrowUi.kt`, `Settings.kt`, `AppConfig.kt`)**: Removed 7 legacy heuristic engines (`AttentionGravityEngine`, `HouseRunwayEngine`, `ChoreSlipstreamEngine`, `EmpathyPulseEngine`, `WattageStethoscopeEngine`, `HelioTwinEngine`, and `SolarSoilingAnalyzer`) along with their unused UI cards, `"Follow-Me Alert Routing"` toggle, `EntityConfig` fields (`attentionGravityEnabled`, `glareGuardedRoomIds`), and obsolete unit tests (`−1,798` net lines). Relocated `ChameleonVeilOverlay` to `MagicHomeArcAndThrowUi.kt`, simplified `TodaysHighlightsCard` to `MorningWhisperEngine.MorningBrief`, and retained legacy preference keys (`energy_savings_prefs`, `heliotwin_prefs`, `solar_soiling`) in `SignOutScopeManifest.kt` so upgraded installs continue wiping stale files on sign-out.
 - **File-Size Baseline Ratchet (`tools/file-size-baseline.txt`)**: Ratcheted `21` shrunk Kotlin files down by `−551` total baseline lines (`SpatialFloorplanUi.kt −96`, `HouseholdMagic.kt −87`, `Lights.kt −65`, `FamilyLocatorCore.kt −48`, `Energy.kt −46`, `MainActivity.kt −34`, `Overview.kt −30`, `Media.kt −30`, plus 13 smaller reductions; `386` Kotlin files passing).
 
+### Release Builds
+- **Signed Release APKs (`release.sh`, `versionCode 521263`)**: Built and verified signed release APKs and OTA manifests for Wall Tablet Kiosk (`house.apk`, `0.1.521263`), Phone (`house-phone.apk`, `0.1.521263-phone`), Google TV (`house-tv.apk`, `0.1.521263-tv`), Wear OS (`house-wear.apk`, `0.1.521263-wear`), and Kiosk Launcher (`house-launcher.apk`, `1.0.521263`).
+
 ## [0.26.1] - 2026-12-29
 
 ### Fixed & Hardened
