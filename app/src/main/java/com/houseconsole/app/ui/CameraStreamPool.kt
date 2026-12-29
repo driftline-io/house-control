@@ -31,6 +31,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import androidx.core.graphics.toColorInt
 
 /**
  * Keeps active WebRTC camera WebViews warm for a short grace period after being closed or
@@ -92,7 +93,7 @@ object CameraStreamPool {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
             setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
-            setBackgroundColor(AndroidColor.parseColor("#0B0F17"))
+            setBackgroundColor("#0B0F17".toColorInt())
             settings.javaScriptEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
             settings.domStorageEnabled = true
@@ -384,7 +385,7 @@ internal fun CameraWebRtcSurface(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
-                setBackgroundColor(AndroidColor.parseColor("#0B0F17"))
+                setBackgroundColor("#0B0F17".toColorInt())
                 val wv = stream.webView
                 (wv.parent as? ViewGroup)?.removeView(wv)
                 addView(

@@ -221,7 +221,7 @@ fun SecurityTlsAndPushKeyChips(
     var statusMsg by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     var inspectPins by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var diagCount by androidx.compose.runtime.remember {
-        androidx.compose.runtime.mutableStateOf(com.houseconsole.app.core.CrashTelemetry.listReports().count { it.kind == "non_fatal" })
+        androidx.compose.runtime.mutableIntStateOf(com.houseconsole.app.core.CrashTelemetry.listReports().count { it.kind == "non_fatal" })
     }
     val t = LocalWc.current
     if (showPushE2e || pins.isNotEmpty() || diagCount > 0) {

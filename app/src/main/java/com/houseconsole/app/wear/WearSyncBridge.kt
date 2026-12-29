@@ -22,6 +22,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.math.roundToInt
+import androidx.core.net.toUri
 
 /** Shared Wearable Data Layer contract between `:app` (phone) and `:wear` (Wear OS). */
 object WearSyncContract {
@@ -209,8 +210,8 @@ class WearSyncBridge(private val app: HouseApp) {
         val encoded = json.encodeToString(wipe)
         runCatching {
             val dataClient = Wearable.getDataClient(app)
-            dataClient.deleteDataItems(Uri.parse("wear://*${WearSyncContract.PATH_CREDENTIALS_DATA}")).await()
-            dataClient.deleteDataItems(Uri.parse("wear://*${WearSyncContract.PATH_GLANCE_DATA}")).await()
+            dataClient.deleteDataItems("wear://*${WearSyncContract.PATH_CREDENTIALS_DATA}".toUri()).await()
+            dataClient.deleteDataItems("wear://*${WearSyncContract.PATH_GLANCE_DATA}".toUri()).await()
             val wipeReq = PutDataMapRequest.create(WearSyncContract.PATH_CREDENTIALS_DATA).apply {
                 dataMap.putString(WearSyncContract.KEY_PAYLOAD, encoded)
                 dataMap.putLong(WearSyncContract.KEY_TIMESTAMP, wipe.issuedAtMs)

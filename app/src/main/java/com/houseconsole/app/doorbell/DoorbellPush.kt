@@ -19,6 +19,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.ZonedDateTime
 import java.util.Base64
+import androidx.core.content.edit
 
 /**
  * Dependency-free UnifiedPush Android connector specification constants and pure validation helpers.
@@ -213,34 +214,32 @@ object DoorbellPushPrefs {
         randomToken().also { secrets.put(SECRET_PAYLOAD, it) }
 
     fun savePendingRegistration(ctx: Context, distributorPkg: String, cameraId: String, cameraName: String) {
-        prefs(ctx).edit()
-            .putBoolean(KEY_ENABLED, true)
-            .putString(KEY_DISTRIBUTOR, distributorPkg)
-            .putString(KEY_CAM_ID, cameraId)
-            .putString(KEY_CAM_NAME, cameraName)
-            .remove(KEY_LAST_ERROR)
-            .apply()
+        prefs(ctx).edit {
+            putBoolean(KEY_ENABLED, true)
+            putString(KEY_DISTRIBUTOR, distributorPkg)
+            putString(KEY_CAM_ID, cameraId)
+            putString(KEY_CAM_NAME, cameraName)
+            remove(KEY_LAST_ERROR)
+        }
     }
 
     fun cacheDoorbellCamera(ctx: Context, cameraId: String, cameraName: String) {
         if (cameraId.isBlank()) return
-        prefs(ctx).edit()
-            .putString(KEY_CAM_ID, cameraId)
-            .putString(KEY_CAM_NAME, cameraName)
-            .apply()
+        prefs(ctx).edit {
+            putString(KEY_CAM_ID, cameraId)
+            putString(KEY_CAM_NAME, cameraName)
+        }
     }
 
     fun saveEndpoint(ctx: Context, endpoint: String) {
-        prefs(ctx).edit()
-            .putString(KEY_ENDPOINT, endpoint)
-            .remove(KEY_LAST_ERROR)
-            .apply()
+        prefs(ctx).edit {
+            putString(KEY_ENDPOINT, endpoint)
+            remove(KEY_LAST_ERROR)
+        }
     }
 
     fun saveError(ctx: Context, reason: String) {
-        prefs(ctx).edit()
-            .putString(KEY_LAST_ERROR, reason)
-            .apply()
+        prefs(ctx).edit { putString(KEY_LAST_ERROR, reason) }
     }
 
     fun hasReplayRef(ctx: Context, ref: String): Boolean {
@@ -257,16 +256,16 @@ object DoorbellPushPrefs {
             .split(',')
             .filter { it.isNotBlank() && it != ref }
         val next = (existing + ref).takeLast(MAX_REPLAY_REFS)
-        p.edit().putString(KEY_REPLAY_REFS, next.joinToString(",")).apply()
+        p.edit { putString(KEY_REPLAY_REFS, next.joinToString(",")) }
     }
 
     fun clearRegistration(ctx: Context, secrets: Secrets) {
-        prefs(ctx).edit()
-            .putBoolean(KEY_ENABLED, false)
-            .remove(KEY_DISTRIBUTOR)
-            .remove(KEY_ENDPOINT)
-            .remove(KEY_LAST_ERROR)
-            .apply()
+        prefs(ctx).edit {
+            putBoolean(KEY_ENABLED, false)
+            remove(KEY_DISTRIBUTOR)
+            remove(KEY_ENDPOINT)
+            remove(KEY_LAST_ERROR)
+        }
         secrets.put(SECRET_UP_TOKEN, "")
     }
 

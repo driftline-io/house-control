@@ -17,7 +17,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="ENERGY"
+            android:text="@string/widget_label_energy"
             android:textColor="#8A8F98"
             android:textSize="11sp"
             android:textStyle="bold"
@@ -29,7 +29,7 @@
             android:layout_height="24dp"
             android:background="@android:color/transparent"
             android:src="@drawable/ic_widget_refresh"
-            android:contentDescription="Refresh energy" />
+            android:contentDescription="@string/widget_refresh_energy" />
     </LinearLayout>
 
     <LinearLayout
@@ -37,6 +37,7 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:layout_marginTop="6dp"
+        android:baselineAligned="false"
         android:orientation="horizontal">
 
         <LinearLayout
@@ -51,7 +52,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="SOLAR"
+                android:text="@string/widget_label_solar"
                 android:textColor="#8A8F98"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -60,7 +61,7 @@
                 android:id="@+id/mini_solar_val"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="—"
+                android:text="@string/widget_dash"
                 android:textColor="#F2AE30"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -80,7 +81,7 @@
                 android:id="@+id/mini_bat_sub"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="BATTERY"
+                android:text="@string/widget_label_battery"
                 android:textColor="#8A8F98"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -89,7 +90,7 @@
                 android:id="@+id/mini_bat_val"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="—"
+                android:text="@string/widget_dash"
                 android:textColor="#34D399"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -108,7 +109,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="LOAD"
+                android:text="@string/widget_label_load"
                 android:textColor="#8A8F98"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -117,7 +118,7 @@
                 android:id="@+id/mini_load_val"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="—"
+                android:text="@string/widget_dash"
                 android:textColor="#F4F5F7"
                 android:textSize="15sp"
                 android:textStyle="bold" />

@@ -2,7 +2,6 @@ package com.houseconsole.app.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -112,6 +111,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import androidx.core.content.edit
 
 // Semantic energy palette mapped dynamically to A2 Luminous Stone (and A2+ AA in High Contrast mode)
 internal val COL_SOLAR: Color @Composable get() = LocalWc.current.solar
@@ -506,7 +506,7 @@ fun EnergyTab(
                                 .clip(CircleShape)
                                 .background(t.sunken)
                                 .clickable {
-                                    savingsPrefs.edit().putLong("autopilot_dismissed_until", System.currentTimeMillis() + 24L * 3600L * 1000L).apply()
+                                    savingsPrefs.edit { putLong("autopilot_dismissed_until", System.currentTimeMillis() + 24L * 3600L * 1000L) }
                                     energyDismissRev += 1
                                 },
                             contentAlignment = Alignment.Center,
@@ -577,7 +577,7 @@ fun EnergyTab(
                                 .background(t.sunken)
                                 .border(1.dp, t.border, RoundedCornerShape(50))
                                 .clickable {
-                                    savingsPrefs.edit().putLong("autopilot_dismissed_until", System.currentTimeMillis() + 18L * 3600L * 1000L).apply()
+                                    savingsPrefs.edit { putLong("autopilot_dismissed_until", System.currentTimeMillis() + 18L * 3600L * 1000L) }
                                     energyDismissRev += 1
                                 }
                                 .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -641,7 +641,7 @@ fun EnergyTab(
                                 .clip(CircleShape)
                                 .background(t.sunken)
                                 .clickable {
-                                    savingsPrefs.edit().putLong("watchdog_dismissed_until", System.currentTimeMillis() + 24L * 3600L * 1000L).apply()
+                                    savingsPrefs.edit { putLong("watchdog_dismissed_until", System.currentTimeMillis() + 24L * 3600L * 1000L) }
                                     energyDismissRev += 1
                                 },
                             contentAlignment = Alignment.Center,
@@ -674,7 +674,7 @@ fun EnergyTab(
                                 Spacer(Modifier.width(6.dp))
                                 Box(
                                     Modifier.size(24.dp).clip(CircleShape).background(t.surface).clickable {
-                                        savingsPrefs.edit().putLong("anom_dismissed_${a.entityId}", System.currentTimeMillis() + 24L * 3600L * 1000L).apply()
+                                        savingsPrefs.edit { putLong("anom_dismissed_${a.entityId}", System.currentTimeMillis() + 24L * 3600L * 1000L) }
                                         energyDismissRev += 1
                                     },
                                     contentAlignment = Alignment.Center,

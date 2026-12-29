@@ -82,6 +82,7 @@ import com.houseconsole.app.media.MusicAssistantClient.MaLibraryItem
 import com.houseconsole.app.media.MusicAssistantClient.MaPartyState
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import androidx.core.net.toUri
 
 private val SPINE_PALETTE = listOf(
     Color(0xFF2E5B7D), Color(0xFF7D3B46), Color(0xFF2C6B5B), Color(0xFF6B532B),
@@ -529,7 +530,7 @@ fun PartyJukeboxOverlay(
                         }
                         Row(
                             Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.14f)).clickable {
-                                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(party.partyUrl))) }
+                                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, party.partyUrl.toUri())) }
                             }.padding(horizontal = 14.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

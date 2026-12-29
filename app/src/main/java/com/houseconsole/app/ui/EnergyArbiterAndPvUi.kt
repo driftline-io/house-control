@@ -76,6 +76,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
+import androidx.core.content.edit
 
 /**
  * Clean-room Energy UI cards for:
@@ -470,7 +471,7 @@ fun EnergyArbiterPvAndShedSection(
         if (showSolarCards) {
         SurplusArbiterCard(arbiterCfg, runtime, batPlausState.refused, isAdmin, isTuning = isTuning) { next ->
             arbiterCfg = next
-            prefs.edit().putString("arbiter_cfg", json.encodeToString(next)).apply()
+            prefs.edit { putString("arbiter_cfg", json.encodeToString(next)) }
             syncError = null
             scope.launch {
                 val payload = buildJsonObject {
@@ -507,7 +508,7 @@ fun EnergyArbiterPvAndShedSection(
         if (showFuseCard) {
         LoadSheddingCard(shedCfg, gridImportW, holds, journal, isAdmin, isTuning = isTuning) { next ->
             shedCfg = next
-            prefs.edit().putString("shed_cfg", json.encodeToString(next)).apply()
+            prefs.edit { putString("shed_cfg", json.encodeToString(next)) }
             syncError = null
             scope.launch {
                 val payload = buildJsonObject {

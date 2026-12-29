@@ -45,6 +45,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import androidx.core.content.edit
+import androidx.core.graphics.scale
 
 /**
  * Manages opt-in on-device Gemma inference via Google LiteRT-LM (`litertlm-android`).
@@ -178,10 +180,8 @@ class OnDeviceGemmaManager(
     }
 
     fun updateSettings(transform: (GemmaSettings) -> GemmaSettings) {
-        val prev = _settings.value
-        val next = transform(prev)
-        _settings.value = next
-        prefs.edit().putString(KEY_SETTINGS, json.encodeToString(next)).apply()
+        val prev = _settings.value; val next = transform(prev); _settings.value = next
+        prefs.edit { putString(KEY_SETTINGS, json.encodeToString(next)) }
         if (!next.enabled ||
             prev.selectedModelId != next.selectedModelId ||
             prev.backend != next.backend ||
@@ -723,7 +723,7 @@ class OnDeviceGemmaManager(
         val h = bmp.height
         val scaled = if (w > maxDim || h > maxDim) {
             val scale = maxDim.toFloat() / maxOf(w, h).toFloat()
-            Bitmap.createScaledBitmap(bmp, (w * scale).toInt().coerceAtLeast(32), (h * scale).toInt().coerceAtLeast(32), true)
+            bmp.scale((w * scale).toInt().coerceAtLeast(32), (h * scale).toInt().coerceAtLeast(32), true)
         } else {
             bmp
         }

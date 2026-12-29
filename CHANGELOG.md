@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.27.3] - 2026-12-29
+
+### Changed & Cleaned Up
+- **Play Store Lint Burn-Down & `UseKtx` Cleanup (`app/lint-baseline.xml`, `MainActivity.kt`, `SettingsHubSections.kt`, `TactileCraftPolishUi.kt`, `FollowMeAudioCoordinator.kt`, and 52 `:app` Kotlin files)**: Pruned `163` resolved entries from `app/lint-baseline.xml` (`−1,803` lines; `245 → 82` intentional/localization entries remaining; `0` errors, `0` unbaselined warnings, `0` `LintBaselineFixed` hints), completed all `135` Android KTX conversions (`SharedPreferences.edit`, `toUri`, `Bitmap.scale`, `toColorInt`, `Bitmap.get`, 3-arg `createBitmap`), fixed `19` `AutoboxingStateValueProperty` warnings in `MainActivity.kt` (`3200 → 3198` lines) plus `AutoboxingStateCreation`, `ModifierParameter` (`FadePreviewArcBadge`), and `ComposableNaming` (`FollowMeAudioHandoffEffect`).
+- **Resource, Adaptive Icon & Widget Hygiene (`app/src/main/res/`, `app/src/kiosk/res/`, `AndroidManifest.xml`)**: Deleted 10 unused pre-API-26 `mipmap-{mdpi..xxxhdpi}/ic_launcher{,_round}.png` assets (`minSdk = 28` uses `mipmap-anydpi/` adaptive icons) and dead `widget_brand_badge.xml`, moved kiosk-only `device_admin_policies.xml` and `kiosk_admin_description`/`kiosk_media_listener_label` into `app/src/kiosk/res/`, split duplicate manifest deep-link `<data>` attributes, added `baselineAligned="false"` to `widget_energy_mini.xml`, and extracted all `29` hardcoded widget strings into `app/src/main/res/values/strings.xml`.
+
+### Documentation & Media
+- **Refreshed Overview Screenshots (`docs/screenshots/mobile-overview.png`, `docs/screenshots/mobile-overview-dark.png`)**: Re-captured synthetic *Oakridge House* light and dark phone Overview stills (`1080×2400`) reflecting the `14.dp` checklist-to-people spacing polish.
+
+### Release Builds
+- **Signed Release APKs (`release.sh`, `versionCode 521778`)**: Built and published signed release APKs and OTA manifests with the slimmed adaptive resources and KTX cleanup for Wall Tablet Kiosk (`house.apk`, `0.27.521778`, `81M`), Phone (`house-phone.apk`, `0.27.521778-phone`, `81M`), Google TV (`house-tv.apk`, `0.27.521778-tv`, `3.1M`), Wear OS (`house-wear.apk`, `0.27.521778-wear`, `3.9M`), and Kiosk Launcher (`house-launcher.apk`, `1.0.521778`, `66K`).
+
 ## [0.27.2] - 2026-12-29
 
 ### Added & Deepened

@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.houseconsole.app.core.HouseUnits
 import java.util.Locale
 import kotlin.math.roundToInt
+import androidx.core.net.toUri
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -299,7 +300,7 @@ internal fun VehicleLocationAndControlsCard(
                 Box(
                     Modifier.clip(RoundedCornerShape(50)).background(t.surface).border(1.dp, t.border, RoundedCornerShape(50))
                         .clickable {
-                            val uri = Uri.parse("geo:$carLat,$carLon?q=$carLat,$carLon(${Uri.encode(v.name)})")
+                            val uri = "geo:$carLat,$carLon?q=$carLat,$carLon(${Uri.encode(v.name)})".toUri()
                             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         }
                         .padding(horizontal = 11.dp, vertical = 6.dp),

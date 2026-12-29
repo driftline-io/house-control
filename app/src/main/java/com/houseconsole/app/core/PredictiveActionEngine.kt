@@ -11,6 +11,7 @@ import kotlinx.serialization.json.put
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.roundToInt
+import androidx.core.content.edit
 
 /**
  * #1 Predictive "Right Now" Action Bar (Zero-Menu Context Strip).
@@ -390,6 +391,6 @@ class PredictiveActionStore(context: Context) {
 
     private fun save(map: Map<String, PredictiveActionEngine.ActionLearningEntry>) {
         val trimmed = map.values.sortedByDescending { it.tapCount - it.dismissCount }.take(40)
-        prefs.edit().putString("entries", json.encodeToString(trimmed)).apply()
+        prefs.edit { putString("entries", json.encodeToString(trimmed)) }
     }
 }

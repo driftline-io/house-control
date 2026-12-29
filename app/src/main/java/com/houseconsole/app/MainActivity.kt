@@ -2,7 +2,8 @@ package com.houseconsole.app
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.net.Uri
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -102,24 +103,21 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
         if (ev != null && !ambientActive.value && System.currentTimeMillis() < wakeSwallowUntilMs) { wakeBloomOrigin.value = androidx.compose.ui.geometry.Offset(ev.x, ev.y); return true }
-        lastTouchMs.value = System.currentTimeMillis()
+        lastTouchMs.longValue = System.currentTimeMillis()
         return super.dispatchTouchEvent(ev)
     }
     private val consoleSettings = mutableStateOf(com.houseconsole.app.ui.ConsoleSettings())
     private fun saveSettings(s: com.houseconsole.app.ui.ConsoleSettings) {
         consoleSettings.value = s
-        getSharedPreferences("app", MODE_PRIVATE).edit()
-            .putString("theme", s.theme)
-            .putBoolean("rightNow", s.rightNow)
-            .putLong("resetAt", s.resetAt)
-            .putStringSet("hidden", s.hidden)
-            .putStringSet("liveOverviewCameraIds", s.liveOverviewCameraIds)
-            .apply()
+        getSharedPreferences("app", MODE_PRIVATE).edit {
+            putString("theme", s.theme); putBoolean("rightNow", s.rightNow); putLong("resetAt", s.resetAt)
+            putStringSet("hidden", s.hidden); putStringSet("liveOverviewCameraIds", s.liveOverviewCameraIds)
+        }
     }
 
     private fun setWallMode(on: Boolean) {
         wallMode.value = on
-        getSharedPreferences("app", MODE_PRIVATE).edit().putBoolean("wall", on).apply()
+        getSharedPreferences("app", MODE_PRIVATE).edit { putBoolean("wall", on) }
         house.tabletSensors.syncDemand()
         house.nxtpaperBridge.syncDemand()
         val keepOn = on && !house.kioskPrefs.isEnabled()
@@ -136,7 +134,7 @@ class MainActivity : ComponentActivity() {
         com.houseconsole.app.kiosk.KioskLockManager.applyWindowFlags(this, house.kioskPrefs.isEnabled())
         if (getSharedPreferences("app", MODE_PRIVATE).getBoolean("wall", false)) window.decorView.post { setWallMode(true) }
         ambientMode.value = getSharedPreferences("app", MODE_PRIVATE).getBoolean("ambient", true)
-        lastTouchMs.value = System.currentTimeMillis()
+        lastTouchMs.longValue = System.currentTimeMillis()
         getSharedPreferences("app", MODE_PRIVATE).let { p ->
             consoleSettings.value = com.houseconsole.app.ui.ConsoleSettings(
                 theme = p.getString("theme", "auto") ?: "auto",
@@ -207,7 +205,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openHomeAssistant(path: String = "lovelace/0") {
-        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("homeassistant://navigate/$path"))) }
+        try { startActivity(Intent(Intent.ACTION_VIEW, "homeassistant://navigate/$path".toUri())) }
         catch (_: ActivityNotFoundException) { packageManager.getLaunchIntentForPackage("io.homeassistant.companion.android")?.let { startActivity(it) } }
     }
 
@@ -247,7 +245,7 @@ class MainActivity : ComponentActivity() {
             if (prefs.getBoolean("auto_detect_entities_v1", false)) return@LaunchedEffect
             val curEntities = app.ha.entities.value
             if (curEntities.isEmpty()) return@LaunchedEffect
-            prefs.edit().putBoolean("auto_detect_entities_v1", true).apply()
+            prefs.edit { putBoolean("auto_detect_entities_v1", true) }
             val detected = com.houseconsole.app.core.EntityAutoDetector.detect(app.config.current.entities, curEntities)
             if (detected.filledCount > 0) {
                 app.config.update { cur -> cur.copy(entities = detected.config) }
@@ -272,7 +270,7 @@ class MainActivity : ComponentActivity() {
         // (as last shown, kept on this device: a dark flash at every launch until the sun's position came in otherwise)
         val prefs = remember { getSharedPreferences("app", MODE_PRIVATE) }
         var dark by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(prefs.getBoolean("dark", false)) }
-        androidx.compose.runtime.LaunchedEffect(dark) { prefs.edit().putBoolean("dark", dark).apply() }
+        androidx.compose.runtime.LaunchedEffect(dark) { prefs.edit { putBoolean("dark", dark) } }
         val homeZone by app.ha.homeZone.collectAsStateWithLifecycle()
         val haUnitSystem by app.ha.unitSystem.collectAsStateWithLifecycle()
         val nowMs = com.houseconsole.app.ui.clockMinute()
@@ -387,7 +385,7 @@ class MainActivity : ComponentActivity() {
                             if (enabled || app.familyLocator.trackerStatus.value.enabled) app.familyLocator.setLocalTrackingEnabled(enabled)
                         },
                         onCancel = if (setupOpen.value && signedIn && appConfig.setupComplete) ({ setupOpen.value = false }) else null,
-                        initialStep = if (setupOpen.value && signedIn && appConfig.hasHaUrl) setupInitialStep.value else 0,
+                        initialStep = if (setupOpen.value && signedIn && appConfig.hasHaUrl) setupInitialStep.intValue else 0,
                         discoveredEntities = wizardEntities,
                         discoveredAreaCount = wizardAreas.size,
                         onAutoDetectAfterAuth = {
@@ -849,7 +847,7 @@ class MainActivity : ComponentActivity() {
                 lastIntercomPlayedAtMs = now
                 incomingIntercom = ev
                 ambientActive.value = false
-                lastTouchMs.value = now
+                lastTouchMs.longValue = now
                 playIncomingIntercom(ev, forceSpeakText = false)
             }
         }
@@ -985,7 +983,7 @@ class MainActivity : ComponentActivity() {
                 incomingFamilyMessage = msg
                 if (isTabletMode) {
                     ambientActive.value = false
-                    lastTouchMs.value = System.currentTimeMillis()
+                    lastTouchMs.longValue = System.currentTimeMillis()
                     if (msg.isVoiceNote && msg.recipientPersonId == com.houseconsole.app.family.FamilyMessaging.HOME_ID) {
                         val url = msg.audioMediaId.takeIf { it.isNotBlank() }?.let { app.ha.resolveTrustedIntercomMediaUrl(it) }
                         if (!url.isNullOrBlank()) {
@@ -1520,7 +1518,7 @@ class MainActivity : ComponentActivity() {
                     if (match != null) {
                         welcomeNote = match
                         ambientActive.value = false
-                        lastTouchMs.value = System.currentTimeMillis()
+                        lastTouchMs.longValue = System.currentTimeMillis()
                         if (isTabletMode) intercomPlayer.speakText("Welcome home ${match.triggerPersonName}. ${match.text}")
                         val updatedNotes = appConfig.entities.familyNotes.map { if (it.id == match.id) it.copy(delivered = true) else it }
                         saveAndSyncEntityConfig(appConfig.entities.copy(familyNotes = updatedNotes))
@@ -1613,7 +1611,7 @@ class MainActivity : ComponentActivity() {
         }
         androidx.compose.runtime.LaunchedEffect(anyMusicPlaying, ambientCfg.wakeOnMusicStart) {
             if (anyMusicPlaying && !prevMusicPlaying && ambientCfg.wakeOnMusicStart && ambientActive.value && !ambientPreview.value) {
-                lastTouchMs.value = System.currentTimeMillis(); ambientActive.value = false
+                lastTouchMs.longValue = System.currentTimeMillis(); ambientActive.value = false
             }
             prevMusicPlaying = anyMusicPlaying
         }
@@ -1640,7 +1638,7 @@ class MainActivity : ComponentActivity() {
             com.houseconsole.app.kiosk.MotionWakeService.wakeEvents.collect {
                 if (ambientPreview.value) return@collect
                 if (ambientActive.value && System.currentTimeMillis() - ambientEnteredAtMs < 3_000L) return@collect
-                lastTouchMs.value = System.currentTimeMillis()
+                lastTouchMs.longValue = System.currentTimeMillis()
                 ambientActive.value = false
             }
         }
@@ -1650,7 +1648,7 @@ class MainActivity : ComponentActivity() {
         val wallPanelState = com.houseconsole.app.kiosk.rememberWallPanelLiveState(
             ambientCfg, app.kioskPrefs.presence.collectAsState().value, entities,
             app.tabletSensors, app.ha, haBrainState, app.kioskPrefs, homeZone,
-        ) { System.currentTimeMillis() - lastTouchMs.value }
+        ) { System.currentTimeMillis() - lastTouchMs.longValue }
         androidx.compose.runtime.LaunchedEffect(
             sharedTimers, localAlarms, brightnessCurve, volumeCurve,
             ambientActive.value, ambientPreview.value, kioskActiveForAmbient, screenHealthActive, wallPanelState.isNight,
@@ -1710,7 +1708,7 @@ class MainActivity : ComponentActivity() {
         var manualRoomPause by remember { mutableStateOf(false) }
 
         fun userNavigated() {
-            lastTouchMs.value = System.currentTimeMillis()
+            lastTouchMs.longValue = System.currentTimeMillis()
             if (posEnabled) manualRoomPause = true
         }
 
@@ -1803,7 +1801,7 @@ class MainActivity : ComponentActivity() {
                     panelMode = curMode, wasNightMode = wasNight,
                     inAutoAmbient = ambientActive.value && !ambientPreview.value,
                     ambientAllowedNow = ambientAllowedNow, isHomeTab = tab == com.houseconsole.app.ui.Tab.Overview && openArea == null,
-                    onLeaveAloneScreen = leaveAlone, untouchedMs = now - lastTouchMs.value, viewAgeMs = now - lastViewChangedMs,
+                    onLeaveAloneScreen = leaveAlone, untouchedMs = now - lastTouchMs.longValue, viewAgeMs = now - lastViewChangedMs,
                     ambientTimeoutMs = if (ambientCfg.idleTimeoutSec > 0) ambientCfg.idleTimeoutSec * 1_000L else 0L,
                     returnHomeTimeoutMs = if (ambientCfg.idleReturnHomeMin > 0) ambientCfg.idleReturnHomeMin * 60_000L else 0L,
                 )) {
@@ -1811,10 +1809,10 @@ class MainActivity : ComponentActivity() {
                         clearForHomeReturn(); ambientPreview.value = false; ambientActive.value = true
                     }
                     com.houseconsole.core.ha.CoreWallPanelPolicy.IdleAction.RETURN_HOME_EXIT_NIGHT -> {
-                        ambientPreview.value = false; ambientActive.value = false; clearForHomeReturn(); lastTouchMs.value = now
+                        ambientPreview.value = false; ambientActive.value = false; clearForHomeReturn(); lastTouchMs.longValue = now
                     }
                     com.houseconsole.core.ha.CoreWallPanelPolicy.IdleAction.RETURN_HOME_IDLE -> {
-                        clearForHomeReturn(); lastTouchMs.value = now
+                        clearForHomeReturn(); lastTouchMs.longValue = now
                     }
                     com.houseconsole.core.ha.CoreWallPanelPolicy.IdleAction.NONE -> Unit
                 }
@@ -1834,7 +1832,7 @@ class MainActivity : ComponentActivity() {
             } ?: return@LaunchedEffect
             if (manualRoomPause) {
                 while (true) {
-                    val idleMs = System.currentTimeMillis() - lastTouchMs.value
+                    val idleMs = System.currentTimeMillis() - lastTouchMs.longValue
                     if (idleMs >= 60_000L) break
                     kotlinx.coroutines.delay((60_000L - idleMs).coerceAtLeast(1_000L))
                 }
@@ -1981,7 +1979,7 @@ class MainActivity : ComponentActivity() {
 
         fun executeGestureAction(action: String) {
             if (guestState.active) return
-            lastTouchMs.value = System.currentTimeMillis()
+            lastTouchMs.longValue = System.currentTimeMillis()
             when (action) {
                 "ambient" -> {
                     val next = !ambientActive.value
@@ -3041,7 +3039,7 @@ class MainActivity : ComponentActivity() {
         }
 
         androidx.activity.compose.BackHandler(ambientActive.value && !guestState.active) {
-            lastTouchMs.value = System.currentTimeMillis()
+            lastTouchMs.longValue = System.currentTimeMillis()
             ambientPreview.value = false
             ambientActive.value = false
         }
@@ -3063,7 +3061,7 @@ class MainActivity : ComponentActivity() {
                 rest = rest,
                 online = online,
                 onWake = {
-                    lastTouchMs.value = System.currentTimeMillis()
+                    lastTouchMs.longValue = System.currentTimeMillis()
                     if (ambientCfg.swallowWakeTouch) wakeSwallowUntilMs = System.currentTimeMillis() + 350L
                     ambientPreview.value = false
                     ambientActive.value = false
@@ -3131,7 +3129,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Settings(onClick: () -> Unit = { lastTouchMs.value = System.currentTimeMillis(); settingsOpen.value = !settingsOpen.value }) {
+    private fun Settings(onClick: () -> Unit = { lastTouchMs.longValue = System.currentTimeMillis(); settingsOpen.value = !settingsOpen.value }) {
         val t = com.houseconsole.app.ui.LocalWc.current
         Box(
             Modifier
@@ -3163,7 +3161,7 @@ class MainActivity : ComponentActivity() {
         override fun wallMode(on: Boolean) = setWallMode(on)
         override fun ambientMode(on: Boolean) {
             ambientMode.value = on
-            getSharedPreferences("app", MODE_PRIVATE).edit().putBoolean("ambient", on).apply()
+            getSharedPreferences("app", MODE_PRIVATE).edit { putBoolean("ambient", on) }
             val curAmb = house.kioskPrefs.ambient.value
             if (curAmb.enabled != on) house.kioskPrefs.setAmbient(curAmb.copy(enabled = on))
             if (!on) { ambientPreview.value = false; ambientActive.value = false }
@@ -3171,7 +3169,7 @@ class MainActivity : ComponentActivity() {
         override fun previewAmbient() { ambientEnteredAtMs = System.currentTimeMillis(); ambientPreview.value = true; ambientActive.value = true }
         override fun openSetup(initialStep: Int) {
             settingsOpen.value = false
-            setupInitialStep.value = initialStep
+            setupInitialStep.intValue = initialStep
             setupOpen.value = true
         }
         override fun signOut() {

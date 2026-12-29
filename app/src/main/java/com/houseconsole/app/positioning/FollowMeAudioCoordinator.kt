@@ -67,13 +67,13 @@ object FollowMeAudioCoordinator {
         areas: List<Area>,
         ha: HaSocket,
         onActionInfo: (String) -> Unit,
-    ) = rememberFollowMeAudioHandoff(
+    ) = FollowMeAudioHandoffEffect(
         fusionConfig, selfPersonId, presenceState, detectedRoom, entities, areaOf, platformOf, areas, ha, onActionInfo,
     )
 }
 
 @Composable
-internal fun rememberFollowMeAudioHandoff(
+internal fun FollowMeAudioHandoffEffect(
     fusionConfig: PresenceFusionConfig,
     selfPersonId: String,
     presenceState: HouseControlLatterProtocol.PresenceStateSnapshot?,

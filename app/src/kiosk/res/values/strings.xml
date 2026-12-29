@@ -1,0 +1,4 @@
+<resources>
+    <string name="kiosk_admin_description">Enables full Lock Task kiosk mode on dedicated wall tablets.</string>
+    <string name="kiosk_media_listener_label">House Kiosk Media Monitor</string>
+</resources>

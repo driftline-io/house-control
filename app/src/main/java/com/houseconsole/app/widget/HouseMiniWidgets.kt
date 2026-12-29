@@ -22,6 +22,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
+import androidx.core.net.toUri
 
 /** Compact 2x1 / 2x2 Solar, Battery & House Load home-screen widget. */
 class EnergyMiniWidgetProvider : AppWidgetProvider() {
@@ -64,7 +65,7 @@ class EnergyMiniWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.mini_bat_sub, batState)
             views.setTextViewText(R.id.mini_load_val, load)
 
-            val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse("${BuildConfig.AUTH_SCHEME}://console/energy"), context, MainActivity::class.java).apply {
+            val openIntent = Intent(Intent.ACTION_VIEW, "${BuildConfig.AUTH_SCHEME}://console/energy".toUri(), context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             views.setOnClickPendingIntent(
@@ -133,7 +134,7 @@ class CameraMiniWidgetProvider : AppWidgetProvider() {
                     views.setTextViewText(R.id.mini_cam_time, if (!allowed) "Restricted" else if (bmp != null) "Updated $ts" else "Tap to view")
                     if (bmp != null) views.setImageViewBitmap(R.id.mini_cam_img, bmp)
 
-                    val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse("${BuildConfig.AUTH_SCHEME}://console/security"), context, MainActivity::class.java).apply {
+                    val openIntent = Intent(Intent.ACTION_VIEW, "${BuildConfig.AUTH_SCHEME}://console/security".toUri(), context, MainActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                     }
                     views.setOnClickPendingIntent(

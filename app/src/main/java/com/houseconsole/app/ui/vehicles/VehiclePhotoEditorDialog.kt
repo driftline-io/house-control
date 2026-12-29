@@ -55,6 +55,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
+import androidx.core.graphics.scale
 
 @Composable
 internal fun VehiclePhotoEditorDialog(
@@ -263,7 +264,7 @@ internal fun compressImageUri(ctx: Context, uri: Uri): ByteArray {
         ?: error("Invalid image file")
     val scale = minOf(1f, maxDim.toFloat() / maxOf(decoded.width, decoded.height).coerceAtLeast(1))
     val outBmp = if (scale < 0.99f) {
-        Bitmap.createScaledBitmap(decoded, (decoded.width * scale).roundToInt(), (decoded.height * scale).roundToInt(), true)
+        decoded.scale((decoded.width * scale).roundToInt(), (decoded.height * scale).roundToInt(), true)
     } else decoded
     val baos = ByteArrayOutputStream()
     outBmp.compress(Bitmap.CompressFormat.JPEG, 88, baos)

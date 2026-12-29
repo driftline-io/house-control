@@ -28,6 +28,7 @@ import kotlinx.serialization.json.put
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
+import androidx.core.content.edit
 
 data class LocalTrackerStatus(
     val enabled: Boolean = false,
@@ -142,7 +143,7 @@ class FamilyLocatorManager(private val app: HouseApp) {
     }
 
     fun setLocalTrackingEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean("enabled", enabled).apply()
+        prefs.edit { putBoolean("enabled", enabled) }
         _trackerStatus.value = _trackerStatus.value.copy(
             enabled = enabled,
             permissionMissing = false,
@@ -178,7 +179,7 @@ class FamilyLocatorManager(private val app: HouseApp) {
     /** Temporarily pauses (or resumes with `0L`) local GPS publishing from this phone. */
     fun setLocalPauseUntil(untilMs: Long, personId: String? = null) {
         val clean = if (untilMs > System.currentTimeMillis()) untilMs else 0L
-        prefs.edit().putLong("paused_until_ms", clean).apply()
+        prefs.edit { putLong("paused_until_ms", clean) }
         val cur = _trackerStatus.value
         _trackerStatus.value = cur.copy(
             pausedUntilMs = clean,

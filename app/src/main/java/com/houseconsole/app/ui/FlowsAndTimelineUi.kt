@@ -26,7 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
@@ -70,6 +69,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import androidx.core.content.edit
 
 private val FLOW_INDIGO = Color(0xFF6366F1)
 private val FLOW_EMERALD = Color(0xFF119B67)
@@ -606,7 +606,7 @@ fun FlowsTab(
                                             MiniChip("Dismiss", t.surface, t.inkMuted, t.border) {
                                                 val next = dismissedGhosts + g.id
                                                 dismissedGhosts = next
-                                                ghostPrefs.edit().putStringSet("dismissed", next).apply()
+                                                ghostPrefs.edit { putStringSet("dismissed", next) }
                                             }
                                         }
                                     }

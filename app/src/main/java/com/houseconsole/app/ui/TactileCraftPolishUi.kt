@@ -87,9 +87,9 @@ fun WallReadabilityPreviewCard(appConfig: AppConfig) {
 fun FadePreviewArcBadge(
     fadeSec: Int,
     targetPct: Int,
-    targetKelvin: Int? = null,
     triggerKey: Int,
     modifier: Modifier = Modifier,
+    targetKelvin: Int? = null,
 ) {
     if (fadeSec <= 0) return
     val t = LocalWc.current

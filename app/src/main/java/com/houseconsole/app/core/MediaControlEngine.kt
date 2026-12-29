@@ -21,6 +21,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
+import androidx.core.graphics.scale
 
 /**
  * Clean-room media reliability & ambient mood coordinator:
@@ -164,7 +165,7 @@ object MediaControlEngine {
     fun extractCalmMusicPalette(bytes: ByteArray, title: String): MoodPainterEngine.MoodPalette? {
         val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
-        val small = android.graphics.Bitmap.createScaledBitmap(bmp, 24, 24, true)
+        val small = bmp.scale(24, 24, true)
         val pixels = IntArray(24 * 24)
         small.getPixels(pixels, 0, 24, 0, 0, 24, 24)
         if (small !== bmp) small.recycle()

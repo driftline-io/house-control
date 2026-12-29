@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import androidx.core.content.edit
 
 class AppConfigStore(context: Context, private val secrets: Secrets) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -140,7 +141,7 @@ class AppConfigStore(context: Context, private val secrets: Secrets) {
     }
 
     private fun persist(cfg: AppConfig) {
-        prefs.edit().putString(KEY_JSON, json.encodeToString(cfg)).apply()
+        prefs.edit { putString(KEY_JSON, json.encodeToString(cfg)) }
     }
 
     private companion object {

@@ -51,6 +51,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.core.content.edit
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import com.houseconsole.app.house
@@ -241,9 +242,7 @@ object MouldDismissStore {
 
     fun dismiss(areaId: String, context: android.content.Context, nowMs: Long = System.currentTimeMillis()) {
         context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
-            .edit()
-            .putLong(areaId, nowMs + TTL_MS)
-            .apply()
+            .edit { putLong(areaId, nowMs + TTL_MS) }
         revision += 1
     }
 }

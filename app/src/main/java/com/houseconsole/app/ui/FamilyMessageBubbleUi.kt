@@ -20,6 +20,7 @@ import com.houseconsole.app.family.FamilyMessage
 import com.houseconsole.core.ha.UrgentReceiptPolicy
 import java.time.Instant
 import java.time.format.DateTimeFormatter
+import androidx.core.content.edit
 
 /** Lightweight per-device store for unread tracking across Family Chat threads. */
 object FamilyChatReadStore {
@@ -34,7 +35,7 @@ object FamilyChatReadStore {
         val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val cur = sp.getLong(threadKey, 0L)
         if (ts > cur) {
-            sp.edit().putLong(threadKey, ts).apply()
+            sp.edit { putLong(threadKey, ts) }
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.houseconsole.app.ui
 
 import android.content.Context
+import androidx.core.content.edit
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -141,10 +142,9 @@ object FloorplanUploadStore {
     }
 
     fun setPin(context: Context, areaId: String, x: Float, y: Float) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString("pin_$areaId", "${x.coerceIn(0.05f, 0.95f)},${y.coerceIn(0.05f, 0.95f)}")
-            .apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putString("pin_$areaId", "${x.coerceIn(0.05f, 0.95f)},${y.coerceIn(0.05f, 0.95f)}")
+        }
         revision += 1
     }
 }

@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
+import androidx.core.content.edit
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
@@ -18,6 +19,7 @@ import com.houseconsole.app.MainActivity
 import com.houseconsole.app.R
 import com.houseconsole.app.core.AppConfig
 import com.houseconsole.app.core.EntityResolver
+import androidx.core.net.toUri
 
 /**
  * Device-local preferences for the opt-in background doorbell listener so enabling lock-screen
@@ -35,9 +37,7 @@ object DoorbellCallPrefs {
     fun setEnabled(context: Context, enabled: Boolean) {
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_ENABLED, enabled)
-            .apply()
+            .edit { putBoolean(KEY_ENABLED, enabled) }
     }
 }
 
@@ -170,7 +170,7 @@ object DoorbellCallNotifier {
     fun openFullScreenIntentSettings(context: Context) {
         val intent = if (Build.VERSION.SDK_INT >= 34) {
             Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
-                data = Uri.parse("package:${context.packageName}")
+                data = "package:${context.packageName}".toUri()
             }
         } else {
             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {

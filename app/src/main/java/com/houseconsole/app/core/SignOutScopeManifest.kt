@@ -5,6 +5,7 @@ import android.webkit.CookieManager
 import android.webkit.WebStorage
 import java.io.File
 import java.security.MessageDigest
+import androidx.core.content.edit
 
 /**
  * Clean-room Sign-Out Scope Manifest & Sweeper.
@@ -116,21 +117,20 @@ object SignOutSweeper {
         SignOutScopeManifest.prefsToWipe().forEach { name ->
             runCatching {
                 val sp = context.getSharedPreferences(name, Context.MODE_PRIVATE)
-                sp.edit().clear().apply()
+                sp.edit { clear() }
                 clearedCount++
             }
         }
         SignOutScopeManifest.prefsWithRetainedKeys().forEach { entry ->
             runCatching {
                 val sp = context.getSharedPreferences(entry.name, Context.MODE_PRIVATE)
-                val ed = sp.edit()
-                sp.all.keys.filter { it !in entry.retainKeys }.forEach { ed.remove(it) }
-                ed.apply()
+                val toRemove = sp.all.keys.filter { it !in entry.retainKeys }
+                sp.edit { toRemove.forEach { remove(it) } }
                 clearedCount++
             }
         }
         runCatching {
-            context.getSharedPreferences(GUARD_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+            context.getSharedPreferences(GUARD_PREFS, Context.MODE_PRIVATE).edit { clear() }
         }
         SignOutScopeManifest.FILES_DIRS_TO_DELETE.forEach { dirName ->
             runCatching {
@@ -164,7 +164,7 @@ object SignOutSweeper {
         if (switched) {
             sweep(context, wipeWebStorage = true)
         }
-        guard.edit().putString(KEY_ACTIVE_FP, AccountSwitchGuard.fingerprint(haUrl, userId)).apply()
+        guard.edit { putString(KEY_ACTIVE_FP, AccountSwitchGuard.fingerprint(haUrl, userId)) }
         return switched
     }
 }

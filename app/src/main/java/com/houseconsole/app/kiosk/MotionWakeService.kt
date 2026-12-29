@@ -37,6 +37,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
+import androidx.core.graphics.createBitmap
 
 /**
  * Front-camera motion wake foreground service for Kiosk Mode.
@@ -390,7 +391,7 @@ class MotionWakeService : LifecycleService() {
             }
         }
         val rawBmp = faceBmpCache?.takeIf { !it.isRecycled && it.width == w && it.height == h }
-            ?: Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565).also {
+            ?: createBitmap(w, h, Bitmap.Config.RGB_565).also {
                 faceBmpCache?.recycle()
                 faceBmpCache = it
             }

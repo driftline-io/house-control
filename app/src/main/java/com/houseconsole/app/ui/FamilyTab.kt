@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Base64
@@ -92,6 +91,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
+import androidx.core.graphics.toColorInt
 
 private enum class FamilyPanelTab(val label: String, val icon: String) {
     People("People", "account-group"),
@@ -1134,7 +1134,7 @@ private fun PeopleListPanel(
                 MotionState.NO_SIGNAL -> amber
                 else -> if (m.inHomeZone) emerald else blue
             }
-            val memberColor = runCatching { Color(android.graphics.Color.parseColor(m.accentHex)) }.getOrDefault(blue)
+            val memberColor = runCatching { Color(m.accentHex.toColorInt()) }.getOrDefault(blue)
 
             val showMessageBtn = onMessagePerson != null && !m.personId.equals(selfPersonId, ignoreCase = true)
             val notifySvc = if (onRingPhone != null) com.houseconsole.app.core.HouseholdDFeatures.findNotifyServiceForPerson(m.personId, entities) else null

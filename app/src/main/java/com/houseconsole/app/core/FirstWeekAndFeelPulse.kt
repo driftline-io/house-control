@@ -1,6 +1,7 @@
 package com.houseconsole.app.core
 
 import android.content.Context
+import androidx.core.content.edit
 
 /**
  * Bundle B (#11 + #32): Role-aware First-Week Starter Checklist stored inside existing
@@ -76,7 +77,7 @@ object FirstWeekChecklistEngine {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_DISMISSED, false)
 
     fun setDismissed(context: Context, dismissed: Boolean) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_DISMISSED, dismissed).apply()
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit { putBoolean(KEY_DISMISSED, dismissed) }
     }
 
     fun completedIds(context: Context, isAdmin: Boolean): Set<String> {
@@ -87,9 +88,9 @@ object FirstWeekChecklistEngine {
 
     fun markCompleted(context: Context, isAdmin: Boolean, stepId: String) {
         val next = completedIds(context, isAdmin) + stepId
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putString("$KEY_DONE_PREFIX${if (isAdmin) "admin" else "member"}", next.sorted().joinToString(","))
-            .apply()
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            putString("$KEY_DONE_PREFIX${if (isAdmin) "admin" else "member"}", next.sorted().joinToString(","))
+        }
     }
 }
 
@@ -133,9 +134,9 @@ object FeelPulseTracker {
     }
 
     fun save(context: Context, state: PulseState) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putString(KEY_STREAK_VOTE, state.lastVote)
-            .putInt(KEY_STREAK_COUNT, state.streakCount)
-            .apply()
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            putString(KEY_STREAK_VOTE, state.lastVote)
+            putInt(KEY_STREAK_COUNT, state.streakCount)
+        }
     }
 }

@@ -31,6 +31,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import androidx.core.content.edit
 
 /** Stable per-install device ID & friendly sender label for device-to-device Intercom. */
 object IntercomDeviceIdentity {
@@ -40,7 +41,7 @@ object IntercomDeviceIdentity {
         val prefs = context.getSharedPreferences("app", Context.MODE_PRIVATE)
         prefs.getString(PREF_ID, null)?.takeIf { it.isNotBlank() }?.let { return it }
         val fresh = UUID.randomUUID().toString().take(12)
-        prefs.edit().putString(PREF_ID, fresh).apply()
+        prefs.edit { putString(PREF_ID, fresh) }
         return fresh
     }
 
@@ -310,11 +311,11 @@ object IntercomBroadcastPrefs {
     }
 
     fun save(context: Context, opts: BroadcastAudioOptions) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean(KEY_CHIME, opts.playChime)
-            .putFloat(KEY_VOL, opts.volumeLevel ?: -1f)
-            .putBoolean(KEY_DUCK, opts.duckAndResume)
-            .apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putBoolean(KEY_CHIME, opts.playChime)
+            putFloat(KEY_VOL, opts.volumeLevel ?: -1f)
+            putBoolean(KEY_DUCK, opts.duckAndResume)
+        }
     }
 }
 
@@ -349,13 +350,13 @@ object IntercomHistoryStore {
         val updated = (listOf(entry) + current).sortedByDescending { it.timestamp }.take(MAX_ITEMS)
         runCatching {
             val encoded = json.encodeToString(kotlinx.serialization.builtins.ListSerializer(BroadcastHistoryEntry.serializer()), updated)
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_ENTRIES, encoded).apply()
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString(KEY_ENTRIES, encoded) }
         }
         return updated
     }
 
     fun clear(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_ENTRIES).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { remove(KEY_ENTRIES) }
     }
 }
 

@@ -63,6 +63,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import androidx.core.content.edit
 
 data class GuestModeState(
     val active: Boolean = false,
@@ -158,14 +159,14 @@ class GuestModeStore(context: Context, secrets: Secrets? = null) {
             ) {
                 storePinHash(legacyPin)
             }
-            prefs.edit().remove("pin").apply()
+            prefs.edit { remove("pin") }
         }
         val legacyPass = prefs.getString("wifiPassword", null)
         if (legacyPass != null) {
             if (legacyPass.isNotBlank() && secretStore.get(KEY_WIFI_PASS).isNullOrBlank()) {
                 secretStore.put(KEY_WIFI_PASS, legacyPass)
             }
-            prefs.edit().remove("wifiPassword").apply()
+            prefs.edit { remove("wifiPassword") }
         }
     }
 
@@ -174,7 +175,7 @@ class GuestModeStore(context: Context, secrets: Secrets? = null) {
         val hash = GuestPinSecurity.hashPinBytes(pin, salt)
         secretStore.put(KEY_PIN_SALT, Base64.encodeToString(salt, Base64.NO_WRAP))
         secretStore.put(KEY_PIN_HASH, Base64.encodeToString(hash, Base64.NO_WRAP))
-        prefs.edit().putString(KEY_PIN_ALGO, GuestPinSecurity.ALGO_PBKDF2).apply()
+        prefs.edit { putString(KEY_PIN_ALGO, GuestPinSecurity.ALGO_PBKDF2) }
     }
 
     fun hasPinConfigured(): Boolean = !secretStore.get(KEY_PIN_HASH).isNullOrBlank()
@@ -202,14 +203,14 @@ class GuestModeStore(context: Context, secrets: Secrets? = null) {
         val effectiveActive = s.active && hasPin
         if (s.wifiPassword.isNotBlank()) secretStore.put(KEY_WIFI_PASS, s.wifiPassword)
         else secretStore.delete(KEY_WIFI_PASS)
-        prefs.edit()
-            .putBoolean("active", effectiveActive)
-            .putString("wifiSsid", s.wifiSsid.trim())
-            .putString("welcomeNote", s.welcomeNote.trim())
-            .putStringSet("allowedAreas", s.allowedAreaIds)
-            .remove("pin")
-            .remove("wifiPassword")
-            .apply()
+        prefs.edit {
+            putBoolean("active", effectiveActive)
+            putString("wifiSsid", s.wifiSsid.trim())
+            putString("welcomeNote", s.welcomeNote.trim())
+            putStringSet("allowedAreas", s.allowedAreaIds)
+            remove("pin")
+            remove("wifiPassword")
+        }
         return s.copy(active = effectiveActive, hasPin = hasPin)
     }
 
@@ -237,17 +238,18 @@ class GuestModeStore(context: Context, secrets: Secrets? = null) {
         }
         val fails = prefs.getInt(KEY_FAILED_ATTEMPTS, 0) + 1
         val lockMs = GuestPinSecurity.lockoutDurationMs(fails)
-        val editor = prefs.edit().putInt(KEY_FAILED_ATTEMPTS, fails)
+        prefs.edit {
+            putInt(KEY_FAILED_ATTEMPTS, fails)
+            if (lockMs > 0L) putLong(KEY_LOCKOUT_UNTIL, nowMs + lockMs)
+        }
         if (lockMs > 0L) {
-            editor.putLong(KEY_LOCKOUT_UNTIL, nowMs + lockMs).apply()
             return GuestPinResult.Locked((lockMs + 999L) / 1000L)
         }
-        editor.apply()
         return GuestPinResult.Wrong((GuestPinSecurity.LOCKOUT_THRESHOLD - fails).coerceAtLeast(0))
     }
 
     private fun resetLockout() {
-        prefs.edit().remove(KEY_FAILED_ATTEMPTS).remove(KEY_LOCKOUT_UNTIL).apply()
+        prefs.edit { remove(KEY_FAILED_ATTEMPTS); remove(KEY_LOCKOUT_UNTIL) }
     }
 
     /** Wipes Guest Mode settings and encrypted PIN/Wi-Fi password on sign-out. */
@@ -255,7 +257,7 @@ class GuestModeStore(context: Context, secrets: Secrets? = null) {
         secretStore.delete(KEY_PIN_HASH)
         secretStore.delete(KEY_PIN_SALT)
         secretStore.delete(KEY_WIFI_PASS)
-        prefs.edit().clear().apply()
+        prefs.edit { clear() }
     }
 
     companion object {

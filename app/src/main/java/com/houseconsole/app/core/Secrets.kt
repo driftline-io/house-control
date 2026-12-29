@@ -9,6 +9,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import androidx.core.content.edit
 
 /** Small secrets (the HA refresh token), kept encrypted with a key that never leaves the phone's keystore. */
 class Secrets(context: Context) {
@@ -36,10 +37,10 @@ class Secrets(context: Context) {
     }
 
     fun put(name: String, value: String?) {
-        if (value == null) { prefs.edit().remove(name).apply(); return }
+        if (value == null) { prefs.edit { remove(name) }; return }
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         val out = c.iv + c.doFinal(value.toByteArray())
-        prefs.edit().putString(name, Base64.encodeToString(out, Base64.NO_WRAP)).apply()
+        prefs.edit { putString(name, Base64.encodeToString(out, Base64.NO_WRAP)) }
     }
 
     fun get(name: String): String? {

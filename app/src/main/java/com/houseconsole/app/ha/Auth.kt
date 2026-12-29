@@ -20,6 +20,7 @@ import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.security.SecureRandom
+import androidx.core.net.toUri
 
 /**
  * Authenticates with Home Assistant via either:
@@ -222,7 +223,7 @@ class Auth(
         val state = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
         pendingState = state
         pendingStateIssuedAtMs = System.currentTimeMillis()
-        return Uri.parse("$base/auth/authorize").buildUpon()
+        return "$base/auth/authorize".toUri().buildUpon()
             .appendQueryParameter("response_type", "code")
             .appendQueryParameter("client_id", clientId)
             .appendQueryParameter("redirect_uri", redirect)

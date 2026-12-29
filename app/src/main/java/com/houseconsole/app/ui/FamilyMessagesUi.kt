@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -96,6 +95,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import androidx.core.graphics.toColorInt
 
 private data class ChatThreadSummary(
     val peerId: String,
@@ -281,7 +281,7 @@ internal fun FamilyMessagesPanel(
                         else -> eta?.let { "Away · ${it.durationMin}m home" } ?: "Away"
                     }
                     val pushReady = FamilyMessaging.resolveNotifyServices(m.personId, selfPersonId, entities, notifyServices).isNotEmpty()
-                    val accent = runCatching { Color(android.graphics.Color.parseColor(m.accentHex)) }.getOrDefault(blue)
+                    val accent = runCatching { Color(m.accentHex.toColorInt()) }.getOrDefault(blue)
                     ChatThreadSummary(
                         peerId = m.personId, title = m.name, subtitle = locSub, initials = m.initials, icon = null, accent = accent,
                         lastMessage = dmMsgs.lastOrNull(),

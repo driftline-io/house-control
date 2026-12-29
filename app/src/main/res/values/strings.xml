@@ -1,7 +1,5 @@
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
     <string name="app_name">House Control</string>
-    <string name="kiosk_admin_description">Enables full Lock Task kiosk mode on dedicated wall tablets.</string>
-    <string name="kiosk_media_listener_label">House Kiosk Media Monitor</string>
     <string name="dream_service_label">House Ambient</string>
 
     <!-- Navigation tabs -->
@@ -80,4 +78,24 @@
     <string name="settings_diagnostics_copy_bundle">Copy Support Bundle</string>
     <string name="settings_diagnostics_record_test">Record Test Diagnostic</string>
     <string name="settings_diagnostics_clear_logs">Clear Logs</string>
+
+    <!-- Widgets -->
+    <string name="widget_dash">—</string>
+    <string name="widget_refresh">Refresh</string>
+    <string name="widget_subtitle_open">Tap to open console</string>
+    <string name="widget_label_lights">LIGHTS</string>
+    <string name="widget_label_battery">BATTERY</string>
+    <string name="widget_label_door">DOOR</string>
+    <string name="widget_label_energy">ENERGY</string>
+    <string name="widget_label_solar">SOLAR</string>
+    <string name="widget_label_load">LOAD</string>
+    <string name="widget_refresh_energy">Refresh energy</string>
+    <string name="widget_camera_snapshot">Camera snapshot</string>
+    <string name="widget_camera_default">Security Camera</string>
+    <string name="widget_camera_tap">Tap to view</string>
+    <string name="widget_camera_refresh">Refresh camera</string>
+    <string name="widget_action_lights_off">Lights Off</string>
+    <string name="widget_action_lock">Lock</string>
+    <string name="widget_action_house">Rooms</string>
+    <string name="widget_action_energy">Energy</string>
 </resources>

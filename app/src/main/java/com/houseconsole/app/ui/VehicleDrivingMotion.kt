@@ -15,6 +15,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import androidx.core.graphics.get
+import androidx.core.graphics.createBitmap
 
 /**
  * Normalized wheel geometry in source bitmap space (`0f..1f`), separating:
@@ -216,17 +218,13 @@ internal fun sampleVehicleBackdropGradient(bitmap: Bitmap): List<Color> {
         var bSum = 0
         var cnt = 0
         for (x in leftXs) {
-            val p = bitmap.getPixel(x, y)
-            rSum += AndroidColor.red(p)
-            gSum += AndroidColor.green(p)
-            bSum += AndroidColor.blue(p)
+            val p = bitmap[x, y]
+            rSum += AndroidColor.red(p); gSum += AndroidColor.green(p); bSum += AndroidColor.blue(p)
             cnt++
         }
         for (x in rightXs) {
-            val p = bitmap.getPixel(x, y)
-            rSum += AndroidColor.red(p)
-            gSum += AndroidColor.green(p)
-            bSum += AndroidColor.blue(p)
+            val p = bitmap[x, y]
+            rSum += AndroidColor.red(p); gSum += AndroidColor.green(p); bSum += AndroidColor.blue(p)
             cnt++
         }
         Color(
@@ -1113,7 +1111,7 @@ internal fun detectVehicleDrivingRig(bitmap: Bitmap): VehicleDrivingRig? {
 
     fun buildWheel(spec: DetectedWheelSpec): DetectedWheelSpec {
         val data = extractFeatheredRimPixels(pixels, ow, oh, spec) ?: return spec
-        val out = Bitmap.createBitmap(data.size, data.size, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(data.size, data.size, Bitmap.Config.ARGB_8888)
         out.setHasAlpha(true)
         out.setPixels(data.pixels, 0, data.size, 0, 0, data.size, data.size)
         return spec.copy(

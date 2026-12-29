@@ -3,7 +3,6 @@ package com.houseconsole.app.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -90,6 +89,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import androidx.core.content.edit
 
 /** Lights by room (rooms ordered by floor, then name). */
 data class Room(val id: String, val name: String, val floor: String?, val lights: List<Entity>)
@@ -1516,7 +1516,7 @@ fun CohesiveLightsTab(
                                     .background(if (sel) t.lights else Color.Transparent)
                                     .clickable {
                                         viewMode = id
-                                        protoPrefs.edit().putString("view_mode", id).apply()
+                                        protoPrefs.edit { putString("view_mode", id) }
                                     }
                                     .padding(horizontal = 10.dp, vertical = 4.dp),
                             ) {
@@ -1595,7 +1595,7 @@ fun CohesiveLightsTab(
                         fadeSec = fadeSec,
                         onSelectFade = { sec ->
                             fadeSec = sec
-                            protoPrefs.edit().putInt("fade_sec", sec).apply()
+                            protoPrefs.edit { putInt("fade_sec", sec) }
                         },
                         modifier = Modifier.rise(),
                     )
@@ -1693,7 +1693,7 @@ fun CohesiveLightsTab(
         } else {
             // 5. Cohesive Expandable Room Light Cards + WLED/Roles/Mood Sync
             item(key = "lights_fade_row", span = FullLine) {
-                LightFadeBar(fadeSec = fadeSec, onSelectFade = { sec -> fadeSec = sec; protoPrefs.edit().putInt("fade_sec", sec).apply() })
+                LightFadeBar(fadeSec = fadeSec, onSelectFade = { sec -> fadeSec = sec; protoPrefs.edit { putInt("fade_sec", sec) } })
             }
             item(key = "wled_roles_mood_sync", span = FullLine) {
                 RoomFixtureRoleAndMusicSyncCard(areas = areas, entities = entities, areaOf = areaOf, isAdmin = isAdmin)

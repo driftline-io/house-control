@@ -16,6 +16,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import androidx.core.net.toUri
 
 /**
  * Local rolling JPEG scrapbook for doorbell chimes and front-door motion events (max 24 entries),
@@ -141,7 +142,7 @@ object LiveProgressNotifier {
         val launchIntent = if (!deepLinkRoute.isNullOrBlank()) {
             Intent(
                 Intent.ACTION_VIEW,
-                android.net.Uri.parse("${com.houseconsole.app.BuildConfig.AUTH_SCHEME}://console/$deepLinkRoute"),
+                "${com.houseconsole.app.BuildConfig.AUTH_SCHEME}://console/$deepLinkRoute".toUri(),
                 context,
                 MainActivity::class.java,
             ).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP }

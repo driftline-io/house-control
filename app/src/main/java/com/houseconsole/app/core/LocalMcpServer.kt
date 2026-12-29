@@ -1,6 +1,7 @@
 package com.houseconsole.app.core
 
 import android.content.Context
+import androidx.core.content.edit
 import android.util.Log
 import com.houseconsole.app.HouseApp
 import kotlinx.coroutines.CancellationException
@@ -95,18 +96,18 @@ object LocalMcpGateway {
         port: Int = 8765,
         allowedWriteEntities: Set<String>? = null,
     ) {
-        val editor = context.getSharedPreferences("local_mcp", Context.MODE_PRIVATE).edit()
-            .putBoolean(PREF_ENABLED, enabled)
-            .putBoolean(PREF_ALLOW_LAN, allowLan)
-            .putBoolean(PREF_ALLOW_WRITES, allowWrites)
-            .putInt(PREF_PORT, port.coerceIn(1024, 65535))
-        if (allowedWriteEntities != null) {
-            val cleaned = allowedWriteEntities.map { it.trim().lowercase() }
-                .filter { it.startsWith("light.") || it.startsWith("scene.") }
-                .toSet()
-            editor.putStringSet(PREF_ALLOWED_WRITE_ENTITIES, cleaned)
+        context.getSharedPreferences("local_mcp", Context.MODE_PRIVATE).edit {
+            putBoolean(PREF_ENABLED, enabled)
+            putBoolean(PREF_ALLOW_LAN, allowLan)
+            putBoolean(PREF_ALLOW_WRITES, allowWrites)
+            putInt(PREF_PORT, port.coerceIn(1024, 65535))
+            if (allowedWriteEntities != null) {
+                val cleaned = allowedWriteEntities.map { it.trim().lowercase() }
+                    .filter { it.startsWith("light.") || it.startsWith("scene.") }
+                    .toSet()
+                putStringSet(PREF_ALLOWED_WRITE_ENTITIES, cleaned)
+            }
         }
-        editor.apply()
     }
 
     internal fun isWriteEntityAllowed(entityId: String, allowlist: Set<String>): Boolean {

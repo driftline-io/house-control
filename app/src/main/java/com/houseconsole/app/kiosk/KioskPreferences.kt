@@ -16,6 +16,7 @@ import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 import java.security.SecureRandom
 import android.util.Base64
+import androidx.core.content.edit
 
 /**
  * Persists device-local Kiosk, Ambient, Alarm, Curve, Gesture, and Presence settings.
@@ -34,7 +35,7 @@ class KioskPreferences(context: Context, secrets: Secrets? = null) {
     }
 
     private inline fun <reified T> save(key: String, value: T) {
-        prefs.edit().putString(key, json.encodeToString(value)).apply()
+        prefs.edit { putString(key, json.encodeToString(value)) }
     }
 
     private val _enabled = MutableStateFlow(prefs.getBoolean(KEY_KIOSK_MODE_ENABLED, false))
@@ -60,7 +61,7 @@ class KioskPreferences(context: Context, secrets: Secrets? = null) {
         // One-time rollout: enable the new "energy" ambient screensaver for existing installs
         // that hadn't explicitly turned off all screensavers (user can still toggle it off afterward).
         if (!prefs.getBoolean(KEY_AMBIENT_ENERGY_MIGRATED, false)) {
-            prefs.edit().putBoolean(KEY_AMBIENT_ENERGY_MIGRATED, true).apply()
+            prefs.edit { putBoolean(KEY_AMBIENT_ENERGY_MIGRATED, true) }
             if (stored.enabledModes.isNotEmpty() && "energy" !in stored.enabledModes) {
                 stored = stored.copy(enabledModes = stored.enabledModes + "energy")
                 save(KEY_AMBIENT, stored.copy(immichApiKey = ""))
@@ -109,32 +110,32 @@ class KioskPreferences(context: Context, secrets: Secrets? = null) {
     fun isEnabled(): Boolean = prefs.getBoolean(KEY_KIOSK_MODE_ENABLED, false)
 
     fun setEnabled(value: Boolean) {
-        prefs.edit().putBoolean(KEY_KIOSK_MODE_ENABLED, value).apply()
+        prefs.edit { putBoolean(KEY_KIOSK_MODE_ENABLED, value) }
         _enabled.value = value
     }
 
     fun setKeepScreenOn(value: Boolean) {
-        prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON, value).apply()
+        prefs.edit { putBoolean(KEY_KEEP_SCREEN_ON, value) }
         _keepScreenOn.value = value
     }
 
     fun setPinApp(value: Boolean) {
-        prefs.edit().putBoolean(KEY_PIN_APP, value).apply()
+        prefs.edit { putBoolean(KEY_PIN_APP, value) }
         _pinApp.value = value
     }
 
     fun setScreenHealth(value: Boolean) {
-        prefs.edit().putBoolean(KEY_SCREEN_HEALTH, value).apply()
+        prefs.edit { putBoolean(KEY_SCREEN_HEALTH, value) }
         _screenHealth.value = value
     }
 
     fun setSentinelAudioAlerts(value: Boolean) {
-        prefs.edit().putBoolean(KEY_SENTINEL_AUDIO_ALERTS, value).apply()
+        prefs.edit { putBoolean(KEY_SENTINEL_AUDIO_ALERTS, value) }
         _sentinelAudioAlerts.value = value
     }
 
     fun setWanMonitorEnabled(value: Boolean) {
-        prefs.edit().putBoolean(KEY_WAN_MONITOR_ENABLED, value).apply()
+        prefs.edit { putBoolean(KEY_WAN_MONITOR_ENABLED, value) }
         _wanMonitorEnabled.value = value
     }
 
@@ -167,7 +168,7 @@ class KioskPreferences(context: Context, secrets: Secrets? = null) {
     private fun isPinConfigured(): Boolean {
         if (prefs.contains(KEY_ADMIN_PIN_CONFIGURED)) return prefs.getBoolean(KEY_ADMIN_PIN_CONFIGURED, false)
         val present = !secretStore.get(SECRET_ADMIN_PIN_HASH).isNullOrBlank()
-        if (present) prefs.edit().putBoolean(KEY_ADMIN_PIN_CONFIGURED, true).apply()
+        if (present) prefs.edit { putBoolean(KEY_ADMIN_PIN_CONFIGURED, true) }
         return present
     }
 
@@ -178,7 +179,7 @@ class KioskPreferences(context: Context, secrets: Secrets? = null) {
         if (clean.isEmpty()) {
             secretStore.delete(SECRET_ADMIN_PIN_HASH)
             secretStore.delete(SECRET_ADMIN_PIN_SALT)
-            prefs.edit().putBoolean(KEY_ADMIN_PIN_CONFIGURED, false).apply()
+            prefs.edit { putBoolean(KEY_ADMIN_PIN_CONFIGURED, false) }
             resetPinLockout()
             return
         }
@@ -187,7 +188,7 @@ class KioskPreferences(context: Context, secrets: Secrets? = null) {
         val hashB64 = hashPin(clean, salt)
         secretStore.put(SECRET_ADMIN_PIN_SALT, saltB64)
         secretStore.put(SECRET_ADMIN_PIN_HASH, hashB64)
-        prefs.edit().putBoolean(KEY_ADMIN_PIN_CONFIGURED, true).apply()
+        prefs.edit { putBoolean(KEY_ADMIN_PIN_CONFIGURED, true) }
         resetPinLockout()
     }
 
@@ -225,17 +226,18 @@ class KioskPreferences(context: Context, secrets: Secrets? = null) {
         }
         val fails = prefs.getInt(KEY_ADMIN_PIN_FAILED_ATTEMPTS, 0) + 1
         val lockMs = com.houseconsole.app.ui.GuestPinSecurity.lockoutDurationMs(fails)
-        val ed = prefs.edit().putInt(KEY_ADMIN_PIN_FAILED_ATTEMPTS, fails)
+        prefs.edit {
+            putInt(KEY_ADMIN_PIN_FAILED_ATTEMPTS, fails)
+            if (lockMs > 0L) putLong(KEY_ADMIN_PIN_LOCKOUT_UNTIL, nowMs + lockMs)
+        }
         if (lockMs > 0L) {
-            ed.putLong(KEY_ADMIN_PIN_LOCKOUT_UNTIL, nowMs + lockMs).apply()
             return PinVerifyResult.Locked((lockMs + 999L) / 1000L)
         }
-        ed.apply()
         return PinVerifyResult.Wrong((com.houseconsole.app.ui.GuestPinSecurity.LOCKOUT_THRESHOLD - fails).coerceAtLeast(0))
     }
 
     private fun resetPinLockout() {
-        prefs.edit().remove(KEY_ADMIN_PIN_FAILED_ATTEMPTS).remove(KEY_ADMIN_PIN_LOCKOUT_UNTIL).apply()
+        prefs.edit { remove(KEY_ADMIN_PIN_FAILED_ATTEMPTS); remove(KEY_ADMIN_PIN_LOCKOUT_UNTIL) }
     }
 
     private fun hashPin(pin: String, salt: ByteArray): String =

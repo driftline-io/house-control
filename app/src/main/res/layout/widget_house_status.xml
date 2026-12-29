@@ -41,7 +41,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="House Control"
+                android:text="@string/app_name"
                 android:textColor="#FFF5F4F0"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -53,7 +53,7 @@
                 android:layout_marginTop="1dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Tap to open console"
+                android:text="@string/widget_subtitle_open"
                 android:textColor="#9D9B95"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -66,7 +66,7 @@
             android:background="@drawable/widget_action_pill"
             android:gravity="center"
             android:paddingHorizontal="10dp"
-            android:text="—"
+            android:text="@string/widget_dash"
             android:textColor="#F4F5F7"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -81,7 +81,7 @@
             <ImageView
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:contentDescription="Refresh"
+                android:contentDescription="@string/widget_refresh"
                 android:src="@drawable/ic_widget_refresh" />
         </FrameLayout>
     </LinearLayout>
@@ -126,7 +126,7 @@
                     android:layout_marginStart="5dp"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:text="LIGHTS"
+                    android:text="@string/widget_label_lights"
                     android:textColor="#9D9B95"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -139,7 +139,7 @@
                 android:layout_marginTop="4dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="—"
+                android:text="@string/widget_dash"
                 android:textColor="#FFF5F4F0"
                 android:textSize="17sp"
                 android:textStyle="bold" />
@@ -151,7 +151,7 @@
                 android:layout_marginTop="1dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="—"
+                android:text="@string/widget_dash"
                 android:textColor="#80C7C5BE"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -189,7 +189,7 @@
                     android:layout_marginStart="5dp"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:text="BATTERY"
+                    android:text="@string/widget_label_battery"
                     android:textColor="#9D9B95"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -202,7 +202,7 @@
                 android:layout_marginTop="4dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="—"
+                android:text="@string/widget_dash"
                 android:textColor="#FF2FD494"
                 android:textSize="17sp"
                 android:textStyle="bold" />
@@ -214,7 +214,7 @@
                 android:layout_marginTop="1dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="—"
+                android:text="@string/widget_dash"
                 android:textColor="#80C7C5BE"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -252,7 +252,7 @@
                     android:layout_marginStart="5dp"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:text="DOOR"
+                    android:text="@string/widget_label_door"
                     android:textColor="#9D9B95"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -265,7 +265,7 @@
                 android:layout_marginTop="4dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="—"
+                android:text="@string/widget_dash"
                 android:textColor="#FFF5F4F0"
                 android:textSize="17sp"
                 android:textStyle="bold" />
@@ -277,7 +277,7 @@
                 android:layout_marginTop="1dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="—"
+                android:text="@string/widget_dash"
                 android:textColor="#80C7C5BE"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -300,7 +300,7 @@
             android:gravity="center"
             android:maxLines="1"
             android:paddingHorizontal="6dp"
-            android:text="Lights Off"
+            android:text="@string/widget_action_lights_off"
             android:textColor="#E8E6E0"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -316,7 +316,7 @@
             android:gravity="center"
             android:maxLines="1"
             android:paddingHorizontal="6dp"
-            android:text="Lock"
+            android:text="@string/widget_action_lock"
             android:textColor="#E8E6E0"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -332,7 +332,7 @@
             android:gravity="center"
             android:maxLines="1"
             android:paddingHorizontal="6dp"
-            android:text="Rooms"
+            android:text="@string/widget_action_house"
             android:textColor="#E8E6E0"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -348,7 +348,7 @@
             android:gravity="center"
             android:maxLines="1"
             android:paddingHorizontal="6dp"
-            android:text="Energy"
+            android:text="@string/widget_action_energy"
             android:textColor="#E8E6E0"
             android:textSize="11sp"
             android:textStyle="bold" />

@@ -66,6 +66,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
+import androidx.core.content.edit
+import androidx.core.graphics.toColorInt
 
 /**
  * Clean-room Climate & Reliability UI components:
@@ -88,7 +90,7 @@ fun ComfortProfilesCard(
         Spacer(Modifier.height(8.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items.forEach { p ->
-                val accent = runCatching { Color(android.graphics.Color.parseColor(p.colorHex)) }.getOrDefault(t.accent)
+                val accent = runCatching { Color(p.colorHex.toColorInt()) }.getOrDefault(t.accent)
                 val sel = activeProfileId == p.id
                 Row(
                     Modifier.clip(RoundedCornerShape(50))
@@ -390,7 +392,7 @@ fun ClimateProfilesAndWindowSection(
         val remoteActive = (raw["active_comfort_profile"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
         if (remoteActive != null) {
             activeProfileId = remoteActive
-            prefs.edit().putString("active_profile", remoteActive).apply()
+            prefs.edit { putString("active_profile", remoteActive) }
         }
     }
     val nowMs = clockMinute()
@@ -413,7 +415,7 @@ fun ClimateProfilesAndWindowSection(
         val eligible = entities.values.filter { it.domain == "climate" && it.available && !ClimateRules.isVehicle(it.id) }
         undoSnapshot = p.name to eligible.map { Triple(it.id, it.state, it.double("temperature")) }
         activeProfileId = p.id
-        prefs.edit().putString("active_profile", p.id).apply()
+        prefs.edit { putString("active_profile", p.id) }
         if (brainActive) {
             scope.launch {
                 runCatching {

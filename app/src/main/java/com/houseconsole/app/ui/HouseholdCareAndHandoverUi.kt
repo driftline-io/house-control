@@ -72,6 +72,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.time.LocalDate
 import java.util.Locale
+import androidx.core.content.edit
 
 /** #12 Actionable "I've Got It" / "Snooze 20m" ownership chips synced through HA Brain batons when active. */
 @Composable
@@ -226,7 +227,7 @@ fun BedtimeQuietCheckDialog(
                         lastDateIso = prefs.getString("settled_streak_date", "").orEmpty(),
                     )
                     val next = SettledStreakEngine.recordNight(prev, LocalDate.now().toString(), allLocked, plan.awakeSleepingStreamers.isEmpty())
-                    prefs.edit().putInt("settled_streak_nights", next.streakNights).putString("settled_streak_date", next.lastDateIso).apply()
+                    prefs.edit { putInt("settled_streak_nights", next.streakNights); putString("settled_streak_date", next.lastDateIso) }
                     status = SettledStreakEngine.morningGreeting(next)?.first ?: "Applied bedtime quiet mode."
                 }
             }) { Text("Run Quiet Check") }
@@ -410,7 +411,7 @@ object Day7CardVoteStore {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("d7_vote_$cardKey", null) == "mute"
 
     fun recordVote(ctx: Context, cardKey: String, vote: String) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("d7_vote_$cardKey", vote).apply()
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString("d7_vote_$cardKey", vote) }
     }
 
     fun mutedKeys(ctx: Context, candidates: List<Pair<String, String>> = DEFAULT_DAY7_CANDIDATES): List<String> {
@@ -420,11 +421,11 @@ object Day7CardVoteStore {
 
     fun restoreAllMuted(ctx: Context, candidates: List<Pair<String, String>> = DEFAULT_DAY7_CANDIDATES) {
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val ed = prefs.edit()
-        candidates.forEach { (k, _) ->
-            if (prefs.getString("d7_vote_$k", null) == "mute") ed.remove("d7_vote_$k")
+        prefs.edit {
+            candidates.forEach { (k, _) ->
+                if (prefs.getString("d7_vote_$k", null) == "mute") remove("d7_vote_$k")
+            }
         }
-        ed.apply()
     }
 }
 
@@ -437,7 +438,7 @@ fun Day7CardVotePrompt(candidates: List<Pair<String, String>> = DEFAULT_DAY7_CAN
         val existing = prefs.getLong("fw_first_seen_ms", 0L)
         if (existing == 0L) {
             val now = System.currentTimeMillis()
-            prefs.edit().putLong("fw_first_seen_ms", now).apply()
+            prefs.edit { putLong("fw_first_seen_ms", now) }
             now
         } else existing
     }

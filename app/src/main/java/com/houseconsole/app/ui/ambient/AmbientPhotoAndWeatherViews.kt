@@ -74,6 +74,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import androidx.core.net.toUri
 
 /* -------------------------------------------------------------------------- */
 /* PHOTO FRAME SCREENSAVER (IMMICH + LOCAL FOLDER)                            */
@@ -489,7 +490,7 @@ private suspend fun loadImmichThumbnail(baseUrl: String, apiKey: String, assetId
 
 private suspend fun listLocalTreeImages(ctx: Context, treeUriStr: String): List<String> = withContext(Dispatchers.IO) {
     runCatching {
-        val treeUri = Uri.parse(treeUriStr)
+        val treeUri = treeUriStr.toUri()
         val docId = DocumentsContract.getTreeDocumentId(treeUri)
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
         val out = mutableListOf<String>()
@@ -512,7 +513,7 @@ private suspend fun listLocalTreeImages(ctx: Context, treeUriStr: String): List<
 
 private suspend fun loadLocalImage(ctx: Context, uriStr: String): ImageBitmap? = withContext(Dispatchers.IO) {
     runCatching {
-        ctx.contentResolver.openInputStream(Uri.parse(uriStr))?.use { stream ->
+        ctx.contentResolver.openInputStream(uriStr.toUri())?.use { stream ->
             val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
             BitmapFactory.decodeStream(stream, null, opts)?.asImageBitmap()
         }

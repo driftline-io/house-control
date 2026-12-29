@@ -55,6 +55,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import androidx.core.graphics.scale
 
 /** Unified cross-platform motion tokens shared with Google TV, Wear OS, and SwiftUI HouseMotion. */
 object Motion {
@@ -142,7 +143,7 @@ fun createBlurredBackdrop(source: Bitmap, targetSize: Int = 96, radius: Int = 5,
     val aspect = source.width.toFloat() / source.height.coerceAtLeast(1).toFloat()
     val w = if (aspect >= 1f) targetSize else (targetSize * aspect).toInt().coerceAtLeast(16)
     val h = if (aspect >= 1f) (targetSize / aspect).toInt().coerceAtLeast(16) else targetSize
-    val scaled = Bitmap.createScaledBitmap(source, w, h, true)
+    val scaled = source.scale(w, h, true)
     val working = if (scaled === source) scaled.copy(Bitmap.Config.ARGB_8888, true) else scaled
     val pixels = IntArray(w * h)
     val tmp = IntArray(w * h)

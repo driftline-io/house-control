@@ -20,6 +20,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import androidx.core.content.edit
 
 /**
  * Pure, unit-testable intelligence engine & local trackers for household automation magic:
@@ -1056,14 +1057,11 @@ object HouseholdMagic {
                     maxHumidityPct = maxOfNullable(prev.maxHumidityPct, hum),
                     minHumidityPct = minOfNullable(prev.minHumidityPct, hum),
                 )
-                if (updated != prev) {
-                    existing[key] = updated
-                    changed = true
-                }
+                if (updated != prev) { existing[key] = updated; changed = true }
             }
             if (changed) {
                 val keep = existing.values.sortedByDescending { it.nightDateIso }.take(12)
-                prefs.edit().putString("metrics", json.encodeToString(keep)).apply()
+                prefs.edit { putString("metrics", json.encodeToString(keep)) }
             }
             return existing.values.toList()
         }

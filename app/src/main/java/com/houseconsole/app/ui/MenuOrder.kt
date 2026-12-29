@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
+import androidx.core.content.edit
 
 /** Ensures every [Tab] appears exactly once, preserving [order] and appending any new/missing tabs. */
 fun normalizeTabOrder(order: List<Tab>): List<Tab> {
@@ -118,11 +119,11 @@ class NavMenuOrderStore(context: Context) {
     fun loadHidden(): Set<Tab> = parseHiddenTabs(prefs.getString(KEY_HIDDEN, null))
 
     fun save(order: List<Tab>) {
-        prefs.edit().putString(KEY_ORDER, serializeTabOrder(order)).apply()
+        prefs.edit { putString(KEY_ORDER, serializeTabOrder(order)) }
     }
 
     fun saveHidden(hidden: Set<Tab>) {
-        prefs.edit().putString(KEY_HIDDEN, serializeHiddenTabs(hidden)).apply()
+        prefs.edit { putString(KEY_HIDDEN, serializeHiddenTabs(hidden)) }
     }
 
     companion object {

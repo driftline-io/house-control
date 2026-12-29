@@ -57,6 +57,7 @@ import com.houseconsole.app.core.LenaSafetiesRuntime
 import com.houseconsole.core.ha.AckOrigin
 import com.houseconsole.app.core.ServiceCallSpec
 import kotlin.math.roundToInt
+import androidx.core.net.toUri
 
 /* -------------------------------------------------------------------------- */
 /* 2.1 EMERGENCY CHOREOGRAPHY FULL-SCREEN OVERLAY                             */
@@ -223,7 +224,7 @@ fun EmergencyOverlayDialog(
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 if (showCall000) {
                                     EmergencySecondaryBtn(Icons.Filled.Call, "Call $emergencyDial", Modifier.weight(1f)) {
-                                        runCatching { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$emergencyDial")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                        runCatching { ctx.startActivity(Intent(Intent.ACTION_DIAL, "tel:$emergencyDial".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                                     }
                                 }
                                 if (show3d) {
@@ -243,7 +244,7 @@ fun EmergencyOverlayDialog(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (showCall000) {
                                 EmergencySecondaryBtn(Icons.Filled.Call, "Call $emergencyDial", Modifier.weight(1f)) {
-                                    runCatching { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$emergencyDial")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                    runCatching { ctx.startActivity(Intent(Intent.ACTION_DIAL, "tel:$emergencyDial".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                                 }
                             }
                             val emAreaId = emergency.areaId

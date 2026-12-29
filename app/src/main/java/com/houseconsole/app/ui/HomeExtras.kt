@@ -1,6 +1,7 @@
 package com.houseconsole.app.ui
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,7 +31,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -554,12 +554,12 @@ class OverviewLayoutStore(context: Context) {
     }
 
     fun save(layout: OverviewLayout) {
-        prefs.edit()
-            .putString("order", layout.orderedKeys().joinToString(","))
-            .putStringSet("hidden", layout.hidden)
-            .putBoolean("auto_away", layout.autoReorderWhenAway)
-            .putStringSet("wide_cards", layout.wideCards)
-            .apply()
+        prefs.edit {
+            putString("order", layout.orderedKeys().joinToString(","))
+            putStringSet("hidden", layout.hidden)
+            putBoolean("auto_away", layout.autoReorderWhenAway)
+            putStringSet("wide_cards", layout.wideCards)
+        }
     }
 }
 

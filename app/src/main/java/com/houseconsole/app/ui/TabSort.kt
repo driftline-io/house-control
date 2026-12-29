@@ -42,6 +42,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlin.math.abs
+import androidx.core.content.edit
 
 /** Sort order for entity list tabs (AC, Covers, Devices). Defaults to most recently used first. */
 enum class TabSortMode(val prefValue: String, val label: String) {
@@ -337,8 +338,7 @@ object EntityRecencyStore {
     fun observeEntities(entities: Map<String, Entity>, nowMs: Long = System.currentTimeMillis()) {
         if (entities.isEmpty()) return
         synchronized(lock) {
-            var changed = false
-            var editor: android.content.SharedPreferences.Editor? = null
+            val toWrite = mutableMapOf<String, Long>()
             for ((id, e) in entities) {
                 val dom = e.domain
                 if (dom !in OBSERVED_DOMAINS) continue
@@ -361,15 +361,15 @@ object EntityRecencyStore {
                 if (pos != null) lastCoverPos[id] = pos
                 if (genuine) {
                     rawMs[id] = nowMs
-                    if (editor == null) editor = prefs?.edit()
-                    editor?.putLong(id, nowMs)
-                    changed = true
+                    toWrite[id] = nowMs
                 }
             }
-            if (changed) {
+            if (toWrite.isNotEmpty()) {
                 val pruned = pruneLocked()
-                pruned.forEach { editor?.remove(it) }
-                editor?.apply()
+                prefs?.edit {
+                    toWrite.forEach { (k, v) -> putLong(k, v) }
+                    pruned.forEach { remove(it) }
+                }
                 if (!hasPendingDebounce) {
                     _touches.value = snapshotLocked()
                 }
@@ -387,10 +387,9 @@ object EntityRecencyStore {
         synchronized(lock) {
             rawMs[entityId] = nowMs
             val prunedKeys = pruneLocked()
-            prefs?.edit()?.apply {
+            prefs?.edit {
                 putLong(entityId, nowMs)
                 prunedKeys.forEach { remove(it) }
-                apply()
             }
             if (debounceMs <= 0L) {
                 debounceJob?.cancel()
@@ -446,7 +445,7 @@ fun rememberTabSortMode(tabKey: String): MutableState<TabSortMode> {
                 get() = state.value
                 set(v) {
                     state.value = v
-                    prefs.edit().putString(prefName, v.prefValue).apply()
+                    prefs.edit { putString(prefName, v.prefValue) }
                 }
             override fun component1(): TabSortMode = value
             override fun component2(): (TabSortMode) -> Unit = { value = it }

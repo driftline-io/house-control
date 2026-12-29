@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
+import androidx.core.content.edit
 
 /** Live state of an in-progress 10-second calibration capture. */
 data class CalibrationState(
@@ -69,12 +70,12 @@ class RoomPositioningManager(
 
     fun setAutoMorphRoom(on: Boolean) {
         _autoMorphRoom.value = on
-        prefs.edit().putBoolean(PREF_AUTO_MORPH, on).apply()
+        prefs.edit { putBoolean(PREF_AUTO_MORPH, on) }
     }
 
     fun setEnabled(on: Boolean) {
         _enabled.value = on
-        prefs.edit().putBoolean(PREF_ENABLED, on).apply()
+        prefs.edit { putBoolean(PREF_ENABLED, on) }
         if (on && scanner.hasPermissions()) {
             syncScannerFilters()
             scanner.start()

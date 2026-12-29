@@ -46,6 +46,7 @@ import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.coroutines.resume
+import androidx.core.content.edit
 
 /**
  * The always-on household brain. It runs inside the app process on every device (so suggestions are
@@ -123,7 +124,7 @@ class AssistantEngine(private val app: HouseApp) {
         synchronized(log) { log.clear() }; logs.value = emptyList(); feed.value = emptyList(); oneButton.value = null; plan.value = null; weatherFacts.value = null
         events.value = emptyList(); rhythm.value = emptyList(); digest.value = null; executedSteps.value = emptySet(); plugCycles.value = emptyList(); recentAuto.value = emptyList()
         autoDone.clear(); notified.clear(); loggedIds.clear(); brainCalls.clear(); firedOverrideKeys.clear(); homeAddresses = emptyList(); homeAddrCoordKey = null
-        prefs.edit().clear().apply()
+        prefs.edit { clear() }
         listOf(memoryFile, habitsFile, logFile, vacationHistoryFile).forEach { runCatching { it.delete() } }
     }
     val recentAuto = MutableStateFlow<List<AutoDoneRecord>>(emptyList())
@@ -167,15 +168,15 @@ class AssistantEngine(private val app: HouseApp) {
     )
 
     fun setBrainEnabled(on: Boolean) {
-        prefs.edit().putBoolean("brain_enabled", on).apply()
+        prefs.edit { putBoolean("brain_enabled", on) }
         BrainService.sync(app)
         refresh()
     }
 
     fun ownerPersonId(): String? = prefs.getString("owner", null)?.takeIf { it.isNotBlank() }
-    fun setOwner(personId: String?) { prefs.edit().putString("owner", personId ?: "").apply(); refresh() }
+    fun setOwner(personId: String?) { prefs.edit { putString("owner", personId ?: "") }; refresh() }
     fun kidMode(): Boolean = prefs.getString("role", "adult") == "kid"
-    fun setKidMode(on: Boolean) { prefs.edit().putString("role", if (on) "kid" else "adult").apply(); refresh() }
+    fun setKidMode(on: Boolean) { prefs.edit { putString("role", if (on) "kid" else "adult") }; refresh() }
 
     fun acHours(): Double = acHoursFlow.value
     fun logEntries(): List<AssistantLogEntry> = synchronized(log) { log.toList() }
@@ -625,7 +626,7 @@ class AssistantEngine(private val app: HouseApp) {
                     if (ents[VacationAutomationSync.AUTOMATION_ENTITY_ID]?.on == true) {
                         runCatching { app.ha.callService("automation", "turn_off", VacationAutomationSync.AUTOMATION_ENTITY_ID) }
                         lastVacAutoSyncSig = ""
-                        prefs.edit().remove("vac_auto_sync_sig").apply()
+                        prefs.edit { remove("vac_auto_sync_sig") }
                         actionsTaken += "Pause native HA Vacation Lights automation"
                     }
                     addLog(
@@ -697,10 +698,7 @@ class AssistantEngine(private val app: HouseApp) {
                         if (ok) {
                             haAutoSyncedThisTick = true
                             lastVacAutoSyncSig = syncPlan.signature
-                            prefs.edit()
-                                .putString("vac_auto_sync_sig", syncPlan.signature)
-                                .putString("vac_auto_sync_date", syncPlan.targetDateIso)
-                                .apply()
+                            prefs.edit { putString("vac_auto_sync_sig", syncPlan.signature); putString("vac_auto_sync_date", syncPlan.targetDateIso) }
                             if (needSave) {
                                 addLog(
                                     kind = "vacation",
@@ -733,7 +731,7 @@ class AssistantEngine(private val app: HouseApp) {
                 lastVacAutoSyncAttemptMs = nowMs
                 runCatching { app.ha.callService("automation", "turn_off", VacationAutomationSync.AUTOMATION_ENTITY_ID) }
                 lastVacAutoSyncSig = ""
-                prefs.edit().remove("vac_auto_sync_sig").apply()
+                prefs.edit { remove("vac_auto_sync_sig") }
             }
 
             // Fallback in-app Vacation presence simulator: only fires lights directly if native HA automation
@@ -742,14 +740,14 @@ class AssistantEngine(private val app: HouseApp) {
             val nativeHaHandling = haAutoSyncedThisTick || haAutoEntity?.on == true
             val vacRes = if (!nativeHaHandling) vacationSimulator.evaluateDetailed(ec.vacation, ents, areaOf, now, vacationHistory.value, haVacationActive = haVacOnSync) else null
             if (vacRes != null && vacRes.calls.isNotEmpty()) {
-                prefs.edit().putStringSet("vac_sim_on", vacationSimulator.currentSimulatedOn()).apply()
+                prefs.edit { putStringSet("vac_sim_on", vacationSimulator.currentSimulatedOn()) }
                 val undo = runCatching { executeTracked(vacRes.calls, ents) }.getOrDefault(emptyList())
                 val onCnt = vacRes.calls.count { it.service == "turn_on" }; val offCnt = vacRes.calls.count { it.service == "turn_off" }
                 val summaryTitle = when { vacRes.calls.size == 1 -> "Vacation: ${BrainLogSync.describeServiceCalls(vacRes.calls, ents).first()}"; onCnt > 0 && offCnt > 0 -> "Vacation lights: $onCnt on, $offCnt off"; onCnt > 0 -> "Vacation: turned on $onCnt light${if (onCnt == 1) "" else "s"}"; else -> "Vacation: turned off $offCnt light${if (offCnt == 1) "" else "s"}" }
                 val eids = vacRes.calls.map { it.entityId }.distinct()
                 addLog(kind = "vacation", title = summaryTitle, saved = 0.0, dedupeId = "vac:${eids.sorted().joinToString(",")}:${nowMs / 300_000L}", reason = vacRes.reason.ifBlank { "Replaying lived-in evening lighting schedule while everyone is away." }, actions = BrainLogSync.describeServiceCalls(vacRes.calls, ents), entityIds = eids, areaName = resolveAreasLabel(eids, areaOf, areas), autonomous = true, undo = undo.map { CallSpec.from(it) }, mirrorLogbook = true)
             } else if (nativeHaHandling && vacationSimulator.currentSimulatedOn().isNotEmpty()) {
-                vacationSimulator.restoreSimulatedOn(emptySet()); prefs.edit().remove("vac_sim_on").apply()
+                vacationSimulator.restoreSimulatedOn(emptySet()); prefs.edit { remove("vac_sim_on") }
             }
             // Energy Auto-Run Scheduler ("Run when free / solar surplus")
             val readyJobs = jobEvals.filter { it.readyNow }
@@ -1045,7 +1043,7 @@ class AssistantEngine(private val app: HouseApp) {
         oneButton.value = best
         if (prev?.key != best?.key || prev?.label != best?.label) {
             val stored = best?.let { StoredOneButton(it.label, it.calls.map { c -> CallSpec.from(c) }) }
-            prefs.edit().putString("one_button", stored?.let { json.encodeToString(StoredOneButton.serializer(), it) }).apply()
+            prefs.edit { putString("one_button", stored?.let { json.encodeToString(StoredOneButton.serializer(), it) }) }
             runCatching { HouseStatusWidgetProvider.updateAll(app) }
         }
     }
@@ -1100,7 +1098,7 @@ class AssistantEngine(private val app: HouseApp) {
                 mirrorLogbook = true,
             )
             if (level == Autonomy.AUTO) notifyFamily("auto:$autoId", "The house: ${act.label}", item.title, ents, cfg)
-            prefs.edit().putString("auto_done", json.encodeToString(MapSerializer(String.serializer(), Long.serializer()), autoDone)).apply()
+            prefs.edit { putString("auto_done", json.encodeToString(MapSerializer(String.serializer(), Long.serializer()), autoDone)) }
         }
     }
 
@@ -1171,7 +1169,7 @@ class AssistantEngine(private val app: HouseApp) {
             }
             val eids = executedCalls.map { it.entityId }.distinct()
             executedSteps.value = executedSteps.value + key
-            prefs.edit().putStringSet("plan_exec", executedSteps.value.filter { it.startsWith(p.dateIso) }.toSet()).apply()
+            prefs.edit { putStringSet("plan_exec", executedSteps.value.filter { it.startsWith(p.dateIso) }.toSet()) }
             addLog(
                 kind = "plan",
                 title = s.title,
@@ -1215,7 +1213,7 @@ class AssistantEngine(private val app: HouseApp) {
         if (id in notified && !isEmergency) return 0
         notified[id] = nowMs
         notified.entries.removeAll { nowMs - it.value > 3 * DAY }
-        prefs.edit().putString("notified", json.encodeToString(MapSerializer(String.serializer(), Long.serializer()), notified)).apply()
+        prefs.edit { putString("notified", json.encodeToString(MapSerializer(String.serializer(), Long.serializer()), notified)) }
         val services = EntityResolver.people(ents).mapNotNull { FamilyRhythm.notifyServiceFor(it, ents) }.distinct()
         var sent = 0
         services.forEach { svc ->
@@ -1350,7 +1348,7 @@ class AssistantEngine(private val app: HouseApp) {
 
     private fun saveFeedback(next: FeedbackState) {
         feedback.value = next
-        prefs.edit().putString("feedback", json.encodeToString(FeedbackState.serializer(), next)).apply()
+        prefs.edit { putString("feedback", json.encodeToString(FeedbackState.serializer(), next)) }
     }
 
     fun dismiss(item: FeedItem) {
@@ -1370,7 +1368,7 @@ class AssistantEngine(private val app: HouseApp) {
         saveFeedback(FeedRanker.withDismiss(feedback.value, "$ONE_BUTTON_DISMISS_PREFIX${s.key}", System.currentTimeMillis()))
         if (oneButton.value?.key == s.key) {
             oneButton.value = null
-            prefs.edit().remove("one_button").apply()
+            prefs.edit { remove("one_button") }
             runCatching { HouseStatusWidgetProvider.updateAll(app) }
         }
         refresh()
@@ -1544,7 +1542,7 @@ class AssistantEngine(private val app: HouseApp) {
         saveShared { it.copy(vacation = cfg) }
         lastVacAutoSyncSig = ""
         lastVacAutoSyncAttemptMs = 0L
-        prefs.edit().remove("vac_auto_sync_sig").apply()
+        prefs.edit { remove("vac_auto_sync_sig") }
         if (cfg.enabled != prevEnabled) {
             val vacEnt = EntityResolver.vacationModeEntity(app.config.current, app.ha.entities.value)
             if (vacEnt != null && vacEnt.domain in setOf("input_boolean", "switch")) {
@@ -1780,10 +1778,7 @@ class AssistantEngine(private val app: HouseApp) {
             if (resolved.isNotEmpty()) {
                 homeAddresses = resolved
                 homeAddrCoordKey = key
-                prefs.edit()
-                    .putString("home_addr_key", key)
-                    .putStringSet("home_addr_vals", resolved.toSet())
-                    .apply()
+                prefs.edit { putString("home_addr_key", key); putStringSet("home_addr_vals", resolved.toSet()) }
                 refresh()
             } else {
                 // Allow a later retry if offline / geocoder temporarily unavailable
@@ -1805,7 +1800,7 @@ class AssistantEngine(private val app: HouseApp) {
             if (memStr != null) atomicWrite(memoryFile, memStr)
             if (habStr != null) atomicWrite(habitsFile, habStr)
             if (logStr != null) atomicWrite(logFile, logStr)
-            prefs.edit().putFloat("ac_minutes", acMinSnap).apply()
+            prefs.edit { putFloat("ac_minutes", acMinSnap) }
         }
     }
 

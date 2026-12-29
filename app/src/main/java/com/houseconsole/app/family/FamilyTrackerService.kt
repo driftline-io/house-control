@@ -29,6 +29,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import androidx.core.content.edit
 
 /**
  * Adaptive battery-smart foreground location service built natively into House Console.
@@ -301,7 +302,7 @@ class FamilyTrackerService : Service() {
         val geoPrefs = getSharedPreferences("family_geofence", Context.MODE_PRIVATE)
         val wasInside = if (geoPrefs.contains("inside_home")) geoPrefs.getBoolean("inside_home", false) else null
         val eval = HomeGeofenceEvaluator.evaluate(fix.lat, fix.lon, homeLat, homeLon, radiusM, wasInside)
-        geoPrefs.edit().putBoolean("inside_home", eval.insideHome).apply()
+        geoPrefs.edit { putBoolean("inside_home", eval.insideHome) }
         if (eval.transition == HomeGeofenceEvaluator.Transition.NONE) return
 
         val nowMs = System.currentTimeMillis()
@@ -316,7 +317,7 @@ class FamilyTrackerService : Service() {
                 nowMs = nowMs,
             )
             if (!report.allClear) {
-                geoPrefs.edit().putLong("last_exit_notify_ms", nowMs).apply()
+                geoPrefs.edit { putLong("last_exit_notify_ms", nowMs) }
                 com.houseconsole.app.core.LiveProgressNotifier.postAlert(
                     context = this,
                     title = "Leaving Home · Pre-Flight Check",
@@ -346,7 +347,7 @@ class FamilyTrackerService : Service() {
                 hourOfDay = hour,
             )
             if (arrival.calls.isNotEmpty()) {
-                geoPrefs.edit().putLong("last_enter_notify_ms", nowMs).apply()
+                geoPrefs.edit { putLong("last_enter_notify_ms", nowMs) }
                 serviceScope.launch {
                     runCatching { app.ha.executeServiceCalls(arrival.calls) }
                 }

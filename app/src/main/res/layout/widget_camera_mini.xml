@@ -11,7 +11,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:scaleType="centerCrop"
-        android:contentDescription="Camera snapshot" />
+        android:contentDescription="@string/widget_camera_snapshot" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -35,7 +35,7 @@
                 android:id="@+id/mini_cam_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Security Camera"
+                android:text="@string/widget_camera_default"
                 android:textColor="#F4F5F7"
                 android:textSize="12sp"
                 android:textStyle="bold"
@@ -45,7 +45,7 @@
                 android:id="@+id/mini_cam_time"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Tap to view"
+                android:text="@string/widget_camera_tap"
                 android:textColor="#C5C8CE"
                 android:textSize="11sp"
                 android:maxLines="1" />
@@ -57,6 +57,6 @@
             android:layout_height="28dp"
             android:background="@android:color/transparent"
             android:src="@drawable/ic_widget_refresh"
-            android:contentDescription="Refresh camera" />
+            android:contentDescription="@string/widget_camera_refresh" />
     </LinearLayout>
 </FrameLayout>

@@ -77,6 +77,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.time.ZonedDateTime
 import kotlin.math.roundToInt
+import androidx.core.graphics.scale
+import androidx.core.graphics.get
 
 /* -------------------------------------------------------------------------- */
 /* FULL-SCREEN NOW PLAYING AMBIENT VIEW (ARTWORK + CONTROLS + LYRICS)         */
@@ -88,13 +90,13 @@ private fun extractArtworkAccentColor(bytes: ByteArray): Color {
     return runCatching {
         val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return@runCatching NOW_PLAYING_DEFAULT_ACCENT
-        val small = android.graphics.Bitmap.createScaledBitmap(bmp, 16, 16, true)
+        val small = bmp.scale(16, 16, true)
         var bestScore = -1f
         var bestColor = NOW_PLAYING_DEFAULT_ACCENT
         val hsv = FloatArray(3)
         for (y in 0 until 16) {
             for (x in 0 until 16) {
-                val px = small.getPixel(x, y)
+                val px = small[x, y]
                 android.graphics.Color.colorToHSV(px, hsv)
                 val sat = hsv[1]
                 val valB = hsv[2]

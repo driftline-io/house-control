@@ -16,6 +16,7 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import androidx.core.content.edit
 
 /* ========================================================================== */
 /* 1. HABIT-OBSERVATION "GHOST AUTOMATIONS"                                   */
@@ -430,7 +431,7 @@ object MonthlySavingsTracker {
     fun record(prefs: SharedPreferences, amount: Double, zoneId: ZoneId = ZoneId.systemDefault()): Double {
         val key = monthKey(zoneId)
         val next = (prefs.getFloat(key, 0f).toDouble() + amount.coerceAtLeast(0.0)).toFloat()
-        prefs.edit().putFloat(key, next).apply()
+        prefs.edit { putFloat(key, next) }
         return next.toDouble()
     }
 }

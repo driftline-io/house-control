@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.Locale
+import androidx.core.net.toUri
 
 /**
  * Internal non-exported receiver handling widget button PendingIntents so external apps cannot spoof
@@ -150,7 +151,7 @@ class HouseStatusWidgetProvider : AppWidgetProvider() {
         }
 
         private fun deepLinkIntent(context: Context, uriStr: String, requestCode: Int): PendingIntent {
-            val uri = Uri.parse(uriStr)
+            val uri = uriStr.toUri()
             val intent = Intent(Intent.ACTION_VIEW, uri, context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
