@@ -33,6 +33,7 @@ jobs:
           python3 -B tools/check_file_size.py
           python3 -B tools/check_module_reachability.py
           python3 -B tools/check_motion_tokens.py
+          python3 -B tools/generate_contracts.py --check
           python3 -B tools/verify_contracts.py
 
   housecore-tests:
@@ -100,14 +101,37 @@ jobs:
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             test
-      - name: Build Apple Watch App & Complications for watchOS Simulator
+      - name: Test & Build Apple Watch App & Complications for watchOS Simulator
         working-directory: ios
         run: |
-          xcodebuild \
-            -project HouseConsole.xcodeproj \
-            -scheme HouseWatch \
-            -destination 'generic/platform=watchOS Simulator' \
-            -configuration Debug \
-            -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            build
+          WATCH_SIM_ID=$(xcrun simctl list devices available "Apple Watch" -j | python3 -c "
+          import json, sys
+          devs = json.load(sys.stdin).get('devices', {})
+          for rt in sorted(devs.keys(), reverse=True):
+              for d in devs[rt]:
+                  if d.get('isAvailable') and 'Watch' in d.get('name', ''):
+                      print(d['udid'])
+                      sys.exit(0)
+          sys.exit(0)
+          ")
+          if [ -n "$WATCH_SIM_ID" ]; then
+            echo "Using watchOS Simulator UDID: $WATCH_SIM_ID"
+            xcodebuild \
+              -project HouseConsole.xcodeproj \
+              -scheme HouseWatch \
+              -destination "platform=watchOS Simulator,id=$WATCH_SIM_ID" \
+              -configuration Debug \
+              -derivedDataPath build/DerivedData \
+              CODE_SIGNING_ALLOWED=NO \
+              test
+          else
+            echo "No watchOS simulator runtime available; falling back to build."
+            xcodebuild \
+              -project HouseConsole.xcodeproj \
+              -scheme HouseWatch \
+              -destination 'generic/platform=watchOS Simulator' \
+              -configuration Debug \
+              -derivedDataPath build/DerivedData \
+              CODE_SIGNING_ALLOWED=NO \
+              build
+          fi

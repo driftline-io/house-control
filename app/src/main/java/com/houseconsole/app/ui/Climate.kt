@@ -218,7 +218,7 @@ object ClimateRules {
     val timerPresets = listOf(15, 30, 45, 60, 90, 120)
 }
 
-private val COOL = Color(0xFF5B8DEF)
+internal val COOL = Color(0xFF5B8DEF)
 private fun fmt(v: Double) = if (v % 1.0 == 0.0) "${v.toInt()}°" else "${Math.round(v * 10) / 10.0}°"
 
 interface ClimateActions {
@@ -888,82 +888,63 @@ fun ClimateSheet(
                 val end = entities[h.end]?.state?.take(5)?.takeIf { parseHhmm(it) != null }
                 var sleepExpanded by remember(e.id, active) { mutableStateOf(active) }
                 Spacer(Modifier.height(16.dp))
-                Row(
+                Column(
                     Modifier
                         .padding(horizontal = 24.dp)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (active) Color(0xFF6366F1).copy(alpha = 0.14f) else t.sunken)
-                        .border(1.dp, if (active) Color(0xFF6366F1).copy(alpha = 0.4f) else t.border, RoundedCornerShape(16.dp))
-                        .clickable { sleepExpanded = !sleepExpanded }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .border(1.dp, if (active) Color(0xFF6366F1).copy(alpha = 0.4f) else t.border, RoundedCornerShape(16.dp)),
                 ) {
-                    MdiIcon("weather-night", if (active) Color(0xFF6366F1) else t.inkMuted, Modifier.size(22.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            if (active) "Sleep hold active" else "Sleep hold & schedule",
-                            style = WcType.body.copy(fontWeight = FontWeight.SemiBold),
-                            color = t.ink,
-                        )
-                        val use12 = LocalUnitPrefs.current.use12HourClock
-                        val holdSummary = buildString {
-                            ceiling?.let { append("Ceiling ${fmt(it)}") }
-                            end?.let {
-                                if (isNotEmpty()) append(" · ")
-                                append("Off ${twelve(it, use12)}")
-                            }
-                        }.ifBlank { "Tap to configure sleep hold ceiling" }
-                        Text(holdSummary, style = WcType.bodySm.copy(fontSize = 12.sp), color = t.inkMuted)
-                    }
-                    MdiIcon(if (sleepExpanded) "chevron-up" else "chevron-down", t.inkMuted, Modifier.size(20.dp))
-                }
-                AnimatedVisibility(visible = sleepExpanded) {
-                    Column(Modifier.fillMaxWidth()) {
-                        Spacer(Modifier.height(8.dp))
-                        if (ceiling != null) GenericDial(ceiling, ceilE.double("min") ?: 16.0, ceilE.double("max") ?: 30.0, ceilE.double("step") ?: 0.5, Color(0xFF6366F1), "CEILING", e.double("current_temperature"), small = true) { act.setHoldCeiling(h.ceiling, it) }
-                        Row(Modifier.padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                if (active) "Sleep hold: ${when (e.str("fan_mode")) { "low" -> "low fan"; "medium" -> "medium fan"; "high" -> "high fan"; else -> if (e.state == "off") "idle" else ClimateRules.label(e.state) }}" else "Enable sleep hold",
-                                style = WcType.body.copy(fontSize = 16.sp),
-                                color = t.ink,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Switch(active, { act.toggleHold(h.active) }, colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF6366F1), checkedThumbColor = Color.White, uncheckedTrackColor = t.sunken, uncheckedBorderColor = t.border, uncheckedThumbColor = Color.White))
+                    Row(Modifier.fillMaxWidth().clickable { sleepExpanded = !sleepExpanded }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        MdiIcon("weather-night", if (active) Color(0xFF6366F1) else t.inkMuted, Modifier.size(22.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(if (active) "Sleep hold active" else "Sleep hold & schedule", style = WcType.body.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+                            val use12 = LocalUnitPrefs.current.use12HourClock
+                            val holdSummary = buildString {
+                                ceiling?.let { append("Ceiling ${fmt(it)}") }
+                                end?.let { if (isNotEmpty()) append(" · "); append("Off ${twelve(it, use12)}") }
+                            }.ifBlank { "Tap to configure sleep hold ceiling" }
+                            Text(holdSummary, style = WcType.bodySm.copy(fontSize = 12.sp), color = t.inkMuted)
                         }
-                        val use12 = LocalUnitPrefs.current.use12HourClock
-                        Text("Auto-off by", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.inkMuted, modifier = Modifier.padding(start = 24.dp, top = 4.dp, bottom = 8.dp))
-                        val times = (17 * 60..34 * 60 step 15).map { m -> "%02d:%02d".format(m % 1440 / 60, m % 60) }.let { if (end != null && end !in it) it + end else it }
-                        Picker(end?.let { twelve(it, use12) } ?: "—", times.map { it to twelve(it, use12) }, end) { act.setHoldEnd(h.end, it) }
+                        MdiIcon(if (sleepExpanded) "chevron-up" else "chevron-down", t.inkMuted, Modifier.size(20.dp))
+                    }
+                    AnimatedVisibility(visible = sleepExpanded) {
+                        Column(Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(t.border.copy(alpha = 0.6f)))
+                            Spacer(Modifier.height(8.dp))
+                            if (ceiling != null) GenericDial(ceiling, ceilE.double("min") ?: 16.0, ceilE.double("max") ?: 30.0, ceilE.double("step") ?: 0.5, Color(0xFF6366F1), "CEILING", e.double("current_temperature"), small = true) { act.setHoldCeiling(h.ceiling, it) }
+                            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (active) "Sleep hold: ${when (e.str("fan_mode")) { "low" -> "low fan"; "medium" -> "medium fan"; "high" -> "high fan"; else -> if (e.state == "off") "idle" else ClimateRules.label(e.state) }}" else "Enable sleep hold", style = WcType.body.copy(fontSize = 16.sp), color = t.ink, modifier = Modifier.weight(1f))
+                                Switch(active, { act.toggleHold(h.active) }, colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF6366F1), checkedThumbColor = Color.White, uncheckedTrackColor = t.sunken, uncheckedBorderColor = t.border, uncheckedThumbColor = Color.White))
+                            }
+                            val use12 = LocalUnitPrefs.current.use12HourClock
+                            Text("Auto-off by", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.inkMuted, modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp))
+                            val times = (17 * 60..34 * 60 step 15).map { m -> "%02d:%02d".format(m % 1440 / 60, m % 60) }.let { if (end != null && end !in it) it + end else it }
+                            Picker(end?.let { twelve(it, use12) } ?: "—", times.map { it to twelve(it, use12) }, end, horizontalPadding = 16.dp) { act.setHoldEnd(h.end, it) }
+                        }
                     }
                 }
             }
             if (history != null) {
                 var historyExpanded by remember(e.id) { mutableStateOf(false) }
                 Spacer(Modifier.height(14.dp))
-                Row(
-                    Modifier
-                        .padding(horizontal = 24.dp)
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(t.sunken)
-                        .border(1.dp, t.border, RoundedCornerShape(16.dp))
-                        .clickable { historyExpanded = !historyExpanded }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    MdiIcon("chart-line", t.accent, Modifier.size(20.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("24h History & Performance", style = WcType.body.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
-                        Text(if (historyExpanded) "Room vs outside temperature & runtime" else "Tap to expand 24h room chart & thermal stats", style = WcType.bodySm.copy(fontSize = 12.sp), color = t.inkMuted)
+                Column(Modifier.padding(horizontal = 24.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(16.dp))) {
+                    Row(Modifier.fillMaxWidth().clickable { historyExpanded = !historyExpanded }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        MdiIcon("chart-line", t.accent, Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("24h History & Performance", style = WcType.body.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+                            Text(if (historyExpanded) "Room vs outside temperature & runtime" else "Tap to expand 24h room chart & thermal stats", style = WcType.bodySm.copy(fontSize = 12.sp), color = t.inkMuted)
+                        }
+                        MdiIcon(if (historyExpanded) "chevron-up" else "chevron-down", t.inkMuted, Modifier.size(20.dp))
                     }
-                    MdiIcon(if (historyExpanded) "chevron-up" else "chevron-down", t.inkMuted, Modifier.size(20.dp))
-                }
-                AnimatedVisibility(visible = historyExpanded) {
-                    Column(Modifier.fillMaxWidth()) {
-                        ClimateHistorySection(e = e, entities = entities, history = history)
+                    AnimatedVisibility(visible = historyExpanded) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(t.border.copy(alpha = 0.6f)))
+                            ClimateHistorySection(e = e, entities = entities, history = history)
+                        }
                     }
                 }
             }
@@ -997,10 +978,10 @@ private fun durationLabel(min: Int): String { val h = min / 60; val m = min % 60
 
 /** A drop-down like the console's select: the chosen option (or a prompt), opening a list. */
 @Composable
-private fun Picker(prompt: String, options: List<Pair<String, String>>, selected: String?, onPick: (String) -> Unit) {
+private fun Picker(prompt: String, options: List<Pair<String, String>>, selected: String?, horizontalPadding: androidx.compose.ui.unit.Dp = 24.dp, onPick: (String) -> Unit) {
     val t = LocalWc.current
     var open by remember { mutableStateOf(false) }
-    Box(Modifier.padding(horizontal = 24.dp)) {
+    Box(Modifier.padding(horizontal = horizontalPadding)) {
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(16.dp)).clickable { open = true }.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(options.firstOrNull { it.first == selected }?.second ?: prompt, style = WcType.body.copy(fontSize = 18.sp), color = t.ink, modifier = Modifier.weight(1f))
             MdiIcon("chevron-down", t.inkMuted, Modifier.size(24.dp))
@@ -1271,18 +1252,13 @@ private fun ClimateHistorySection(
         loading = false
     }
 
-    if (!loading && perf == null) return
-
-    Section("24H PERFORMANCE & HISTORY")
-    Column(
-        Modifier
-            .padding(horizontal = 24.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(t.sunken)
-            .border(1.dp, t.border, RoundedCornerShape(18.dp))
-            .padding(14.dp),
-    ) {
+    if (!loading && perf == null) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            Text("Not enough 24h temperature history yet.", style = WcType.bodySm, color = t.inkMuted)
+        }
+        return
+    }
+    Column(Modifier.fillMaxWidth().padding(14.dp)) {
         if (loading) {
             Text("Loading 24h temperature history…", style = WcType.bodySm, color = t.inkMuted)
             return@Column
@@ -1785,471 +1761,3 @@ private fun QuickOverrideSection(
 }
 
 /** Native Tunet Bento card for Tariff- & Solar-Aware Peak Shift and Pre-Cool / Pre-Heat advice. */
-@Composable
-internal fun TariffClimateAdvisorCard(
-    advice: com.houseconsole.app.core.ClimateIntelligence.TariffClimateAdvice,
-    config: com.houseconsole.app.core.TariffClimateConfig,
-    onApply: () -> Unit,
-    onRevert: () -> Unit,
-    onUpdateConfig: ((com.houseconsole.app.core.TariffClimateConfig) -> Unit)? = null,
-    modifier: Modifier = Modifier,
-) {
-    val t = LocalWc.current
-    val accent = when (advice.kind) {
-        com.houseconsole.app.core.ClimateIntelligence.TariffClimateKind.PEAK_SHIFT -> WcTokens.Amber
-        com.houseconsole.app.core.ClimateIntelligence.TariffClimateKind.SOLAR_PRECOOL,
-        com.houseconsole.app.core.ClimateIntelligence.TariffClimateKind.SOLAR_PREHEAT,
-        -> Color(0xFF119B67)
-        com.houseconsole.app.core.ClimateIntelligence.TariffClimateKind.FREE_PRECOOL -> COOL
-        com.houseconsole.app.core.ClimateIntelligence.TariffClimateKind.FREE_PREHEAT -> WcTokens.Amber
-    }
-    val icon = when (advice.kind) {
-        com.houseconsole.app.core.ClimateIntelligence.TariffClimateKind.PEAK_SHIFT -> "lightning-bolt"
-        com.houseconsole.app.core.ClimateIntelligence.TariffClimateKind.SOLAR_PRECOOL,
-        com.houseconsole.app.core.ClimateIntelligence.TariffClimateKind.SOLAR_PREHEAT,
-        -> "solar-power-variant"
-        else -> "clock-outline"
-    }
-    val autoEnabled = if (advice.isPeakShift) config.autoPeakShift else config.autoPrecondition
-    val autoLabel = if (advice.isPeakShift) "Auto-shift on Peak" else "Auto pre-condition"
-
-    WcCard(modifier = modifier, padding = 16.dp) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(accent.copy(alpha = if (t.dark) 0.18f else 0.12f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                MdiIcon(icon, accent, Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    advice.badge,
-                    style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.1.sp, fontWeight = FontWeight.SemiBold),
-                    color = accent,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    advice.title,
-                    style = WcType.body.copy(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold),
-                    color = t.ink,
-                    maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    advice.detail,
-                    style = WcType.bodySm.copy(fontSize = 12.sp),
-                    color = t.inkMuted,
-                    maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(if (advice.alreadyApplied) t.sunken else accent)
-                    .border(1.dp, if (advice.alreadyApplied) accent.copy(alpha = 0.45f) else Color.Transparent, RoundedCornerShape(50))
-                    .clickable(onClick = if (advice.alreadyApplied) onRevert else onApply)
-                    .padding(horizontal = 13.dp, vertical = 9.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    advice.actionLabel,
-                    style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                    color = if (advice.alreadyApplied) accent else Color.White,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
-        if (onUpdateConfig != null) {
-            var showConfigDialog by remember { mutableStateOf(false) }
-            Spacer(Modifier.height(10.dp))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(t.border.copy(alpha = 0.6f)))
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                MdiIcon("auto-fix", t.inkMuted, Modifier.size(15.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    autoLabel,
-                    style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                    color = t.inkMuted,
-                    modifier = Modifier.weight(1f),
-                )
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(t.sunken)
-                        .border(1.dp, t.border, RoundedCornerShape(50))
-                        .clickable { showConfigDialog = true }
-                        .padding(horizontal = 9.dp, vertical = 5.dp),
-                ) {
-                    Text("Rules", style = WcType.label.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold), color = t.ink)
-                }
-                Spacer(Modifier.width(8.dp))
-                Switch(
-                    checked = autoEnabled,
-                    onCheckedChange = { checked ->
-                        val next = if (advice.isPeakShift) {
-                            config.copy(autoPeakShift = checked)
-                        } else {
-                            config.copy(autoPrecondition = checked)
-                        }
-                        onUpdateConfig(next)
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedTrackColor = accent,
-                        checkedThumbColor = Color.White,
-                        uncheckedTrackColor = t.sunken,
-                        uncheckedBorderColor = t.border,
-                        uncheckedThumbColor = Color.White,
-                    ),
-                )
-            }
-            if (showConfigDialog) {
-                TariffClimateConfigDialog(
-                    initial = config,
-                    onSave = onUpdateConfig,
-                    onClose = { showConfigDialog = false },
-                )
-            }
-        }
-    }
-}
-
-/** Persistent 24h dismissal store for mould/condensation alerts, synced across Overview, Climate & Area detail. */
-object MouldDismissStore {
-    private const val PREFS = "mould_dismissed"
-    private const val TTL_MS = 24L * 3600L * 1000L
-    var revision by androidx.compose.runtime.mutableIntStateOf(0)
-        private set
-
-    fun isDismissed(areaId: String, context: android.content.Context, nowMs: Long = System.currentTimeMillis()): Boolean {
-        @Suppress("UNUSED_VARIABLE")
-        val rev = revision
-        val until = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getLong(areaId, 0L)
-        return until > nowMs
-    }
-
-    fun dismiss(areaId: String, context: android.content.Context, nowMs: Long = System.currentTimeMillis()) {
-        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
-            .edit()
-            .putLong(areaId, nowMs + TTL_MS)
-            .apply()
-        revision += 1
-    }
-}
-
-@Composable
-internal fun isMouldRiskDismissed(areaId: String): Boolean {
-    val rev = MouldDismissStore.revision
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    return remember(areaId, rev) { MouldDismissStore.isDismissed(areaId, ctx) }
-}
-
-/** Native Tunet Bento strip listing indoor rooms with elevated mould or condensation risk. */
-@Composable
-internal fun MouldRiskStripCard(
-    risks: List<com.houseconsole.app.core.ClimateIntelligence.RoomMouldRisk>,
-    onMitigate: ((com.houseconsole.app.core.ClimateIntelligence.RoomMouldRisk, Boolean) -> Unit)? = null,
-    onOpenArea: ((String) -> Unit)? = null,
-    modifier: Modifier = Modifier,
-) {
-    if (risks.isEmpty()) return
-    val t = LocalWc.current
-    val highCount = risks.count { it.severity == com.houseconsole.app.core.ClimateIntelligence.MouldSeverity.HIGH }
-    val headerTint = if (highCount > 0) Color(0xFFD93832) else WcTokens.Amber
-    val badge = if (highCount > 0) "$highCount HIGH RISK" else "${risks.size} WATCH"
-
-    WcCard(modifier = modifier, padding = 16.dp) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(headerTint.copy(alpha = if (t.dark) 0.18f else 0.12f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                MdiIcon("water-alert", headerTint, Modifier.size(18.dp))
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                val unitPrefs = LocalUnitPrefs.current
-                Text(
-                    if (unitPrefs.isUsEnglish) "MOLD & CONDENSATION WATCH" else "MOULD & CONDENSATION WATCH",
-                    style = WcType.label.copy(fontSize = 10.5.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.SemiBold),
-                    color = headerTint,
-                )
-                Text(
-                    "${risks.size} indoor ${if (risks.size == 1) "room" else "rooms"} with high humidity or low dew-point margin",
-                    style = WcType.bodySm.copy(fontSize = 12.sp),
-                    color = t.inkMuted,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(headerTint.copy(alpha = if (t.dark) 0.18f else 0.12f))
-                    .padding(horizontal = 9.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    badge,
-                    style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 0.8.sp, fontWeight = FontWeight.SemiBold),
-                    color = headerTint,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            risks.take(4).forEach { risk ->
-                MouldRiskRow(risk = risk, onMitigate = onMitigate, onOpenArea = onOpenArea)
-            }
-        }
-    }
-}
-
-/** Single-room mould/condensation risk card for Room Detail (`AreaDetail`). */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun RoomMouldRiskCard(
-    risk: com.houseconsole.app.core.ClimateIntelligence.RoomMouldRisk,
-    onMitigate: ((com.houseconsole.app.core.ClimateIntelligence.RoomMouldRisk, Boolean) -> Unit)? = null,
-) {
-    val t = LocalWc.current
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val isHigh = risk.severity == com.houseconsole.app.core.ClimateIntelligence.MouldSeverity.HIGH
-    val accent = if (isHigh) Color(0xFFD93832) else WcTokens.Amber
-    val sources = listOfNotNull(
-        risk.humiditySourceName.takeIf { it.isNotBlank() }?.let { "Humidity: $it" },
-        risk.tempSourceName.takeIf { it.isNotBlank() && it != risk.humiditySourceName }?.let { "Temp: $it" },
-    )
-    WcCard(padding = 16.dp) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Box(
-                Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(accent.copy(alpha = if (t.dark) 0.18f else 0.12f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                MdiIcon("water-alert", accent, Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                val unitPrefs = LocalUnitPrefs.current
-                val riskWord = if (unitPrefs.isUsEnglish) "MOLD" else "MOULD"
-                val dpText = com.houseconsole.app.core.HouseUnits.formatCanonicalTempC(risk.dewPointC, unitPrefs, 1, includeUnit = false)
-                val rmText = com.houseconsole.app.core.HouseUnits.formatCanonicalTempC(risk.tempC, unitPrefs, 1, includeUnit = false)
-                Text(
-                    if (isHigh) "$riskWord & CONDENSATION RISK · HIGH" else "HUMIDITY WATCH",
-                    style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.1.sp, fontWeight = FontWeight.SemiBold),
-                    color = accent,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "${risk.humidityPct.roundToInt()}% RH · Dew point $dpText ($rmText room)",
-                    style = WcType.body.copy(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold),
-                    color = t.ink,
-                )
-                if (sources.isNotEmpty()) {
-                    Text(
-                        "Sensor: ${sources.joinToString(" · ")}",
-                        style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                        color = t.ink,
-                    )
-                }
-                Text(
-                    risk.reason,
-                    style = WcType.bodySm.copy(fontSize = 12.sp),
-                    color = t.inkMuted,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    risk.guidanceText,
-                    style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                    color = accent,
-                )
-            }
-            Spacer(Modifier.width(6.dp))
-            Box(
-                Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(t.sunken)
-                    .clickable { MouldDismissStore.dismiss(risk.areaId, ctx) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.Close, contentDescription = "Dismiss alert", tint = t.inkMuted, modifier = Modifier.size(15.dp))
-            }
-        }
-        val hasActions = risk.alreadyMitigating || (onMitigate != null && ((risk.exhaustEntityId != null && !risk.exhaustIsOn) || risk.dryClimateId != null))
-        if (hasActions) {
-            Spacer(Modifier.height(10.dp))
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (risk.alreadyMitigating) {
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color(0xFF14B8A6).copy(alpha = if (t.dark) 0.18f else 0.12f))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            if (risk.exhaustIsOn) "Exhaust On" else "Drying",
-                            style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFF14B8A6),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                } else if (onMitigate != null) {
-                    if (risk.exhaustEntityId != null && !risk.exhaustIsOn) {
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(accent)
-                                .clickable { onMitigate(risk, false) }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                        ) {
-                            Text("Exhaust On", style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1, softWrap = false)
-                        }
-                    }
-                    if (risk.dryClimateId != null) {
-                        val primary = risk.exhaustEntityId == null || risk.exhaustIsOn
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(if (primary) Color(0xFF14B8A6) else t.sunken)
-                                .border(1.dp, if (primary) Color.Transparent else Color(0xFF14B8A6).copy(alpha = 0.45f), RoundedCornerShape(50))
-                                .clickable { onMitigate(risk, true) }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                        ) {
-                            Text(
-                                "Dry 1h",
-                                style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                                color = if (primary) Color.White else Color(0xFF14B8A6),
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MouldRiskRow(
-    risk: com.houseconsole.app.core.ClimateIntelligence.RoomMouldRisk,
-    onMitigate: ((com.houseconsole.app.core.ClimateIntelligence.RoomMouldRisk, Boolean) -> Unit)?,
-    onOpenArea: ((String) -> Unit)?,
-) {
-    val t = LocalWc.current
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val isHigh = risk.severity == com.houseconsole.app.core.ClimateIntelligence.MouldSeverity.HIGH
-    val accent = if (isHigh) Color(0xFFD93832) else WcTokens.Amber
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(13.dp))
-            .background(t.sunken)
-            .border(1.dp, t.border, RoundedCornerShape(13.dp))
-            .let { mod -> if (onOpenArea != null) mod.clickable { onOpenArea(risk.areaId) } else mod }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            val unitPrefs = LocalUnitPrefs.current
-            val dpText = com.houseconsole.app.core.HouseUnits.formatCanonicalTempC(risk.dewPointC, unitPrefs, 1, includeUnit = false)
-            val rmText = com.houseconsole.app.core.HouseUnits.formatCanonicalTempC(risk.tempC, unitPrefs, 1, includeUnit = false)
-            Text(
-                "${risk.areaName} · ${risk.humidityPct.roundToInt()}% RH",
-                style = WcType.body.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                color = t.ink,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            )
-            Text(
-                buildString {
-                    append("Dew $dpText · $rmText room")
-                    if (risk.humiditySourceName.isNotBlank()) append(" · ${risk.humiditySourceName}")
-                },
-                style = WcType.bodySm.copy(fontSize = 11.5.sp),
-                color = t.inkMuted,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            )
-            Text(
-                risk.guidanceText,
-                style = WcType.bodySm.copy(fontSize = 11.sp),
-                color = accent,
-                maxLines = 2,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        if (risk.alreadyMitigating) {
-            Text(
-                if (risk.exhaustIsOn) "Exhaust On" else "Drying",
-                style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
-                color = Color(0xFF14B8A6),
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.padding(horizontal = 6.dp),
-            )
-        } else if (onMitigate != null) {
-            val actLabel = risk.primaryActionLabel
-            if (actLabel != null) {
-                val preferDry = risk.exhaustEntityId == null || risk.exhaustIsOn
-                val btnTint = if (preferDry) Color(0xFF14B8A6) else accent
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(btnTint.copy(alpha = if (t.dark) 0.20f else 0.14f))
-                        .border(1.dp, btnTint.copy(alpha = 0.42f), RoundedCornerShape(50))
-                        .clickable { onMitigate(risk, preferDry) }
-                        .padding(horizontal = 11.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        actLabel,
-                        style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
-                        color = btnTint,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.width(6.dp))
-        Box(
-            Modifier
-                .size(26.dp)
-                .clip(CircleShape)
-                .background(t.surface)
-                .clickable { MouldDismissStore.dismiss(risk.areaId, ctx) },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Filled.Close, contentDescription = "Dismiss", tint = t.inkMuted, modifier = Modifier.size(14.dp))
-        }
-    }
-}

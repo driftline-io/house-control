@@ -108,9 +108,10 @@ struct ConsoleShell<Content: View>: View {
                     .frame(maxWidth: .infinity)
                 }
 
-                // Bottom overlays: 6-second Undo bar or transient toast
-                VStack {
+                // Bottom overlays: 5-action receipt tray + 6-second Undo bar or transient toast
+                VStack(spacing: 8) {
                     Spacer()
+                    CommandReceiptTrayView()
                     if let undo = app.undoAction {
                         UndoToastBar(
                             label: undo.label,
@@ -343,6 +344,10 @@ struct ConsoleShell<Content: View>: View {
             Rectangle()
                 .fill(t.border)
                 .frame(height: 1)
+
+            if let reason = app.haState.protocolReadOnlyReason, !reason.isEmpty {
+                ProtocolReadOnlyBannerView(reason: reason)
+            }
 
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

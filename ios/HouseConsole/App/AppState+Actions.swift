@@ -12,6 +12,31 @@ import ActivityKit
 #endif
 
 extension AppState {
+    // MARK: - Command Receipts & TLS Pins
+
+    func recordReceipt(entityId: String, domain: String, service: String, label: String, undoService: String? = nil) -> String {
+        let rid = UUID().uuidString
+        let item = CommandReceipt(id: rid, entityId: entityId, domain: domain, service: service, label: label, undoService: undoService, status: .sending)
+        recentReceipts = CommandReceiptTracker.record(recentReceipts, receipt: item)
+        return rid
+    }
+
+    func finishReceipt(_ id: String, ok: Bool) {
+        recentReceipts = CommandReceiptTracker.mark(recentReceipts, id: id, status: ok ? .confirmed : .failed)
+    }
+
+    func dismissReceipt(_ id: String) {
+        recentReceipts = CommandReceiptTracker.dismiss(recentReceipts, id: id)
+    }
+
+    func saveTlsPin(hostPort: String, sha256Hex: String) {
+        tlsPins = tlsPinStore.savePin(hostPort: hostPort, sha256Hex: sha256Hex)
+    }
+
+    func removeTlsPin(hostPort: String) {
+        tlsPins = tlsPinStore.removePin(hostPort: hostPort)
+    }
+
     // MARK: - Entity Controls
 
     func toggleEntity(_ entity: Entity) {
@@ -22,21 +47,30 @@ extension AppState {
             switch entity.domain {
             case "light", "switch", "fan", "input_boolean":
                 let svc = entity.isOn ? "turn_off" : "turn_on"
-                try? await ha.callService(domain: entity.domain, service: svc, entityId: entity.id)
+                let undo = entity.isOn ? "turn_on" : "turn_off"
+                let rid = recordReceipt(entityId: entity.id, domain: entity.domain, service: svc, label: "\(entity.name) \(entity.isOn ? "off" : "on")", undoService: undo)
+                let ok = (try? await ha.callService(domain: entity.domain, service: svc, entityId: entity.id)) != nil
+                finishReceipt(rid, ok: ok)
             case "lock":
                 let svc = entity.state == "locked" ? "unlock" : "lock"
-                try? await ha.callService(domain: "lock", service: svc, entityId: entity.id)
+                let rid = recordReceipt(entityId: entity.id, domain: "lock", service: svc, label: "\(entity.name) \(svc)")
+                let ok = (try? await ha.callService(domain: "lock", service: svc, entityId: entity.id)) != nil
+                finishReceipt(rid, ok: ok)
             case "cover":
                 let isOpen = entity.state == "open" || entity.state == "opening"
                 let svc = isOpen ? "close_cover" : "open_cover"
-                try? await ha.callService(domain: "cover", service: svc, entityId: entity.id)
+                let rid = recordReceipt(entityId: entity.id, domain: "cover", service: svc, label: "\(entity.name) \(isOpen ? "close" : "open")", undoService: isOpen ? "open_cover" : "close_cover")
+                let ok = (try? await ha.callService(domain: "cover", service: svc, entityId: entity.id)) != nil
+                finishReceipt(rid, ok: ok)
             case "scene", "script":
                 try? await ha.callService(domain: entity.domain, service: "turn_on", entityId: entity.id)
             case "button", "input_button":
                 try? await ha.callService(domain: entity.domain, service: "press", entityId: entity.id)
             case "climate":
                 let svc = entity.state == "off" ? "turn_on" : "turn_off"
-                try? await ha.callService(domain: "climate", service: svc, entityId: entity.id)
+                let rid = recordReceipt(entityId: entity.id, domain: "climate", service: svc, label: "\(entity.name) \(entity.state == "off" ? "on" : "off")")
+                let ok = (try? await ha.callService(domain: "climate", service: svc, entityId: entity.id)) != nil
+                finishReceipt(rid, ok: ok)
             default:
                 break
             }
@@ -46,13 +80,15 @@ extension AppState {
     func setLightBrightness(_ entity: Entity, pct: Int) {
         let clamped = min(max(pct, 1), 100)
         recordTouch(entity.id)
+        let rid = recordReceipt(entityId: entity.id, domain: "light", service: "turn_on", label: "\(entity.name) \(clamped)%", undoService: "turn_off")
         Task {
-            try? await ha.callService(
+            let ok = (try? await ha.callService(
                 domain: "light",
                 service: "turn_on",
                 entityId: entity.id,
                 data: ["brightness_pct": .int(Int64(clamped))]
-            )
+            )) != nil
+            finishReceipt(rid, ok: ok)
         }
     }
 
@@ -241,13 +277,15 @@ extension AppState {
         if mode.caseInsensitiveCompare("off") == .orderedSame {
             clearClimateOverrideEntry(entity.id)
         }
+        let rid = recordReceipt(entityId: entity.id, domain: "climate", service: "set_hvac_mode", label: "\(entity.name) → \(mode)")
         Task {
-            try? await ha.callService(
+            let ok = (try? await ha.callService(
                 domain: "climate",
                 service: "set_hvac_mode",
                 entityId: entity.id,
                 data: ["hvac_mode": .string(mode)]
-            )
+            )) != nil
+            finishReceipt(rid, ok: ok)
         }
     }
 
@@ -569,8 +607,11 @@ extension AppState {
     func controlCover(_ entity: Entity, service: String) {
         Haptics.light()
         recordTouch(entity.id)
+        let undo: String? = service == "open_cover" ? "close_cover" : (service == "close_cover" ? "open_cover" : nil)
+        let rid = recordReceipt(entityId: entity.id, domain: "cover", service: service, label: "\(entity.name) \(service.replacingOccurrences(of: "_cover", with: ""))", undoService: undo)
         Task {
-            try? await ha.callService(domain: "cover", service: service, entityId: entity.id)
+            let ok = (try? await ha.callService(domain: "cover", service: service, entityId: entity.id)) != nil
+            finishReceipt(rid, ok: ok)
         }
     }
 

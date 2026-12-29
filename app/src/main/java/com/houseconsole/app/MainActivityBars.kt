@@ -121,3 +121,26 @@ internal fun MainUpdateBar(
         }
     }
 }
+
+@Composable
+internal fun ProtocolReadOnlyBanner(reason: String?) {
+    if (reason.isNullOrBlank()) return
+    val t = LocalWc.current
+    val amber = if (t.dark) Color(0xFFF59E0B) else Color(0xFFB45309)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(Color(0xFFF59E0B).copy(alpha = if (t.dark) 0.18f else 0.12f))
+            .border(1.dp, amber.copy(alpha = 0.45f), MaterialTheme.shapes.medium)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MdiIcon("shield-alert-outline", amber, Modifier.size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("HA Brain Read-Only Mode", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = amber)
+            Text(reason, style = WcType.label, color = t.ink)
+        }
+    }
+}

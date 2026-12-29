@@ -1045,6 +1045,8 @@ struct LightsTab: View {
                 }
                 .padding(.top, 4)
 
+                FixtureRolesAndWledCardView(lights: app.allIndividualLights)
+
                 // Room Cards Grid or Gesture Pads
                 if filteredRooms.isEmpty {
                     EmptyStateCard(

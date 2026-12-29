@@ -148,7 +148,7 @@ fun HomeSwitcherDialog(
     var localUrl by remember { mutableStateOf("") }
     var remoteUrl by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
-    var careExpectedByHour by remember { mutableStateOf(10) }
+    var careExpectedByHour by remember { androidx.compose.runtime.mutableIntStateOf(10) }
     var careKeywords by remember { mutableStateOf("kitchen, kettle, fridge, living, hall, motion") }
     var careTempEntityId by remember { mutableStateOf("") }
 

@@ -69,6 +69,7 @@ fun FirstWeekChecklistCard(
     if (doneIds.containsAll(steps.map { it.id })) return
     val t = LocalWc.current
 
+    Column {
     WcCard(padding = 16.dp) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -131,6 +132,8 @@ fun FirstWeekChecklistCard(
                 }
             }
         }
+    }
+    Spacer(Modifier.height(14.dp))
     }
 }
 
@@ -206,10 +209,18 @@ fun CommandReceiptTray(
     onUndo: (CommandReceipt) -> Unit,
     onRetry: (CommandReceipt) -> Unit,
     onDismiss: (String) -> Unit,
+    onClearAll: (() -> Unit)? = null,
+    expandedOverride: Boolean? = null,
+    onExpandedChange: ((Boolean) -> Unit)? = null,
 ) {
     if (receipts.isEmpty()) return
     val t = LocalWc.current
-    var expanded by remember { mutableStateOf(false) }
+    var localExpanded by remember { mutableStateOf(false) }
+    val expanded = expandedOverride ?: localExpanded
+    val setExpanded: (Boolean) -> Unit = { next ->
+        localExpanded = next
+        onExpandedChange?.invoke(next)
+    }
     val failedCount = receipts.count { it.status == ReceiptStatus.FAILED }
 
     Column(
@@ -222,7 +233,7 @@ fun CommandReceiptTray(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
-            Modifier.fillMaxWidth().clickable { expanded = !expanded },
+            Modifier.fillMaxWidth().clickable { setExpanded(!expanded) },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -241,6 +252,14 @@ fun CommandReceiptTray(
                 color = t.ink,
                 modifier = Modifier.weight(1f),
             )
+            if (onClearAll != null) {
+                Text(
+                    "×",
+                    style = WcType.bodySm.copy(fontWeight = FontWeight.Bold),
+                    color = t.inkMuted,
+                    modifier = Modifier.clickable { onClearAll() }.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
             MdiIcon(if (expanded) "chevron-down" else "chevron-up", t.inkMuted, Modifier.size(16.dp))
         }
         AnimatedVisibility(visible = expanded) {

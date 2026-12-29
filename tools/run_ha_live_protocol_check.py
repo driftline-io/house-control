@@ -190,6 +190,26 @@ async def _run_script() -> None:
     )
     assert admin.messages[-1]["success"] is True, admin.messages[-1]
 
+    await ws_api.ws_set_active_comfort_profile(
+        hass, guest, {"id": 91, "type": "house_control/set_active_comfort_profile", "profile_id": "home"}
+    )
+    assert guest.messages[-1]["success"] is True and guest.messages[-1]["result"]["active_comfort_profile"] == "home", guest.messages[-1]
+
+    await ws_api.ws_ack_baton(
+        hass,
+        guest,
+        {
+            "id": 92,
+            "type": "house_control/ack_baton",
+            "baton_id": "window_climate.living",
+            "title": "Window open",
+            "done": True,
+            "status": "snoozed",
+            "snooze_until_ms": 1_700_000_000_000 + 1_200_000,
+        },
+    )
+    assert guest.messages[-1]["success"] is True and guest.messages[-1]["result"]["baton"]["status"] == "snoozed", guest.messages[-1]
+
     # 7. Timed command arm + non-admin cover/switch restriction + admin cancel
     await ws_api.ws_arm_timed_command(
         hass, guest, {"id": 10, "type": "house_control/arm_timed_command", "command": {"entity_id": "cover.garage", "duration_sec": 60, "action_service": "open_cover", "revert_service": "close_cover"}}

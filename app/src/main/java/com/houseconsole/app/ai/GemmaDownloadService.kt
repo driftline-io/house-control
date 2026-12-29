@@ -44,8 +44,7 @@ class GemmaDownloadService : Service() {
                 putExtra(EXTRA_MODEL_NAME, modelName)
             }
             runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) app.startForegroundService(intent)
-                else app.startService(intent)
+                app.startForegroundService(intent)
             }
         }
 
@@ -124,8 +123,7 @@ class GemmaDownloadService : Service() {
     private fun stopSelfCleanly() {
         releaseLocks()
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE)
-            else @Suppress("DEPRECATION") stopForeground(true)
+            stopForeground(STOP_FOREGROUND_REMOVE)
         }
         stopSelf()
     }
@@ -161,7 +159,6 @@ class GemmaDownloadService : Service() {
     }
 
     private fun ensureChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val mgr = getSystemService(NotificationManager::class.java) ?: return
         if (mgr.getNotificationChannel(CHANNEL) == null) {
             mgr.createNotificationChannel(

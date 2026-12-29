@@ -204,7 +204,7 @@ internal fun AddFamilyPlaceDialog(
     var lonInput by remember(homeLon) { mutableStateOf(homeLon?.let { "%.5f".format(it) }.orEmpty()) }
     var results by remember { mutableStateOf<List<PlaceSearchResult>>(emptyList()) }
     var picked by remember { mutableStateOf<PlaceSearchResult?>(null) }
-    var radius by remember { mutableStateOf(150f) }
+    var radius by remember { androidx.compose.runtime.mutableFloatStateOf(150f) }
     var icon by remember { mutableStateOf("map-marker") }
     var searching by remember { mutableStateOf(false) }
 

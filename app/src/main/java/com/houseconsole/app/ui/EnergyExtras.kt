@@ -219,7 +219,7 @@ private fun TariffConfigDialog(
     onClose: () -> Unit,
 ) {
     val t = LocalWc.current
-    var activeTab by remember { mutableStateOf(0) } // 0 = Import, 1 = Export
+    var activeTab by remember { androidx.compose.runtime.mutableIntStateOf(0) } // 0 = Import, 1 = Export
     var flat by remember(initial) { mutableStateOf(fmtRate(initial.flatRate)) }
     var fit by remember(initial) { mutableStateOf(fmtRate(initial.feedInRate)) }
     var supply by remember(initial) { mutableStateOf(fmtRate(initial.dailySupply)) }
@@ -528,7 +528,7 @@ internal fun PowerBreakdownCard(
     val ratePerKwh = remember(tariff, hour) { TariffCalculator.currentPeriod(tariff, hour).ratePerKwh }
     val sym = tariff.currencySymbol.ifBlank { "$" }
 
-    var filter by remember { mutableStateOf(0) } // 0 = All, 1 = Measured, 2 = Estimated
+    var filter by remember { androidx.compose.runtime.mutableIntStateOf(0) } // 0 = All, 1 = Measured, 2 = Estimated
     var expandedKeys by remember { mutableStateOf(emptySet<String>()) }
     var showAll by remember { mutableStateOf(false) }
     var calibrating by remember { mutableStateOf<PowerConsumer?>(null) }

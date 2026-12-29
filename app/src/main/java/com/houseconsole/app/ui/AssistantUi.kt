@@ -704,7 +704,7 @@ fun HomeAdminDialog(
     val t = LocalWc.current
     val now = System.currentTimeMillis()
     var newTitle by remember { mutableStateOf("") }
-    var newDays by remember { mutableStateOf(90) }
+    var newDays by remember { androidx.compose.runtime.mutableIntStateOf(90) }
     AssistantDialog("Home admin", "Maintenance the house keeps track of · AC has run ${acHours.toInt()}h", onClose) {
         SectionLabel("Maintenance")
         if (tasks.isEmpty()) Text("No tasks yet.", style = WcType.bodySm, color = t.inkMuted)

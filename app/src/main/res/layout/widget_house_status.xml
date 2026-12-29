@@ -128,7 +128,7 @@
                     android:maxLines="1"
                     android:text="LIGHTS"
                     android:textColor="#9D9B95"
-                    android:textSize="10sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -153,7 +153,7 @@
                 android:maxLines="1"
                 android:text="—"
                 android:textColor="#80C7C5BE"
-                android:textSize="10sp" />
+                android:textSize="11sp" />
         </LinearLayout>
 
         <!-- Battery / Energy Tile -->
@@ -191,7 +191,7 @@
                     android:maxLines="1"
                     android:text="BATTERY"
                     android:textColor="#9D9B95"
-                    android:textSize="10sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -216,7 +216,7 @@
                 android:maxLines="1"
                 android:text="—"
                 android:textColor="#80C7C5BE"
-                android:textSize="10sp" />
+                android:textSize="11sp" />
         </LinearLayout>
 
         <!-- Door / Security Tile -->
@@ -254,7 +254,7 @@
                     android:maxLines="1"
                     android:text="DOOR"
                     android:textColor="#9D9B95"
-                    android:textSize="10sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -279,7 +279,7 @@
                 android:maxLines="1"
                 android:text="—"
                 android:textColor="#80C7C5BE"
-                android:textSize="10sp" />
+                android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>
 

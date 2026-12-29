@@ -54,7 +54,8 @@ data class DiscoveredHaServer(
  * Discovers Home Assistant servers on the local Wi-Fi / LAN using Android's built-in `NsdManager`.
  */
 class HaMdnsDiscovery(context: Context) {
-    private val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
+    private val appContext = context.applicationContext
+    private val nsd = appContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
     private val _servers = MutableStateFlow<List<DiscoveredHaServer>>(emptyList())
     val servers: StateFlow<List<DiscoveredHaServer>> = _servers.asStateFlow()
 
@@ -67,6 +68,7 @@ class HaMdnsDiscovery(context: Context) {
     fun start() {
         val mgr = nsd ?: return
         if (listener != null) return
+        if (!Endpoints.isOnLocalNetworkTransport(appContext) || !Endpoints.hasLocalNetworkPermission(appContext)) return
         val dl = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) {}
             override fun onDiscoveryStopped(serviceType: String) {}

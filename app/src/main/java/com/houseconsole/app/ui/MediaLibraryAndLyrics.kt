@@ -243,9 +243,9 @@ fun LyricsPanel(
     entity: Entity?,
     title: String,
     artist: String,
+    modifier: Modifier = Modifier,
     lightOnDark: Boolean = false,
     accentColor: Color = Color(0xFFEC6E8A),
-    modifier: Modifier = Modifier,
     preloaded: LyricsResult? = null,
 ) {
     val t = LocalWc.current

@@ -256,9 +256,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if changed_keys:
             _notify(changed_keys)
 
+        from .energy_arbiter import execute_due_timed_command
         for tc in due_timed:
             try:
-                await hass.services.async_call(tc["domain"], tc["revert_service"], {"entity_id": tc["entity_id"]}, blocking=False)
+                await execute_due_timed_command(hass, tc)
             except Exception as err:
                 _LOGGER.warning("Timed command revert failed for %s: %s", tc.get("entity_id"), err)
 

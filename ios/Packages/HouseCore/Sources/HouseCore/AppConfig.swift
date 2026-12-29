@@ -1272,6 +1272,7 @@ public struct EntityConfig: Codable, Equatable, Hashable, Sendable {
     public var frontDoorVisits: [FrontDoorVisit]
     public var wasteBins: [WasteBin]
     public var lowBatteryThresholdPct: Int
+    public var fixtureRoles: [String: String]
 
     public init(
         pvPower: String = "",
@@ -1424,7 +1425,8 @@ public struct EntityConfig: Codable, Equatable, Hashable, Sendable {
         upkeepTasks: [UpkeepTask] = [],
         frontDoorVisits: [FrontDoorVisit] = [],
         wasteBins: [WasteBin] = [],
-        lowBatteryThresholdPct: Int = 25
+        lowBatteryThresholdPct: Int = 25,
+        fixtureRoles: [String: String] = [:]
     ) {
         self.pvPower = pvPower
         self.pv1Power = pv1Power
@@ -1577,6 +1579,7 @@ public struct EntityConfig: Codable, Equatable, Hashable, Sendable {
         self.frontDoorVisits = frontDoorVisits
         self.wasteBins = wasteBins
         self.lowBatteryThresholdPct = lowBatteryThresholdPct
+        self.fixtureRoles = fixtureRoles
     }
 
     public init(from decoder: Decoder) throws {
@@ -1742,6 +1745,7 @@ public struct EntityConfig: Codable, Equatable, Hashable, Sendable {
         frontDoorVisits = try c.decodeIfPresent([FrontDoorVisit].self, forKey: .frontDoorVisits) ?? []
         wasteBins = try c.decodeIfPresent([WasteBin].self, forKey: .wasteBins) ?? []
         lowBatteryThresholdPct = try c.decodeIfPresent(Int.self, forKey: .lowBatteryThresholdPct) ?? 25
+        fixtureRoles = try c.decodeIfPresent([String: String].self, forKey: .fixtureRoles) ?? [:]
     }
 
     public func resolvedEvs() -> [EvConfig] {
@@ -1870,6 +1874,8 @@ public struct AppConfig: Codable, Equatable, Hashable, Sendable {
     public static let contrastAuto = "auto"
     public static let contrastStandard = "standard"
     public static let contrastHigh = "high"
+    public static let densityGlance = "glance"
+    public static let densityTuning = "tuning"
     public static let haConfigStorageUrlPath = "house-console-config"
     public static let haConfigEntityId = "sensor.house_console_config"
     public static let haConfigEventType = "house_console_config_updated"
@@ -1907,6 +1913,10 @@ public struct AppConfig: Codable, Equatable, Hashable, Sendable {
     public var darkStartHour: Int
     public var lightStartHour: Int
     public var redactHardwareIds: Bool
+    public var densityMode: String
+    public var mediaDisplaySkin: String
+    public var musicAssistantEnabled: Bool
+    public var musicAssistantUrl: String
 
     public init(
         homeName: String = "",
@@ -1940,7 +1950,11 @@ public struct AppConfig: Codable, Equatable, Hashable, Sendable {
         themeScheduleEnabled: Bool = false,
         darkStartHour: Int = 19,
         lightStartHour: Int = 7,
-        redactHardwareIds: Bool = false
+        redactHardwareIds: Bool = false,
+        densityMode: String = AppConfig.densityGlance,
+        mediaDisplaySkin: String = "modern",
+        musicAssistantEnabled: Bool = false,
+        musicAssistantUrl: String = ""
     ) {
         self.homeName = homeName
         self.haLocalUrl = haLocalUrl
@@ -1974,6 +1988,10 @@ public struct AppConfig: Codable, Equatable, Hashable, Sendable {
         self.darkStartHour = darkStartHour
         self.lightStartHour = lightStartHour
         self.redactHardwareIds = redactHardwareIds
+        self.densityMode = densityMode
+        self.mediaDisplaySkin = mediaDisplaySkin
+        self.musicAssistantEnabled = musicAssistantEnabled
+        self.musicAssistantUrl = musicAssistantUrl
     }
 
     public init(from decoder: Decoder) throws {
@@ -2010,6 +2028,10 @@ public struct AppConfig: Codable, Equatable, Hashable, Sendable {
         darkStartHour = try c.decodeIfPresent(Int.self, forKey: .darkStartHour) ?? 19
         lightStartHour = try c.decodeIfPresent(Int.self, forKey: .lightStartHour) ?? 7
         redactHardwareIds = try c.decodeIfPresent(Bool.self, forKey: .redactHardwareIds) ?? false
+        densityMode = try c.decodeIfPresent(String.self, forKey: .densityMode) ?? Self.densityGlance
+        mediaDisplaySkin = try c.decodeIfPresent(String.self, forKey: .mediaDisplaySkin) ?? "modern"
+        musicAssistantEnabled = try c.decodeIfPresent(Bool.self, forKey: .musicAssistantEnabled) ?? false
+        musicAssistantUrl = try c.decodeIfPresent(String.self, forKey: .musicAssistantUrl) ?? ""
     }
 
     public var hasHaUrl: Bool { !haLocalUrl.isBlank || !haRemoteUrl.isBlank }

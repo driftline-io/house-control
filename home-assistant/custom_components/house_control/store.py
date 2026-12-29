@@ -186,6 +186,7 @@ def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, A
             "timed_commands": dict(data.get("timed_commands") or {}),
             "load_shedding": dict(data.get("load_shedding") or {"config": {"enabled": False}, "holds": {}, "journal": []}),
             "comfort_profiles": list(data.get("comfort_profiles") or []),
+            "active_comfort_profile": str(data.get("active_comfort_profile") or ""),
         }
     non_admin_cfg = {
         k: v for k, v in raw_cfg.items()
@@ -218,6 +219,7 @@ def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, A
         "timed_commands": dict(data.get("timed_commands") or {}),
         "load_shedding": {"config": {"enabled": bool(((data.get("load_shedding") or {}).get("config") or {}).get("enabled"))}, "holds": dict(((data.get("load_shedding") or {}).get("holds")) or {}), "journal": []},
         "comfort_profiles": list(data.get("comfort_profiles") or []),
+        "active_comfort_profile": str(data.get("active_comfort_profile") or ""),
     }
 
 
@@ -268,6 +270,8 @@ def sanitize_delta_for_user(delta: dict[str, Any], is_admin: bool) -> dict[str, 
         out["load_shedding"] = {"config": {"enabled": bool((ls.get("config") or {}).get("enabled"))}, "holds": dict(ls.get("holds") or {}), "journal": []}
     if "comfort_profiles" in delta:
         out["comfort_profiles"] = list(delta.get("comfort_profiles") or [])
+        if "active_comfort_profile" in delta:
+            out["active_comfort_profile"] = str(delta.get("active_comfort_profile") or "")
     if "shared_config" in delta:
         raw_cfg = delta.get("shared_config") or {}
         out["shared_config"] = {
@@ -307,6 +311,7 @@ def default_state() -> dict[str, Any]:
         "timed_commands": {},
         "load_shedding": {"config": {"enabled": False}, "holds": {}, "journal": []},
         "comfort_profiles": [],
+        "active_comfort_profile": "",
     }
 
 
@@ -341,6 +346,8 @@ class HouseControlState:
         done: bool,
         actor: str,
         now_ms: int | None = None,
+        status: str = "done",
+        snooze_until_ms: int = 0,
     ) -> dict[str, Any]:
         ts = now_ms if now_ms is not None else int(time.time() * 1000)
         batons = dict(self.data.get("batons") or {})
@@ -351,11 +358,23 @@ class HouseControlState:
                 key=lambda k: (1 if int((batons[k] or {}).get("done_at_ms", 0)) > 0 else 0, int((batons[k] or {}).get("done_at_ms", 0))),
             )
             batons.pop(victim_key, None)
+        raw_status = str(status or "").strip().lower()
+        clean_status = raw_status if raw_status in {"done", "claimed", "snoozed", ""} else "done"
+        if not done and clean_status != "snoozed":
+            clean_status = ""
+        elif done and not clean_status:
+            clean_status = "done"
+        clean_snooze = 0
+        if clean_status == "snoozed":
+            clean_snooze = max(0, min(int(snooze_until_ms or 0), ts + 86_400_000))
+        active = bool(done or clean_status == "snoozed")
         batons[baton_id] = {
             "id": baton_id,
             "title": title,
-            "done_at_ms": ts if done else 0,
-            "done_by": actor if done else "",
+            "done_at_ms": ts if active else 0,
+            "done_by": actor if active else "",
+            "status": clean_status,
+            "snooze_until_ms": clean_snooze,
         }
         self.data["batons"] = batons
         self.data["batons_updated_at_ms"] = ts
@@ -953,5 +972,12 @@ class HouseControlState:
         ts = now_ms if now_ms is not None else int(time.time() * 1000)
         cleaned = [dict(p) for p in (raw_profiles or [])[:16] if isinstance(p, dict) and p.get("id")]
         self.data["comfort_profiles"] = cleaned
+        self._bump(ts)
+        return cleaned
+
+    def set_active_comfort_profile(self, profile_id: str, actor: str, now_ms: int | None = None) -> str:
+        ts = now_ms if now_ms is not None else int(time.time() * 1000)
+        cleaned = str(profile_id or "").strip()[:64]
+        self.data["active_comfort_profile"] = cleaned
         self._bump(ts)
         return cleaned

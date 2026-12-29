@@ -47,6 +47,7 @@ public struct HaStateSnapshot: Equatable, Sendable {
     public var notifyServices: Set<String>
     public var policyReady: Bool
     public var haBrainActive: Bool
+    public var protocolReadOnlyReason: String?
     public var haBrainState: HouseControlProtocol.StateSnapshot?
     public var homeTimeZoneId: String
     public var homeUnitSystem: HaUnitSystem
@@ -73,6 +74,7 @@ public struct HaStateSnapshot: Equatable, Sendable {
         notifyServices: Set<String> = [],
         policyReady: Bool = false,
         haBrainActive: Bool = false,
+        protocolReadOnlyReason: String? = nil,
         haBrainState: HouseControlProtocol.StateSnapshot? = nil,
         homeTimeZoneId: String = TimeZone.current.identifier,
         homeUnitSystem: HaUnitSystem = .metric
@@ -94,6 +96,7 @@ public struct HaStateSnapshot: Equatable, Sendable {
         self.notifyServices = notifyServices
         self.policyReady = policyReady
         self.haBrainActive = haBrainActive
+        self.protocolReadOnlyReason = protocolReadOnlyReason
         self.haBrainState = haBrainState
         self.homeTimeZoneId = homeTimeZoneId
         self.homeUnitSystem = homeUnitSystem
@@ -838,15 +841,22 @@ public actor HaSocket {
 
     @discardableResult
     public func probeHaBrain() async -> Bool {
-        let pingOk = (try? await call(HouseControlProtocol.cmdPing)) != nil
-        snapshot.haBrainActive = pingOk
-        if pingOk {
+        if let res = try? await call(HouseControlProtocol.cmdPing) {
+            snapshot.haBrainActive = true
+            if let obj = res.objectValue {
+                snapshot.protocolReadOnlyReason = HouseControlProtocol.checkPingCompatibility(obj).readOnlyReason
+            } else {
+                snapshot.protocolReadOnlyReason = nil
+            }
             await subscribeHaBrain()
-        } else {
-            snapshot.haBrainState = nil
+            broadcastState()
+            return true
         }
+        snapshot.haBrainActive = false
+        snapshot.protocolReadOnlyReason = nil
+        snapshot.haBrainState = nil
         broadcastState()
-        return pingOk
+        return false
     }
 
     private func subscribeHaBrain() async {
@@ -921,6 +931,9 @@ public actor HaSocket {
         extra: JSONObject = [:],
         timeoutMs: UInt64 = 15_000
     ) async throws -> JSONValue {
+        if let reason = snapshot.protocolReadOnlyReason, HouseControlProtocol.isMutatingCommand(type) {
+            throw HaSocketError.refused("Read-only mode: \(reason)")
+        }
         let id = allocateId()
         var payload = extra
         payload["id"] = .int(Int64(id))
@@ -1599,7 +1612,8 @@ public actor HaSocket {
         ids: [String],
         startMs: Int64,
         endMs: Int64,
-        period: String
+        period: String,
+        types: [String] = ["mean"]
     ) async throws -> [String: [JSONObject]] {
         let restricted = !snapshot.isAdmin && isRestrictedOrChildSession()
         let allowedEnts = restricted ? accessibleEntities() : [:]
@@ -1610,7 +1624,7 @@ public actor HaSocket {
             "end_time": .string(Self.iso8601(ms: endMs)),
             "statistic_ids": .array(filteredIds.map { .string($0) }),
             "period": .string(period),
-            "types": .array([.string("mean")]),
+            "types": .array(types.map { .string($0) }),
         ])
         let dict = res.objectValue ?? [:]
         var out: [String: [JSONObject]] = [:]

@@ -79,7 +79,7 @@ object LocalAlarmScheduler {
                 .setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
-            if (Build.VERSION.SDK_INT >= 28) rt.isLooping = true
+            rt.isLooping = true
             rt.play()
             activeRingtone = rt
             mainHandler.removeCallbacks(autoStopRunnable)
@@ -96,7 +96,7 @@ object LocalAlarmScheduler {
 
     fun postRingingNotification(context: Context, alarmId: String, label: String) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL_ID) == null) {
+        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "Offline Alarms", NotificationManager.IMPORTANCE_HIGH).apply {
                     description = "Device-local alarms that ring even when Wi-Fi or Home Assistant is offline."

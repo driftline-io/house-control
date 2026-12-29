@@ -1,0 +1,82 @@
+{
+  "allowedPromiseDomains": [
+    "climate",
+    "cover",
+    "fan",
+    "light",
+    "media_player",
+    "scene",
+    "script",
+    "switch",
+    "vacuum"
+  ],
+  "blockedPromiseDomains": [
+    "hassio",
+    "homeassistant",
+    "python_script",
+    "shell_command"
+  ],
+  "capabilities": [
+    "batons",
+    "claims",
+    "comfort_profiles",
+    "emergency_safeties",
+    "energy_watch",
+    "event_ledger",
+    "kept_quiet",
+    "light_schedules",
+    "load_shedding",
+    "lux_calibration",
+    "mood_sync",
+    "portable_backup",
+    "presence_fusion",
+    "promises",
+    "pv_health",
+    "repairs_audit",
+    "sentinel",
+    "subscribe",
+    "surplus_arbiter",
+    "thermostats",
+    "timed_commands",
+    "tv_rooms",
+    "tv_sleep_timers",
+    "wall_panels"
+  ],
+  "coreContractsSha256": "11c3331da064f80996fe97f10efa996e31aba7e75d6b012204e99aaa56515289",
+  "fadePresetsSeconds": [
+    0,
+    1,
+    3,
+    10,
+    45
+  ],
+  "minClientProtocol": "2.0.0",
+  "protocolVersion": "2.1.0",
+  "trackedSections": [
+    "appliance_claims",
+    "automation_respect",
+    "batons",
+    "comfort_profiles",
+    "energy_watch",
+    "kept_quiet",
+    "light_schedules",
+    "load_shedding",
+    "presence_state",
+    "promises",
+    "pv_health",
+    "rescue_lamps",
+    "sentinel_incidents",
+    "shared_config",
+    "surplus_arbiter",
+    "thermostats",
+    "timed_commands",
+    "tv_rooms",
+    "tv_sleep_timers",
+    "wall_panels"
+  ],
+  "tvCapabilities": [
+    "mood_sync",
+    "tv_rooms",
+    "tv_sleep_timers"
+  ]
+}

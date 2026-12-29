@@ -199,7 +199,7 @@ fun GuestModeSetupDialog(
                         var showPassCreator by remember { mutableStateOf(false) }
                         var passName by remember { mutableStateOf("Weekend Guest") }
                         var selectedUserId by remember { mutableStateOf("") }
-                        var passHours by remember { mutableStateOf(24) }
+                        var passHours by remember { androidx.compose.runtime.mutableIntStateOf(24) }
                         var allowPassLights by remember { mutableStateOf(true) }
                         var allowPassClimate by remember { mutableStateOf(true) }
                         var allowPassCovers by remember { mutableStateOf(false) }

@@ -19,7 +19,7 @@
             android:layout_weight="1"
             android:text="ENERGY"
             android:textColor="#8A8F98"
-            android:textSize="10sp"
+            android:textSize="11sp"
             android:textStyle="bold"
             android:letterSpacing="0.12" />
 
@@ -53,7 +53,7 @@
                 android:layout_height="wrap_content"
                 android:text="SOLAR"
                 android:textColor="#8A8F98"
-                android:textSize="9sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -82,7 +82,7 @@
                 android:layout_height="wrap_content"
                 android:text="BATTERY"
                 android:textColor="#8A8F98"
-                android:textSize="9sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -110,7 +110,7 @@
                 android:layout_height="wrap_content"
                 android:text="LOAD"
                 android:textColor="#8A8F98"
-                android:textSize="9sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <TextView

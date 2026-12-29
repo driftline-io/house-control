@@ -15,8 +15,12 @@ class BootReceiver : BroadcastReceiver() {
         val isBoot = action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_LOCKED_BOOT_COMPLETED
         val isReplaced = action == Intent.ACTION_MY_PACKAGE_REPLACED
         if (!isBoot && !isReplaced) return
-        // The House Brain keeps running after reboots/updates on its designated device
+        // The House Brain and timed climate override alarms keep running after reboots/updates
         runCatching { com.houseconsole.app.assistant.BrainService.sync(context) }
+        runCatching {
+            val app = context.applicationContext as? com.houseconsole.app.HouseApp
+            if (app != null) com.houseconsole.app.core.ClimateOverrideScheduler.sync(context, app.config.current.entities.climateOverrides)
+        }
         if (!KioskPreferences.isEnabled(context)) return
 
         val launch = Intent(context, MainActivity::class.java).apply {

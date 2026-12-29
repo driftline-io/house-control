@@ -280,12 +280,12 @@ fun LightGesturePad(
 
     var draggingDim by remember { mutableStateOf(false) }
     var dragStartPct by remember { mutableIntStateOf(serverPct) }
-    var dragAccumX by remember { mutableStateOf(0f) }
+    var dragAccumX by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var livePct by remember { mutableIntStateOf(serverPct) }
 
     var draggingKelvin by remember { mutableStateOf(false) }
     var dragStartK by remember { mutableIntStateOf(serverKelvin) }
-    var dragAccumY by remember { mutableStateOf(0f) }
+    var dragAccumY by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var liveK by remember { mutableIntStateOf(serverKelvin) }
 
     var padWidthPx by remember { mutableIntStateOf(1) }

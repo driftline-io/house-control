@@ -46,6 +46,8 @@ def build_delta_event(state_data: dict[str, Any], changed: list[str]) -> dict[st
             payload[key] = copy.deepcopy(state_data[key])
         if key == "sentinel_incidents":
             payload["sentinel_configured"] = bool(state_data.get("sentinel_secret_sha256"))
+        if key == "comfort_profiles":
+            payload["active_comfort_profile"] = str(state_data.get("active_comfort_profile") or "")
     return payload
 
 

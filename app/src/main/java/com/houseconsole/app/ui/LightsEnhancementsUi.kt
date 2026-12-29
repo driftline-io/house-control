@@ -2,6 +2,8 @@ package com.houseconsole.app.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +33,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -48,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.houseconsole.app.core.Endpoints
 import com.houseconsole.app.ha.Area
 import com.houseconsole.app.ha.Entity
 import com.houseconsole.app.house
@@ -178,13 +182,26 @@ fun RoomFixtureRoleAndMusicSyncCard(
     val scope = rememberCoroutineScope()
     val cfg by app.config.config.collectAsState()
     val discovered by app.wled.discovered.collectAsState()
+    val scanning by app.wled.scanning.collectAsState()
     val syncIp by app.wled.musicSyncTargetIp.collectAsState()
     val dsp by app.wled.lastDspFrame.collectAsState()
     var expanded by remember { mutableStateOf(false) }
     var advancedNetOpen by remember { mutableStateOf(false) }
     var manualIp by remember { mutableStateOf("") }
     var ipError by remember { mutableStateOf<String?>(null) }
+    var lanPermNotice by remember { mutableStateOf<String?>(null) }
     val probedStates = remember { mutableStateMapOf<String, com.houseconsole.app.ha.DiscoveredWledController>() }
+    val lanPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            lanPermNotice = null
+            app.wled.startDiscovery()
+        } else {
+            lanPermNotice = "Local network access is needed to scan Wi-Fi for WLED controllers."
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { app.wled.stopDiscovery() }
+    }
 
     val allIps = remember(discovered, cfg.entities.wledControllers) {
         (discovered.map { it.ipv4 } + cfg.entities.wledControllers).distinct()
@@ -220,10 +237,38 @@ fun RoomFixtureRoleAndMusicSyncCard(
         if (expanded) {
             Spacer(Modifier.height(12.dp))
             // 1. WLED controllers + Identify + Tri-state Online/Off/Offline + DDP Music Sync
-            Text("LOCAL WLED CONTROLLERS", style = WcType.label, color = t.inkMuted)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("LOCAL WLED CONTROLLERS", style = WcType.label, color = t.inkMuted, modifier = Modifier.weight(1f))
+                Box(
+                    Modifier.clip(RoundedCornerShape(50))
+                        .background(if (scanning) t.lights.copy(alpha = if (t.dark) 0.22f else 0.14f) else t.sunken)
+                        .border(1.dp, if (scanning) t.lights.copy(alpha = 0.45f) else t.border, RoundedCornerShape(50))
+                        .clickable {
+                            lanPermNotice = null
+                            if (scanning) {
+                                app.wled.stopDiscovery()
+                            } else if (Endpoints.hasLocalNetworkPermission(ctx)) {
+                                app.wled.startDiscovery()
+                            } else {
+                                lanPermLauncher.launch(Endpoints.PERMISSION_ACCESS_LOCAL_NETWORK)
+                            }
+                        }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text(if (scanning) "Stop scan" else "Scan LAN", style = WcType.label.copy(fontWeight = FontWeight.SemiBold), color = if (scanning) t.lights else t.ink)
+                }
+            }
+            if (!lanPermNotice.isNullOrBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(lanPermNotice.orEmpty(), style = WcType.label, color = t.alert)
+            }
             Spacer(Modifier.height(6.dp))
             if (allIps.isEmpty()) {
-                Text("No _wled._tcp. controllers seen on LAN yet.", style = WcType.bodySm, color = t.inkMuted)
+                Text(
+                    if (scanning) "Scanning local Wi-Fi for _wled._tcp. controllers…" else "Tap Scan LAN to discover WLED controllers on Wi-Fi.",
+                    style = WcType.bodySm,
+                    color = t.inkMuted,
+                )
             }
             allIps.forEach { ip ->
                 val info = probedStates[ip] ?: discovered.firstOrNull { it.ipv4 == ip }

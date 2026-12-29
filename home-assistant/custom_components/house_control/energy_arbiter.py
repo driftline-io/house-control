@@ -408,7 +408,7 @@ def normalize_timed_command(raw: dict[str, Any], now_ms: int, actor: str = "Fami
     revert = str(raw.get("revert_service") or "turn_off").strip().lower()[:48]
     if action not in allowed_svcs or revert not in allowed_svcs:
         raise ValueError(f"Service not allowed for domain {domain!r}")
-    return {
+    out: dict[str, Any] = {
         "entity_id": eid,
         "domain": domain,
         "action_service": action,
@@ -418,6 +418,51 @@ def normalize_timed_command(raw: dict[str, Any], now_ms: int, actor: str = "Fami
         "expires_at_ms": int(now_ms) + dur * 1000,
         "armed_by": str(actor or "Family")[:64],
     }
+    raw_revert_data = raw.get("revert_data")
+    if domain == "climate" and isinstance(raw_revert_data, dict):
+        allowed_modes = {"off", "cool", "heat", "heat_cool", "auto", "dry", "fan_only"}
+        revert_data: dict[str, Any] = {}
+        mode_val = raw_revert_data.get("hvac_mode")
+        if isinstance(mode_val, str) and mode_val.strip().lower() in allowed_modes:
+            revert_data["hvac_mode"] = mode_val.strip().lower()
+        temp_val = raw_revert_data.get("temperature")
+        if isinstance(temp_val, (int, float)) and not isinstance(temp_val, bool):
+            tf = float(temp_val)
+            if math.isfinite(tf) and -10.0 <= tf <= 120.0:
+                revert_data["temperature"] = tf
+        if revert_data:
+            out["revert_data"] = revert_data
+    return out
+
+
+async def execute_due_timed_command(hass: Any, tc: dict[str, Any]) -> None:
+    domain = tc["domain"]
+    eid = tc["entity_id"]
+    revert_svc = tc["revert_service"]
+    revert_data = dict(tc.get("revert_data") or {})
+    if domain == "climate":
+        if revert_svc == "turn_off" or revert_data.get("hvac_mode") == "off":
+            try:
+                await hass.services.async_call("climate", "turn_off", {"entity_id": eid}, blocking=False)
+            except Exception:
+                await hass.services.async_call(
+                    "climate", "set_hvac_mode", {"entity_id": eid, "hvac_mode": "off"}, blocking=False
+                )
+            return
+        mode = revert_data.get("hvac_mode")
+        if revert_svc == "set_hvac_mode" and mode:
+            await hass.services.async_call(
+                "climate", "set_hvac_mode", {"entity_id": eid, "hvac_mode": mode}, blocking=False
+            )
+            if "temperature" in revert_data and mode not in ("off", "dry", "fan_only"):
+                await hass.services.async_call(
+                    "climate",
+                    "set_temperature",
+                    {"entity_id": eid, "temperature": revert_data["temperature"]},
+                    blocking=False,
+                )
+            return
+    await hass.services.async_call(domain, revert_svc, {"entity_id": eid}, blocking=False)
 
 
 def evaluate_timed_commands(entries: dict[str, Any], now_ms: int) -> tuple[dict[str, Any], list[dict[str, Any]]]:

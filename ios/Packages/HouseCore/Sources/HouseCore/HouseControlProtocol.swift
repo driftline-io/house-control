@@ -40,8 +40,92 @@ public enum HouseControlProtocol {
     public static let cmdIngestBleSightings = "house_control/ingest_ble_sightings"
     public static let cmdConfigureTvRooms = "house_control/configure_tv_rooms"
     public static let cmdTvCommand = "house_control/tv_command"
+    public static let cmdSetActiveComfortProfile = "house_control/set_active_comfort_profile"
     public static let cmdGetLedger = "house_control/get_ledger"
     public static let cmdRecordReceipt = "house_control/record_receipt"
+
+    public static let readOnlyCommands: Set<String> = [
+        cmdPing,
+        cmdGetState,
+        cmdSubscribe,
+        cmdGetLedger,
+        cmdAuditRepairs,
+        cmdExportBackup,
+    ]
+
+    public struct ProtocolCompatibility: Equatable, Sendable {
+        public let compatible: Bool
+        public let readOnlyReason: String?
+        public let serverVersion: String
+        public let serverMinClient: String
+
+        public init(compatible: Bool, readOnlyReason: String? = nil, serverVersion: String = "", serverMinClient: String = "") {
+            self.compatible = compatible
+            self.readOnlyReason = readOnlyReason
+            self.serverVersion = serverVersion
+            self.serverMinClient = serverMinClient
+        }
+    }
+
+    private static func parseSemver(_ raw: String?) -> (Int, Int, Int)? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        let core = trimmed.split(separator: "-", maxSplits: 1)[0].split(separator: "+", maxSplits: 1)[0]
+        let parts = core.split(separator: ".", omittingEmptySubsequences: false)
+        guard !parts.isEmpty, parts.count <= 3 else { return nil }
+        var nums: [Int] = []
+        for p in parts {
+            guard let v = Int(p), v >= 0 else { return nil }
+            nums.append(v)
+        }
+        return (nums[0], nums.count > 1 ? nums[1] : 0, nums.count > 2 ? nums[2] : 0)
+    }
+
+    private static func compareSemver(_ a: (Int, Int, Int), _ b: (Int, Int, Int)) -> Int {
+        if a.0 != b.0 { return a.0 < b.0 ? -1 : 1 }
+        if a.1 != b.1 { return a.1 < b.1 ? -1 : 1 }
+        if a.2 != b.2 { return a.2 < b.2 ? -1 : 1 }
+        return 0
+    }
+
+    public static func checkProtocolCompatibility(
+        serverVersion: String?,
+        serverMinClient: String?,
+        clientVersion: String = protocolVersion,
+        clientMinServer: String = minClientProtocol
+    ) -> ProtocolCompatibility {
+        let sVerRaw = (serverVersion ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let sMinRaw = (serverMinClient ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if sVerRaw.isEmpty { return ProtocolCompatibility(compatible: true) }
+        guard let sVer = parseSemver(sVerRaw) else {
+            return ProtocolCompatibility(compatible: false, readOnlyReason: "Unrecognized HA Brain version (\(sVerRaw)). Update House Control.", serverVersion: sVerRaw, serverMinClient: sMinRaw)
+        }
+        guard let cVer = parseSemver(clientVersion) else {
+            return ProtocolCompatibility(compatible: false, readOnlyReason: "Unrecognized app protocol version (\(clientVersion)).", serverVersion: sVerRaw, serverMinClient: sMinRaw)
+        }
+        let cMin = parseSemver(clientMinServer) ?? (0, 0, 0)
+        let sMin = parseSemver(sMinRaw)
+        if sVer.0 != cVer.0 {
+            return ProtocolCompatibility(compatible: false, readOnlyReason: "Protocol mismatch: app v\(clientVersion) vs HA Brain v\(sVerRaw). Update the older component.", serverVersion: sVerRaw, serverMinClient: sMinRaw)
+        }
+        if let sMin, compareSemver(cVer, sMin) < 0 {
+            return ProtocolCompatibility(compatible: false, readOnlyReason: "Update this app (v\(clientVersion)) — HA Brain v\(sVerRaw) requires v\(sMinRaw)+.", serverVersion: sVerRaw, serverMinClient: sMinRaw)
+        }
+        if compareSemver(sVer, cMin) < 0 {
+            return ProtocolCompatibility(compatible: false, readOnlyReason: "Update Home Assistant house_control (v\(sVerRaw)) — this app requires v\(clientMinServer)+.", serverVersion: sVerRaw, serverMinClient: sMinRaw)
+        }
+        return ProtocolCompatibility(compatible: true, readOnlyReason: nil, serverVersion: sVerRaw, serverMinClient: sMinRaw)
+    }
+
+    public static func checkPingCompatibility(_ pingObj: JSONObject) -> ProtocolCompatibility {
+        checkProtocolCompatibility(
+            serverVersion: pingObj.str("protocol_version"),
+            serverMinClient: pingObj.str("min_client_protocol")
+        )
+    }
+
+    public static func isMutatingCommand(_ type: String) -> Bool {
+        type.hasPrefix("house_control/") && !readOnlyCommands.contains(type)
+    }
 
     public static let eventChanged = "house_control_changed"
     public static let trackedSections: Set<String> = [
@@ -98,12 +182,16 @@ public enum HouseControlProtocol {
         public var title: String
         public var doneAtMs: Int64
         public var doneBy: String
+        public var status: String
+        public var snoozeUntilMs: Int64
 
-        public init(id: String = "", title: String = "", doneAtMs: Int64 = 0, doneBy: String = "") {
+        public init(id: String = "", title: String = "", doneAtMs: Int64 = 0, doneBy: String = "", status: String = "", snoozeUntilMs: Int64 = 0) {
             self.id = id
             self.title = title
             self.doneAtMs = doneAtMs
             self.doneBy = doneBy
+            self.status = status
+            self.snoozeUntilMs = snoozeUntilMs
         }
     }
 
@@ -321,13 +409,25 @@ public enum HouseControlProtocol {
         }
     }
 
-    public static func ackBatonPayload(batonId: String, title: String, done: Bool, actor: String) -> JSONObject {
-        [
+    public static func ackBatonPayload(
+        batonId: String,
+        title: String,
+        done: Bool,
+        actor: String,
+        status: String = "done",
+        snoozeUntilMs: Int64 = 0
+    ) -> JSONObject {
+        var obj: JSONObject = [
             "baton_id": .string(batonId),
             "title": .string(title),
             "done": .bool(done),
             "actor": .string(actor),
         ]
+        if status != "done" || snoozeUntilMs > 0 {
+            obj["status"] = .string(status)
+            if snoozeUntilMs > 0 { obj["snooze_until_ms"] = .int(snoozeUntilMs) }
+        }
+        return obj
     }
 
     public static func claimAppliancePayload(entityId: String, applianceName: String, actor: String) -> JSONObject {
@@ -540,7 +640,9 @@ public enum HouseControlProtocol {
                 id: item.str("id") ?? k,
                 title: item.str("title") ?? "",
                 doneAtMs: item.int64("done_at_ms") ?? 0,
-                doneBy: item.str("done_by") ?? ""
+                doneBy: item.str("done_by") ?? "",
+                status: item.str("status") ?? "",
+                snoozeUntilMs: item.int64("snooze_until_ms") ?? 0
             )
         }
         return out

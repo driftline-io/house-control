@@ -123,7 +123,6 @@ class HouseApp : Application() {
                     isUiForeground = true
                     nxtpaperBridge.syncDemand()
                     assistant.onForegroundChanged(true)
-                    wled.startDiscovery()
                     com.houseconsole.app.core.CrashTelemetry.addBreadcrumb("lifecycle", "Foregrounded ${a::class.java.simpleName}")
                 }
                 startedActivities++

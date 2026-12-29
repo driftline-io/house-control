@@ -283,9 +283,7 @@ object KioskLockManager {
         val admin = KioskAdminReceiver.componentName(context)
         runCatching {
             dpm.setLockTaskPackages(admin, arrayOf(context.packageName, YOUTUBE_MUSIC_PACKAGE, HOME_ASSISTANT_PACKAGE))
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                dpm.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_NONE)
-            }
+            dpm.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_NONE)
         }.onFailure { e ->
             Log.w(TAG, "Failed to configure Device Owner Lock Task", e)
         }

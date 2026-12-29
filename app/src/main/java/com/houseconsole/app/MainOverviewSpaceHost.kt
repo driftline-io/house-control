@@ -221,6 +221,9 @@ internal fun OverviewSpaceHost(
     val wallMoments = remember(entities, appConfig, livingNowMs / 60_000L, homeZone) {
         HouseholdDFeatures.evaluateWallMoments(entities, appConfig, livingNowMs, nowZonedOverview.hour)
     }
+    var mutedCardsRev by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val wallMuted = remember(attnCtx, mutedCardsRev) { com.houseconsole.app.ui.Day7CardVoteStore.isCardMuted(attnCtx, "wall_moments") }
+    val highlightsMuted = remember(attnCtx, mutedCardsRev) { com.houseconsole.app.ui.Day7CardVoteStore.isCardMuted(attnCtx, "todays_highlights") }
     val dockClearance = LocalBottomDockClearance.current
     androidx.activity.compose.BackHandler(overviewEditMode) { onOverviewEditModeChange(false) }
     val gridState = rememberLazyStaggeredGridState()
@@ -285,7 +288,7 @@ internal fun OverviewSpaceHost(
                 }
             }
         }
-        if (wallMoments.isNotEmpty()) item(key = "overview_wall_moments", span = FullLine) { WallMomentStrip(wallMoments) }
+        if (wallMoments.isNotEmpty() && !wallMuted) item(key = "overview_wall_moments", span = FullLine) { WallMomentStrip(wallMoments) }
         if (appConfig.entities.sharedTimers.any { !it.dismissed && (it.isPaused || it.endEpochMs > 0L) }) {
             item(key = "overview_active_timers", span = FullLine) {
                 ActiveTimerStrip(
@@ -294,7 +297,7 @@ internal fun OverviewSpaceHost(
                 )
             }
         }
-        val activeMorning = morningBrief?.takeIf { morningDismissedDate != todayMorningKey }
+        val activeMorning = morningBrief?.takeIf { morningDismissedDate != todayMorningKey && !highlightsMuted }
         if (activeMorning != null) {
             item(key = "overview_todays_highlights", span = FullLine) {
                 TodaysHighlightsCard(
@@ -345,6 +348,25 @@ internal fun OverviewSpaceHost(
                     onApplyCalmPreset = { val calm = calmFamilyOverviewLayout(); onOverviewLayoutChange(calm); overviewLayoutStore.save(calm); onOverviewEditModeChange(false) },
                     onDone = { onOverviewEditModeChange(false) },
                 )
+                val mutedKeys = remember(attnCtx, mutedCardsRev) { com.houseconsole.app.ui.Day7CardVoteStore.mutedKeys(attnCtx) }
+                if (mutedKeys.isNotEmpty()) {
+                    val tc = LocalWc.current
+                    Row(
+                        Modifier
+                            .padding(top = 8.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(tc.sunken)
+                            .border(1.dp, tc.border, RoundedCornerShape(50))
+                            .clickable {
+                                com.houseconsole.app.ui.Day7CardVoteStore.restoreAllMuted(attnCtx)
+                                mutedCardsRev++
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Restore ${mutedKeys.size} muted card${if (mutedKeys.size == 1) "" else "s"}", style = WcType.label.copy(fontWeight = FontWeight.SemiBold), color = tc.accent)
+                    }
+                }
             }
         }
         overviewGridCardItems(

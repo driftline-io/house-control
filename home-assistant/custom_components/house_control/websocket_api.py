@@ -117,6 +117,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_cancel_timed_command)
     websocket_api.async_register_command(hass, ws_configure_load_shedding)
     websocket_api.async_register_command(hass, ws_configure_comfort_profiles)
+    websocket_api.async_register_command(hass, ws_set_active_comfort_profile)
     websocket_api.async_register_command(hass, ws_get_ledger)
     websocket_api.async_register_command(hass, ws_record_receipt)
 
@@ -240,6 +241,8 @@ async def ws_update_config(
         vol.Required("title"): str,
         vol.Required("done"): bool,
         vol.Optional("actor"): str,
+        vol.Optional("status", default="done"): str,
+        vol.Optional("snooze_until_ms", default=0): int,
     }
 )
 @websocket_api.async_response
@@ -258,6 +261,8 @@ async def ws_ack_baton(
             msg["title"].strip()[:160],
             msg["done"],
             actor,
+            status=str(msg.get("status", "done")),
+            snooze_until_ms=int(msg.get("snooze_until_ms", 0) or 0),
         )
         await runtime["save"]()
     runtime["notify"](["batons"])
@@ -1480,8 +1485,12 @@ async def ws_arm_timed_command(hass: HomeAssistant, connection: websocket_api.Ac
         return
     raw_cmd = dict(msg["command"])
     eid = str(raw_cmd.get("entity_id") or "").strip().lower()
-    if not _is_admin(connection) and eid.split(".", 1)[0] in ("cover", "climate", "switch"):
-        connection.send_error(msg["id"], "unauthorized", "Admin required for timed cover/climate/switch commands")
+    dom = eid.split(".", 1)[0]
+    revert_svc = str(raw_cmd.get("revert_service") or "turn_off").strip().lower()
+    if not _is_admin(connection) and (
+        dom in ("cover", "switch") or (dom == "climate" and revert_svc not in ("turn_off", "set_hvac_mode"))
+    ):
+        connection.send_error(msg["id"], "unauthorized", "Admin required for timed cover/switch commands")
         return
     try:
         async with runtime["lock"]:
@@ -1501,8 +1510,8 @@ async def ws_cancel_timed_command(hass: HomeAssistant, connection: websocket_api
     if runtime is None:
         return
     eid = str(msg["entity_id"]).strip().lower()
-    if not _is_admin(connection) and eid.startswith(("cover.", "climate.", "switch.")):
-        connection.send_error(msg["id"], "unauthorized", "Admin required to cancel timed cover/climate/switch commands")
+    if not _is_admin(connection) and eid.startswith(("cover.", "switch.")):
+        connection.send_error(msg["id"], "unauthorized", "Admin required to cancel timed cover/switch commands")
         return
     async with runtime["lock"]:
         ok = runtime["state"].cancel_timed_command(eid)
@@ -1551,6 +1560,32 @@ async def ws_configure_comfort_profiles(hass: HomeAssistant, connection: websock
         await runtime["save"]()
     runtime["notify"](["comfort_profiles"])
     connection.send_result(msg["id"], {"comfort_profiles": res, "version": runtime["state"].data["version"]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/set_active_comfort_profile",
+        vol.Required("profile_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_set_active_comfort_profile(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    actor = _actor_name(connection)
+    async with runtime["lock"]:
+        active = runtime["state"].set_active_comfort_profile(msg["profile_id"], actor)
+        await runtime["save"]()
+    runtime["notify"](["comfort_profiles"])
+    connection.send_result(
+        msg["id"],
+        {"active_comfort_profile": active, "version": runtime["state"].data["version"]},
+    )
 
 
 @websocket_api.websocket_command(

@@ -32,7 +32,7 @@ class BrainService : Service() {
             val intent = Intent(app, BrainService::class.java)
             runCatching {
                 if (enabled) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) app.startForegroundService(intent) else app.startService(intent)
+                    app.startForegroundService(intent)
                 } else {
                     app.stopService(intent)
                 }
@@ -57,7 +57,7 @@ class BrainService : Service() {
 
     private fun buildNotification(): Notification {
         val mgr = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && mgr?.getNotificationChannel(CHANNEL) == null) {
+        if (mgr?.getNotificationChannel(CHANNEL) == null) {
             mgr?.createNotificationChannel(
                 NotificationChannel(CHANNEL, "House brain", NotificationManager.IMPORTANCE_MIN).apply {
                     description = "Keeps the household assistant running on this device"

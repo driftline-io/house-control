@@ -203,8 +203,8 @@ fun ActivityCard(
 /* 1.4 HOME ASSISTANT PERSISTENT NOTIFICATIONS STRIP                          */
 /* -------------------------------------------------------------------------- */
 
-private val NOTIF_CLOCK_FMT = java.time.format.DateTimeFormatter.ofPattern("h:mma", java.util.Locale.getDefault())
-private val NOTIF_DATE_FMT = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.getDefault())
+private val NOTIF_CLOCK_FMT = java.time.format.DateTimeFormatter.ofPattern("h:mma", java.util.Locale.US)
+private val NOTIF_DATE_FMT = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH)
 private val INITIALS_SPLIT_RE = Regex("\\s+")
 
 /** Formats an HA `persistent_notification` ISO timestamp into relative + local clock (e.g. "14m ago · 3:35pm"). */

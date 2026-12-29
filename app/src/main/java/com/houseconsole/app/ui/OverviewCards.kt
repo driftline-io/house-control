@@ -631,7 +631,7 @@ fun PowerCard(entities: Map<String, Entity>, online: Boolean = true, stats: susp
     val imp = x.importKw ?: 0.0; val exp = x.exportKw ?: 0.0
     val grid = if (exp > 0.1) "Exporting ${"%.2f".format(exp)} kW" else if (imp > 0.1) "Importing ${"%.2f".format(imp)} kW" else "Idle"
     val homeZone = LocalHomeZone.current
-    var day by remember { mutableStateOf(0) }
+    var day by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var hours by remember(day) { mutableStateOf(PowerHoursCache.get(day).orEmpty()) }
     LaunchedEffect(day, online, homeZone) {
         if (!online) return@LaunchedEffect
@@ -737,7 +737,7 @@ internal fun Legend(c: Color, label: String, value: String) {
 }
 
 @Composable
-internal fun BatteryLevelIcon(pct: Float, charging: Boolean, modifier: Modifier = Modifier.size(22.dp)) {
+internal fun BatteryLevelIcon(pct: Float, charging: Boolean, modifier: Modifier = Modifier) {
     val t = LocalWc.current
     val level by animateFloatAsState((pct / 100f).coerceIn(0f, 1f), tween(500), label = "battIcon")
     val fillColor = when {
@@ -745,7 +745,7 @@ internal fun BatteryLevelIcon(pct: Float, charging: Boolean, modifier: Modifier 
         pct <= 30f -> Color(0xFFDF840C)
         else -> Color(0xFF13A46D)
     }
-    Canvas(modifier) {
+    Canvas(modifier.size(22.dp)) {
         val w = size.width
         val h = size.height
         val stroke = 1.8.dp.toPx()
@@ -862,7 +862,7 @@ fun CameraSheet(
     val clipState = rememberCameraClipSession(entityId, name, ha, initialClipEpochMs, pinnedFrigateUrl)
     var interacted by remember(entityId) { mutableStateOf(false) }
     var callAnswered by remember(entityId) { mutableStateOf(false) }
-    var callElapsedSec by remember(entityId) { mutableStateOf(0) }
+    var callElapsedSec by remember(entityId) { androidx.compose.runtime.mutableIntStateOf(0) }
     var wantTwoWay by remember(entityId) { mutableStateOf(false) }
     var twoWaySupported by remember(entityId) { mutableStateOf<Boolean?>(null) }
     var liveMicActive by remember(entityId) { mutableStateOf(false) }
@@ -875,7 +875,7 @@ fun CameraSheet(
     var aiError by remember(entityId) { mutableStateOf<String?>(null) }
     val recorder = remember { VoiceNoteRecorder(ctx) }
     var recordingVoice by remember(entityId) { mutableStateOf(false) }
-    var recSecs by remember(entityId) { mutableStateOf(0) }
+    var recSecs by remember(entityId) { androidx.compose.runtime.mutableIntStateOf(0) }
     var pendingTalkAction by remember(entityId) { mutableStateOf(false) }
 
     fun hangUpAndClose() {

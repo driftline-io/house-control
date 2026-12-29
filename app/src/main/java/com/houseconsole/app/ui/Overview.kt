@@ -66,9 +66,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val TIME_24: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
-private val TIME_12: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
-private val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault())
+private val TIME_24: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+private val TIME_12: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+private val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
 
 private val WEATHER_LABELS = mapOf(
     "clear-night" to "Clear", "cloudy" to "Cloudy", "fog" to "Foggy", "hail" to "Hail", "lightning" to "Thunderstorm",

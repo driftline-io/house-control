@@ -120,7 +120,7 @@ fun QuickSearchDialog(
     var ranActionKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var compoundPlanRan by remember { mutableStateOf(false) }
     var lastInputWasVoice by remember { mutableStateOf(false) }
-    var followUpRemainingMs by remember { mutableStateOf(0L) }
+    var followUpRemainingMs by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     var autoListeningFollowUp by remember { mutableStateOf(false) }
     val assistScope = androidx.compose.runtime.rememberCoroutineScope()
     val listState = rememberLazyListState()

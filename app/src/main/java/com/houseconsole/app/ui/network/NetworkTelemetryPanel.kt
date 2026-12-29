@@ -123,7 +123,7 @@ internal fun TelemetryBentoPanel(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { (band, cnt) ->
                         val pct = ((cnt * 100.0) / totalBand).roundToInt()
-                        BentoMetricTile(band.color, band.label, "$cnt Devices", "$pct%", band.color, { onJumpToBand(band) }, Modifier.weight(1f))
+                        BentoMetricTile(band.color, band.label, "$cnt Devices", "$pct%", band.color, modifier = Modifier.weight(1f), onClick = { onJumpToBand(band) })
                     }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
@@ -209,8 +209,8 @@ internal fun BentoMetricTile(
     value: String,
     delta: String?,
     deltaColor: Color,
-    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
 ) {
     Column(
         modifier

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.util.Log
+import com.houseconsole.app.core.Endpoints
 import com.houseconsole.app.core.LanPeerCallProtocol
 import com.houseconsole.app.core.LanPeerCallProtocol.CallSignal
 import com.houseconsole.app.core.LanPeerCallProtocol.LanPeer
@@ -58,7 +59,8 @@ class LanPeerIntercomManager(
     private val videoCapable: Boolean = true,
     private val pskProvider: () -> String? = { null },
 ) {
-    private val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
+    private val appContext = context.applicationContext
+    private val nsd = appContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
     private val _peers = MutableStateFlow<List<LanPeer>>(emptyList())
     val peers: StateFlow<List<LanPeer>> = _peers.asStateFlow()
 
@@ -468,6 +470,7 @@ class LanPeerIntercomManager(
 
     private fun registerNsd(port: Int) {
         val mgr = nsd ?: return
+        if (!Endpoints.isOnLocalNetworkTransport(appContext) || !Endpoints.hasLocalNetworkPermission(appContext)) return
         val info = NsdServiceInfo().apply {
             serviceName = "HouseConsole-${selfDeviceId.take(6)}"
             serviceType = LanPeerCallProtocol.NSD_SERVICE_TYPE
@@ -489,6 +492,7 @@ class LanPeerIntercomManager(
 
     private fun startDiscovery() {
         val mgr = nsd ?: return
+        if (!Endpoints.isOnLocalNetworkTransport(appContext) || !Endpoints.hasLocalNetworkPermission(appContext)) return
         val dl = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) {}
             override fun onDiscoveryStopped(serviceType: String) {}

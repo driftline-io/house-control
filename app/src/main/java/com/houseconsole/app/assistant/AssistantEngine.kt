@@ -1619,46 +1619,25 @@ class AssistantEngine(private val app: HouseApp) {
         try {
             val curCfg = app.config.current.entities
             expired = com.houseconsole.app.core.ClimateIntelligence.expiredOverrides(curCfg.climateOverrides, nowMs)
-            if (expired.isEmpty()) {
-                com.houseconsole.app.core.ClimateOverrideScheduler.sync(app, curCfg.climateOverrides, nowMs)
-                return
-            }
-            val expPairs = expired.map { "${it.entityId}:${it.untilMs}" }.toSet()
-            saveShared { cur ->
-                cur.copy(climateOverrides = cur.climateOverrides.filterNot { "${it.entityId}:${it.untilMs}" in expPairs })
+                .filterNot { "${it.entityId}:${it.untilMs}" in firedOverrideKeys }
+            if (expired.isEmpty()) { com.houseconsole.app.core.ClimateOverrideScheduler.sync(app, curCfg.climateOverrides, nowMs); return }
+        } finally { overrideExpiryMutex.unlock() }
+        val succeeded = expired.filter { com.houseconsole.app.core.ClimateOverrideScheduler.executeRestoreForOverride(app, it) }
+        val okKeys = succeeded.map { "${it.entityId}:${it.untilMs}" }.toSet()
+        overrideExpiryMutex.lock()
+        try {
+            if (okKeys.isNotEmpty()) {
+                okKeys.forEach { firedOverrideKeys.add(it) }
+                saveShared { cur -> cur.copy(climateOverrides = cur.climateOverrides.filterNot { "${it.entityId}:${it.untilMs}" in okKeys }) }
             }
             com.houseconsole.app.core.ClimateOverrideScheduler.sync(app, app.config.current.entities.climateOverrides, nowMs)
-        } finally {
-            overrideExpiryMutex.unlock()
-        }
-        for (ov in expired) {
+            if (succeeded.size < expired.size) com.houseconsole.app.core.ClimateOverrideScheduler.scheduleRetry(app, 60_000L)
+        } finally { overrideExpiryMutex.unlock() }
+        for (ov in succeeded) {
             val dedupeKey = "${ov.entityId}:${ov.untilMs}"
-            val shouldRun = firedOverrideKeys.add(dedupeKey)
-            if (!shouldRun) continue
-            val restoreCalls = com.houseconsole.app.core.ClimateIntelligence.buildRestoreCalls(ov)
-            if (restoreCalls.isNotEmpty()) {
-                runCatching { app.ha.executeServiceCalls(restoreCalls) }
-                val restoredLabel = if (ov.restoreMode == "off") {
-                    "Turned off ${ov.zoneName}"
-                } else {
-                    "Reverted ${ov.zoneName} to ${ov.restoreMode}"
-                }
-                val areaName = app.ha.areaOf.value[ov.entityId]?.let { aid ->
-                    app.ha.areas.value.firstOrNull { it.id == aid }?.name
-                }.orEmpty()
-                addLog(
-                    kind = "climate_override",
-                    title = restoredLabel,
-                    saved = 0.0,
-                    dedupeId = "climate_ov_exp:$dedupeKey",
-                    reason = "Timed ${ov.label.ifBlank { ov.kind }} override finished.",
-                    actions = listOf(restoredLabel),
-                    entityIds = listOf(ov.entityId),
-                    areaName = areaName,
-                    autonomous = true,
-                    mirrorLogbook = true,
-                )
-            }
+            val restoredLabel = if (ov.restoreMode == "off") "Turned off ${ov.zoneName}" else "Reverted ${ov.zoneName} to ${ov.restoreMode}"
+            val areaName = app.ha.areaOf.value[ov.entityId]?.let { aid -> app.ha.areas.value.firstOrNull { it.id == aid }?.name }.orEmpty()
+            addLog("climate_override", restoredLabel, 0.0, "climate_ov_exp:$dedupeKey", "Timed ${ov.label.ifBlank { ov.kind }} override finished.", listOf(restoredLabel), listOf(ov.entityId), areaName, autonomous = true, mirrorLogbook = true)
         }
     }
 

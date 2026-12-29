@@ -448,7 +448,7 @@ fun CalendarTab(
     var selectedEvent by remember { mutableStateOf<Event?>(null) }
     var createOpen by remember { mutableStateOf(false) }
     var reloadNonce by remember { mutableIntStateOf(0) }
-    var scrollTick by remember { mutableStateOf(0) }
+    var scrollTick by remember { mutableIntStateOf(0) }
 
     val mode = runCatching { CalMode.valueOf(modeName) }.getOrDefault(CalMode.Day)
     val anchor = LocalDate.parse(anchorStr)

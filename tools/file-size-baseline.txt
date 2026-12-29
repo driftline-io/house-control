@@ -3,10 +3,10 @@
 # Existing large files may shrink freely, never grow beyond their pinned count.
   3200 app/src/main/java/com/houseconsole/app/MainActivity.kt
   2408 app/src/main/java/com/houseconsole/app/ha/HaSocket.kt
-  2288 app/src/main/java/com/houseconsole/app/ui/Lights.kt
-  2255 app/src/main/java/com/houseconsole/app/ui/Climate.kt
-  2248 app/src/main/java/com/houseconsole/app/ui/FamilyTab.kt
-  2070 app/src/main/java/com/houseconsole/app/ui/Energy.kt
+1768 app/src/main/java/com/houseconsole/app/ui/Lights.kt
+1787 app/src/main/java/com/houseconsole/app/ui/Climate.kt
+1706 app/src/main/java/com/houseconsole/app/ui/FamilyTab.kt
+1666 app/src/main/java/com/houseconsole/app/ui/Energy.kt
   1865 app/src/main/java/com/houseconsole/app/ui/Calendar.kt
   1836 app/src/main/java/com/houseconsole/app/assistant/AssistantEngine.kt
   1769 app/src/main/java/com/houseconsole/app/ui/OverviewCards.kt
@@ -18,7 +18,7 @@
   1375 app/src/main/java/com/houseconsole/app/family/FamilyLocatorCore.kt
   1289 app/src/main/java/com/houseconsole/app/ui/EnergyExtras.kt
   1158 app/src/main/java/com/houseconsole/app/ui/TabSummaryCards.kt
-  1152 app/src/main/java/com/houseconsole/app/ui/FamilyMessagesUi.kt
+1145 app/src/main/java/com/houseconsole/app/ui/FamilyMessagesUi.kt
   1148 app/src/main/java/com/houseconsole/app/core/HouseholdMagic.kt
   1136 app/src/main/java/com/houseconsole/app/ui/VehicleDrivingMotion.kt
   1131 app/src/main/java/com/houseconsole/app/ui/LivingConfigEditors.kt

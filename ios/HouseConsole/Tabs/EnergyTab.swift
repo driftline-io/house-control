@@ -227,6 +227,7 @@ struct EnergyTab: View {
                     if snap.dailySolar != nil || snap.dailyLoad != nil || snap.dailyImport != nil || snap.forecastToday != nil {
                         dailyTotalsAndForecastCard(snap)
                     }
+                    EnergyParitySectionView(snap: snap)
                     if !snap.vehicles.isEmpty {
                         vehiclesSection(snap)
                     }

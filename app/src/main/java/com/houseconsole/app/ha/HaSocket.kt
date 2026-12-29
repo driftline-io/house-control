@@ -107,8 +107,8 @@ class HaSocket(
     private val _familyMessages = MutableStateFlow<List<com.houseconsole.app.family.FamilyMessage>>(emptyList())
     private val _haBrainActive = MutableStateFlow(false); val haBrainActive: StateFlow<Boolean> = _haBrainActive
     private val _haBrainCapabilities = MutableStateFlow<Set<String>>(emptySet()); val haBrainCapabilities: StateFlow<Set<String>> = _haBrainCapabilities
-    private val _haBrainState = MutableStateFlow<com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot?>(null)
-    val haBrainState: StateFlow<com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot?> = _haBrainState
+    private val _protocolReadOnlyReason = MutableStateFlow<String?>(null); val protocolReadOnlyReason: StateFlow<String?> = _protocolReadOnlyReason
+    private val _haBrainState = MutableStateFlow<com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot?>(null); val haBrainState: StateFlow<com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot?> = _haBrainState
     private val _lastHaStartedAtMs = MutableStateFlow(0L); val lastHaStartedAtMs: StateFlow<Long> = _lastHaStartedAtMs
     private val _connectedAtMs = MutableStateFlow(0L); val connectedAtMs: StateFlow<Long> = _connectedAtMs
     private val _notifyServices = MutableStateFlow<Set<String>>(emptySet())
@@ -626,7 +626,7 @@ class HaSocket(
         _currentUser.value = null; _isAdmin.value = false
         _remoteSharedConfig.value = null; _remoteConfigChecked.value = false
         _policyReady.value = false; _haBrainActive.value = false
-        _haBrainCapabilities.value = emptySet(); _connectedAtMs.value = 0L
+        _haBrainCapabilities.value = emptySet(); _protocolReadOnlyReason.value = null; _connectedAtMs.value = 0L
         _haBrainState.value = null
         speakerCoordinator.clear()
     }
@@ -636,6 +636,7 @@ class HaSocket(
 
     /** A command; its result. Throws if HA answers with an error or not in time. */
     suspend fun call(type: String, extra: JsonObject = JsonObject(emptyMap()), timeoutMs: Long = 15_000L): JsonElement {
+        _protocolReadOnlyReason.value?.let { if (com.houseconsole.core.ha.HouseControlProtocol.isMutatingHouseControlCommand(type)) error("Read-only mode: $it") }
         val ws = socket ?: error("Not connected to Home Assistant")
         val id = ids.getAndIncrement()
         val done = CompletableDeferred<JsonElement>()
@@ -666,12 +667,12 @@ class HaSocket(
         return r.obj().orEmpty().mapValues { (_, v) -> v.arr().orEmpty().map { it.jsonObject } }
     }
 
-    /** recorder/statistics_during_period: each statistic's mean per period (5minute, hour, ...). */
-    suspend fun statistics(ids: List<String>, startMs: Long, endMs: Long, period: String): Map<String, List<JsonObject>> {
+    /** recorder/statistics_during_period: each statistic's mean/change/state per period (5minute, hour, day). */
+    suspend fun statistics(ids: List<String>, startMs: Long, endMs: Long, period: String, types: List<String> = listOf("mean")): Map<String, List<JsonObject>> {
         val r = call("recorder/statistics_during_period", buildJsonObject {
             put("start_time", java.time.Instant.ofEpochMilli(startMs).toString()); put("end_time", java.time.Instant.ofEpochMilli(endMs).toString())
             put("statistic_ids", kotlinx.serialization.json.JsonArray(ids.map { JsonPrimitive(it) })); put("period", period)
-            put("types", kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive("mean"))))
+            put("types", kotlinx.serialization.json.JsonArray(types.map { JsonPrimitive(it) }))
         })
         return r.obj().orEmpty().mapValues { (_, v) -> v.arr().orEmpty().map { it.jsonObject } }
     }
@@ -1094,6 +1095,7 @@ class HaSocket(
                     val res = call(com.houseconsole.core.ha.HouseControlProtocol.CMD_PING).obj()
                     if (res != null) {
                         _haBrainCapabilities.value = com.houseconsole.core.ha.HouseControlProtocol.parsePingCapabilities(res)
+                        _protocolReadOnlyReason.value = com.houseconsole.core.ha.HouseControlProtocol.checkPingCompatibility(res).readOnlyReason
                         true
                     } else false
                 }.getOrDefault(false)
@@ -1106,10 +1108,7 @@ class HaSocket(
             onActiveChanged = { on ->
                 active = on
                 _haBrainActive.value = on
-                if (!on) {
-                    _haBrainState.value = null
-                    _haBrainCapabilities.value = emptySet()
-                }
+                if (!on) { _haBrainState.value = null; _haBrainCapabilities.value = emptySet(); _protocolReadOnlyReason.value = null }
             },
             onSnapshot = { snap -> _haBrainState.value = snap },
             onDelta = { delta ->

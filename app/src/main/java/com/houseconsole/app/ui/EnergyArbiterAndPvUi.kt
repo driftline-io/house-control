@@ -62,14 +62,19 @@ import com.houseconsole.core.ha.CoreEnergyProtection
 import com.houseconsole.core.ha.CoreEnergyProtection.LoadSheddingConfig
 import com.houseconsole.core.ha.CoreEnergyProtection.ShedHold
 import com.houseconsole.core.ha.CoreEnergyProtection.ShedJournalEntry
+import com.houseconsole.core.ha.MeasuredBillImpactEngine
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.roundToInt
 
 /**
@@ -395,6 +400,61 @@ fun EnergyArbiterPvAndShedSection(
     val pvHealth = remember(dailyRatios, pvResetDate) { CoreEnergyArbiterAndPvHealth.evaluatePvHealth(dailyRatios, pvResetDate) }
     val appCfg by (ctx.applicationContext as com.houseconsole.app.HouseApp).config.config.collectAsState()
     val isTuning = appCfg.densityMode == com.houseconsole.app.core.AppConfig.DENSITY_TUNING
+    var recorderBillSamples by remember { mutableStateOf<List<MeasuredBillImpactEngine.DailyMeterSample>>(emptyList()) }
+    LaunchedEffect(isTuning, appCfg.entities, brainActive) {
+        if (!isTuning) return@LaunchedEffect
+        val ec = appCfg.entities
+        val importId = ec.dailyGridImport.ifBlank { ec.gridImportPower }
+        val exportId = ec.dailyGridExport.ifBlank { ec.gridExportPower }
+        val solarId = ec.dailyPv.ifBlank { ec.pvPower }
+        val ids = listOf(importId, exportId, solarId).filter { it.isNotBlank() }.distinct()
+        if (ids.isEmpty()) {
+            recorderBillSamples = emptyList()
+            return@LaunchedEffect
+        }
+        val zone = ZoneId.systemDefault()
+        val endMs = System.currentTimeMillis()
+        val startMs = endMs - 14L * 86_400_000L
+        val stats = runCatching {
+            ha.statistics(ids, startMs, endMs, "day", types = listOf("change", "state", "mean"))
+        }.getOrNull().orEmpty()
+        fun extractDailyKwh(entityId: String, isEnergySensor: Boolean): Map<String, Double> {
+            if (entityId.isBlank()) return emptyMap()
+            val unit = entities[entityId]?.str("unit_of_measurement")?.lowercase().orEmpty()
+            val out = linkedMapOf<String, Double>()
+            stats[entityId].orEmpty().forEach { row ->
+                val startTs = (row["start"] as? JsonPrimitive)?.longOrNull ?: return@forEach
+                val rawChange = (row["change"] as? JsonPrimitive)?.doubleOrNull
+                val rawMean = (row["mean"] as? JsonPrimitive)?.doubleOrNull
+                val rawState = (row["state"] as? JsonPrimitive)?.doubleOrNull
+                val kwh = if (isEnergySensor) {
+                    val v = rawChange ?: rawState ?: return@forEach
+                    if (unit == "wh") v / 1000.0 else v
+                } else {
+                    val m = rawMean ?: return@forEach
+                    val kw = if (unit == "w") m / 1000.0 else m
+                    kw * 24.0
+                }
+                if (kwh.isFinite() && kwh >= 0.0) {
+                    val day = Instant.ofEpochMilli(startTs).atZone(zone).toLocalDate().toString()
+                    out[day] = kwh
+                }
+            }
+            return out
+        }
+        val tariff = ec.tariff
+        val peak = if (tariff.useTou) tariff.peakRate else tariff.flatRate
+        val offPeak = if (tariff.useTou) tariff.offPeakRate else tariff.flatRate
+        recorderBillSamples = MeasuredBillImpactEngine.buildDailySamplesFromRecorder(
+            importByDayKwh = extractDailyKwh(importId, isEnergySensor = importId == ec.dailyGridImport && ec.dailyGridImport.isNotBlank()),
+            exportByDayKwh = extractDailyKwh(exportId, isEnergySensor = exportId == ec.dailyGridExport && ec.dailyGridExport.isNotBlank()),
+            solarByDayKwh = extractDailyKwh(solarId, isEnergySensor = solarId == ec.dailyPv && ec.dailyPv.isNotBlank()),
+            peakRate = peak,
+            offPeakRate = offPeak,
+            exportRate = tariff.feedInRate,
+            dailySupply = tariff.dailySupply,
+        )
+    }
     val hasSolar = remember(solarW, entities) { solarW != null || entities.values.any { it.id.contains("solar", true) || it.id.contains("pv", true) } }
     val hasBattery = batteryW != null
     val hasGridMeter = gridImportW != null
@@ -484,6 +544,7 @@ fun EnergyArbiterPvAndShedSection(
                 currencySymbol = appCfg.entities.tariff.currencySymbol,
                 residentNames = residentNames,
                 monthlyBillEstimate = monthlyBillEstimate,
+                dailySamples = recorderBillSamples,
                 isAdmin = isAdmin,
             )
         }

@@ -37,6 +37,8 @@ struct MediaTab: View {
                     quickAnnounceCard
                 }
 
+                MediaSkinAndMusicAssistantCardView(activePlayers: devices.filter { app.visibleEntities[$0.id]?.state == "playing" })
+
                 if devices.isEmpty {
                     EmptyStateCard(
                         symbol: "play.rectangle.on.rectangle",

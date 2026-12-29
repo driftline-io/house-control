@@ -268,7 +268,7 @@ class GuestModeStore(context: Context, secrets: Secrets? = null) {
     }
 }
 
-private val GUEST_CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+private val GUEST_CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 
 /**
  * Full-screen simplified Guest / Babysitter Console for the Wall Tablet:

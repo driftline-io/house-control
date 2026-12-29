@@ -147,4 +147,39 @@ class HouseControlProtocolTest {
         val reh = HouseControlProtocol.rehearseEmergencyPayload(2, 1, listOf("valve.main"))
         assertEquals("{\"room_speaker_count\":2,\"phone_target_count\":1,\"valve_entity_ids\":[\"valve.main\"]}", reh.toString())
     }
+
+    @Test
+    fun protocolCompatibilityAndMutatingGuardAndBatonSnooze() {
+        assertTrue(HouseControlProtocol.checkProtocolCompatibility("2.1.0", "2.0.0", "2.1.0", "2.0.0").compatible)
+        assertTrue(HouseControlProtocol.checkProtocolCompatibility(null, null).compatible)
+        assertFalse(HouseControlProtocol.checkProtocolCompatibility("3.0.0", "3.0.0", "2.1.0", "2.0.0").compatible)
+        assertFalse(HouseControlProtocol.checkProtocolCompatibility("2.5.0", "2.4.0", "2.1.0", "2.0.0").compatible)
+        assertFalse(HouseControlProtocol.checkProtocolCompatibility("1.9.0", "1.0.0", "2.1.0", "2.0.0").compatible)
+        assertFalse(HouseControlProtocol.isMutatingHouseControlCommand(HouseControlProtocol.CMD_PING))
+        assertFalse(HouseControlProtocol.isMutatingHouseControlCommand(HouseControlProtocol.CMD_GET_LEDGER))
+        assertTrue(HouseControlProtocol.isMutatingHouseControlCommand(HouseControlProtocol.CMD_ACK_BATON))
+        assertTrue(HouseControlProtocol.isMutatingHouseControlCommand(HouseControlProtocol.CMD_SET_ACTIVE_COMFORT_PROFILE))
+
+        val snap = HouseControlProtocol.parseStateSnapshot(
+            Json.parseToJsonElement(
+                """
+                {"version":1,"batons":{"w1":{"id":"w1","title":"Window","done_at_ms":1000,"done_by":"Sam","status":"snoozed","snooze_until_ms":99000}}}
+                """.trimIndent(),
+            ).jsonObject,
+        )
+        assertEquals("snoozed", snap.batons["w1"]?.status)
+        assertEquals(99000L, snap.batons["w1"]?.snoozeUntilMs)
+
+        val ack = HouseControlProtocol.ackBatonPayload("w1", "Window", true, "Sam", status = "snoozed", snoozeUntilMs = 99000L)
+        assertTrue("snooze_until_ms" in ack.toString())
+
+        val days = (1..7).associate { "2026-12-0$it" to 10.0 }
+        val exps = (1..7).associate { "2026-12-0$it" to 4.0 }
+        val sols = (1..7).associate { "2026-12-0$it" to 12.0 }
+        val samples = MeasuredBillImpactEngine.buildDailySamplesFromRecorder(days, exps, sols, peakRate = 0.40, offPeakRate = 0.20, exportRate = 0.08, dailySupply = 1.0)
+        assertEquals(7, samples.size)
+        val report = MeasuredBillImpactEngine.evaluate(samples, "$")
+        assertTrue(report.hasEnoughData)
+        assertTrue(report.estimatedSavingsMid > 0.0)
+    }
 }

@@ -72,8 +72,20 @@ object Endpoints {
         }.getOrNull()
     }
 
-    private fun isOnLocalNetworkTransport(): Boolean {
-        val ctx = appContext ?: return true
+    const val PERMISSION_ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+
+    /** True on Android < 17 or when `ACCESS_LOCAL_NETWORK` has been explicitly granted by the user. */
+    fun hasLocalNetworkPermission(context: Context? = appContext): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 37) return true
+        val ctx = context ?: return false
+        return androidx.core.content.ContextCompat.checkSelfPermission(
+            ctx,
+            PERMISSION_ACCESS_LOCAL_NETWORK,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+
+    internal fun isOnLocalNetworkTransport(context: Context? = appContext): Boolean {
+        val ctx = context ?: return true
         return runCatching {
             val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return true
             val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
@@ -94,8 +106,8 @@ object Endpoints {
         if (remote.isBlank()) return true
         home?.let { return it }
 
-        // Never probe cleartext LAN over cellular or VPN-only transports
-        if (!isOnLocalNetworkTransport()) {
+        // Never probe cleartext LAN over cellular, VPN-only transports, or without API 37 local network permission
+        if (!isOnLocalNetworkTransport() || !hasLocalNetworkPermission()) {
             home = false
             return false
         }

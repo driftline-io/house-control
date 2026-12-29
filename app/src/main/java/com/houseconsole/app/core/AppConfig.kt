@@ -488,7 +488,7 @@ data class AppConfig(
         houseLocalUrl = shared.houseLocalUrl,
         houseRemoteUrl = shared.houseRemoteUrl,
         otaUrl = shared.otaUrl,
-        entities = shared.entities,
+        entities = shared.entities.copy(climateOverrides = ClimateOverrideScheduler.mergeActiveOverrides(entities.climateOverrides, shared.entities.climateOverrides)),
         lastSyncedConfigAt = if (shared.updatedAt > 0L) shared.updatedAt else System.currentTimeMillis(),
     )
 

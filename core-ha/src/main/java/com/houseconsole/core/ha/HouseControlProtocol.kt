@@ -46,8 +46,14 @@ object HouseControlProtocol {
     const val CMD_SET_PANEL_OPTION = "house_control/set_panel_option"
     const val CMD_ACK_SENTINEL_INCIDENT = "house_control/ack_sentinel_incident"
     const val CMD_CONFIGURE_SENTINEL = "house_control/configure_sentinel"
+    const val CMD_SET_ACTIVE_COMFORT_PROFILE = "house_control/set_active_comfort_profile"
     const val CMD_GET_LEDGER = "house_control/get_ledger"
     const val CMD_RECORD_RECEIPT = "house_control/record_receipt"
+
+    val READ_ONLY_COMMANDS get() = ProtocolCompatibilityPolicy.READ_ONLY_COMMANDS
+    fun checkProtocolCompatibility(serverVersion: String?, serverMinClient: String?, clientVersion: String = PROTOCOL_VERSION, clientMinServer: String = MIN_CLIENT_PROTOCOL) = ProtocolCompatibilityPolicy.checkProtocolCompatibility(serverVersion, serverMinClient, clientVersion, clientMinServer)
+    fun checkPingCompatibility(pingResult: JsonObject?) = ProtocolCompatibilityPolicy.checkPingCompatibility(pingResult)
+    fun isMutatingHouseControlCommand(type: String) = ProtocolCompatibilityPolicy.isMutatingHouseControlCommand(type)
 
     const val EVENT_CHANGED = "house_control_changed"
     const val HA_CONFIG_STORAGE_URL_PATH = "house-console-config"
@@ -73,6 +79,8 @@ object HouseControlProtocol {
         val title: String = "",
         val doneAtMs: Long = 0L,
         val doneBy: String = "",
+        val status: String = "",
+        val snoozeUntilMs: Long = 0L,
     )
 
     @Serializable
@@ -182,12 +190,23 @@ object HouseControlProtocol {
         val enabled: Boolean = true,
     )
 
-    fun ackBatonPayload(batonId: String, title: String, done: Boolean, actor: String): JsonObject =
+    fun ackBatonPayload(
+        batonId: String,
+        title: String,
+        done: Boolean,
+        actor: String,
+        status: String = "done",
+        snoozeUntilMs: Long = 0L,
+    ): JsonObject =
         buildJsonObject {
             put("baton_id", batonId)
             put("title", title)
             put("done", done)
             put("actor", actor)
+            if (status != "done" || snoozeUntilMs > 0L) {
+                put("status", status)
+                if (snoozeUntilMs > 0L) put("snooze_until_ms", snoozeUntilMs)
+            }
         }
 
     fun claimAppliancePayload(entityId: String, applianceName: String, actor: String): JsonObject =
@@ -472,6 +491,8 @@ object HouseControlProtocol {
                 title = (item["title"] as? JsonPrimitive)?.content ?: "",
                 doneAtMs = (item["done_at_ms"] as? JsonPrimitive)?.longOrNull ?: 0L,
                 doneBy = (item["done_by"] as? JsonPrimitive)?.content ?: "",
+                status = (item["status"] as? JsonPrimitive)?.content.orEmpty(),
+                snoozeUntilMs = (item["snooze_until_ms"] as? JsonPrimitive)?.longOrNull ?: 0L,
             )
         }
         return out

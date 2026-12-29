@@ -161,7 +161,7 @@ fun MediaProgressBar(e: Entity, accent: Color, modifier: Modifier = Modifier) {
             runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull()
         }
     }
-    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    var nowMs by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
     val motionLevel = LocalMotionLevel.current
     LaunchedEffect(playing, e.id, basePos, updatedAtMs, motionLevel) {
         nowMs = System.currentTimeMillis()

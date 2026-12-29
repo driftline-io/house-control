@@ -112,7 +112,7 @@ fun TvRoomConfigDialog(
     var streamerType by remember { mutableStateOf("apple_tv") }
     var cecWake by remember { mutableStateOf(false) }
     var guidePip by remember { mutableStateOf(false) }
-    var volLimit by remember { mutableStateOf(75) }
+    var volLimit by remember { androidx.compose.runtime.mutableIntStateOf(75) }
     val mediaChoices = remember(entities) { entities.values.filter { it.domain == "media_player" }.sortedBy { it.name.lowercase() } }
     val remoteChoices = remember(entities) { entities.values.filter { it.domain == "remote" }.sortedBy { it.name.lowercase() } }
 

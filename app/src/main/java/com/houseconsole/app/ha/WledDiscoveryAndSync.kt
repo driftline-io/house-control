@@ -11,6 +11,7 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import androidx.core.content.ContextCompat
+import com.houseconsole.app.core.Endpoints
 import com.houseconsole.core.ha.CoreWledAndAudioDsp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +64,9 @@ class WledControllerCoordinator(context: Context) {
     private val _discovered = MutableStateFlow<List<DiscoveredWledController>>(emptyList())
     val discovered: StateFlow<List<DiscoveredWledController>> = _discovered.asStateFlow()
 
+    private val _scanning = MutableStateFlow(false)
+    val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
+
     private val _musicSyncTargetIp = MutableStateFlow<String?>(null)
     val musicSyncTargetIp: StateFlow<String?> = _musicSyncTargetIp.asStateFlow()
 
@@ -79,11 +83,12 @@ class WledControllerCoordinator(context: Context) {
     fun startDiscovery() {
         val mgr = nsd ?: return
         if (discoveryListener != null) return
+        if (!Endpoints.isOnLocalNetworkTransport(appContext) || !Endpoints.hasLocalNetworkPermission(appContext)) return
         val dl = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) {}
             override fun onDiscoveryStopped(serviceType: String) {}
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) { stopDiscovery() }
-            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) { discoveryListener = null }
+            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) { discoveryListener = null; _scanning.value = false }
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
                 val nm = serviceInfo.serviceName ?: return
                 _discovered.update { list -> list.filterNot { it.name == nm } }
@@ -100,8 +105,9 @@ class WledControllerCoordinator(context: Context) {
             }
         }
         discoveryListener = dl
+        _scanning.value = true
         runCatching { mgr.discoverServices("_wled._tcp.", NsdManager.PROTOCOL_DNS_SD, dl) }
-            .onFailure { discoveryListener = null }
+            .onFailure { discoveryListener = null; _scanning.value = false }
     }
 
     private fun finishWledResolve(mgr: NsdManager) {
@@ -145,8 +151,9 @@ class WledControllerCoordinator(context: Context) {
     @Synchronized
     fun stopDiscovery() {
         val mgr = nsd ?: return
-        val dl = discoveryListener ?: return
+        val dl = discoveryListener ?: run { _scanning.value = false; return }
         discoveryListener = null
+        _scanning.value = false
         synchronized(resolveLock) { resolveQueue.clear(); resolving = false }
         runCatching { mgr.stopServiceDiscovery(dl) }
     }

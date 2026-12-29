@@ -177,11 +177,7 @@ class HouseAmbientDreamService :
 
     private fun exitDream() {
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                wakeUp()
-            } else {
-                finish()
-            }
+            wakeUp()
         }.onFailure {
             runCatching { finish() }
         }

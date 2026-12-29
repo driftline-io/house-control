@@ -492,7 +492,7 @@ private fun WearHomeScreen(
                 Spacer(Modifier.height(4.dp))
                 val tempLine = listOfNotNull(
                     indoor?.let { "In ${it.roundToInt()}°" },
-                    outdoor?.let { "Out ${it.roundToInt()}°" },
+                    outdoor?.let { "Weather ${it.roundToInt()}°" },
                     energy.batterySoc?.takeIf { allowEnergy }?.let { "Bat ${it.roundToInt()}%" },
                 ).joinToString(" · ").ifBlank { if (live.link == WearLinkState.Online) "Connected" else "Connecting…" }
                 Text(
@@ -623,8 +623,8 @@ private fun WearHomeScreen(
             item {
                 val active = climates.count { it.state != "off" }
                 WearNavChip(
-                    label = "Climate",
-                    secondary = if (active > 0) "$active running" else indoor?.let { "Avg ${it.roundToInt()}${if (live.isFahrenheit) "°F" else "°C"}" } ?: "All off",
+                    label = "Room Climate",
+                    secondary = if (active > 0) "$active running" else indoor?.let { "Inside ${it.roundToInt()}${if (live.isFahrenheit) "°F" else "°C"}" } ?: "All off",
                     icon = Icons.Filled.Thermostat,
                     tint = WearColors.Accent,
                     onClick = { onNavigate("climate") },

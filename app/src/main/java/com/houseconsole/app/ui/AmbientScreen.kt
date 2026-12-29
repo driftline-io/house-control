@@ -142,9 +142,9 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-internal val AMBIENT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
-internal val AMBIENT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault())
-internal val AMBIENT_EVT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mma", Locale.getDefault())
+internal val AMBIENT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+internal val AMBIENT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
+internal val AMBIENT_EVT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mma", Locale.US)
 
 /**
  * Picks up to [maxEvents] (default 3) upcoming events for Ambient mode: always includes the next

@@ -11,10 +11,13 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,9 +29,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,7 +48,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.houseconsole.app.ha.Area
+import com.houseconsole.app.ha.CommandReceipt
 import com.houseconsole.app.ha.Entity
+import com.houseconsole.app.ha.ReceiptStatus
 import com.houseconsole.app.house
 import com.houseconsole.core.ha.CoreEnergyArbiterAndPvHealth
 import com.houseconsole.core.ha.CoreEnergyProtection
@@ -266,34 +273,90 @@ fun MeteredPlugDetailSheet(
     )
 }
 
-/** Top-level host sweeping unconfirmed lock/cover orders and rendering warnings + 5-action receipt tray across every tab. */
+internal const val RECEIPT_TRAY_AUTO_HIDE_MS = 8_000L
+
+internal fun shouldShowReceiptTray(
+    receipts: List<CommandReceipt>,
+    expanded: Boolean,
+    nowMs: Long = System.currentTimeMillis(),
+): Boolean {
+    if (receipts.isEmpty()) return false
+    if (expanded) return true
+    if (receipts.any { it.status == ReceiptStatus.WAITING || it.status == ReceiptStatus.FAILED }) return true
+    val latestMs = receipts.maxOfOrNull { it.timestampMs } ?: return false
+    return nowMs - latestMs < RECEIPT_TRAY_AUTO_HIDE_MS
+}
+
+/** Top-level host rendering critical banners below the status bar and the receipt tray above the bottom nav. */
 @Composable
 fun OrderOutcomeHost(app: com.houseconsole.app.HouseApp) {
     val overlay = app.optimisticOverlay
     val activeOutcomes by overlay.activeOutcomes.collectAsState()
     val recentReceipts by overlay.recentReceipts.collectAsState()
+    val readOnlyReason by app.ha.protocolReadOnlyReason.collectAsState()
     val scope = rememberCoroutineScope()
-    androidx.compose.runtime.LaunchedEffect(activeOutcomes.isNotEmpty()) {
+    var trayExpanded by remember { mutableStateOf(false) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(recentReceipts) {
+        nowMs = System.currentTimeMillis()
+        if (recentReceipts.isEmpty()) {
+            trayExpanded = false
+            return@LaunchedEffect
+        }
+        val latestMs = recentReceipts.maxOf { it.timestampMs }
+        val remaining = RECEIPT_TRAY_AUTO_HIDE_MS - (nowMs - latestMs)
+        if (remaining > 0L && recentReceipts.all { it.status == ReceiptStatus.CONFIRMED }) {
+            kotlinx.coroutines.delay(remaining + 50L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    LaunchedEffect(activeOutcomes.isNotEmpty()) {
         while (activeOutcomes.isNotEmpty()) {
             kotlinx.coroutines.delay(2_000L)
             overlay.sweepTimeouts()
         }
     }
     val hasWarnings = activeOutcomes.any { it.status == OrderOutcomeStatus.NO_CONFIRMATION || it.status == OrderOutcomeStatus.FAILED }
-    if (hasWarnings || recentReceipts.isNotEmpty()) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (hasWarnings) OrderOutcomeBanner(activeOutcomes) { overlay.dismissOutcome(it) }
-            CommandReceiptTray(
-                receipts = recentReceipts,
-                onUndo = { r ->
-                    val undo = r.undoService ?: return@CommandReceiptTray
-                    scope.launch { runCatching { app.ha.callService(r.domain, undo, r.entityId) } }
-                },
-                onRetry = { r ->
-                    scope.launch { runCatching { app.ha.callService(r.domain, r.service, r.entityId) } }
-                },
-                onDismiss = { overlay.dismissReceipt(it) },
-            )
+    val showTop = !readOnlyReason.isNullOrBlank() || hasWarnings
+    val showTray = shouldShowReceiptTray(recentReceipts, trayExpanded, nowMs)
+    if (!showTop && !showTray) return
+    Box(Modifier.fillMaxSize()) {
+        if (showTop) {
+            Column(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(top = 12.dp, start = 16.dp, end = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                com.houseconsole.app.ProtocolReadOnlyBanner(readOnlyReason)
+                if (hasWarnings) OrderOutcomeBanner(activeOutcomes) { overlay.dismissOutcome(it) }
+            }
+        }
+        if (showTray) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 86.dp),
+            ) {
+                CommandReceiptTray(
+                    receipts = recentReceipts,
+                    onUndo = { r ->
+                        val undo = r.undoService ?: return@CommandReceiptTray
+                        scope.launch { runCatching { app.ha.callService(r.domain, undo, r.entityId) } }
+                    },
+                    onRetry = { r ->
+                        scope.launch { runCatching { app.ha.callService(r.domain, r.service, r.entityId) } }
+                    },
+                    onDismiss = { overlay.dismissReceipt(it) },
+                    onClearAll = { recentReceipts.forEach { overlay.dismissReceipt(it.id) } },
+                    expandedOverride = trayExpanded,
+                    onExpandedChange = { trayExpanded = it },
+                )
+            }
         }
     }
 }
@@ -318,11 +381,17 @@ fun ClimateProfilesAndWindowSection(
     var profiles by remember { mutableStateOf(defaultComfortProfiles()) }
     val ha = ctx.house.ha
     val brainActive by ha.haBrainActive.collectAsState()
+    val scope = rememberCoroutineScope()
     androidx.compose.runtime.LaunchedEffect(brainActive) {
         if (!brainActive) return@LaunchedEffect
         val raw = runCatching { ha.call(com.houseconsole.core.ha.HouseControlProtocol.CMD_GET_STATE) }.getOrNull() as? kotlinx.serialization.json.JsonObject ?: return@LaunchedEffect
         val loaded = CoreEnergyProtection.parseComfortProfilesFromHa(raw["comfort_profiles"])
         if (loaded.isNotEmpty()) profiles = loaded
+        val remoteActive = (raw["active_comfort_profile"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+        if (remoteActive != null) {
+            activeProfileId = remoteActive
+            prefs.edit().putString("active_profile", remoteActive).apply()
+        }
     }
     val nowMs = clockMinute()
     val openSinceByContact = remember(entities, nowMs) {
@@ -345,6 +414,16 @@ fun ClimateProfilesAndWindowSection(
         undoSnapshot = p.name to eligible.map { Triple(it.id, it.state, it.double("temperature")) }
         activeProfileId = p.id
         prefs.edit().putString("active_profile", p.id).apply()
+        if (brainActive) {
+            scope.launch {
+                runCatching {
+                    ha.call(
+                        com.houseconsole.core.ha.HouseControlProtocol.CMD_SET_ACTIVE_COMFORT_PROFILE,
+                        buildJsonObject { put("profile_id", p.id) },
+                    )
+                }
+            }
+        }
         eligible.forEach { c ->
             val zt = p.targets[c.id] ?: p.targets["default"]
             val supported = c.strings("hvac_modes").filter { it != "off" }

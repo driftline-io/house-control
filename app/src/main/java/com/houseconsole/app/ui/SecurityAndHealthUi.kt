@@ -574,7 +574,7 @@ internal fun SecChip(text: String, bg: Color, fg: Color, border: Color?, onClick
     }
 }
 
-private val SEC_CLOCK_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+private val SEC_CLOCK_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 
 internal fun formatSecClock(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
     if (epochMs <= 0L) return ""

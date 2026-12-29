@@ -122,6 +122,11 @@ struct SecurityTab: View {
                 .environment(app)
                 .environment(\.wcTokens, t)
         }
+        .sheet(isPresented: Binding(get: { app.showBedtimeQuietSheet }, set: { app.showBedtimeQuietSheet = $0 })) {
+            BedtimeQuietCheckSheet()
+                .environment(app)
+                .environment(\.wcTokens, t)
+        }
         .confirmationDialog(
             "Apply Entity Replacement?",
             isPresented: Binding(get: { pendingDoctorPatch != nil }, set: { if !$0 { pendingDoctorPatch = nil } }),
@@ -177,6 +182,9 @@ struct SecurityTab: View {
                         app.executeServiceCalls(calls)
                         app.showToast("Locking \(calls.count) door(s)")
                     }
+                }
+                WcChip("Bedtime", symbol: "moon.zzz.fill") {
+                    app.showBedtimeQuietSheet = true
                 }
             }
         }

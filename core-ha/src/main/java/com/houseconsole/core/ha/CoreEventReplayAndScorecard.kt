@@ -116,7 +116,41 @@ object MeasuredBillImpactEngine {
         val offPeakRate: Double,
         val feedInRate: Double,
         val shiftedKwh: Double = 0.0,
+        val dailySupply: Double = 0.0,
     )
+
+    fun buildDailySamplesFromRecorder(
+        importByDayKwh: Map<String, Double>,
+        exportByDayKwh: Map<String, Double>,
+        solarByDayKwh: Map<String, Double>,
+        peakRate: Double,
+        offPeakRate: Double,
+        exportRate: Double,
+        dailySupply: Double = 0.0,
+    ): List<DailyMeterSample> {
+        val safePeak = peakRate.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+        val safeOff = offPeakRate.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+        val safeExp = exportRate.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+        val safeSup = dailySupply.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+        val days = (importByDayKwh.keys + exportByDayKwh.keys + solarByDayKwh.keys).sorted()
+        return days.mapNotNull { day ->
+            val imp = importByDayKwh[day]?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+            val exp = exportByDayKwh[day]?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+            val sol = solarByDayKwh[day]?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+            if (imp <= 0.0 && exp <= 0.0 && sol <= 0.0) null
+            else DailyMeterSample(
+                dateIso = day,
+                peakKwh = imp * 0.45,
+                offPeakKwh = imp * 0.55,
+                exportKwh = exp,
+                peakRate = safePeak,
+                offPeakRate = safeOff,
+                feedInRate = safeExp,
+                shiftedKwh = (sol - exp).coerceAtLeast(0.0),
+                dailySupply = safeSup,
+            )
+        }
+    }
 
     data class BillImpactResult(
         val hasEnoughData: Boolean,
@@ -145,7 +179,7 @@ object MeasuredBillImpactEngine {
             )
         }
         val netCost = valid.sumOf {
-            (it.peakKwh * it.peakRate) + (it.offPeakKwh * it.offPeakRate) - (it.exportKwh * it.feedInRate)
+            (it.peakKwh * it.peakRate) + (it.offPeakKwh * it.offPeakRate) - (it.exportKwh * it.feedInRate) + it.dailySupply
         }
         val midSavings = valid.sumOf {
             val spread = (it.peakRate - it.offPeakRate).coerceAtLeast(0.0)

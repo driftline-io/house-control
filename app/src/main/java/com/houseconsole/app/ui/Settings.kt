@@ -1244,7 +1244,7 @@ fun SettingsPage(
         if (showCatItem("advanced", "crash telemetry diagnostics logs sentry webhook support bundle bug redact hide hardware ids mac bssid ip privacy screen share") && configStore != null && isHaAdmin && !forcedKidMode && !isRestrictedSession) item {
             val unitPrefs = LocalUnitPrefs.current
             val appCtx = androidx.compose.ui.platform.LocalContext.current
-            var reportsRev by remember { mutableStateOf(0) }
+            var reportsRev by remember { androidx.compose.runtime.mutableIntStateOf(0) }
             val reports = remember(reportsRev) { com.houseconsole.app.core.CrashTelemetry.listReports() }
             var endpointDraft by remember(appConfig.crashTelemetryEndpoint) { mutableStateOf(appConfig.crashTelemetryEndpoint) }
             var telemetryStatus by remember { mutableStateOf<String?>(null) }

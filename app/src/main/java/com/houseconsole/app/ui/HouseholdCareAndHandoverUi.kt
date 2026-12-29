@@ -83,17 +83,30 @@ fun AlertOwnershipRow(
     val ctx = LocalContext.current
     val ha = remember(ctx) { (ctx.applicationContext as? com.houseconsole.app.HouseApp)?.ha }
     val brainActiveFlow = remember(ha) { ha?.haBrainActive ?: MutableStateFlow(false) }
+    val brainStateFlow = remember(ha) { ha?.haBrainState ?: MutableStateFlow<HouseControlProtocol.StateSnapshot?>(null) }
     val currentUserFlow = remember(ha) { ha?.currentUser ?: MutableStateFlow<com.houseconsole.app.ha.HaSocket.HaUser?>(null) }
     val brainActive by brainActiveFlow.collectAsState()
+    val brainState by brainStateFlow.collectAsState()
     val currentUser by currentUserFlow.collectAsState()
     val scope = rememberCoroutineScope()
     var localClaim by remember(alertKey) { mutableStateOf<AlertOwnershipPolicy.AlertClaim?>(null) }
-    val silenced = AlertOwnershipPolicy.isSilenced(localClaim)
+    val syncedClaim = remember(brainState, alertKey) {
+        val entry = brainState?.batons?.get(alertKey.take(64)) ?: return@remember null
+        when {
+            entry.status == "snoozed" && entry.snoozeUntilMs > 0L ->
+                AlertOwnershipPolicy.AlertClaim(alertKey, entry.doneBy.ifBlank { "Member" }, "snoozed", entry.snoozeUntilMs)
+            entry.doneAtMs > 0L ->
+                AlertOwnershipPolicy.AlertClaim(alertKey, entry.doneBy.ifBlank { "Member" }, entry.status.ifBlank { "claimed" }, entry.doneAtMs + AlertOwnershipPolicy.DEFAULT_CLAIM_MS)
+            else -> null
+        }
+    }
+    val activeClaim = listOfNotNull(localClaim, syncedClaim).maxByOrNull { it.expiresAtMs }
+    val silenced = AlertOwnershipPolicy.isSilenced(activeClaim)
     val actor = currentUser?.name?.ifBlank { "Member" } ?: "Member"
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         if (silenced) {
-            val c = localClaim!!
+            val c = activeClaim!!
             Text(
                 if (c.status == "snoozed") "Snoozed 20m by ${c.claimedBy}" else "Claimed by ${c.claimedBy}",
                 style = WcType.label,
@@ -113,6 +126,7 @@ fun AlertOwnershipRow(
                                         put("title", alertTitle.take(120))
                                         put("done", true)
                                         put("actor", actor)
+                                        put("status", "claimed")
                                     })
                                 }
                             }
@@ -121,7 +135,24 @@ fun AlertOwnershipRow(
             ) { Text("I've got it", style = WcType.label.copy(fontWeight = FontWeight.SemiBold), color = t.accent) }
             Box(
                 Modifier.clip(RoundedCornerShape(50)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(50))
-                    .clickable { localClaim = AlertOwnershipPolicy.createSnooze(alertKey, actor) }
+                    .clickable {
+                        val snooze = AlertOwnershipPolicy.createSnooze(alertKey, actor)
+                        localClaim = snooze
+                        if (ha != null && brainActive) {
+                            scope.launch {
+                                runCatching {
+                                    ha.call(HouseControlProtocol.CMD_ACK_BATON, buildJsonObject {
+                                        put("baton_id", alertKey.take(64))
+                                        put("title", alertTitle.take(120))
+                                        put("done", true)
+                                        put("actor", actor)
+                                        put("status", "snoozed")
+                                        put("snooze_until_ms", snooze.expiresAtMs)
+                                    })
+                                }
+                            }
+                        }
+                    }
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             ) { Text("Snooze 20m", style = WcType.label, color = t.inkMuted) }
         }
@@ -366,9 +397,40 @@ fun MeasuredProofAndUtilityCard(
     }
 }
 
-/** #5 After 7 days on this device, offers non-admin members a calm Keep/Mute vote on an optional card. */
+val DEFAULT_DAY7_CANDIDATES: List<Pair<String, String>> = listOf(
+    "energy_insights" to "Daily Insights Card",
+    "todays_highlights" to "Today's Highlights",
+    "wall_moments" to "Wall Moments Strip",
+)
+
+object Day7CardVoteStore {
+    private const val PREFS = "overview_layout"
+
+    fun isCardMuted(ctx: Context, cardKey: String): Boolean =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("d7_vote_$cardKey", null) == "mute"
+
+    fun recordVote(ctx: Context, cardKey: String, vote: String) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("d7_vote_$cardKey", vote).apply()
+    }
+
+    fun mutedKeys(ctx: Context, candidates: List<Pair<String, String>> = DEFAULT_DAY7_CANDIDATES): List<String> {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return candidates.map { it.first }.filter { prefs.getString("d7_vote_$it", null) == "mute" }
+    }
+
+    fun restoreAllMuted(ctx: Context, candidates: List<Pair<String, String>> = DEFAULT_DAY7_CANDIDATES) {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val ed = prefs.edit()
+        candidates.forEach { (k, _) ->
+            if (prefs.getString("d7_vote_$k", null) == "mute") ed.remove("d7_vote_$k")
+        }
+        ed.apply()
+    }
+}
+
+/** #5 After 7 days on this device, offers non-admin members a calm Keep/Mute vote across optional Home cards. */
 @Composable
-fun Day7CardVotePrompt(cardKey: String = "energy_insights", cardTitle: String = "Daily Insights Card") {
+fun Day7CardVotePrompt(candidates: List<Pair<String, String>> = DEFAULT_DAY7_CANDIDATES) {
     val ctx = LocalContext.current
     val prefs = remember(ctx) { ctx.getSharedPreferences("overview_layout", Context.MODE_PRIVATE) }
     val firstSeen = remember(ctx) {
@@ -379,9 +441,13 @@ fun Day7CardVotePrompt(cardKey: String = "energy_insights", cardTitle: String = 
             now
         } else existing
     }
-    var voted by remember(cardKey) { mutableStateOf(prefs.getString("d7_vote_$cardKey", null)) }
-    val eligible = System.currentTimeMillis() - firstSeen >= 7L * 86_400_000L && voted == null
+    var rev by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val nextCandidate = remember(rev, candidates) {
+        candidates.firstOrNull { (k, _) -> prefs.getString("d7_vote_$k", null) == null }
+    }
+    val eligible = System.currentTimeMillis() - firstSeen >= 7L * 86_400_000L && nextCandidate != null
     if (!eligible) return
+    val (cardKey, cardTitle) = nextCandidate!!
     val t = LocalWc.current
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(12.dp)).padding(10.dp),
@@ -390,10 +456,10 @@ fun Day7CardVotePrompt(cardKey: String = "energy_insights", cardTitle: String = 
     ) {
         Text("Keep \"$cardTitle\" on Home?", style = WcType.bodySm, color = t.ink, modifier = Modifier.weight(1f))
         Text("Keep", style = WcType.label.copy(fontWeight = FontWeight.Bold), color = t.accent, modifier = Modifier.clickable {
-            prefs.edit().putString("d7_vote_$cardKey", "keep").apply(); voted = "keep"
+            Day7CardVoteStore.recordVote(ctx, cardKey, "keep"); rev++
         }.padding(4.dp))
         Text("Mute", style = WcType.label, color = t.inkMuted, modifier = Modifier.clickable {
-            prefs.edit().putString("d7_vote_$cardKey", "mute").apply(); voted = "mute"
+            Day7CardVoteStore.recordVote(ctx, cardKey, "mute"); rev++
         }.padding(4.dp))
     }
 }

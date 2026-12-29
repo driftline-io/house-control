@@ -66,10 +66,10 @@ class CameraClipSessionState(
     var error by mutableStateOf<String?>(null)
     var selectedClip by mutableStateOf<NvrEventClip?>(null)
     var filterKind by mutableStateOf(NvrEventKind.ALL)
-    var scrubFrac by mutableStateOf(1f)
+    var scrubFrac by androidx.compose.runtime.mutableFloatStateOf(1f)
     var clipFailed by mutableStateOf(false)
     var clipThumb by mutableStateOf<ImageBitmap?>(null)
-    var refreshNonce by mutableStateOf(0)
+    var refreshNonce by androidx.compose.runtime.mutableIntStateOf(0)
 
     fun retryLoad() {
         refreshNonce++

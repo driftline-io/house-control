@@ -171,7 +171,7 @@ internal fun ObsidianFilterChip(label: String, active: Boolean, accent: Color, o
 }
 
 @Composable
-internal fun ObsidianClientRow(c: NetworkClient, apName: String?, wide: Boolean = true, modifier: Modifier = Modifier) {
+internal fun ObsidianClientRow(c: NetworkClient, apName: String?, modifier: Modifier = Modifier, wide: Boolean = true) {
     val bandColor = c.radioBand.color
     val wifiGen = friendlyWifiGen(c.radioProto)
     val bwText = when {

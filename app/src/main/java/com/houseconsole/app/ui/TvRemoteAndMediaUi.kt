@@ -207,7 +207,7 @@ fun TvRemoteSheet(
     val app = remember { ctx.house }
     val scope = rememberCoroutineScope()
     val motionLevel = LocalMotionLevel.current
-    var modeTab by remember { mutableStateOf(0) } // 0=Remote, 1=Favorites, 2=123
+    var modeTab by remember { androidx.compose.runtime.mutableIntStateOf(0) } // 0=Remote, 1=Favorites, 2=123
     var digitOsd by remember { mutableStateOf("") }
     var lastStatus by remember { mutableStateOf<String?>(null) }
 

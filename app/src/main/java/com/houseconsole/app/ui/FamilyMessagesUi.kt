@@ -97,24 +97,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Lightweight per-device store for unread tracking across Family Chat threads. */
-object FamilyChatReadStore {
-    private const val PREFS = "family_chat_reads"
-
-    fun loadAll(context: Context): Map<String, Long> {
-        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return sp.all.mapNotNull { (k, v) -> (v as? Long)?.let { k to it } }.toMap()
-    }
-
-    fun markRead(context: Context, threadKey: String, ts: Long) {
-        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val cur = sp.getLong(threadKey, 0L)
-        if (ts > cur) {
-            sp.edit().putLong(threadKey, ts).apply()
-        }
-    }
-}
-
 private data class ChatThreadSummary(
     val peerId: String,
     val title: String,
@@ -480,8 +462,11 @@ internal fun FamilyMessagesPanel(
         }
         val listState = rememberLazyListState()
         var draft by remember(activeThread.peerId) { mutableStateOf("") }
+        var urgentMode by remember(activeThread.peerId) { mutableStateOf(false) }
+        val nudgedIds = remember(activeThread.peerId) { mutableStateListOf<String>() }
         var sending by remember { mutableStateOf(false) }
         var sendError by remember(activeThread.peerId) { mutableStateOf<String?>(null) }
+        val nowMs = clockMinute()
 
         val recorder = remember { VoiceNoteRecorder(ctx) }
         var recording by remember(activeThread.peerId) { mutableStateOf(false) }
@@ -591,12 +576,16 @@ internal fun FamilyMessagesPanel(
         fun submit(text: String) {
             val clean = text.trim()
             if (clean.isEmpty() || sending) return
+            val payload = if (urgentMode && text == draft && !clean.startsWith("🚨")) "🚨 URGENT: $clean" else clean
             sending = true
             sendError = null
             scope.launch {
-                onSendMessage(activeThread.peerId, activeThread.title, clean)
+                onSendMessage(activeThread.peerId, activeThread.title, payload)
                     .onSuccess {
-                        if (text == draft) draft = ""
+                        if (text == draft) {
+                            draft = ""
+                            urgentMode = false
+                        }
                         onMarkThreadRead(threadKey, it.ts)
                     }
                     .onFailure { err ->
@@ -838,24 +827,17 @@ internal fun FamilyMessagesPanel(
                                             )
                                         }
                                     }
-                                    Row(
-                                        Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            timeFmt.format(Instant.ofEpochMilli(msg.ts)),
-                                            style = WcType.label.copy(fontSize = 9.5.sp),
-                                            color = t.inkDim,
-                                        )
-                                        if (isMine && msg.pushSent) {
-                                            Text(
-                                                "· Push sent",
-                                                style = WcType.label.copy(fontSize = 9.5.sp),
-                                                color = emerald,
-                                            )
-                                        }
-                                    }
+                                    FamilyMessageBubbleFooter(
+                                        msg = msg,
+                                        threadMessages = threadMessages,
+                                        isMine = isMine,
+                                        sending = sending,
+                                        nudgedIds = nudgedIds,
+                                        nowMs = nowMs,
+                                        timeFmt = timeFmt,
+                                        emerald = emerald,
+                                        onNudge = { submit(it) },
+                                    )
                                 }
                             }
                         }
@@ -863,13 +845,24 @@ internal fun FamilyMessagesPanel(
                 }
             }
 
-            // Context-aware 1-tap quick message chips
+            // Context-aware 1-tap quick message chips + Urgent toggle
             Row(
                 Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (urgentMode) t.alert.copy(alpha = 0.18f) else t.surface)
+                        .border(1.dp, if (urgentMode) t.alert else t.border, RoundedCornerShape(50))
+                        .clickable { urgentMode = !urgentMode }
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                ) {
+                    Text(if (urgentMode) "Urgent ON" else "Urgent", style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold), color = if (urgentMode) t.alert else t.inkMuted)
+                }
                 quickChips.forEach { q ->
                     Box(
                         Modifier

@@ -123,7 +123,7 @@ fun CameraWallDialog(
         if (activeFocus != null) {
             var live by remember(activeFocus.id) { mutableStateOf(false) }
             var failed by remember(activeFocus.id) { mutableStateOf(false) }
-            var focusRetry by remember(activeFocus.id) { mutableStateOf(0) }
+            var focusRetry by remember(activeFocus.id) { androidx.compose.runtime.mutableIntStateOf(0) }
             var focusFrame by remember(activeFocus.id) { mutableStateOf<ImageBitmap?>(null) }
             val monitoringOff = activeFocus.state.equals("off", ignoreCase = true)
             val supportsWebRtc by androidx.compose.runtime.produceState<Boolean?>(null, activeFocus.id) {
@@ -382,7 +382,7 @@ internal fun CameraWallTile(
     var live by remember(cam.id) { mutableStateOf(false) }
     var failed by remember(cam.id) { mutableStateOf(false) }
     var supportsWebRtc by remember(cam.id) { mutableStateOf<Boolean?>(null) }
-    var attempt by remember(cam.id) { mutableStateOf(0) }
+    var attempt by remember(cam.id) { androidx.compose.runtime.mutableIntStateOf(0) }
     var lastError by remember(cam.id) { mutableStateOf<String?>(null) }
     var frame by remember(cam.id) { mutableStateOf(CameraWallPreviewCache.get(cam.id)) }
     val monitoringOff = cam.state.equals("off", ignoreCase = true)

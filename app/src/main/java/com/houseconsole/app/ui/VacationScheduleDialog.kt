@@ -64,7 +64,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
-private val VAC_DAY_FMT = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
+private val VAC_DAY_FMT = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 
 private fun formatVacTime(minuteOfDay: Int): String {
     val norm = ((minuteOfDay % 1440) + 1440) % 1440

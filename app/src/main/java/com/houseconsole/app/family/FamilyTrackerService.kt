@@ -360,20 +360,18 @@ class FamilyTrackerService : Service() {
     }
 
     private fun ensureChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = getSystemService(NotificationManager::class.java) ?: return
-            val ch = NotificationChannel(CHANNEL_ID, "Family Location Tracking", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Adaptive battery-smart GPS location for Family Locator."
-                setShowBadge(false)
-            }
-            nm.createNotificationChannel(ch)
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        val ch = NotificationChannel(CHANNEL_ID, "Family Location Tracking", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "Adaptive battery-smart GPS location for Family Locator."
+            setShowBadge(false)
         }
+        nm.createNotificationChannel(ch)
     }
 
     private fun buildNotification(text: String): Notification {
         val openIntent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pi = PendingIntent.getActivity(this, 42, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val b = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID) else @Suppress("DEPRECATION") Notification.Builder(this)
+        val b = Notification.Builder(this, CHANNEL_ID)
         return b
             .setSmallIcon(R.drawable.ic_brand_mark)
             .setContentTitle("House Control · Family Locator")

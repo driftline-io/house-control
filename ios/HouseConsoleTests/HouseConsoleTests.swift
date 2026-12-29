@@ -95,4 +95,17 @@ final class HouseConsoleTests: XCTestCase {
         XCTAssertEqual(LightDynamics.applyBrightnessDelta(startPct: 10, dragFraction: -0.5), 1)
         XCTAssertEqual(LightDynamics.applyBrightnessDelta(startPct: 80, dragFraction: 0.5), 100)
     }
+
+    func testSampleHomeReceiptsHandoverAndTlsPins() {
+        var sample = SampleHomeCatalog.SampleHomeState()
+        sample = SampleHomeCatalog.toggleLight(sample, lightId: "light.porch")
+        XCTAssertTrue(sample.lights.first { $0.id == "light.porch" }!.isOn)
+        let list = CommandReceiptTracker.record([], receipt: CommandReceipt(id: "r1", entityId: "light.porch", domain: "light", service: "turn_on", label: "Porch on"))
+        XCTAssertEqual(list.count, 1)
+        XCTAssertTrue(HandoverPacketEngine.buildMarkdown(.init(homeName: "Oakridge")).contains("Utility Shutoffs"))
+        let pins = TlsPinStore(store: InMemoryKeyValueStore())
+        _ = pins.savePin(hostPort: "192.168.1.10:8123", sha256Hex: "abcd")
+        XCTAssertEqual(pins.verify(hostPort: "192.168.1.10:8123", presentedSha256: "ABCD"), .matched)
+        XCTAssertFalse(HouseControlProtocol.checkProtocolCompatibility(serverVersion: "3.0.0", serverMinClient: "3.0.0").compatible)
+    }
 }

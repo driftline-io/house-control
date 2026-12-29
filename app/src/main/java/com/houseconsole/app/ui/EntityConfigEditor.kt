@@ -246,7 +246,7 @@ fun EntityConfigEditorDialog(
     val t = LocalWc.current
     var draft by remember(initial) { mutableStateOf(initial.withEvs(initial.resolvedEvs())) }
     var activeCategory by remember { mutableStateOf(ConfigCategory.Energy) }
-    var selectedEvIdx by remember { mutableStateOf(0) }
+    var selectedEvIdx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var banner by remember { mutableStateOf<String?>(null) }
     var pickingSingle by remember { mutableStateOf<ConfigField.SingleEntity?>(null) }
     var pickingMulti by remember { mutableStateOf<ConfigField.MultiEntity?>(null) }

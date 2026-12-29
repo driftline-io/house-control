@@ -97,8 +97,8 @@ class MainActivity : ComponentActivity() {
     private val focusAmbientSettings = mutableStateOf(false)
     /** Re-openable Setup Wizard (from Settings -> Connection & 3D Setup) */
     private val setupOpen = mutableStateOf(false)
-    private val setupInitialStep = mutableStateOf(0)
-    private val lastTouchMs = mutableStateOf(System.currentTimeMillis())
+    private val setupInitialStep = androidx.compose.runtime.mutableIntStateOf(0)
+    private val lastTouchMs = androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis())
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
         if (ev != null && !ambientActive.value && System.currentTimeMillis() < wakeSwallowUntilMs) { wakeBloomOrigin.value = androidx.compose.ui.geometry.Offset(ev.x, ev.y); return true }
@@ -821,7 +821,7 @@ class MainActivity : ComponentActivity() {
         fun triggerSceneOrScriptWithUndo(e: com.houseconsole.app.ha.Entity) = cmd.triggerSceneOrScriptWithUndo(e, entities, areaOf)
         fun handoffAudio(sourceSpeakerId: String, targetSpeakerId: String) = cmd.handoffAudio(sourceSpeakerId, targetSpeakerId, entities, platformOf[targetSpeakerId])
         fun executeCompoundPlan(plan: com.houseconsole.app.core.CompoundConciergeEngine.CompoundPlan) = cmd.executeCompoundPlan(plan, entities)
-        var lastIntercomPlayedAtMs by remember { mutableStateOf(0L) }
+        var lastIntercomPlayedAtMs by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
         fun playIncomingIntercom(ev: HaSocket.IntercomEvent, forceSpeakText: Boolean) {
             if (guestState.active) return
             scope.launch {
@@ -877,7 +877,7 @@ class MainActivity : ComponentActivity() {
             if (appConfig.entities.lanPeerCallsEnabled) app.lanPeers.start()
             else app.lanPeers.stop()
         }
-        var chameleonOwnerUnlockMs by remember { mutableStateOf(0L) }
+        var chameleonOwnerUnlockMs by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
         val chameleonState = remember(
             appConfig.entities.chameleonVeilEnabled,
             wallLikeDisplay,
@@ -922,7 +922,7 @@ class MainActivity : ComponentActivity() {
         val volumeCurve by app.kioskPrefs.volumeCurve.collectAsState()
         val gestureCfg by app.kioskPrefs.gestures.collectAsState()
         val sharedTimers = appConfig.entities.sharedTimers
-        var sunriseProgress by remember { mutableStateOf(0f) }
+        var sunriseProgress by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
         var ringingAlarm by remember { mutableStateOf<com.houseconsole.app.core.LocalAlarm?>(null) }
         var ringingTimer by remember { mutableStateOf<com.houseconsole.app.core.SharedTimer?>(null) }
         var swoopRoomId by remember { mutableStateOf<String?>(null) }
@@ -1772,7 +1772,7 @@ class MainActivity : ComponentActivity() {
         ) { navigateBack() }
 
         // Wall-panel idle & return-home monitor: respects Leave-Alone views, view dwell, lux/night exits & Ambient
-        var lastViewChangedMs by remember { mutableStateOf(System.currentTimeMillis()) }
+        var lastViewChangedMs by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
         androidx.compose.runtime.LaunchedEffect(tab, openArea, settingsOpen.value) { lastViewChangedMs = System.currentTimeMillis() }
         androidx.compose.runtime.LaunchedEffect(
             ambientMode.value, ambientCfg.enabled, ambientCfg.enabledModes, ambientCfg.autoNowPlaying,

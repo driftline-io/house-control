@@ -137,6 +137,16 @@ struct SettingsView: View {
                 .environment(app)
                 .environment(\.wcTokens, t)
         }
+        .sheet(isPresented: Binding(get: { app.showHandoverSheet }, set: { app.showHandoverSheet = $0 })) {
+            HandoverPacketSheet()
+                .environment(app)
+                .environment(\.wcTokens, t)
+        }
+        .sheet(isPresented: Binding(get: { app.showTlsPinSheet }, set: { app.showTlsPinSheet = $0 })) {
+            TlsPinInspectorSheet()
+                .environment(app)
+                .environment(\.wcTokens, t)
+        }
         .sheet(isPresented: $showJsonSheet) {
             jsonConfigSheet
         }
@@ -319,6 +329,19 @@ struct SettingsView: View {
                             WcChip(label, symbol: id == "still" ? "pause.circle" : "sparkles", active: app.config.motionLevel == id) {
                                 app.setMotionLevel(id)
                             }
+                        }
+                    }
+                }
+                Divider().overlay(t.border)
+                LiveReadabilityPreviewCard()
+                Divider().overlay(t.border)
+                WcFlowLayout(spacing: 8, lineSpacing: 8) {
+                    WcChip("Handover Sheet", symbol: "doc.richtext.fill") {
+                        app.showHandoverSheet = true
+                    }
+                    if app.haState.isAdmin {
+                        WcChip("TLS Cert Pins", symbol: "lock.shield.fill") {
+                            app.showTlsPinSheet = true
                         }
                     }
                 }

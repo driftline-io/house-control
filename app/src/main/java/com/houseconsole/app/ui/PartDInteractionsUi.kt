@@ -297,7 +297,7 @@ fun InviteToHomeLanDialog(
     var selectedAccountName by remember { mutableStateOf<String?>(null) }
     var session by remember { mutableStateOf<com.houseconsole.app.ha.LanPairingManager.ActiveSession?>(null) }
     var pairStatus by remember { mutableStateOf("Waiting for invitee on same Wi-Fi…") }
-    var secondsLeft by remember { mutableStateOf(90) }
+    var secondsLeft by remember { androidx.compose.runtime.mutableIntStateOf(90) }
     androidx.compose.runtime.DisposableEffect(selectedRole) {
         val bundle = onBuildBundle(selectedRole)
         pairStatus = "Waiting for invitee on same Wi-Fi…"

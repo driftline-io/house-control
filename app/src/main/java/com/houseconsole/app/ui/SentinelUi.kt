@@ -70,7 +70,7 @@ internal fun WanAndHaStatusBanner(
     modifier: Modifier = Modifier,
 ) {
     var haGraceElapsed by remember { mutableStateOf(false) }
-    var lastOnlineAtMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    var lastOnlineAtMs by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
     val haDisconnected = link != HaSocket.Link.Online
     LaunchedEffect(haDisconnected, hasEntities) {
         if (!haDisconnected) {

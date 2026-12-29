@@ -173,11 +173,7 @@ class BleProximityManager(context: Context) {
         if (!dev.connectable || !hasConnectPermission()) return
         val remote = runCatching { btManager?.adapter?.getRemoteDevice(address) }.getOrNull() ?: return
         val gatt = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                remote.connectGatt(appContext, false, gattCallback, android.bluetooth.BluetoothDevice.TRANSPORT_LE)
-            } else {
-                remote.connectGatt(appContext, false, gattCallback)
-            }
+            remote.connectGatt(appContext, false, gattCallback, android.bluetooth.BluetoothDevice.TRANSPORT_LE)
         }.getOrNull()
         synchronized(gattLock) { activeGatt = gatt }
     }
@@ -230,7 +226,7 @@ class BleProximityManager(context: Context) {
             val rssi = result.rssi
             if (rssi >= 0 || rssi < -120) return
             val nowMs = System.currentTimeMillis()
-            val connectable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) result.isConnectable else true
+            val connectable = result.isConnectable
 
             var finalName = rawName
             val sorted = synchronized(byAddressLock) {
@@ -357,12 +353,7 @@ class BleProximityManager(context: Context) {
             }
             if (vib != null && vib.hasVibrator()) {
                 val ms = if (zone == CoreBleProximity.WarmthZone.RIGHT_HERE) 60L else 30L
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vib.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
-                } else {
-                    @Suppress("DEPRECATION")
-                    vib.vibrate(ms)
-                }
+                vib.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
             }
         }
     }

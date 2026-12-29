@@ -410,7 +410,7 @@ object VehicleDiscovery {
     }
 }
 
-private val ETA_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+private val ETA_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 
 internal fun formatIsoEta(iso: String, zone: ZoneId = ZoneId.systemDefault()): String? = runCatching {
     val inst = Instant.parse(iso)

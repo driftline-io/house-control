@@ -191,7 +191,7 @@ fun AmbientDisplayOverlay(
             activeMode = contextualMode
         }
     }
-    var dismissedDoorbellAtMs by remember { mutableStateOf(0L) }
+    var dismissedDoorbellAtMs by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     val activeDoorbellPop = remember(entities, cfg.entities.choreography, nowMs, dismissedDoorbellAtMs) {
         ChoreographyEngine.detectDoorbellPipTrigger(cfg, entities, nowMs = nowMs)
             ?.takeIf { it.triggeredAtMs > dismissedDoorbellAtMs }
@@ -222,7 +222,7 @@ fun AmbientDisplayOverlay(
     }
 
     // Anti-burn-in / image-retention: gentle vsync-synced 3.2s low-luminance vertical curtain sweep once per hour while idle
-    var refreshSweepProgress by remember { mutableStateOf(-1f) }
+    var refreshSweepProgress by remember { androidx.compose.runtime.mutableFloatStateOf(-1f) }
     val sweepAnim = remember { Animatable(0f) }
     LaunchedEffect(screenHealthCare, isPreview, isStill) {
         if (!screenHealthCare || isPreview || isStill) {

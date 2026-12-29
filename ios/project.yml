@@ -122,6 +122,9 @@ targets:
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: com.houseconsole.app.debug.watchkitapp
           COMPANION_BUNDLE_ID: com.houseconsole.app.debug
+    scheme:
+      testTargets:
+        - HouseWatchTests
 
   HouseWatchWidgets:
     type: app-extension
@@ -156,6 +159,19 @@ targets:
       - path: HouseConsoleTests
     dependencies:
       - target: HouseConsole
+      - package: HouseCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+
+  HouseWatchTests:
+    type: bundle.unit-test
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources:
+      - path: HouseWatchTests
+    dependencies:
+      - target: HouseWatch
       - package: HouseCore
     settings:
       base:

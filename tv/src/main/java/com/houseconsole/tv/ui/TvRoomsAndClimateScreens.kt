@@ -436,14 +436,44 @@ fun TvClimateWeatherScreen(
             .filter { it.domain == "climate" && !com.houseconsole.tv.core.TvAccessControl.isEvEntity(live.sharedConfig.entities, it.id) }
             .sortedBy { it.name.lowercase() }
     }
+    var section by remember(weather != null) { mutableStateOf(if (weather != null) "weather" else "climate") }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 28.dp, bottom = 36.dp, start = 28.dp, end = 48.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (weather != null) {
+                    TvFocusCard(
+                        onClick = { section = "weather" },
+                        accent = if (section == "weather") TvColors.Sky else TvColors.InkMuted,
+                        active = section == "weather",
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.WbSunny, null, tint = if (section == "weather") TvColors.Gold else TvColors.InkMuted, modifier = Modifier.size(18.dp))
+                            Text("Weather", style = TvType.h3, color = TvColors.Ink)
+                        }
+                    }
+                }
+                TvFocusCard(
+                    onClick = { section = "climate" },
+                    accent = if (section == "climate") TvColors.Sky else TvColors.InkMuted,
+                    active = section == "climate",
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Thermostat, null, tint = if (section == "climate") TvColors.Sky else TvColors.InkMuted, modifier = Modifier.size(18.dp))
+                        Text("Room Climate (${climates.size})", style = TvType.h3, color = TvColors.Ink)
+                    }
+                }
+            }
+        }
+
         // Weather Hero + 7-Day Forecast
-        if (weather != null) {
+        if (section == "weather" && weather != null) {
             item {
                 Box(
                     Modifier
@@ -534,7 +564,7 @@ fun TvClimateWeatherScreen(
         }
 
         // Climate Zones Grid
-        item {
+        if (section == "climate") item {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("CLIMATE ZONES  ·  OK TO CYCLE MODE  ·  − / + BELOW", style = TvType.eyebrow, color = TvColors.Sky)
                 if (climates.isEmpty()) {

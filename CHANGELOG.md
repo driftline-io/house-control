@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.27.2] - 2026-12-29
+
+### Added & Deepened
+- **iOS SwiftUI Parity & `HouseWatchTests` (`SampleHomePreviewView.swift`, `EnergyArbiterAndProofViews.swift`, `LightingAndMediaParityViews.swift`, `CareAndHandoverViews.swift`, `HouseholdCareAndHandover.swift`, `ios/project.yml`, `.github/workflows/ios.yml`)**: iOS SwiftUI parity views for `v0.26–v0.27` capabilities, `HouseCore` Swift 6 parity models and tests (`145/145`, `62.55%` line coverage), and a `HouseWatchTests` target wired into CI.
+- **Contract Codegen, Protocol Compatibility, HA Sync v2 & IA Polish (`tools/generate_contracts.py`, `shared-contracts/generated/contract_manifest.json`, `ProtocolCompatibility.kt`, `HaSocket.kt`, `MainActivityBars.kt`, `store.py`, `push_hub.py`, `websocket_api.py`, `EnergyArbiterAndPvUi.kt`, `FamilyMessagesUi.kt`, `FamilyMessageBubbleUi.kt`, `HouseholdCareAndHandoverUi.kt`, `MainOverviewSpaceHost.kt`, `TvRoomsAndClimateScreens.kt`, `WearApp.kt`)**: Generated contract manifest verification, fail-closed protocol semver read-only banner, cross-device HA Brain sync for `active_comfort_profile` and alert `"Snooze 20m"`, 14-day Recorder daily meter history for Measured Bill-Impact Proof, urgent message `"Seen by ..."` read-receipt aggregation with 5-minute unread nudge, Day-7 multi-card vote with Overview muting, and Weather vs Room Climate IA clarity on Google TV and Wear OS.
+- **Monolith Extractions, Lint Burn-Down & Parallel Android CI (`LightsCoreControlsUi.kt`, `ClimateMouldAndTariffUi.kt`, `EnergyFlowDiagramUi.kt`, `FamilyAlertsAndPlacesUi.kt`, `tools/file-size-baseline.txt`, `app/lint-baseline.xml`, `app/src/main/res/mipmap-anydpi/`, `.github/workflows/android.yml`)**: Extracted 4 monolith UI slices, ratcheted file-size baselines downward, moved adaptive icons to `mipmap-anydpi/`, pruned `94` resolved legacy lint entries from `app/lint-baseline.xml` (`−1,030` lines), and split Android CI into parallel jobs.
+
+### Fixed & Hardened
+- **AC Auto-Off End-to-End Reliability (`energy_arbiter.py`, `websocket_api.py`, `__init__.py`, `ConsoleCommandHelper.kt`, `AppConfig.kt`, `ClimateOverrideScheduler.kt`, `AssistantEngine.kt`, `BootReceiver.kt`, `test_sync_v2.py`, `AutoOffAndLocalNetworkFixTest.kt`)**: HA Brain server-side `timed_commands` support for climate overrides with sanitized `revert_data` and `climate.turn_off` → `set_hvac_mode(off)` fallback (allowing authenticated non-admin members on `climate.*`, keeping `cover.*`/`switch.*` admin-only), merged active local overrides across `SharedHomeConfig` sync, exact alarms when permitted with 6.5s `goAsync` REST fallback, 60s retry, and boot re-sync, clearing expired overrides only after confirmed execution.
+- **Android 17 (`API 37`) Local-Network Prompt (`HouseApp.kt`, `Endpoints.kt`, `WledDiscoveryAndSync.kt`, `MdnsAndLanPairing.kt`, `LanPeerIntercomManager.kt`, `LightsEnhancementsUi.kt`)**: Removed eager `_wled._tcp.` mDNS discovery from `HouseApp.onActivityStarted`, gated NSD discovery/registration and LAN probes on Wi-Fi/Ethernet transport and `ACCESS_LOCAL_NETWORK`, and added on-demand **Scan LAN / Stop scan** controls in `LightsEnhancementsUi.kt`.
+- **UI Layout Polish (`ClimateComfortAndRulesUi.kt`, `HouseholdOnboardingAndReceiptsUi.kt`, `Climate.kt`)**: Placed `OrderOutcomeHost` critical banners under `statusBarsPadding()` and `CommandReceiptTray` above the bottom navigation bar with one-tap clear and 8s confirmed auto-hide; added `14.dp` gap below `FirstWeekChecklistCard` above the Overview people strip; unified `24h History & Performance` and `Sleep hold & schedule` into single rounded expandable card bubbles in `Climate.kt`.
+
+### Release Builds
+- **Signed Release APKs (`release.sh`, `versionCode 521669`)**: Signed release APKs and OTA manifests for Wall Tablet Kiosk (`house.apk`, `0.27.521669`), Phone (`house-phone.apk`, `0.27.521669-phone`), Google TV (`house-tv.apk`, `0.27.521669-tv`), Wear OS (`house-wear.apk`, `0.27.521669-wear`), and Kiosk Launcher (`house-launcher.apk`, `1.0.521669`).
+
 ## [0.27.1] - 2026-12-29
 
 ### Added & Refactored

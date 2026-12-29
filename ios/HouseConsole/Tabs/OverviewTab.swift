@@ -172,6 +172,9 @@ struct OverviewTab: View {
                 if !app.safetyPlugAlerts.isEmpty {
                     RenterSafetyAlertBanner(alerts: app.safetyPlugAlerts)
                 }
+                if !app.forcedKidMode {
+                    FirstWeekChecklistCardView()
+                }
                 ForEach(Array(app.visibleOverviewCards.enumerated()), id: \.element) { idx, card in
                     editableOverviewWrapper(card, index: idx, total: app.visibleOverviewCards.count) {
                         overviewCardView(card, rooms: rooms, highMould: highMould)
@@ -212,6 +215,11 @@ struct OverviewTab: View {
         }
         .sheet(isPresented: $bindableApp.showCustomizeOverview) {
             OverviewCustomizeSheet()
+                .environment(app)
+                .environment(\.wcTokens, t)
+        }
+        .sheet(isPresented: $bindableApp.showBedtimeQuietSheet) {
+            BedtimeQuietCheckSheet()
                 .environment(app)
                 .environment(\.wcTokens, t)
         }

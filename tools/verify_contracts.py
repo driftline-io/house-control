@@ -108,6 +108,14 @@ def main() -> int:
         f"OK: Contracts verified (protocol={expected_pv}, min={expected_min}, "
         f"{len(caps)} capabilities, {len(secs)} trackedSections, {len(schema['requiredTopLevelKeys'])} sections)."
     )
+
+    from generate_contracts import check_manifest
+
+    manifest_ok, manifest_msg = check_manifest(ROOT)
+    if not manifest_ok:
+        print(f"ERROR: {manifest_msg}", file=sys.stderr)
+        return 1
+    print(manifest_msg)
     return 0
 
 

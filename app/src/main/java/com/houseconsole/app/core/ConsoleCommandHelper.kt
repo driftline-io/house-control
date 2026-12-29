@@ -6,7 +6,9 @@ import com.houseconsole.app.ha.Entity
 import com.houseconsole.app.ui.EntityRecencyStore
 import com.houseconsole.app.ui.LightScenePreset
 import com.houseconsole.app.ui.LightsModel
+import com.houseconsole.core.ha.CoreEnergyArbiterAndPvHealth
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import com.houseconsole.app.kiosk.BoundedKeySet
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
@@ -50,12 +52,44 @@ class ConsoleCommandHelper(
         saveAndSyncEntityConfig(cur.copy(savedScenes = cur.savedScenes.filterNot { it.id == sceneId }))
     }
 
+    private fun armServerTimedCommand(ov: ClimateOverride, nowMs: Long) {
+        if (!app.ha.haBrainActive.value || app.ha.isRestrictedOrChildSession()) return
+        val durSec = ((ov.untilMs - nowMs) / 1000L).coerceIn(10L, 86_400L).toInt()
+        val isOff = ov.restoreMode.equals("off", ignoreCase = true)
+        val cmdObj = buildJsonObject {
+            put("entity_id", ov.entityId)
+            put("duration_sec", durSec)
+            put("action_service", if (isOff) "turn_on" else "set_hvac_mode")
+            put("revert_service", if (isOff) "turn_off" else "set_hvac_mode")
+            put("revert_data", buildJsonObject {
+                put("hvac_mode", if (isOff) "off" else ov.restoreMode.lowercase())
+                val rt = ov.restoreTemp
+                if (!isOff && rt != null && ov.restoreMode.lowercase() !in setOf("dry", "fan_only")) put("temperature", rt)
+            })
+        }
+        app.scope.launch {
+            runCatching {
+                app.ha.call(CoreEnergyArbiterAndPvHealth.CMD_ARM_TIMED_COMMAND, buildJsonObject { put("command", cmdObj) })
+            }
+        }
+    }
+
+    private fun cancelServerTimedCommand(entityId: String) {
+        if (!app.ha.haBrainActive.value || app.ha.isRestrictedOrChildSession()) return
+        app.scope.launch {
+            runCatching {
+                app.ha.call(CoreEnergyArbiterAndPvHealth.CMD_CANCEL_TIMED_COMMAND, buildJsonObject { put("entity_id", entityId) })
+            }
+        }
+    }
+
     fun clearClimateOverrideEntry(entityId: String) {
         val cur = app.config.current.entities.climateOverrides
         if (cur.any { it.entityId == entityId }) {
             val next = cur.filterNot { it.entityId == entityId }
             saveAndSyncEntityConfig(app.config.current.entities.copy(climateOverrides = next))
             ClimateOverrideScheduler.sync(app, next)
+            cancelServerTimedCommand(entityId)
         }
     }
 
@@ -71,6 +105,7 @@ class ConsoleCommandHelper(
         val next = kept + plans.map { it.override }
         saveAndSyncEntityConfig(app.config.current.entities.copy(climateOverrides = next))
         ClimateOverrideScheduler.sync(app, next, nowMs)
+        plans.forEach { armServerTimedCommand(it.override, nowMs) }
         val calls = plans.flatMap { it.calls }
         if (calls.isNotEmpty()) {
             runHa(undoLabel) { app.ha.executeServiceCalls(calls) }
@@ -109,6 +144,7 @@ class ConsoleCommandHelper(
         if (updated != cur) {
             saveAndSyncEntityConfig(app.config.current.entities.copy(climateOverrides = updated))
             ClimateOverrideScheduler.sync(app, updated, nowMs)
+            updated.firstOrNull { it.entityId == entityId && it.untilMs > nowMs }?.let { armServerTimedCommand(it, nowMs) }
         }
     }
 
@@ -118,6 +154,7 @@ class ConsoleCommandHelper(
         val next = cur.filterNot { it.entityId == entityId }
         saveAndSyncEntityConfig(app.config.current.entities.copy(climateOverrides = next))
         ClimateOverrideScheduler.sync(app, next)
+        cancelServerTimedCommand(entityId)
         if (ov.kind != ClimateIntelligence.KIND_AUTO_OFF) {
             app.ha.entities.value[entityId]?.let { recordUndo("Reverted ${ov.zoneName}", listOf(it)) }
             val restoreCalls = ClimateIntelligence.buildRestoreCalls(ov)
@@ -134,6 +171,7 @@ class ConsoleCommandHelper(
         val matching = cur.filter { it.kind == targetKind }
         if (matching.isEmpty()) return
         saveAndSyncEntityConfig(app.config.current.entities.copy(climateOverrides = cur.filterNot { it.kind == targetKind }))
+        matching.forEach { cancelServerTimedCommand(it.entityId) }
         val curEnts = app.ha.entities.value
         val before = matching.mapNotNull { curEnts[it.entityId] }
         if (before.isNotEmpty()) recordUndo("Reverted ${advice.badge.lowercase()}", before)

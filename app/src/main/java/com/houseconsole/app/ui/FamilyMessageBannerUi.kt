@@ -52,11 +52,11 @@ fun IncomingFamilyMessageBanner(
     message: FamilyMessage?,
     onOpenChat: (FamilyMessage) -> Unit,
     onQuickReply: (FamilyMessage, String) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
     onPlayVoice: ((FamilyMessage) -> Unit)? = null,
     isPlayingVoice: Boolean = false,
     selfName: String = "Family",
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val t = LocalWc.current
     val indigo = Color(0xFF6366F1)

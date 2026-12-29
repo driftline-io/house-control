@@ -33,6 +33,7 @@ final class AppState {
     let habitTracker: HabitTracker
     let planRepo: PlanRepo
     let widgetSnapshotStore: WidgetSnapshotStore
+    let tlsPinStore: TlsPinStore
     let intercomAudio = IntercomAudioEngine()
     let oauthCoordinator = OAuthSessionCoordinator()
     let watchBridge = WatchConnectivityBridge()
@@ -116,6 +117,11 @@ final class AppState {
     var showCareLogSheet: Bool = false
     var showWhoCanSeeMeSheet: Bool = false
     var showSeniorScheduleSheet: Bool = false
+    var showHandoverSheet: Bool = false
+    var showBedtimeQuietSheet: Bool = false
+    var showTlsPinSheet: Bool = false
+    var recentReceipts: [CommandReceipt] = []
+    var tlsPins: [String: EnergyArbiterAndReliability.TlsCertPin] = [:]
     var explainEntityId: String? = nil
     var pendingDoubleDoseBaton: HouseholdLivingEngine.BatonStatus? = nil
     var activeDoorbellCallCamera: Entity? = nil
@@ -241,6 +247,7 @@ final class AppState {
         let recency = EntityRecencyStore(store: kv)
         let habits = HabitTracker(store: kv)
         let widgetSnapshotStore = WidgetSnapshotStore(store: kv)
+        let tlsPinStore = TlsPinStore(store: kv)
 
         let appSupportDir = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)
@@ -261,6 +268,8 @@ final class AppState {
         self.habitTracker = habits
         self.planRepo = planRepo
         self.widgetSnapshotStore = widgetSnapshotStore
+        self.tlsPinStore = tlsPinStore
+        self.tlsPins = tlsPinStore.load()
         self.config = store.current
         self.recencyTouches = recency.touches
         self.habitSuggestions = habits.suggestions()

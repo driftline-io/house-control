@@ -37,6 +37,7 @@ struct SetupWizardView: View {
     @State private var scannedPairUri: String = ""
     @State private var scannedPairPin: String = ""
     @State private var showLanPairEntry: Bool = false
+    @State private var showSampleHomePreview: Bool = false
 
     init(initialStep: Int = 0, canCancel: Bool = false, onCancel: (() -> Void)? = nil) {
         self.initialStep = initialStep
@@ -93,6 +94,10 @@ struct SetupWizardView: View {
                     handleScannedQr(code)
                 }
             )
+        }
+        .sheet(isPresented: $showSampleHomePreview) {
+            SampleHomePreviewView()
+                .environment(\.wcTokens, t)
         }
     }
 
@@ -294,6 +299,22 @@ struct SetupWizardView: View {
                         .padding(12)
                         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(t.sunken))
                     }
+
+                    Button {
+                        Haptics.light()
+                        showSampleHomePreview = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "play.house.fill")
+                            Text("Try a Sample Home (Offline)")
+                                .font(WcFont.bodySmSemi)
+                        }
+                        .foregroundStyle(t.accent2)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(Capsule().fill(t.accent2.opacity(0.12)))
+                    }
+                    .buttonStyle(.plain)
                 }
             }
 
