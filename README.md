@@ -53,7 +53,7 @@
 
 | Wall Tablet (Light) | Phone (Dark) |
 | :---: | :---: |
-| ![Tablet walkthrough](docs/screenshots/demo-tablet.gif)<br>*Floorplan · Climate · Energy · Vehicles* · [HD MP4 (346 KB)](docs/screenshots/demo-tablet.mp4) | ![Phone walkthrough](docs/screenshots/demo-phone.gif)<br>*Overview · Floorplan · Climate · Energy · Vehicles* · [HD MP4 (406 KB)](docs/screenshots/demo-phone.mp4) |
+| ![Tablet walkthrough](docs/screenshots/demo-tablet.gif)<br>*Floorplan · Climate · Energy · Vehicles* · [HD MP4 (367 KB)](docs/screenshots/demo-tablet.mp4) | ![Phone walkthrough](docs/screenshots/demo-phone.gif)<br>*Overview · Floorplan · Climate · Energy · Vehicles* · [HD MP4 (417 KB)](docs/screenshots/demo-phone.mp4) |
 
 ### Ambient Mode · Google TV · Wear OS
 
