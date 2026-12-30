@@ -92,6 +92,9 @@ fun SetupWizardScreen(
     val ctx = androidx.compose.ui.platform.LocalContext.current
 
     var step by remember(initialStep) { mutableIntStateOf(initialStep.coerceIn(0, 2)) }
+    var showNewHomeForm by remember(initialConfig, signedIn) {
+        mutableStateOf(signedIn || initialConfig.haLocalUrl.isNotBlank() || initialConfig.haRemoteUrl.isNotBlank())
+    }
     val mdns = remember(ctx) { com.houseconsole.app.ha.HaMdnsDiscovery(ctx) }
     val discoveredServers by mdns.servers.collectAsState()
     androidx.compose.runtime.DisposableEffect(step) {
@@ -192,13 +195,7 @@ fun SetupWizardScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(
-                        Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(t.accent.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(t.accent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
                         MdiIcon("home-automation", t.accent, Modifier.size(24.dp))
                     }
                     Column {
@@ -213,47 +210,17 @@ fun SetupWizardScreen(
                         )
                     }
                 }
-                if (onCancel != null) {
-                    TextButton(onClick = onCancel) {
-                        Text("Cancel", color = t.inkMuted)
-                    }
-                }
+                if (onCancel != null) { TextButton(onClick = onCancel) { Text("Cancel", color = t.inkMuted) } }
             }
-
             // Step indicator
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Connect", "Finish").forEachIndexed { idx, label ->
-                    val active = idx == step
-                    val done = idx < step
-                    Row(
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) t.accent.copy(alpha = 0.14f) else t.sunken)
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            Modifier
-                                .size(20.dp)
-                                .clip(CircleShape)
-                                .background(if (active || done) t.accent else t.border),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                if (done) "✓" else "${idx + 1}",
-                                style = WcType.label.copy(fontSize = 11.sp),
-                                color = if (active || done) t.onAccent else t.inkMuted,
-                            )
+                    val active = idx == step; val done = idx < step
+                    Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (active) t.accent.copy(alpha = 0.14f) else t.sunken).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.size(20.dp).clip(CircleShape).background(if (active || done) t.accent else t.border), contentAlignment = Alignment.Center) {
+                            Text(if (done) "✓" else "${idx + 1}", style = WcType.label.copy(fontSize = 11.sp), color = if (active || done) t.onAccent else t.inkMuted)
                         }
-                        Text(
-                            label,
-                            style = WcType.bodySm.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal),
-                            color = if (active) t.ink else t.inkMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Text(label, style = WcType.bodySm.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal), color = if (active) t.ink else t.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -262,21 +229,44 @@ fun SetupWizardScreen(
             WcCard(padding = 22.dp) {
                 when (step) {
                     0 -> {
+                        if (!showNewHomeForm) {
+                            SetupTwoDoorStep0Selector(
+                                http = http,
+                                fieldColors = fieldColors,
+                                onSelectNewHome = { showNewHomeForm = true; errorMsg = null; statusMsg = null },
+                                onScannedHaUrl = { url, scannedToken ->
+                                    val r = applyScannedHaQr(url, scannedToken, haLocalUrl, haRemoteUrl, authMode, token)
+                                    haLocalUrl = r.haLocalUrl; haRemoteUrl = r.haRemoteUrl; authMode = r.authMode; token = r.token
+                                    showNewHomeForm = true; errorMsg = null; statusMsg = r.statusMsg
+                                },
+                                onPairBundle = { bundle ->
+                                    homeName = bundle.homeName; haLocalUrl = bundle.haLocalUrl; haRemoteUrl = bundle.haRemoteUrl
+                                    authMode = bundle.authMode; oauthClientId = bundle.oauthClientId
+                                    enable3d = bundle.enable3d; houseLocalUrl = bundle.houseLocalUrl; houseRemoteUrl = bundle.houseRemoteUrl
+                                    easyBigText = bundle.suggestedUiMode == AppConfig.UI_MODE_SENIOR
+                                    onPairBundle?.invoke(bundle)
+                                    if (bundle.llatToken != null || bundle.refreshToken != null) { step = 2 }
+                                    else { showNewHomeForm = true; statusMsg = "Invited — sign in below with your Home Assistant account." }
+                                },
+                                onDevicePaired = { baseUrl, pairedHome, pairedTok ->
+                                    val isRem = baseUrl.startsWith("https://", true)
+                                    if (isRem) haRemoteUrl = baseUrl else haLocalUrl = baseUrl
+                                    if (pairedHome.isNotBlank()) homeName = pairedHome
+                                    authMode = AppConfig.AUTH_TOKEN
+                                    onSaveToken(draftConfig(complete = false), pairedTok)
+                                    statusMsg = "Paired with ${pairedHome.ifBlank { "Home Assistant" }}"
+                                    step = 2
+                                },
+                            )
+                        } else {
                         SetupHaConnectionIntro()
-                        SetupDiscoveredServersBanner(
-                            discoveredServers = discoveredServers,
-                            haLocalUrl = haLocalUrl,
-                            onSelect = { srv ->
-                                haLocalUrl = srv.localUrl
-                                if (homeName.isBlank()) homeName = srv.serviceName
-                                errorMsg = null
-                            },
-                        )
+                        SetupDiscoveredServersBanner(discoveredServers, haLocalUrl) { srv ->
+                            haLocalUrl = srv.localUrl; if (homeName.isBlank()) homeName = srv.serviceName; errorMsg = null
+                        }
                         if (onPairBundle != null) {
                             LanPairingJoinCard(http = http, fieldColors = fieldColors, onScannedHaUrl = { url, scannedToken ->
                                 val r = applyScannedHaQr(url, scannedToken, haLocalUrl, haRemoteUrl, authMode, token)
-                                haLocalUrl = r.haLocalUrl; haRemoteUrl = r.haRemoteUrl; authMode = r.authMode; token = r.token
-                                errorMsg = null; statusMsg = r.statusMsg
+                                haLocalUrl = r.haLocalUrl; haRemoteUrl = r.haRemoteUrl; authMode = r.authMode; token = r.token; errorMsg = null; statusMsg = r.statusMsg
                             }) { bundle ->
                                 homeName = bundle.homeName; haLocalUrl = bundle.haLocalUrl; haRemoteUrl = bundle.haRemoteUrl
                                 authMode = bundle.authMode; oauthClientId = bundle.oauthClientId
@@ -425,6 +415,7 @@ fun SetupWizardScreen(
                                     }
                                 )
                             }
+                        }
                         }
                     }
 

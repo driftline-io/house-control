@@ -64,7 +64,7 @@ struct ConsoleShell<Content: View>: View {
 
     var body: some View {
         GeometryReader { geo in
-            let wide = geo.size.width >= 840 && geo.size.height >= 600
+            let wide = geo.size.width >= 680 && geo.size.height >= 540
             let canShift = wide && app.keepScreenAwake && motionLevel != .still && !reduceMotion
             let shiftX: CGFloat = canShift ? oledShiftX : 0
             let shiftY: CGFloat = canShift ? oledShiftY : 0

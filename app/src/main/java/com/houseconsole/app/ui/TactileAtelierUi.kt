@@ -53,7 +53,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -249,6 +253,18 @@ fun DirectPullSlattedBlind(
     var dragStartPct by remember(entity.id) { mutableIntStateOf(reportedPct) }
     var dragAccumY by remember(entity.id) { mutableFloatStateOf(0f) }
     var trackHeightPx by remember { mutableFloatStateOf(240f) }
+    val consumeWhileDragging = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+                if (dragPct != null) available else Offset.Zero
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+                if (dragPct != null) available else Offset.Zero
+            override suspend fun onPreFling(available: Velocity): Velocity =
+                if (dragPct != null) available else Velocity.Zero
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+                if (dragPct != null) available else Velocity.Zero
+        }
+    }
     val effectivePct = (dragPct ?: estimatedView.positionPct).coerceIn(0, 100)
     val smoothOpenFrac by animateFloatAsState(
         targetValue = effectivePct / 100f,
@@ -256,7 +272,7 @@ fun DirectPullSlattedBlind(
         label = "blind_slats_open",
     )
 
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier.fillMaxWidth().nestedScroll(consumeWhileDragging), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -379,10 +395,10 @@ fun MagneticDeadboltThrowControl(
     val tint = if (unverified) t.alert else if (locked) t.battery else WcTokens.Amber
     var dragPx by remember(lock.id, locked) { mutableFloatStateOf(0f) }
     var trackWidthPx by remember { mutableFloatStateOf(160f) }
-    val progress = CoreTactileAndSpatialPhysics.DeadboltThrowPhysics.throwProgress(dragPx, trackWidthPx, locked)
     val thumbSizeDp = 34.dp
     val thumbSizePx = with(density) { thumbSizeDp.toPx() }
-    val maxTravelPx = (trackWidthPx - thumbSizePx - with(density) { 8.dp.toPx() }).coerceAtLeast(1f)
+    val maxTravelPx = (trackWidthPx - thumbSizePx - with(density) { 4.dp.toPx() }).coerceAtLeast(1f)
+    val progress = CoreTactileAndSpatialPhysics.DeadboltThrowPhysics.throwProgress(dragPx, maxTravelPx, locked)
     val baseFrac = if (locked) 0f else 1f
     val targetFrac = (if (locked) progress else 1f - progress).coerceIn(0f, 1f)
     val animFrac by animateFloatAsState(
@@ -393,40 +409,45 @@ fun MagneticDeadboltThrowControl(
 
     Row(
         Modifier
-            .width(216.dp)
-            .height(44.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(tint.copy(alpha = 0.13f))
-            .border(1.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-            .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(120f) }
-            .combinedClickable(
-                onClick = { if (!locked && !unverified) onToggleLock(lock) },
-                onLongClick = { if (locked && !unverified) onToggleLock(lock) },
-            )
-            .pointerInput(lock.id, locked, unverified) {
-                if (unverified) return@pointerInput
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        val done = CoreTactileAndSpatialPhysics.DeadboltThrowPhysics.didCompleteThrow(
-                            CoreTactileAndSpatialPhysics.DeadboltThrowPhysics.throwProgress(dragPx, maxTravelPx, locked),
-                        )
-                        dragPx = 0f
-                        if (done) {
-                            TactileAudioEngine.performDetentFeedback(view, haptic, tactile.microAcoustics, tactile.quietHoursActive, isStill)
-                            onToggleLock(lock)
-                        }
-                    },
-                    onDragCancel = { dragPx = 0f },
-                    onHorizontalDrag = { change, amount ->
-                        change.consume()
-                        dragPx += amount
-                    },
-                )
-            }
-            .padding(horizontal = 4.dp),
+            .width(if (onExplainEntity != null) 256.dp else 216.dp)
+            .height(44.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(14.dp))
+                .background(tint.copy(alpha = 0.13f))
+                .border(1.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(80f) }
+                .combinedClickable(
+                    onClick = { if (!locked && !unverified) onToggleLock(lock) },
+                    onLongClick = { if (locked && !unverified) onToggleLock(lock) },
+                )
+                .pointerInput(lock.id, locked, unverified, maxTravelPx) {
+                    if (unverified) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            val done = CoreTactileAndSpatialPhysics.DeadboltThrowPhysics.didCompleteThrow(
+                                CoreTactileAndSpatialPhysics.DeadboltThrowPhysics.throwProgress(dragPx, maxTravelPx, locked),
+                            )
+                            dragPx = 0f
+                            if (done) {
+                                TactileAudioEngine.performDetentFeedback(view, haptic, tactile.microAcoustics, tactile.quietHoursActive, isStill)
+                                onToggleLock(lock)
+                            }
+                        },
+                        onDragCancel = { dragPx = 0f },
+                        onHorizontalDrag = { change, amount ->
+                            change.consume()
+                            dragPx += amount
+                        },
+                    )
+                }
+                .padding(horizontal = 4.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
             Text(
                 when {
                     unverified -> "${lock.name}: Offline"
@@ -458,17 +479,26 @@ fun MagneticDeadboltThrowControl(
             }
         }
         if (onExplainEntity != null) {
-            Text(
-                "?",
-                style = WcType.label.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                color = tint,
-                modifier = Modifier
-                    .padding(end = 4.dp)
-                    .clip(CircleShape)
-                    .background(tint.copy(alpha = 0.16f))
-                    .clickable { onExplainEntity(lock.id) }
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clickable { onExplainEntity(lock.id) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(tint.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "?",
+                        style = WcType.label.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                        color = tint,
+                    )
+                }
+            }
         }
     }
 }

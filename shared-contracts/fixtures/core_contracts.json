@@ -140,7 +140,9 @@
       "event_ledger",
       "alert_calls",
       "qr_device_pairing",
-      "alert_latency_trace"
+      "alert_latency_trace",
+      "home_dossier",
+      "floorplan_meta"
     ],
     "trackedSections": [
       "shared_config",
@@ -163,7 +165,9 @@
       "timed_commands",
       "load_shedding",
       "comfort_profiles",
-      "alert_calls"
+      "alert_calls",
+      "home_dossier",
+      "floorplan_meta"
     ],
     "allowedPromiseDomains": [
       "light",

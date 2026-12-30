@@ -6,6 +6,7 @@ Zero Home Assistant imports so unit tests run directly with `python3 -B -m unitt
 from __future__ import annotations
 
 import base64
+from collections import deque
 import hashlib
 import hmac
 import html
@@ -23,7 +24,14 @@ ALLOWED_SERVICES_BY_DOMAIN: dict[str, frozenset[str]] = {
     "media_player": frozenset({"media_play_pause", "volume_set", "turn_off"}),
     "cover": frozenset({"open_cover", "close_cover", "stop_cover", "set_cover_position"}),
 }
+BLOCKED_COVER_DEVICE_CLASSES: frozenset[str] = frozenset({"garage", "gate"})
+BLOCKED_COVER_NAME_TOKENS: tuple[str, ...] = ("garage", "gate", "driveway", "roller_door", "entry_gate")
 MAX_MAGIC_PASSES = 64
+MAX_PASS_SESSIONS = 256
+MAX_PASS_REQUESTS_PER_IP = 60
+PASS_RATE_WINDOW_SEC = 60.0
+PASS_SESSION_COOKIE = "hc_mp_session"
+MAX_PASS_ACTION_BODY_BYTES = 65_536
 
 
 def _b64u_encode(raw: bytes) -> str:
@@ -39,6 +47,79 @@ def _sign_token_payload(signing_key_hex: str, payload_b64: str) -> str:
     key = bytes.fromhex(signing_key_hex)
     sig = hmac.new(key, payload_b64.encode("ascii"), hashlib.sha256).digest()
     return _b64u_encode(sig)
+
+
+def is_blocked_magic_pass_cover(entity_id: str, device_class: str | None = None) -> bool:
+    """Block physical perimeter covers (garage doors, entry gates) from guest Magic Passes."""
+    dc = str(device_class or "").strip().lower()
+    if dc in BLOCKED_COVER_DEVICE_CLASSES:
+        return True
+    eid_low = str(entity_id or "").strip().lower()
+    return any(tok in eid_low for tok in BLOCKED_COVER_NAME_TOKENS)
+
+
+class MagicPassSessionStore:
+    """Bounded in-memory cookie session + CSRF + IP rate-limit store for Magic Pass portals."""
+
+    def __init__(self, max_sessions: int = MAX_PASS_SESSIONS) -> None:
+        self._max_sessions = max_sessions
+        self._sessions: dict[str, dict[str, Any]] = {}
+        self._ip_hits: dict[str, deque[float]] = {}
+
+    def allow_request(self, remote_ip: str, *, limit: int = MAX_PASS_REQUESTS_PER_IP, now_mono: float | None = None) -> bool:
+        ts = time.monotonic() if now_mono is None else float(now_mono)
+        key = (remote_ip or "unknown")[:64]
+        if len(self._ip_hits) > 512:
+            stale = [k for k, q in self._ip_hits.items() if not q or (ts - q[-1]) > PASS_RATE_WINDOW_SEC]
+            for k in stale:
+                self._ip_hits.pop(k, None)
+        bucket = self._ip_hits.setdefault(key, deque())
+        while bucket and (ts - bucket[0]) > PASS_RATE_WINDOW_SEC:
+            bucket.popleft()
+        if len(bucket) >= limit:
+            return False
+        bucket.append(ts)
+        return True
+
+    def _prune_expired(self, now_ms: int) -> None:
+        for sid in [k for k, v in self._sessions.items() if int(v.get("expires_at_ms", 0)) <= now_ms]:
+            self._sessions.pop(sid, None)
+
+    def create_session(self, pass_id: str, token: str, expires_at_ms: int, now_ms: int | None = None) -> tuple[str, str]:
+        ts = int(time.time() * 1000) if now_ms is None else int(now_ms)
+        self._prune_expired(ts)
+        while len(self._sessions) >= self._max_sessions:
+            oldest = min(self._sessions.keys(), key=lambda k: int(self._sessions[k].get("created_at_ms", 0)))
+            self._sessions.pop(oldest, None)
+        sid = secrets.token_urlsafe(32)
+        csrf = secrets.token_urlsafe(24)
+        self._sessions[sid] = {
+            "pass_id": str(pass_id),
+            "token": str(token),
+            "csrf_token": csrf,
+            "created_at_ms": ts,
+            "expires_at_ms": int(expires_at_ms),
+        }
+        return sid, csrf
+
+    def get_session(self, sid: str, now_ms: int | None = None) -> dict[str, Any] | None:
+        if not sid:
+            return None
+        ts = int(time.time() * 1000) if now_ms is None else int(now_ms)
+        self._prune_expired(ts)
+        sess = self._sessions.get(sid)
+        if sess is None or int(sess.get("expires_at_ms", 0)) <= ts:
+            self._sessions.pop(sid, None)
+            return None
+        return dict(sess)
+
+    def verify_csrf(self, sess: dict[str, Any], presented_csrf: str) -> bool:
+        expected = str(sess.get("csrf_token") or "")
+        given = str(presented_csrf or "").strip()
+        return bool(expected and given and hmac.compare_digest(expected, given))
+
+    def drop_session(self, sid: str) -> None:
+        self._sessions.pop(sid, None)
 
 
 def issue_magic_pass(
@@ -153,8 +234,10 @@ def authorize_magic_pass_action(
     entity_id: str,
     data: dict[str, Any] | None,
     entity_area_id: str | None,
+    *,
+    entity_device_class: str | None = None,
 ) -> tuple[bool, dict[str, Any], str]:
-    """Enforce domain, service, room, entity, and climate/volume guardrails on pass actions."""
+    """Enforce domain, service, room, entity, perimeter-cover & climate/volume guardrails."""
     dom = str(domain or "").strip().lower()
     svc = str(service or "").strip().lower()
     eid = str(entity_id or "").strip().lower()
@@ -164,6 +247,8 @@ def authorize_magic_pass_action(
         return False, {}, f"Service '{dom}.{svc}' is blocked on Magic Passes"
     if not eid.startswith(f"{dom}."):
         return False, {}, "Entity domain mismatch"
+    if dom == "cover" and is_blocked_magic_pass_cover(eid, entity_device_class):
+        return False, {}, "Garage and gate covers are blocked on Magic Passes"
 
     allowed_areas = {str(a).strip().lower() for a in (pass_rec.get("area_ids") or []) if str(a).strip()}
     norm_area = str(entity_area_id or "").strip().lower()
@@ -238,16 +323,20 @@ def public_pass_summary(rec: dict[str, Any]) -> dict[str, Any]:
 def render_magic_pass_html(
     pass_rec: dict[str, Any],
     scoped_entities: list[dict[str, Any]],
-    token: str,
-    home_name: str,
+    _token_unused: str = "",
+    home_name: str = "Welcome",
+    *,
+    csrf_token: str = "",
+    csp_nonce: str = "",
 ) -> str:
-    """Render a zero-install, XSS-escaped mobile control portal for a valid Magic Pass."""
+    """Render a zero-install, XSS-escaped, nonce-CSP portal without bearer tokens or inline handlers."""
     safe_home = html.escape(home_name or "Welcome")
     safe_label = html.escape(str(pass_rec.get("label") or "Guest Pass"))
     safe_note = html.escape(str(pass_rec.get("welcome_note") or ""))
     safe_ssid = html.escape(str(pass_rec.get("wifi_ssid") or ""))
     safe_pass = html.escape(str(pass_rec.get("wifi_password") or ""))
-    safe_token = html.escape(token)
+    safe_csrf = html.escape(csrf_token or secrets.token_urlsafe(18))
+    safe_nonce = html.escape(csp_nonce or secrets.token_urlsafe(18))
     tmin = float(pass_rec.get("temp_min_c", 18.0))
     tmax = float(pass_rec.get("temp_max_c", 25.0))
     role = str(pass_rec.get("role") or "guest")
@@ -263,13 +352,15 @@ def render_magic_pass_html(
         dom = eid.split(".", 1)[0]
         if dom not in ALLOWED_MAGIC_PASS_DOMAINS:
             continue
+        if dom == "cover" and is_blocked_magic_pass_cover(eid, ent.get("device_class")):
+            continue
         ename = html.escape(str(ent.get("name") or eid))
         estate = html.escape(str(ent.get("state") or ""))
         seid = html.escape(eid)
         if dom == "light":
             controls_html_parts.append(
                 f"<div class='row'><div><strong>{ename}</strong><div class='meta'>{estate}</div></div>"
-                f"<button onclick=\"sendSvc('light','toggle','{seid}',{{}})\">Toggle</button></div>"
+                f"<button type='button' data-action='service' data-domain='light' data-service='toggle' data-entity='{seid}'>Toggle</button></div>"
             )
         elif dom == "climate":
             cur_t = ent.get("temperature")
@@ -278,35 +369,37 @@ def render_magic_pass_html(
             controls_html_parts.append(
                 f"<div class='row'><div><strong>{ename}</strong><div class='meta'>{estate} · {cur_val:.1f}°C ({tmin:.0f}–{tmax:.0f}°C)</div></div>"
                 f"<div class='btns'>"
-                f"<button onclick=\"sendSvc('climate','set_temperature','{seid}',{{temperature:{max(tmin, cur_val - 1.0):.1f}}})\">−</button>"
-                f"<button onclick=\"sendSvc('climate','set_temperature','{seid}',{{temperature:{min(tmax, cur_val + 1.0):.1f}}})\">+</button>"
-                f"<button onclick=\"sendSvc('climate','turn_off','{seid}',{{}})\">Off</button>"
+                f"<button type='button' data-action='service' data-domain='climate' data-service='set_temperature' data-entity='{seid}' data-temp='{max(tmin, cur_val - 1.0):.1f}'>−</button>"
+                f"<button type='button' data-action='service' data-domain='climate' data-service='set_temperature' data-entity='{seid}' data-temp='{min(tmax, cur_val + 1.0):.1f}'>+</button>"
+                f"<button type='button' data-action='service' data-domain='climate' data-service='turn_off' data-entity='{seid}'>Off</button>"
                 f"</div></div>"
             )
         elif dom == "cover":
             controls_html_parts.append(
                 f"<div class='row'><div><strong>{ename}</strong><div class='meta'>{estate}</div></div>"
                 f"<div class='btns'>"
-                f"<button onclick=\"sendSvc('cover','open_cover','{seid}',{{}})\">Open</button>"
-                f"<button onclick=\"sendSvc('cover','close_cover','{seid}',{{}})\">Close</button>"
+                f"<button type='button' data-action='service' data-domain='cover' data-service='open_cover' data-entity='{seid}'>Open</button>"
+                f"<button type='button' data-action='service' data-domain='cover' data-service='close_cover' data-entity='{seid}'>Close</button>"
                 f"</div></div>"
             )
         elif dom == "media_player":
             controls_html_parts.append(
                 f"<div class='row'><div><strong>{ename}</strong><div class='meta'>{estate}</div></div>"
-                f"<button onclick=\"sendSvc('media_player','media_play_pause','{seid}',{{}})\">Play / Pause</button></div>"
+                f"<button type='button' data-action='service' data-domain='media_player' data-service='media_play_pause' data-entity='{seid}'>Play / Pause</button></div>"
             )
     controls_block = "".join(controls_html_parts) or "<div class='meta'>No devices configured for this pass.</div>"
     asleep_btn = (
-        "<button class='secondary' onclick=\"postAction({action:'asleep'})\">Kids are asleep ✓</button>"
+        "<button type='button' class='secondary' data-action='asleep'>Kids are asleep ✓</button>"
         if role == "sitter"
         else ""
     )
 
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="hc-csrf" content="{safe_csrf}">
+<meta name="referrer" content="no-referrer">
 <title>{safe_home} — {safe_label}</title>
-<style>
+<style nonce="{safe_nonce}">
 body{{font-family:system-ui,-apple-system,sans-serif;background:#f4f5f7;color:#111315;margin:0;padding:20px;max-width:520px;margin-inline:auto}}
 .card{{background:#fff;border:1px solid #e2e4e8;border-radius:18px;padding:16px;margin-bottom:14px}}
 .eyebrow{{font-size:11px;letter-spacing:.12em;color:#626770;font-weight:700;margin-bottom:4px}}
@@ -323,20 +416,38 @@ button.checkout{{background:#eff0f2;color:#111315;width:100%;margin-top:8px;padd
 <section class='card'><div class='eyebrow'>{safe_home}</div><div class='title'>{safe_label}</div><div class='meta'>{safe_note}</div></section>
 {wifi_html}
 <section class='card'><div class='eyebrow'>ROOM CONTROLS</div>{controls_block}<div id='msg'></div></section>
-<section class='card'>{asleep_btn}<button class='checkout' onclick="postAction({{action:'checkout'}})">Checked out — End pass</button></section>
-<script>
-const URL = '/api/house_control/pass/{safe_token}/action';
+<section class='card'>{asleep_btn}<button type='button' class='checkout' data-action='checkout'>Checked out — End pass</button></section>
+<script nonce="{safe_nonce}">
+const ACTION_URL = '/api/house_control/pass/action';
+const CSRF = (document.querySelector('meta[name="hc-csrf"]') || {{}}).content || '';
 async function postAction(body) {{
   const el = document.getElementById('msg');
   try {{
-    const r = await fetch(URL, {{method:'POST', headers:{{'Content-Type':'application/json'}}, body: JSON.stringify(body)}});
+    const r = await fetch(ACTION_URL, {{
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {{'Content-Type': 'application/json', 'X-HC-CSRF': CSRF}},
+      body: JSON.stringify(body)
+    }});
     const j = await r.json();
     el.style.color = r.ok ? '#119b67' : '#d93832';
     el.textContent = r.ok ? (j.message || 'Done') : (j.error || 'Action refused');
     if (r.ok && body.action === 'checkout') setTimeout(() => location.reload(), 600);
-  }} catch (e) {{ el.style.color = '#d93832'; el.textContent = 'Connection error'; }}
+  }} catch (e) {{
+    el.style.color = '#d93832';
+    el.textContent = 'Connection error';
+  }}
 }}
-function sendSvc(domain, service, entity_id, data) {{
-  postAction({{action:'service', domain, service, entity_id, data}});
-}}
+document.addEventListener('click', (ev) => {{
+  const btn = ev.target.closest('button[data-action]');
+  if (!btn) return;
+  const act = btn.dataset.action;
+  if (act === 'service') {{
+    const data = {{}};
+    if (btn.dataset.temp !== undefined) data.temperature = Number(btn.dataset.temp);
+    postAction({{action:'service', domain: btn.dataset.domain, service: btn.dataset.service, entity_id: btn.dataset.entity, data}});
+  }} else {{
+    postAction({{action: act}});
+  }}
+}});
 </script></body></html>"""

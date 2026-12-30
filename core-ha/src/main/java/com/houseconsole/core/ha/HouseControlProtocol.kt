@@ -64,7 +64,7 @@ object HouseControlProtocol {
         "kept_quiet", "automation_respect", "wall_panels", "sentinel_incidents",
         "presence_state", "tv_rooms", "tv_sleep_timers", "surplus_arbiter",
         "pv_health", "timed_commands", "load_shedding", "comfort_profiles",
-        "alert_calls",
+        "alert_calls", "home_dossier", "floorplan_meta",
     )
 
     val EXPECTED_CAPABILITIES = setOf(
@@ -72,6 +72,7 @@ object HouseControlProtocol {
         "subscribe", "light_schedules", "energy_watch", "emergency_safeties",
         "kept_quiet", "wall_panels", "sentinel", "surplus_arbiter",
         "pv_health", "timed_commands", "load_shedding", "comfort_profiles", "event_ledger",
+        "home_dossier", "floorplan_meta",
     ) + HouseControlLatterProtocol.LATTER_CAPABILITIES + CoreTvAndMediaControl.TV_CAPABILITIES + CoreAlertCallsAndPairing.ALERT_CAPABILITIES
 
     @Serializable

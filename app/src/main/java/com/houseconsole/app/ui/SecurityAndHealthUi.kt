@@ -544,14 +544,24 @@ fun SecurityTab(
             }
         }
         item(span = FullLine) {
-            val shieldScope = androidx.compose.runtime.rememberCoroutineScope()
-            PrivacyShieldAndPassportCard(
-                entities = entities,
-                onToggleSwitch = { sw -> shieldScope.launch { runCatching { ha.callService("switch", "toggle", sw.id) } } },
-            )
-        }
-        item(span = FullLine) {
-            HomeDossierAndDriftCard(entities = entities)
+            val sCtx = androidx.compose.ui.platform.LocalContext.current
+            val sApp = remember(sCtx) { sCtx.applicationContext as? com.houseconsole.app.HouseApp }
+            val densityMode = sApp?.config?.current?.densityMode ?: com.houseconsole.app.core.AppConfig.DENSITY_GLANCE
+            var isTuning by remember(densityMode) { mutableStateOf(densityMode == com.houseconsole.app.core.AppConfig.DENSITY_TUNING) }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlanceTuningToggleBar(isTuning = isTuning, onToggle = { next ->
+                    isTuning = next
+                    sApp?.config?.update { it.copy(densityMode = if (next) com.houseconsole.app.core.AppConfig.DENSITY_TUNING else com.houseconsole.app.core.AppConfig.DENSITY_GLANCE) }
+                })
+                if (isTuning) {
+                    val shieldScope = androidx.compose.runtime.rememberCoroutineScope()
+                    PrivacyShieldAndPassportCard(
+                        entities = entities,
+                        onToggleSwitch = { sw -> shieldScope.launch { runCatching { ha.callService("switch", "toggle", sw.id) } } },
+                    )
+                    HomeDossierAndDriftCard(entities = entities)
+                }
+            }
         }
     }
 }

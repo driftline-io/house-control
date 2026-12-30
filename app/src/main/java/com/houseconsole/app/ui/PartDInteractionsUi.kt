@@ -282,154 +282,6 @@ fun FloorplanRewindBar(
     }
 }
 
-/** Role-scoped Invite to Home (LAN QR) dialog replacing blanket admin-token cloning. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun InviteToHomeLanDialog(
-    onBuildBundle: (String) -> com.houseconsole.app.ha.LanPairingManager.PairingBundle?,
-    onCopyText: (String) -> Unit,
-    haAccounts: List<com.houseconsole.app.ha.HaSocket.HaAccount> = emptyList(),
-    onClose: () -> Unit,
-) {
-    val t = LocalWc.current
-    val scope = rememberCoroutineScope()
-    var selectedRole by remember { mutableStateOf(com.houseconsole.app.ha.LanPairingManager.ROLE_ADULT) }
-    var selectedAccountName by remember { mutableStateOf<String?>(null) }
-    var session by remember { mutableStateOf<com.houseconsole.app.ha.LanPairingManager.ActiveSession?>(null) }
-    var pairStatus by remember { mutableStateOf("Waiting for invitee on same Wi-Fi…") }
-    var secondsLeft by remember { androidx.compose.runtime.mutableIntStateOf(90) }
-    androidx.compose.runtime.DisposableEffect(selectedRole) {
-        val bundle = onBuildBundle(selectedRole)
-        pairStatus = "Waiting for invitee on same Wi-Fi…"
-        val created = bundle?.let { b ->
-            com.houseconsole.app.ha.LanPairingManager.startSenderSession(scope, b) {
-                pairStatus = "Invite delivered!"
-            }
-        }
-        session = created
-        onDispose {
-            created?.close()
-            session = null
-        }
-    }
-    LaunchedEffect(session) {
-        val s = session ?: return@LaunchedEffect
-        while (true) {
-            val rem = ((s.expiresAtMs - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(0)
-            secondsLeft = rem
-            if (rem <= 0) {
-                pairStatus = "Code expired — switch role or reopen for a new PIN."
-                break
-            }
-            delay(1000L)
-        }
-    }
-    val activeSession = session
-    val roles = listOf(
-        com.houseconsole.app.ha.LanPairingManager.ROLE_ADULT to "Adult",
-        com.houseconsole.app.ha.LanPairingManager.ROLE_KID to "Kid",
-        com.houseconsole.app.ha.LanPairingManager.ROLE_SENIOR to "Senior",
-        com.houseconsole.app.ha.LanPairingManager.ROLE_GUEST to "Guest",
-        com.houseconsole.app.ha.LanPairingManager.ROLE_ADMIN_DEVICE to "My Device",
-    )
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Invite to Home (LAN QR)") },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-            ) {
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    roles.forEach { (roleId, label) ->
-                        val active = selectedRole == roleId
-                        Text(
-                            label,
-                            style = WcType.label.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
-                            color = if (active) t.onAccent else t.inkMuted,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(if (active) t.accent else t.sunken)
-                                .border(1.dp, if (active) t.accent else t.border, RoundedCornerShape(50))
-                                .clickable { selectedRole = roleId }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                        )
-                    }
-                }
-                val isAdminClone = selectedRole == com.houseconsole.app.ha.LanPairingManager.ROLE_ADMIN_DEVICE
-                val activeAccounts = remember(haAccounts) { haAccounts.filter { it.isActive } }
-                if (!isAdminClone && activeAccounts.isNotEmpty()) {
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        activeAccounts.forEach { acc ->
-                            val picked = selectedAccountName == acc.name
-                            Text(
-                                acc.name + if (acc.isOwner || acc.isAdmin) " (Admin)" else "",
-                                style = WcType.label.copy(fontSize = 11.sp),
-                                color = if (picked) t.onAccent else t.ink,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(if (picked) t.accent2 else t.sunken)
-                                    .border(1.dp, if (picked) t.accent2 else t.border, RoundedCornerShape(50))
-                                    .clickable { selectedAccountName = if (picked) null else acc.name }
-                                    .padding(horizontal = 9.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
-                }
-                Text(
-                    when {
-                        isAdminClone -> "Transfers your own Admin login & token — use only on another device you own."
-                        !selectedAccountName.isNullOrBlank() -> "Role: ${com.houseconsole.app.ha.LanPairingManager.roleLabel(selectedRole)} · Have $selectedAccountName sign in with their HA account after scanning (no admin key shared)."
-                        else -> "Role: ${com.houseconsole.app.ha.LanPairingManager.roleLabel(selectedRole)} · Shares Home URLs & UI preset safely. Invitee signs in with their own HA account (no admin key shared)."
-                    },
-                    style = WcType.bodySm.copy(fontSize = 11.5.sp),
-                    color = if (isAdminClone) WcTokens.Amber else t.inkMuted,
-                )
-                if (activeSession == null) {
-                    Text("Connect to home Wi-Fi and sign in first to share a pairing session.", style = WcType.bodySm, color = t.alert)
-                } else {
-                    val matrix = remember(activeSession.uri) { com.houseconsole.app.core.QrEncoder.encode(activeSession.uri) }
-                    androidx.compose.foundation.Canvas(
-                        Modifier.size(164.dp).clip(RoundedCornerShape(14.dp)).background(Color.White).padding(10.dp),
-                    ) {
-                        val cell = size.width / matrix.size.toFloat()
-                        for (y in 0 until matrix.size) {
-                            for (x in 0 until matrix.size) {
-                                if (matrix.get(x, y)) {
-                                    drawRect(
-                                        color = Color.Black,
-                                        topLeft = androidx.compose.ui.geometry.Offset(x * cell, y * cell),
-                                        size = androidx.compose.ui.geometry.Size(cell, cell),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    Text(
-                        "6-Digit Confirmation PIN: ${activeSession.pin}",
-                        style = WcType.headlineSm.copy(fontWeight = FontWeight.Bold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                        color = t.accent,
-                    )
-                    Text(activeSession.uri, style = WcType.bodySm.copy(fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = t.inkMuted)
-                    Text("$pairStatus (${secondsLeft}s)", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
-                }
-                Spacer(Modifier.height(6.dp))
-                QrDevicePairingAdminCard(
-                    haAccounts = haAccounts,
-                    onCopyText = { _, link -> onCopyText(link) },
-                )
-            }
-        },
-        confirmButton = {
-            activeSession?.let { s -> androidx.compose.material3.TextButton(onClick = { onCopyText(s.uri) }) { Text("Copy Link") } }
-        },
-        dismissButton = {
-            androidx.compose.material3.TextButton(onClick = onClose) { Text("Close") }
-        },
-    )
-}
-
 /** Expandable LAN invite/pairing receiver card shown on Step 0 of SetupWizard. */
 @Composable
 fun LanPairingJoinCard(
@@ -451,6 +303,11 @@ fun LanPairingJoinCard(
         LanPairingQrScannerDialog(
             onScanned = { raw ->
                 when (val parsed = com.houseconsole.app.core.QrDecoder.parseSetupQrPayload(raw)) {
+                    is com.houseconsole.app.core.QrDecoder.SetupQrResult.DevicePairingLink -> {
+                        pairLinkInput = parsed.uri
+                        pairError = null
+                        showPairDialog = true
+                    }
                     is com.houseconsole.app.core.QrDecoder.SetupQrResult.PairingLink -> {
                         pairLinkInput = parsed.uri
                         pairError = null

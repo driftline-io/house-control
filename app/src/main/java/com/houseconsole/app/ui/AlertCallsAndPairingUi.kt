@@ -454,7 +454,16 @@ fun QuickQrPairIntakeDialog(
                                 app.auth.saveLongLivedToken(res.accessToken)
                                 app.ha.start()
                                 val did = AlertCallLatencyTracer.deviceId(ctx)
-                                HaAlertCallClient.registerPairedDevice(app.ha, did, deviceName)
+                                val pushSnap = com.houseconsole.app.doorbell.DoorbellPushPrefs.load(ctx, app.secrets)
+                                val e2eKey = com.houseconsole.app.core.TofuTlsManager.getPushKey(app.secrets).orEmpty()
+                                HaAlertCallClient.registerPairedDevice(
+                                    ha = app.ha,
+                                    deviceId = did,
+                                    deviceName = deviceName,
+                                    pushEndpoint = pushSnap.endpointUrl,
+                                    pushSecret = pushSnap.payloadSecret,
+                                    pushE2eKey = e2eKey,
+                                )
                                 busy = false
                                 onPaired()
                             }

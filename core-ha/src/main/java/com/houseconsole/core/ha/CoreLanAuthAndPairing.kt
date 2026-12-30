@@ -170,3 +170,28 @@ object TvPairingEnvelopeCrypto {
         String(cipher.doFinal(ct), Charsets.UTF_8)
     }.getOrNull()
 }
+
+/** Bounded timestamped replay guard rejecting duplicate `(ts|sig)` requests within [windowMs]. */
+class IntercomReplayGuard(
+    private val maxEntries: Int = 512,
+    private val windowMs: Long = 60_000L,
+) {
+    private val seen = LinkedHashMap<String, Long>(maxEntries / 2, 0.75f, false)
+
+    @Synchronized
+    fun checkAndRecord(key: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val clean = key.trim()
+        if (clean.isEmpty()) return false
+        val iter = seen.entries.iterator()
+        while (iter.hasNext()) {
+            if (nowMs - iter.next().value > windowMs) iter.remove() else break
+        }
+        if (seen.containsKey(clean)) return false
+        while (seen.size >= maxEntries) {
+            val first = seen.entries.iterator()
+            if (first.hasNext()) { first.next(); first.remove() } else break
+        }
+        seen[clean] = nowMs
+        return true
+    }
+}

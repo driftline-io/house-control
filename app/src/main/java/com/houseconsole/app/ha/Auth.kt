@@ -7,6 +7,7 @@ import com.houseconsole.app.core.AppConfig
 import com.houseconsole.app.core.AppConfigStore
 import com.houseconsole.app.core.Secrets
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -42,10 +43,21 @@ class Auth(
         http.newBuilder().followRedirects(false).followSslRedirects(false).build()
     }
     private val lock = Mutex()
+    private val okHttpScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
     @Volatile private var access: String? = null
     @Volatile private var expiresAt = 0L
     @Volatile private var pendingState: String? = null
     @Volatile private var pendingStateIssuedAtMs = 0L
+
+    /** Non-`runBlocking`, timeout-bounded access token lookup for OkHttp background worker threads. */
+    fun blockingTokenForOkHttp(timeoutMs: Long = 8_000L): String {
+        cachedAccessToken()?.let { return it }
+        val fut = java.util.concurrent.CompletableFuture<String>()
+        okHttpScope.launch {
+            fut.complete(runCatching { token() }.getOrDefault(""))
+        }
+        return runCatching { fut.get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrDefault("")
+    }
 
     class SignedOut : Exception("Signed out of Home Assistant")
 

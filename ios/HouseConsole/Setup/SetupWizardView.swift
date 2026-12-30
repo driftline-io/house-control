@@ -615,6 +615,10 @@ struct SetupWizardView: View {
     private func handleScannedQr(_ code: String) {
         errorMsg = nil
         statusMsg = nil
+        if let pair = HouseV28ParityModels.parsePairingUri(code) {
+            Task { await redeemDevicePairingUri(pair) }
+            return
+        }
         switch QrOnboardingPayload.parse(code) {
         case .haUrl(let url):
             if Endpoints.isLocalAddress(url) { haLocalUrl = url } else { haRemoteUrl = url }
@@ -637,6 +641,16 @@ struct SetupWizardView: View {
         }
     }
 
+    private func redeemDevicePairingUri(_ parsed: AlertCallsAndPairing.ParsedPairingURI) async {
+        busy = true; errorMsg = nil; statusMsg = nil; defer { busy = false }
+        do {
+            let res = try await QrDevicePairingHelper.redeem(parsed: parsed, deviceName: UIDevice.current.name, tlsPinStore: app.tlsPinStore)
+            let isRem = parsed.baseURL.lowercased().hasPrefix("https://")
+            await app.saveLongLivedLogin(haLocalUrl: isRem ? haLocalUrl : parsed.baseURL, haRemoteUrl: isRem ? parsed.baseURL : haRemoteUrl, homeName: res.homeName.isEmpty ? homeName : res.homeName, token: res.token, markSetupComplete: false)
+            Haptics.success(); statusMsg = "Paired with Home Assistant."; step = 2
+        } catch { Haptics.warning(); errorMsg = error.localizedDescription }
+    }
+
     private func receiveLanPairing() async {
         busy = true
         errorMsg = nil
@@ -646,7 +660,7 @@ struct SetupWizardView: View {
             let bundle = try await LanPairingClient.receiveBundle(
                 rawUri: scannedPairUri,
                 pin: scannedPairPin,
-                http: URLSessionHTTPTransport()
+                http: URLSessionHTTPTransport(tlsPinStore: app.tlsPinStore)
             )
             if !bundle.homeName.isEmpty { homeName = bundle.homeName }
             if !bundle.haLocalUrl.isEmpty { haLocalUrl = bundle.haLocalUrl }
@@ -764,38 +778,20 @@ private final class BonjourHaBrowser {
                 var resolvedUrl = ""
                 if case let .bonjour(txt) = res.metadata {
                     for key in ["internal_url", "base_url"] {
-                        if case let .string(val) = txt.getEntry(for: key) {
-                            let clean = val.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if Endpoints.isLocalAddress(clean) {
-                                resolvedUrl = AppConfig.normalizeUrl(clean, defaultHttps: false)
-                                break
-                            }
+                        if case let .string(val) = txt.getEntry(for: key), Endpoints.isLocalAddress(val.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                            resolvedUrl = AppConfig.normalizeUrl(val.trimmingCharacters(in: .whitespacesAndNewlines), defaultHttps: false); break
                         }
                     }
                 }
                 if resolvedUrl.isEmpty {
-                    let slug = name.lowercased()
-                        .replacingOccurrences(of: " ", with: "-")
-                        .filter { $0.isLetter || $0.isNumber || $0 == "-" }
-                    if !slug.isEmpty {
-                        resolvedUrl = "http://\(slug).local:8123"
-                    }
+                    let slug = name.lowercased().replacingOccurrences(of: " ", with: "-").filter { $0.isLetter || $0.isNumber || $0 == "-" }
+                    if !slug.isEmpty { resolvedUrl = "http://\(slug).local:8123" }
                 }
-                guard !resolvedUrl.isEmpty else { return nil }
-                return DiscoveredBonjourHa(id: resolvedUrl, name: name, url: resolvedUrl)
-            }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-
-            Task { @MainActor [weak self] in
-                self?.onUpdate(parsed)
-            }
+                return resolvedUrl.isEmpty ? nil : DiscoveredBonjourHa(id: resolvedUrl, name: name, url: resolvedUrl)
+            }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            Task { @MainActor [weak self] in self?.onUpdate(parsed) }
         }
-        b.start(queue: .global(qos: .utility))
-        browser = b
+        b.start(queue: .global(qos: .utility)); browser = b
     }
-
-    func stop() {
-        browser?.cancel()
-        browser = nil
-    }
+    func stop() { browser?.cancel(); browser = nil }
 }

@@ -90,6 +90,11 @@ fun WhileYouWereOutCard(
         (fromLogs + fromDoors).sortedByDescending { it.tsMs }.take(8)
     }
 
+    fun friendlyName(eid: String, fallback: String): String =
+        entities[eid]?.name
+            ?: eid.takeIf { it.isNotBlank() }?.substringAfter('.')?.replace('_', ' ')?.replaceFirstChar { it.uppercase() }
+            ?: fallback
+
     LaunchedEffect(ha) {
         val client = ha ?: return@LaunchedEffect
         val since = System.currentTimeMillis() - 12 * 3_600_000L
@@ -99,10 +104,11 @@ fun WhileYouWereOutCard(
                 remoteItems = arr.mapNotNull { el ->
                     val o = el as? JsonObject ?: return@mapNotNull null
                     val eid = (o["entity_id"] as? JsonPrimitive)?.content.orEmpty()
+                    val kindLabel = (o["kind"] as? JsonPrimitive)?.content.orEmpty().replaceFirstChar(Char::uppercase)
                     CoreMagicPassAndMemory.HouseMemoryEngine.StorylineItem(
                         tsMs = (o["ts_ms"] as? JsonPrimitive)?.longOrNull ?: 0L,
-                        category = (o["kind"] as? JsonPrimitive)?.content.orEmpty().replaceFirstChar(Char::uppercase),
-                        title = eid.ifBlank { (o["kind"] as? JsonPrimitive)?.content.orEmpty() },
+                        category = kindLabel,
+                        title = friendlyName(eid, kindLabel.ifBlank { "Event" }),
                         detail = "${(o["actor"] as? JsonPrimitive)?.content.orEmpty()} · ${(o["status"] as? JsonPrimitive)?.content.orEmpty()}",
                         entityId = eid.takeIf { it.isNotBlank() },
                     )
@@ -144,7 +150,7 @@ fun WhileYouWereOutCard(
                                         CoreMagicPassAndMemory.HouseMemoryEngine.StorylineItem(
                                             tsMs = (o["ts_ms"] as? JsonPrimitive)?.longOrNull ?: 0L,
                                             category = (o["kind"] as? JsonPrimitive)?.content.orEmpty().replaceFirstChar(Char::uppercase),
-                                            title = eid.ifBlank { "Event" },
+                                            title = friendlyName(eid, "Event"),
                                             detail = "${(o["actor"] as? JsonPrimitive)?.content.orEmpty()} · ${(o["status"] as? JsonPrimitive)?.content.orEmpty()}",
                                             entityId = eid.takeIf { it.isNotBlank() },
                                         )
@@ -187,37 +193,75 @@ fun WhileYouWereOutCard(
     }
 }
 
-/** Local persistent Home Dossier (shutoffs, HVAC filters, warranty notes) + slow equipment drift banner. */
+/** Persistent Home Dossier (hub-synced via HA Brain with local offline cache) + real runtime drift watch. */
 @Composable
 fun HomeDossierAndDriftCard(
     entities: Map<String, Entity>,
+    baselineRates: Map<String, List<Double>> = emptyMap(),
+    recentRates: Map<String, List<Double>> = emptyMap(),
+    isAdmin: Boolean = true,
 ) {
     val t = LocalWc.current
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val ha = remember(ctx) { runCatching { ctx.house.ha }.getOrNull() }
     val prefs = remember(ctx) { ctx.getSharedPreferences("home_dossier", Context.MODE_PRIVATE) }
     var waterNote by remember { mutableStateOf(prefs.getString("water_note", "").orEmpty()) }
     var filterNote by remember { mutableStateOf(prefs.getString("filter_note", "").orEmpty()) }
     var breakerNote by remember { mutableStateOf(prefs.getString("breaker_note", "").orEmpty()) }
+    var syncStatus by remember { mutableStateOf<String?>(null) }
 
-    val driftAlerts = remember(entities) {
-        entities.values.filter { it.domain == "climate" && it.available }.mapNotNull { c ->
-            val target = c.double("temperature")
-            val cur = c.double("current_temperature")
-            if (target == null || cur == null) null
-            else if (c.state == "cool" && cur - target >= 3.5) {
-                CoreMagicPassAndMemory.HouseMemoryEngine.detectSlowEquipmentDrift(
-                    c.id, c.name, listOf(1.2, 1.3, 1.2, 1.4), listOf(0.8, 0.75, 0.7), higherIsBetter = true,
-                )
-            } else null
+    LaunchedEffect(ha) {
+        val client = ha ?: return@LaunchedEffect
+        com.houseconsole.app.core.HaDossierAndFloorplanClient.getHomeDossier(client).onSuccess { remote ->
+            if (remote.isNotEmpty()) {
+                remote["water_note"]?.let { waterNote = it; prefs.edit { putString("water_note", it) } }
+                remote["filter_note"]?.let { filterNote = it; prefs.edit { putString("filter_note", it) } }
+                remote["breaker_note"]?.let { breakerNote = it; prefs.edit { putString("breaker_note", it) } }
+            }
+        }
+    }
+
+    val driftAlerts = remember(entities, baselineRates, recentRates) {
+        if (baselineRates.isEmpty() || recentRates.isEmpty()) emptyList()
+        else entities.values.filter { it.domain == "climate" && it.available }.mapNotNull { c ->
+            val base = baselineRates[c.id].orEmpty()
+            val cur = recentRates[c.id].orEmpty()
+            if (base.size < 3 || cur.size < 3) null
+            else CoreMagicPassAndMemory.HouseMemoryEngine.detectSlowEquipmentDrift(
+                c.id, c.name, base, cur, higherIsBetter = true,
+            )
         }.take(2)
     }
 
+    fun persistField(key: String, value: String) {
+        prefs.edit { putString(key, value) }
+    }
+
     WcCard(padding = 16.dp) {
-        Text("HOME DOSSIER & DRIFT WATCH", style = WcType.label.copy(fontSize = 10.5.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold), color = t.accent)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("HOME DOSSIER & DRIFT WATCH", style = WcType.label.copy(fontSize = 10.5.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold), color = t.accent, modifier = Modifier.weight(1f))
+            if (isAdmin && ha != null) {
+                Text(
+                    "Sync",
+                    style = WcType.label.copy(fontWeight = FontWeight.Bold),
+                    color = t.accent,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(t.accent.copy(alpha = 0.12f)).clickable {
+                        scope.launch {
+                            val payload = mapOf("water_note" to waterNote, "filter_note" to filterNote, "breaker_note" to breakerNote)
+                            com.houseconsole.app.core.HaDossierAndFloorplanClient.saveHomeDossier(ha, payload)
+                                .onSuccess { syncStatus = "Synced to Home Assistant." }
+                                .onFailure { syncStatus = it.message ?: "Saved locally only." }
+                        }
+                    }.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
         Spacer(Modifier.height(6.dp))
         OutlinedTextField(
             value = waterNote,
-            onValueChange = { waterNote = it; prefs.edit { putString("water_note", it) } },
+            onValueChange = { if (isAdmin) { waterNote = it; persistField("water_note", it) } },
+            readOnly = !isAdmin,
             label = { Text("Water main / valve location") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
@@ -225,7 +269,8 @@ fun HomeDossierAndDriftCard(
         Spacer(Modifier.height(6.dp))
         OutlinedTextField(
             value = filterNote,
-            onValueChange = { filterNote = it; prefs.edit { putString("filter_note", it) } },
+            onValueChange = { if (isAdmin) { filterNote = it; persistField("filter_note", it) } },
+            readOnly = !isAdmin,
             label = { Text("HVAC / fridge filter size & last change") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
@@ -233,15 +278,25 @@ fun HomeDossierAndDriftCard(
         Spacer(Modifier.height(6.dp))
         OutlinedTextField(
             value = breakerNote,
-            onValueChange = { breakerNote = it; prefs.edit { putString("breaker_note", it) } },
+            onValueChange = { if (isAdmin) { breakerNote = it; persistField("breaker_note", it) } },
+            readOnly = !isAdmin,
             label = { Text("Breaker panel / appliance notes") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        driftAlerts.forEach { d ->
+        syncStatus?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(it, style = WcType.label.copy(fontSize = 10.5.sp), color = t.battery)
+        }
+        if (driftAlerts.isEmpty()) {
             Spacer(Modifier.height(8.dp))
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(WcTokens.Amber.copy(alpha = 0.14f)).padding(10.dp)) {
-                Text(d.advice, style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.ink)
+            Text("Drift watch: collecting baseline — needs 14 days of runtime history.", style = WcType.label.copy(fontSize = 10.5.sp), color = t.inkMuted)
+        } else {
+            driftAlerts.forEach { d ->
+                Spacer(Modifier.height(8.dp))
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(WcTokens.Amber.copy(alpha = 0.14f)).padding(10.dp)) {
+                    Text(d.advice, style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.ink)
+                }
             }
         }
     }

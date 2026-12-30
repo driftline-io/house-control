@@ -282,6 +282,10 @@ fun HomeHeroHeader(
     onOpenHomeSwitcher: (() -> Unit)? = null,
     onOpenGuestPack: (() -> Unit)? = null,
     onCustomizeOverview: (() -> Unit)? = null,
+    onOpenCustomizeMenu: (() -> Unit)? = null,
+    onOpenSettings: (() -> Unit)? = null,
+    onOpenBedtime: (() -> Unit)? = null,
+    onGoSpaceKey: ((String) -> Unit)? = null,
 ) {
     val t = LocalWc.current
     val homeZone = LocalHomeZone.current
@@ -343,7 +347,7 @@ fun HomeHeroHeader(
             }
         }
 
-        Spacer(Modifier.height(10.dp)); FirstWeekChecklistCard(onGo = onGo, hasSolar = x.solarKw != null)
+        Spacer(Modifier.height(10.dp))
 
         // Presence + Live Status Glance Strip (horizontal scrollable pills, like Tunet)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -468,6 +472,13 @@ fun HomeHeroHeader(
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
+        Spacer(Modifier.height(10.dp))
+        FirstWeekChecklistCard(
+            onGo = onGo, hasSolar = x.solarKw != null,
+            hasClimate = entities.values.any { it.domain == "climate" },
+            onOpenCustomizeMenu = onOpenCustomizeMenu, onOpenSettings = onOpenSettings,
+            onOpenBedtime = onOpenBedtime, onGoSpaceKey = onGoSpaceKey,
+        )
     }
 }
 
@@ -826,82 +837,5 @@ fun EditableOverviewSlot(
             }
         }
         content()
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun AddOverviewCardSheet(
-    layout: OverviewLayout,
-    onToggleVisible: (String) -> Unit,
-    onReset: () -> Unit,
-    onClose: () -> Unit,
-) {
-    val t = LocalWc.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState, containerColor = t.surface) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Overview Cards", style = WcType.headlineSm, color = t.ink)
-                    Text("Tap any card to show or hide it on Overview", style = WcType.bodySm.copy(fontSize = 12.sp), color = t.inkMuted)
-                }
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(t.sunken)
-                        .clickable(onClick = onReset)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                ) { Text("Reset", style = WcType.bodySm, color = t.accent) }
-            }
-            LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OverviewCardCategory.entries.forEach { cat ->
-                    val defs = DEFAULT_OVERVIEW_CARDS.filter { it.category == cat }
-                    if (defs.isNotEmpty()) {
-                        item(key = "hdr_${cat.name}") {
-                            Text(
-                                cat.title.uppercase(),
-                                style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.1.sp),
-                                color = t.inkMuted,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
-                        }
-                        items(defs.size, key = { idx -> defs[idx].key }) { idx ->
-                            val def = defs[idx]
-                            val shown = def.key !in layout.hidden
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (shown) t.accent.copy(alpha = if (t.dark) 0.14f else 0.08f) else t.sunken)
-                                    .border(1.dp, if (shown) t.accent.copy(alpha = 0.35f) else t.border, RoundedCornerShape(14.dp))
-                                    .clickable { onToggleVisible(def.key) }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(def.icon, null, tint = if (shown) t.accent else t.inkMuted, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(def.label, style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
-                                    Text(if (shown) "Visible" else "Hidden", style = WcType.label.copy(fontSize = 9.5.sp), color = if (shown) t.accent else t.inkMuted)
-                                }
-                                Icon(
-                                    if (shown) Icons.Filled.Check else Icons.Filled.Add,
-                                    null,
-                                    tint = if (shown) t.accent else t.inkMuted,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }

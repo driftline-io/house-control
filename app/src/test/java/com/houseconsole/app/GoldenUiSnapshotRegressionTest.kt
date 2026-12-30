@@ -262,4 +262,17 @@ class GoldenUiSnapshotRegressionTest {
             )
         }
     })
+
+    @Test fun g13_easy_read_hold_still() = assertGolden("easy_read_hold_still", captureTree(dark = false, fontScale = 1.3f, motionLevel = MotionLevel.STILL) {
+        com.houseconsole.app.ui.EasyReadHoldOffButton("All Lights OFF", WcTokens.Amber, isSenior = true, onConfirmed = {})
+    })
+
+    @Test fun g14_wall_readability_still_light() = assertGolden("wall_readability_still_light", captureTree(dark = false, motionLevel = MotionLevel.STILL) {
+        WallReadabilityPreviewCard(AppConfig(dimScheduleEnabled = false))
+    })
+
+    @Config(qualifiers = "w1024dp-h768dp-xhdpi")
+    @Test fun g15_first_week_tablet_light() = assertGolden("first_week_tablet_light", captureTree(dark = false) {
+        FirstWeekChecklistCard(onGo = {}, hasSolar = true, hasClimate = true, isAdminOverride = true)
+    })
 }

@@ -29,7 +29,7 @@ import java.security.MessageDigest
  * APKs are NEVER downloaded or installed until the user explicitly clicks Download & Install.
  */
 class Updater(private val context: Context, private val http: OkHttpClient, private val auth: Auth) {
-    data class Offer(val code: Int, val name: String, val apk: String, val sha256: String? = null)
+    data class Offer(val code: Int, val name: String, val apk: String, val sha256: String? = null, val sig: String? = null)
 
     sealed interface Status {
         data object Idle : Status
@@ -85,7 +85,7 @@ class Updater(private val context: Context, private val http: OkHttpClient, priv
             requireSafeOtaBase(base)
             val defaultApk = if (BuildConfig.KIOSK_EDITION) "house.apk" else "house-phone.apk"
             val raw = get("$base/app/${BuildConfig.OTA_MANIFEST_FILE}") { it.body.string() }
-            val offer = parseOffer(raw, defaultApk)
+            val offer = parseOffer(raw, defaultApk, supportedAbis = Build.SUPPORTED_ABIS.toList())
             verifySignatureIfPinned(raw, offer)
             val next = nextStatusAfterCheck(offer, BuildConfig.VERSION_CODE, status.value)
             if (next is Status.Available) {
@@ -113,7 +113,7 @@ class Updater(private val context: Context, private val http: OkHttpClient, priv
         runCatching {
             if (!BuildConfig.ALLOW_SELF_UPDATE) error("Updates are managed by your app store")
             val expectedApk = if (BuildConfig.KIOSK_EDITION) "house.apk" else "house-phone.apk"
-            require(offer.apk == expectedApk) { "Update edition mismatch (expected $expectedApk)" }
+            require(isAllowedEditionApk(offer.apk, expectedApk)) { "Update edition mismatch (expected $expectedApk)" }
             val expectedSha = offer.sha256?.takeIf { SHA256_REGEX.matches(it) }
                 ?: error("Update manifest missing required SHA-256 checksum")
             val base = Endpoints.otaBase() ?: Endpoints.house(http) ?: error("Update server not configured")
@@ -208,7 +208,8 @@ class Updater(private val context: Context, private val http: OkHttpClient, priv
         val pubB64 = BuildConfig.OTA_PUBLIC_KEY_B64.trim()
         if (pubB64.isEmpty()) return
         val o = Json.parseToJsonElement(rawJson).jsonObject
-        val sigB64 = o["sig"]?.jsonPrimitive?.content?.trim()
+        val sigB64 = offer.sig?.trim()?.takeIf { it.isNotEmpty() }
+            ?: o["sig"]?.jsonPrimitive?.content?.trim()
             ?: error("Update manifest missing required Ed25519 signature")
         val canonical = "${offer.code}|${offer.name}|${offer.apk}|${offer.sha256.orEmpty()}"
         val keyBytes = java.util.Base64.getDecoder().decode(pubB64)
@@ -231,19 +232,48 @@ class Updater(private val context: Context, private val http: OkHttpClient, priv
         const val ACTION_STATUS = "${BuildConfig.APPLICATION_ID}.INSTALL_STATUS"
         private val APK_NAME_REGEX = Regex("[a-z0-9._-]{1,64}\\.apk")
         private val SHA256_REGEX = Regex("^[0-9a-fA-F]{64}$")
+        private val ALLOWED_OTA_ABIS = listOf("arm64-v8a", "armeabi-v7a")
         private const val MAX_APK_BYTES = 250L * 1024L * 1024L
 
-        fun parseOffer(jsonBody: String, defaultApk: String): Offer {
+        fun isAllowedEditionApk(apkName: String, defaultApk: String): Boolean {
+            if (!APK_NAME_REGEX.matches(apkName)) return false
+            if (apkName == defaultApk) return true
+            val stem = defaultApk.removeSuffix(".apk")
+            return ALLOWED_OTA_ABIS.any { abi -> apkName == "$stem-$abi.apk" }
+        }
+
+        fun parseOffer(
+            jsonBody: String,
+            defaultApk: String,
+            supportedAbis: List<String> = emptyList(),
+        ): Offer {
             val o = Json.parseToJsonElement(jsonBody).jsonObject
+            val code = o["versionCode"]?.jsonPrimitive?.int ?: error("missing versionCode")
+            val name = o["versionName"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: "0.1.$code"
+
+            val abisObj = o["abis"] as? kotlinx.serialization.json.JsonObject
+            if (abisObj != null && supportedAbis.isNotEmpty()) {
+                val stem = defaultApk.removeSuffix(".apk")
+                for (abi in supportedAbis) {
+                    if (abi !in ALLOWED_OTA_ABIS) continue
+                    val entry = abisObj[abi] as? kotlinx.serialization.json.JsonObject ?: continue
+                    val abiApk = entry["apk"]?.jsonPrimitive?.content ?: continue
+                    val abiSha = entry["sha256"]?.jsonPrimitive?.content?.trim()?.lowercase() ?: continue
+                    if (abiApk == "$stem-$abi.apk" && SHA256_REGEX.matches(abiSha)) {
+                        val abiSig = entry["sig"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }
+                        return Offer(code = code, name = name, apk = abiApk, sha256 = abiSha, sig = abiSig)
+                    }
+                }
+            }
+
             val apk = o["apk"]?.jsonPrimitive?.content ?: defaultApk
             require(APK_NAME_REGEX.matches(apk)) { "bad file name" }
             require(apk == defaultApk) { "unexpected edition apk: $apk (expected $defaultApk)" }
             val sha = o["sha256"]?.jsonPrimitive?.content?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
                 ?: throw IllegalArgumentException("missing sha256")
             require(SHA256_REGEX.matches(sha)) { "bad sha256" }
-            val code = o["versionCode"]?.jsonPrimitive?.int ?: error("missing versionCode")
-            val name = o["versionName"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: "0.1.$code"
-            return Offer(code = code, name = name, apk = apk, sha256 = sha)
+            val sig = o["sig"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }
+            return Offer(code = code, name = name, apk = apk, sha256 = sha, sig = sig)
         }
 
         /**

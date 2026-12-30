@@ -47,6 +47,8 @@ fun WallReadabilityPreviewCard(appConfig: AppConfig) {
     val t = LocalWc.current
     var previewDim by remember(appConfig.dimScheduleEnabled) { mutableStateOf(appConfig.dimScheduleEnabled) }
     var previewLargeText by remember { mutableStateOf(false) }
+    val initialStill = LocalMotionLevel.current == MotionLevel.STILL
+    var previewStill by remember(initialStill) { mutableStateOf(initialStill) }
     val scale = if (previewLargeText) 1.3f else 1.0f
     val cardBg = if (previewDim) Color(0xFF0A0D12) else t.sunken
     val cardBorder = if (previewDim) Color(0xFF263042) else t.border
@@ -106,6 +108,22 @@ fun WallReadabilityPreviewCard(appConfig: AppConfig) {
                     softWrap = false,
                 )
             }
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (previewStill) t.accent else pillOffBg)
+                    .border(1.dp, if (previewStill) Color.Transparent else pillOffBorder, RoundedCornerShape(50))
+                    .clickable { previewStill = !previewStill }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    "Still Motion",
+                    style = WcType.label.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                    color = if (previewStill) t.onAccent else pillOffInk,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
         Text(
             "Living Room · 21.5°C",
@@ -113,7 +131,7 @@ fun WallReadabilityPreviewCard(appConfig: AppConfig) {
             color = if (previewDim) Color(0xFFD1D5DB) else t.ink,
         )
         Text(
-            "3 lights on · Front Door locked",
+            if (previewStill) "Static · Zero animation · Front Door locked" else "3 lights on · Front Door locked",
             style = WcType.bodySm.copy(fontSize = (12f * scale).sp, lineHeight = (17f * scale).sp),
             color = if (previewDim) Color(0xFF9CA3AF) else t.inkMuted,
         )

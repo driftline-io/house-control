@@ -89,8 +89,8 @@ final class WatchAppModel: NSObject {
     override init() {
         let secrets = KeychainSecretStore(accessGroup: HouseSharedGroup.keychainAccessGroup)
         let kv = UserDefaultsKeyValueStore(suiteName: HouseSharedGroup.suiteName)
-        let http = URLSessionHTTPTransport()
-        let ws = URLSessionWebSocketTransport()
+        let pinStore = TlsPinStore(store: SecretKeyValueStore(secrets: secrets, legacy: kv))
+        let http = URLSessionHTTPTransport(tlsPinStore: pinStore); let ws = URLSessionWebSocketTransport(tlsPinStore: pinStore)
 
         let store = AppConfigStore(store: kv)
         let endpoints = Endpoints(configStore: store, http: http)

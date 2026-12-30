@@ -3,6 +3,7 @@ name: iOS Build & Test
 on:
   push:
     paths:
+      - "VERSION"
       - "ios/**"
       - "shared-contracts/**"
       - "core-ha/**"
@@ -10,6 +11,7 @@ on:
       - ".github/workflows/ios.yml"
   pull_request:
     paths:
+      - "VERSION"
       - "ios/**"
       - "shared-contracts/**"
       - "core-ha/**"
@@ -27,10 +29,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check secrets, file sizes, reachability, and motion tokens
+      - name: Check secrets, file sizes, media hygiene, reachability, and motion tokens
         run: |
           python3 -B tools/check_secrets.py
           python3 -B tools/check_file_size.py
+          python3 -B tools/check_media_hygiene.py
           python3 -B tools/check_module_reachability.py
           python3 -B tools/check_motion_tokens.py
           python3 -B tools/generate_contracts.py --check

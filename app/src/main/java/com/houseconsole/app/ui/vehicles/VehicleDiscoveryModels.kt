@@ -111,6 +111,11 @@ data class VehicleSnapshot(
     val activeImageUrl: String?,
     val topDownImageUrl: String?,
     val entityCount: Int,
+    val fuelPct: Int? = null,
+    val fuelRangeKm: Int? = null,
+    val isElectric: Boolean = true,
+    val isHybrid: Boolean = false,
+    val garageDoor: Entity? = null,
 )
 
 object VehicleDiscovery {
@@ -134,6 +139,12 @@ object VehicleDiscovery {
                     prefixes += slug.removeSuffix("tire_pressure_front_left")
                 e.domain == "cover" && slug.endsWith("_frunk") ->
                     prefixes += slug.removeSuffix("frunk")
+                e.domain == "sensor" && slug.endsWith("_fuel_level") ->
+                    prefixes += slug.removeSuffix("fuel_level")
+                e.domain == "sensor" && slug.endsWith("_fuel_remaining") ->
+                    prefixes += slug.removeSuffix("fuel_remaining")
+                e.domain == "sensor" && slug.endsWith("_fuel_range") ->
+                    prefixes += slug.removeSuffix("fuel_range")
             }
         }
         return prefixes.filter { it.isNotBlank() }.map { pref ->
@@ -206,6 +217,9 @@ object VehicleDiscovery {
         }
 
         val battEnt = byId(ev.batteryLevel) ?: find("sensor", "_battery_level", "_state_of_charge", "_soc")
+        val fuelEnt = find("sensor", "_fuel_level", "_fuel_remaining")
+        val fuelRangeEnt = find("sensor", "_fuel_range")
+        val garageEnt = entities.values.firstOrNull { it.domain == "cover" && it.str("device_class") == "garage" }
         val usableBattEnt = find("sensor", "_usable_battery_level")
         val rangeEnt = byId(ev.range) ?: find("sensor", "_battery_range", "_range")
         val estRangeEnt = find("sensor", "_estimate_battery_range", "_ideal_battery_range")
@@ -406,6 +420,11 @@ object VehicleDiscovery {
             activeImageUrl = activeUrl,
             topDownImageUrl = ev.topDownImageUrl.trim().takeIf { it.isNotBlank() },
             entityCount = matched.size,
+            fuelPct = fuelEnt?.num()?.roundToInt(),
+            fuelRangeKm = fuelRangeEnt?.num()?.roundToInt(),
+            isElectric = battEnt != null || chargingEnt != null || powerEnt != null || ev.batteryLevel.isNotBlank(),
+            isHybrid = (battEnt != null || chargingEnt != null || powerEnt != null) && (fuelEnt != null || fuelRangeEnt != null),
+            garageDoor = garageEnt,
         )
     }
 }

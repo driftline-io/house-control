@@ -1,8 +1,10 @@
 package com.houseconsole.app.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
+import android.view.WindowManager
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -108,7 +110,7 @@ fun PrivacyShieldAndPassportCard(
                         )
                         val pp = CoreEnergyMpcAndCare.PrivacyShieldEngine.GlasshouseMerklePassport.buildPassport(claims, System.currentTimeMillis())
                         passportProof = pp
-                        ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Safety Passport Root", pp.merkleRootHex))
+                        copySensitiveClip(ctx, "Safety Passport Root", pp.merkleRootHex)
                         status = "Merkle root copied (${pp.merkleRootHex.take(12)}…) · verified=${CoreEnergyMpcAndCare.PrivacyShieldEngine.GlasshouseMerklePassport.verifyPassport(pp)}"
                     }.padding(horizontal = 12.dp, vertical = 7.dp),
             ) { Text("Generate Safety Passport", style = WcType.label.copy(fontWeight = FontWeight.SemiBold), color = t.accent) }
@@ -128,6 +130,7 @@ fun PrivacyShieldAndPassportCard(
 @Composable
 fun GentlePulseAndHeirloomCard(
     entities: Map<String, Entity>,
+    comfortPrefs: List<CoreEnergyMpcAndCare.PeacekeeperEngine.MemberComfortPref> = emptyList(),
     onRingDinnerBell: (() -> Unit)? = null,
 ) {
     val t = LocalWc.current
@@ -137,13 +140,8 @@ fun GentlePulseAndHeirloomCard(
     var postcards by remember { mutableStateOf(prefs.getString("postcards", "").orEmpty().split("\n").filter { it.isNotBlank() }.take(3)) }
     var showHeirloom by remember { mutableStateOf(false) }
 
-    val people = remember(entities) { entities.values.filter { it.domain == "person" }.map { it.name.substringBefore(' ') } }
-    val treaty = remember(people) {
-        if (people.size >= 2) {
-            CoreEnergyMpcAndCare.PeacekeeperEngine.computeRoomTreaty(
-                people.take(3).mapIndexed { idx, nm -> CoreEnergyMpcAndCare.PeacekeeperEngine.MemberComfortPref(nm, 21.0 + idx * 0.5) },
-            )
-        } else null
+    val treaty = remember(comfortPrefs) {
+        if (comfortPrefs.size >= 2) CoreEnergyMpcAndCare.PeacekeeperEngine.computeRoomTreaty(comfortPrefs) else null
     }
     val lantern = remember(entities) {
         val motionMs = entities.values
@@ -157,16 +155,19 @@ fun GentlePulseAndHeirloomCard(
         Text("CARE CIRCLE, PEACEKEEPER & HEARTH", style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold), color = t.accent)
         Spacer(Modifier.height(6.dp))
         Text("Morning Lantern (camera-free): ${lantern.name.lowercase().replace('_', ' ')}", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
-        treaty?.let {
-            Spacer(Modifier.height(4.dp))
-            Text("Peacekeeper Treaty: ${it.summary} (${it.bandLowC}–${it.bandHighC}°C)", style = WcType.bodySm, color = t.inkMuted)
-        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            treaty?.let { "Peacekeeper Treaty: ${it.summary} (${it.bandLowC}–${it.bandHighC}°C)" }
+                ?: "Add family comfort preferences to compute a shared target.",
+            style = WcType.bodySm,
+            color = t.inkMuted,
+        )
         Spacer(Modifier.height(8.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
                 Modifier.clip(RoundedCornerShape(50)).background(t.accent.copy(alpha = 0.14f))
                     .clickable { showHeirloom = true }.padding(horizontal = 12.dp, vertical = 7.dp),
-            ) { Text("Heirloom 2-of-3 Card", style = WcType.label.copy(fontWeight = FontWeight.SemiBold), color = t.accent) }
+            ) { Text("Recovery Keys (2-of-3)", style = WcType.label.copy(fontWeight = FontWeight.SemiBold), color = t.accent) }
             if (onRingDinnerBell != null) {
                 Box(
                     Modifier.clip(RoundedCornerShape(50)).background(WcTokens.Amber.copy(alpha = 0.16f))
@@ -200,26 +201,94 @@ fun GentlePulseAndHeirloomCard(
     }
 
     if (showHeirloom) {
-        var secretInput by remember { mutableStateOf("") }
-        var shares by remember { mutableStateOf<List<String>>(emptyList()) }
-        AlertDialog(
-            onDismissRequest = { showHeirloom = false },
-            title = { Text("Shamir 2-of-3 Heirloom Recovery", style = WcType.headlineSm, color = t.ink) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Split a recovery phrase into 3 cards locally (GF(256)). Any 2 cards restore it — zero cloud.", style = WcType.bodySm, color = t.inkMuted)
-                    OutlinedTextField(value = secretInput, onValueChange = { secretInput = it.take(80) }, label = { Text("Recovery phrase") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    shares.forEachIndexed { i, sh ->
-                        Text("Card ${i + 1}: ${sh.take(28)}…", style = WcType.label.copy(fontSize = 10.sp), color = t.ink)
+        RecoveryKeys2Of3Dialog(ctx = ctx, onDismiss = { showHeirloom = false })
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RecoveryKeys2Of3Dialog(ctx: Context, onDismiss: () -> Unit) {
+    val t = LocalWc.current
+    DisposableEffect(Unit) {
+        val window = ctx.findActivity()?.window
+        val hadSecure = window?.attributes?.flags?.and(WindowManager.LayoutParams.FLAG_SECURE) != 0
+        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { if (!hadSecure) window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+    var restoreMode by remember { mutableStateOf(false) }
+    var secretInput by remember { mutableStateOf("") }
+    var shares by remember { mutableStateOf<List<String>>(emptyList()) }
+    var revealed by remember { mutableStateOf(false) }
+    var shareA by remember { mutableStateOf("") }
+    var shareB by remember { mutableStateOf("") }
+    var restored by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Household Recovery Keys (2-of-3)", style = WcType.headlineSm, color = t.ink) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(false to "Create Keys", true to "Restore from 2").forEach { (isRestore, lbl) ->
+                        val sel = restoreMode == isRestore
+                        Box(Modifier.clip(RoundedCornerShape(50)).background(if (sel) t.accent else t.sunken).clickable { restoreMode = isRestore; status = null }.padding(horizontal = 11.dp, vertical = 5.dp)) {
+                            Text(lbl, style = WcType.label.copy(fontWeight = FontWeight.SemiBold), color = if (sel) t.onAccent else t.ink)
+                        }
                     }
                 }
-            },
-            confirmButton = {
+                if (!restoreMode) {
+                    Text("Split a recovery phrase into 3 backup keys locally. Any 2 keys restore it — screenshots are blocked while open.", style = WcType.bodySm, color = t.inkMuted)
+                    OutlinedTextField(value = secretInput, onValueChange = { secretInput = it.take(80) }, label = { Text("Recovery phrase") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    if (shares.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { revealed = !revealed }) { Text(if (revealed) "Hide Keys" else "Show Keys") }
+                        }
+                        shares.forEachIndexed { i, sh ->
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(t.sunken).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Key ${i + 1}: ${if (revealed) sh else "••••••••••••"}", style = WcType.label.copy(fontSize = 10.sp), color = t.ink, modifier = Modifier.weight(1f), maxLines = if (revealed) 3 else 1, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Copy", style = WcType.label.copy(fontWeight = FontWeight.Bold), color = t.accent, modifier = Modifier.clickable {
+                                    copySensitiveClip(ctx, "Recovery Key ${i + 1}", sh)
+                                    status = "Key ${i + 1} copied (marked sensitive)."
+                                }.padding(4.dp))
+                            }
+                        }
+                    }
+                } else {
+                    Text("Paste any 2 of your 3 recovery keys to restore the original phrase locally.", style = WcType.bodySm, color = t.inkMuted)
+                    OutlinedTextField(value = shareA, onValueChange = { shareA = it }, label = { Text("Key A") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = shareB, onValueChange = { shareB = it }, label = { Text("Key B") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    restored?.let { res ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(t.battery.copy(alpha = 0.14f)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (revealed) res else "Restored ••••••••", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink, modifier = Modifier.weight(1f))
+                            Text(if (revealed) "Hide" else "Show", style = WcType.label.copy(fontWeight = FontWeight.Bold), color = t.accent, modifier = Modifier.clickable { revealed = !revealed }.padding(4.dp))
+                        }
+                    }
+                }
+                status?.let { Text(it, style = WcType.label, color = t.battery) }
+            }
+        },
+        confirmButton = {
+            if (!restoreMode) {
                 TextButton(enabled = secretInput.isNotBlank(), onClick = {
                     shares = CoreEnergyMpcAndCare.ShamirHeirloom2Of3.split2Of3(secretInput)
-                }) { Text("Split into 3 Cards") }
-            },
-            dismissButton = { TextButton(onClick = { showHeirloom = false }) { Text("Close") } },
-        )
-    }
+                    status = "3 recovery keys generated locally."
+                }) { Text("Generate 3 Keys") }
+            } else {
+                TextButton(enabled = shareA.isNotBlank() && shareB.isNotBlank(), onClick = {
+                    val out = CoreEnergyMpcAndCare.ShamirHeirloom2Of3.reconstructFromAny2(shareA, shareB)
+                    if (out != null) { restored = out; status = "Phrase restored successfully." }
+                    else { restored = null; status = "Could not restore — verify both keys match." }
+                }) { Text("Restore") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
 }

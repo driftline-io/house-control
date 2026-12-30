@@ -69,7 +69,7 @@ internal fun VehicleShowcaseStage(
     val groundClip = remember { Path() }
             Crossfade(
                 targetState = v.activeImageUrl to v.motionState,
-                animationSpec = tween(650),
+                animationSpec = tween(if (LocalMotionLevel.current == MotionLevel.STILL) 0 else 650),
                 label = "car_render",
             ) { (url, mState) ->
                 val bmp = rememberArtwork(url, imageLoader)

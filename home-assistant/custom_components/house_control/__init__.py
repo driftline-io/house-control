@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import asyncio
 from datetime import timedelta
+import json as _json
 import logging
+import math
+import time as _time
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -14,7 +17,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 
-from .alert_calls import AlertCallManager, is_safe_push_endpoint
+from .alert_calls import AlertCallManager
 from .brain import (
     ALLOWED_PROMISE_DOMAINS,
     ALLOWED_THERMOSTAT_SWITCH_DOMAINS,
@@ -35,20 +38,23 @@ from .device_pairing import DevicePairingManager
 from .energy_arbiter import evaluate_load_shedding, evaluate_surplus_arbiter
 from .ha_runtime import LightScheduleCoordinator
 from .ledger import EventLedger
+from .magic_pass import MagicPassSessionStore
 from .push_hub import HouseControlPushHub
+from .push_security import async_is_safe_push_endpoint, encrypt_unified_push_envelope
 from .repairs import async_sync_repairs
-from .store import HouseControlState
+from .state_tx import CoalescedStoreSaver
+from .store import HouseControlState, is_user_allowed
 from .tv_rooms import TvRoomManager
 from .websocket_api import (
     AlertCallSnapshotView,
     DevicePairingExchangeView,
-    MagicPassActionView,
+    MagicPassCookieActionView,
+    MagicPassPortalSessionView,
     MagicPassPortalView,
     SentinelGrafanaWebhookView,
     _resolve_entity_area_id,
     async_register_websocket,
 )
-from .store import is_user_allowed
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,12 +64,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
     raw = await store.async_load()
     state = HouseControlState(raw)
+    saver = CoalescedStoreSaver(store, state)
     lock = asyncio.Lock()
     push_hub = HouseControlPushHub()
     ledger = EventLedger(hass.config.path(".storage/house_control_ledger.db"))
+    pass_sessions = MagicPassSessionStore()
 
     def _notify(changed_keys: list[str]) -> None:
         delta = push_hub.publish(state.data, changed_keys)
+
         def _append_ledger() -> None:
             try:
                 ledger.append(
@@ -75,6 +84,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 )
             except Exception as err:
                 _LOGGER.warning("EventLedger append failed: %s", err)
+
         if hasattr(hass, "async_add_executor_job") and hasattr(hass, "async_create_task"):
             hass.async_create_task(hass.async_add_executor_job(_append_ledger))
         else:
@@ -92,10 +102,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if "presence_state" in changed_keys:
             async_dispatcher_send(hass, SIGNAL_PRESENCE_UPDATED)
 
-    async def _save() -> None:
-        await store.async_save(state.data)
-
-    light_coord = LightScheduleCoordinator(hass, state, _save, _notify, lock)
+    light_coord = LightScheduleCoordinator(hass, state, saver.async_save, _notify, lock)
     light_coord.start()
     tv_manager = TvRoomManager(
         call_service=lambda d, s, data: hass.services.async_call(d, s, data, blocking=False),
@@ -103,20 +110,38 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             (lambda st: {"state": st.state, "attributes": dict(st.attributes)} if st else None)(hass.states.get(eid))
         ),
     )
-    pairing_manager = DevicePairingManager(hass, state, _save, _notify)
+    pairing_manager = DevicePairingManager(hass, state, saver.async_save_immediate, _notify, lock=lock)
 
     async def _send_unified_push(device: dict[str, Any], envelope: dict[str, Any]) -> bool:
-        import json as _json
         endpoint = str(device.get("push_endpoint") or "").strip()
         secret = str(device.get("push_secret") or "").strip()
-        if not endpoint or len(secret) < 16 or not is_safe_push_endpoint(endpoint):
+        e2e_key = str(device.get("push_e2e_key") or "").strip()
+        if not endpoint or len(secret) < 16:
+            return False
+        if not await async_is_safe_push_endpoint(endpoint):
+            _LOGGER.warning("Blocked unsafe UnifiedPush endpoint")
             return False
         payload = dict(envelope)
         payload["secret"] = secret
+        if e2e_key:
+            try:
+                body_text = encrypt_unified_push_envelope(payload, e2e_key)
+            except Exception as err:
+                _LOGGER.warning("UnifiedPush E2E encryption failed (failing closed): %s", err)
+                return False
+        else:
+            body_text = _json.dumps(payload, separators=(",", ":"))
         try:
             from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
             session = async_get_clientsession(hass)
-            async with session.post(endpoint, data=_json.dumps(payload), headers={"Content-Type": "application/json", "Priority": "max"}, timeout=5) as resp:
+            async with session.post(
+                endpoint,
+                data=body_text,
+                headers={"Content-Type": "application/json", "Priority": "max"},
+                allow_redirects=False,
+                timeout=5,
+            ) as resp:
                 return 200 <= resp.status < 300
         except Exception as err:
             _LOGGER.warning("UnifiedPush alert send failed: %s", err)
@@ -126,11 +151,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass=hass,
         state=state,
         notify=_notify,
-        save=_save,
+        save=saver.async_save,
         ledger=ledger,
         push_sender=_send_unified_push,
         is_user_allowed_fn=is_user_allowed,
         resolve_area_fn=_resolve_entity_area_id,
+        lock=lock,
     )
 
     thermostat_cooldowns: dict[str, float] = {}
@@ -144,7 +170,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             return None, 0
         try:
             val = float(st_obj["state"])
-            if not __import__("math").isfinite(val):
+            if not math.isfinite(val):
                 return None, 0
             unit = str((st_obj.get("attributes") or {}).get("unit_of_measurement") or "W").strip()
             if unit == "kW":
@@ -158,9 +184,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             return None, 0
 
     async def _tick(_now: Any) -> None:
-        import math
-        import time as _time
-
         pending_calls: list[tuple[str, str, dict[str, Any]]] = []
         changed_keys: list[str] = []
         due_schedules: list[tuple[dict[str, Any], str]] = []
@@ -178,7 +201,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 for st in hass.states.async_all()
             }
 
-            # 1. Virtual Thermostat safety guard (°F -> °C conversion + 30m runaway cooldown latch)
             for vt in state.data.get("thermostats") or []:
                 sw_id = str(vt.get("switch_entity_id") or vt.get("switchEntityId") or "")
                 temp_id = str(vt.get("temp_sensor_entity_id") or vt.get("tempSensorEntityId") or "")
@@ -217,7 +239,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 if action:
                     pending_calls.append((domain, action, {"entity_id": sw_id}))
 
-            # 2. One-Off Promises (always remove due promises so a missing id never loops)
             kept_promises: list[dict[str, Any]] = []
             for p in list(state.data.get("promises") or []):
                 if not is_promise_due(p, all_states):
@@ -255,16 +276,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             expired_passes = state.prune_expired_magic_passes(now_ms)
             if expired_passes:
                 changed_keys.append("magic_passes")
-                from .websocket_api import _resolve_entity_area_id
                 for mp in expired_passes:
                     area_set = {str(a).strip().lower() for a in (mp.get("area_ids") or [])}
+                    ent_allow = {str(e).strip().lower() for e in (mp.get("entity_ids") or []) if str(e).strip()}
                     for eid, st_obj in all_states.items():
                         dom = eid.split(".", 1)[0]
                         if dom in ("light", "climate") and st_obj.get("state") not in ("off", "unavailable", "unknown"):
+                            if ent_allow and eid.lower() not in ent_allow:
+                                continue
                             ea = (_resolve_entity_area_id(hass, eid) or "").strip().lower()
                             if ea and ea in area_set:
                                 pending_calls.append((dom, "turn_off", {"entity_id": eid}))
-            # 3. Always-on Solar Surplus Arbiter & Active Load Shedding when configured & enabled
+
             arb = state.data.get("surplus_arbiter") or {}
             arb_cfg = arb.get("config") or {}
             grid_eid = str(arb_cfg.get("grid_power_entity_id") or "").strip()
@@ -308,7 +331,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     state.data["load_shedding"] = {"config": shed_cfg, "holds": next_holds, "journal": journal[-80:]}
                     changed_keys.append("load_shedding")
             if changed_keys:
-                await _save()
+                await saver.async_save()
 
         if changed_keys:
             _notify(changed_keys)
@@ -319,7 +342,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 await execute_due_timed_command(hass, tc)
             except Exception as err:
                 _LOGGER.warning("Timed command revert failed for %s: %s", tc.get("entity_id"), err)
-
         for rid in due_sleep_rooms:
             room_obj = next((r for r in (state.data.get("tv_rooms") or {}).get("rooms") or [] if r.get("room_id") == rid), None)
             if room_obj:
@@ -327,7 +349,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     await tv_manager.power_off_room(room_obj)
                 except Exception as err:
                     _LOGGER.warning("TV sleep timer power off failed for %s: %s", rid, err)
-
         for domain, service, data in pending_calls:
             try:
                 await hass.services.async_call(domain, service, data, blocking=False)
@@ -352,7 +373,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unsub = async_track_time_interval(hass, _tick, timedelta(seconds=BRAIN_TICK_INTERVAL_SEC))
     hass.data[DOMAIN] = {
         "state": state,
-        "save": _save,
+        "save": saver.async_save,
+        "save_immediate": saver.async_save_immediate,
+        "saver": saver,
         "notify": _notify,
         "push_hub": push_hub,
         "ledger": ledger,
@@ -362,13 +385,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "tv_manager": tv_manager,
         "alert_manager": alert_manager,
         "pairing_manager": pairing_manager,
+        "magic_pass_sessions": pass_sessions,
         "trigger_schedule": _trigger_schedule,
     }
     async_register_websocket(hass)
     if getattr(hass, "http", None) is not None and not hass.data.get("_house_control_http_registered"):
         hass.http.register_view(SentinelGrafanaWebhookView())
         hass.http.register_view(MagicPassPortalView())
-        hass.http.register_view(MagicPassActionView())
+        hass.http.register_view(MagicPassPortalSessionView())
+        hass.http.register_view(MagicPassCookieActionView())
         hass.http.register_view(DevicePairingExchangeView())
         hass.http.register_view(AlertCallSnapshotView())
         hass.data["_house_control_http_registered"] = True
@@ -418,6 +443,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if not unload_ok:
         return False
     runtime = hass.data.pop(DOMAIN, None)
+    if runtime and runtime.get("saver"):
+        try:
+            await runtime["saver"].async_flush()
+        except Exception as err:
+            _LOGGER.warning("Coalesced store flush failed during unload: %s", err)
     if runtime and runtime.get("alert_manager"):
         runtime["alert_manager"].stop()
     if runtime and runtime.get("tv_manager"):
@@ -441,6 +471,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             pass
     try:
         from homeassistant.helpers import issue_registry as ir
+
         for iid in (runtime or {}).get("repair_issue_ids", set()):
             ir.async_delete_issue(hass, DOMAIN, iid)
     except Exception:

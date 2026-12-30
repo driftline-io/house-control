@@ -12,6 +12,7 @@ struct OverviewTab: View {
     @State private var newMoodName = ""
     @State private var editMode = false
     @State private var highlightsExpanded = true
+    @State private var containerWidth: CGFloat = 0
 
     private var people: [Entity] {
         EntityResolver.people(entities: app.haState.entities)
@@ -56,6 +57,10 @@ struct OverviewTab: View {
         let rooms = activeRooms
         let highMould = app.visibleMouldRisks.filter { $0.severity == .high && !$0.alreadyMitigating }
         ScrollView {
+            GeometryReader { geo in
+                Color.clear.preference(key: OverviewWidthKey.self, value: geo.size.width)
+            }
+            .frame(height: 0)
             VStack(alignment: .leading, spacing: 18) {
                 heroHeader
                 if editMode && !app.forcedKidMode {
@@ -175,9 +180,15 @@ struct OverviewTab: View {
                 if !app.forcedKidMode {
                     FirstWeekChecklistCardView()
                 }
-                ForEach(Array(app.visibleOverviewCards.enumerated()), id: \.element) { idx, card in
-                    editableOverviewWrapper(card, index: idx, total: app.visibleOverviewCards.count) {
-                        overviewCardView(card, rooms: rooms, highMould: highMould)
+                if containerWidth >= 760 {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 14, alignment: .top), GridItem(.flexible(), spacing: 14, alignment: .top)], spacing: 14) {
+                        ForEach(Array(app.visibleOverviewCards.enumerated()), id: \.element) { idx, card in
+                            editableOverviewWrapper(card, index: idx, total: app.visibleOverviewCards.count) { overviewCardView(card, rooms: rooms, highMould: highMould) }
+                        }
+                    }
+                } else {
+                    ForEach(Array(app.visibleOverviewCards.enumerated()), id: \.element) { idx, card in
+                        editableOverviewWrapper(card, index: idx, total: app.visibleOverviewCards.count) { overviewCardView(card, rooms: rooms, highMould: highMould) }
                     }
                 }
                 if !app.forcedKidMode {
@@ -222,6 +233,9 @@ struct OverviewTab: View {
             BedtimeQuietCheckSheet()
                 .environment(app)
                 .environment(\.wcTokens, t)
+        }
+        .onPreferenceChange(OverviewWidthKey.self) { w in
+            if w > 0 { containerWidth = w }
         }
         .onAppear {
             app.refreshFridgeShoppingItems()
@@ -996,23 +1010,12 @@ struct OverviewTab: View {
             WcCard(padding: 16, cornerRadius: 20) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Image(systemName: symbol ?? tab.symbolName)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(tint)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(t.inkDim)
-                    }
-                    Text(value)
-                        .font(WcFont.headlineSm)
-                        .foregroundStyle(t.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Text(subtitle)
-                        .font(WcFont.bodySm)
-                        .foregroundStyle(t.inkMuted)
-                        .lineLimit(1)
+                    Image(systemName: symbol ?? tab.symbolName).font(.system(size: 16, weight: .semibold)).foregroundStyle(tint)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(t.inkDim)
+                }
+                Text(value).font(WcFont.headlineSm).foregroundStyle(t.ink).lineLimit(1).minimumScaleFactor(0.8)
+                Text(subtitle).font(WcFont.bodySm).foregroundStyle(t.inkMuted).lineLimit(1)
                 }
             }
         }
@@ -1021,13 +1024,10 @@ struct OverviewTab: View {
 
     private func iconForEntity(_ entity: Entity) -> String {
         switch entity.domain {
-        case "light": return entity.isOn ? "lightbulb.fill" : "lightbulb"
-        case "climate": return "thermometer.medium"
-        case "cover": return entity.state == "open" ? "blinds.horizontal.open" : "blinds.horizontal.closed"
-        case "fan": return "fan.fill"
-        case "lock": return entity.state == "locked" ? "lock.fill" : "lock.open.fill"
-        case "scene", "script": return "sparkles"
-        default: return "power"
+        case "light": return entity.isOn ? "lightbulb.fill" : "lightbulb"; case "climate": return "thermometer.medium"
+        case "cover": return entity.state == "open" ? "blinds.horizontal.open" : "blinds.horizontal.closed"; case "fan": return "fan.fill"
+        case "lock": return entity.state == "locked" ? "lock.fill" : "lock.open.fill"; case "scene", "script": return "sparkles"; default: return "power"
         }
     }
 }
+private struct OverviewWidthKey: PreferenceKey { static let defaultValue: CGFloat = 0; static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() } }

@@ -279,13 +279,13 @@ struct TouchOriginWakeBloomView: View {
                         .strokeBorder(Color(hex: 0x588DFF).opacity(0.28), lineWidth: 2)
                         .ignoresSafeArea()
                 } else {
-                    Canvas { graphics, _ in
-                        let radius = 18 + progress * 72
-                        let alpha = Double(1 - progress) * 0.24
-                        let rect = CGRect(x: pt.x - radius, y: pt.y - radius, width: radius * 2, height: radius * 2)
-                        graphics.stroke(Path(ellipseIn: rect), with: .color(Color(hex: 0x588DFF).opacity(alpha)), lineWidth: 2)
-                    }
-                    .ignoresSafeArea()
+                    let radius = 18 + progress * 72
+                    let alpha = Double(1 - progress) * 0.24
+                    Circle()
+                        .stroke(Color(hex: 0x588DFF).opacity(alpha), lineWidth: 2)
+                        .frame(width: radius * 2, height: radius * 2)
+                        .position(pt)
+                        .ignoresSafeArea()
                 }
             }
             .allowsHitTesting(false)

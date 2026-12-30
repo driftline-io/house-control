@@ -14,6 +14,7 @@ struct AmbientModeView: View {
 
     @State private var activeDisplayMode: String = "auto" // "auto" | "clock" | "weather" | "photos" | "energy" | "now_playing"
     @State private var slideDirection: CGFloat = 1
+    @State private var ambientPhotoImage: UIImage?
 
     private var effectiveMotionLevel: MotionLevel {
         MotionLevel.resolve(pref: app.config.motionLevel, osReduced: osReduceMotion || motionLevel != .full)
@@ -94,7 +95,7 @@ struct AmbientModeView: View {
                     .transition(HouseMotion.ambientSlideTransition(direction: slideDirection, reduced: reduceMotion))
                 } else if resolvedMode == "photos" {
                     AmbientPhotoFrameView(
-                        image: nil,
+                        image: ambientPhotoImage,
                         timeText: timeFmt.string(from: now),
                         dateText: dateFmt.string(from: now),
                         weatherText: weatherTemp.map { "\($0) · \(rawCond.capitalized)" },
@@ -345,6 +346,17 @@ struct AmbientModeView: View {
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
         }
+        .task(id: activeDisplayMode) {
+            guard activeDisplayMode == "photos" || activeDisplayMode == "auto" else { return }
+            let picPath = app.visibleEntities.values
+                .first(where: { $0.domain == "media_player" && $0.state == "playing" && ($0.str("entity_picture")?.isEmpty == false) })?
+                .str("entity_picture")
+                ?? app.visibleEntities.values
+                    .first(where: { $0.domain == "camera" && ($0.str("entity_picture")?.isEmpty == false) })?
+                    .str("entity_picture")
+            guard let path = picPath, let data = try? await app.ha.proxyImage(path: path), let img = UIImage(data: data) else { return }
+            ambientPhotoImage = img
+        }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = app.keepScreenAwake
         }
@@ -395,12 +407,9 @@ struct AmbientModeView: View {
 
     private func ambientModeChip(id: String, label: String, accent: Color) -> some View {
         let active = activeDisplayMode == id
-        let order = ["auto": 0, "clock": 1, "energy": 2]
         return Button {
             Haptics.selection()
-            let curIdx = order[activeDisplayMode] ?? 0
-            let nextIdx = order[id] ?? 0
-            slideDirection = nextIdx >= curIdx ? 1 : -1
+            slideDirection = HouseV28ParityModels.ambientSlideDirection(from: activeDisplayMode, to: id)
             withAnimation(HouseMotion.easeOut(duration: reduceMotion ? HouseMotion.micro : HouseMotion.slow)) {
                 activeDisplayMode = id
             }
@@ -585,353 +594,18 @@ struct AmbientModeView: View {
                 ZStack {
                     if isStill {
                         Canvas { graphics, _ in
-                            for stepIdx in 0..<24 {
-                                driver.advance(now: Double(stepIdx) * 0.05, flows: flows)
-                            }
-                            renderEnergyCanvas(graphics: &graphics, anim: driver.animator)
+                            for stepIdx in 0..<24 { driver.advance(now: Double(stepIdx) * 0.05, flows: flows) }
+                            renderEnergyCanvas(graphics: &graphics, anim: driver.animator, flows: flows, showEv: showEv, pSolar: pSolar, pBat: pBat, pHome: pHome, pGrid: pGrid, pEv: pEv, nodeR: nodeR, homeR: homeR, h: h)
                         }
                     } else {
                         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { ctx in
                             let now = ctx.date.timeIntervalSinceReferenceDate
                             Canvas { graphics, _ in
                                 driver.advance(now: now, flows: flows)
-                                renderEnergyCanvas(graphics: &graphics, anim: driver.animator)
+                                renderEnergyCanvas(graphics: &graphics, anim: driver.animator, flows: flows, showEv: showEv, pSolar: pSolar, pBat: pBat, pHome: pHome, pGrid: pGrid, pEv: pEv, nodeR: nodeR, homeR: homeR, h: h)
                             }
                         }
                     }
-                            let anim = driver.animator
-
-                            let rgbSolar = (0.96, 0.62, 0.04)   // #F2AE30
-                            let rgbHome = (0.38, 0.65, 0.98)    // #649EFF
-                            let rgbBatChg = (0.13, 0.77, 0.37)  // #2FD494
-                            let rgbBatDis = (0.18, 0.83, 0.75)  // #2BC4B2
-                            let rgbGridImp = (0.22, 0.74, 0.97) // #4DB6F2
-                            let rgbGridExp = (0.66, 0.33, 0.97) // #9387F7
-                            let rgbEv = HouseMotion.evRoseRGB     // #EC6E8A (parity with Android/TV/Wear)
-
-                            func drawConduit(
-                                _ id: EnergyConduitId,
-                                from: CGPoint,
-                                to: CGPoint,
-                                c1: CGPoint,
-                                c2: CGPoint,
-                                startRGB: (Double, Double, Double),
-                                endRGB: (Double, Double, Double),
-                                drawDormantGuide: Bool = true
-                            ) {
-                                if drawDormantGuide {
-                                    var guide = Path()
-                                    guide.move(to: from)
-                                    guide.addCurve(to: to, control1: c1, control2: c2)
-                                    graphics.stroke(
-                                        guide,
-                                        with: .color(Color.white.opacity(0.075)),
-                                        style: StrokeStyle(lineWidth: 1.1, lineCap: .round, dash: [4, 7])
-                                    )
-                                }
-
-                                let ch = anim.channel(id)
-                                guard ch.hasVisibleState else { return }
-
-                                let startCol = blendRGB(startRGB, endRGB, 0, opacity: 1)
-                                let endCol = blendRGB(startRGB, endRGB, 1, opacity: 1)
-
-                                // 1. Active / draining Bezier segments scaled by live kW intensity
-                                for seg in ch.segments {
-                                    if seg.headT - seg.tailT <= 0.002 { continue }
-                                    let (sp0, sc1, sc2, sp3) = sliceCubic(from, c1, c2, to, t0: seg.tailT, t1: seg.headT)
-                                    var sub = Path()
-                                    sub.move(to: sp0)
-                                    sub.addCurve(to: sp3, control1: sc1, control2: sc2)
-
-                                    let coreW = 1.5 + 2.5 * seg.intensity
-                                    let glowW = coreW * 3.3
-                                    let glowAlpha = 0.14 + 0.12 * seg.intensity
-
-                                    graphics.stroke(
-                                        sub,
-                                        with: .linearGradient(
-                                            Gradient(colors: [startCol.opacity(glowAlpha), endCol.opacity(glowAlpha)]),
-                                            startPoint: from,
-                                            endPoint: to
-                                        ),
-                                        style: StrokeStyle(lineWidth: glowW, lineCap: .round)
-                                    )
-                                    graphics.stroke(
-                                        sub,
-                                        with: .linearGradient(
-                                            Gradient(colors: [startCol, endCol]),
-                                            startPoint: from,
-                                            endPoint: to
-                                        ),
-                                        style: StrokeStyle(lineWidth: coreW, lineCap: .round)
-                                    )
-                                }
-
-                                // 2. Contact pins at source and destination
-                                let pinR: CGFloat = 2.4
-                                let srcPin = ch.sourcePinAlpha()
-                                if srcPin > 0.01 {
-                                    graphics.fill(
-                                        Path(ellipseIn: CGRect(x: from.x - pinR, y: from.y - pinR, width: pinR * 2, height: pinR * 2)),
-                                        with: .color(startCol.opacity(srcPin))
-                                    )
-                                }
-                                let dstPin = ch.destPinAlpha()
-                                if dstPin > 0.01 {
-                                    graphics.fill(
-                                        Path(ellipseIn: CGRect(x: to.x - pinR, y: to.y - pinR, width: pinR * 2, height: pinR * 2)),
-                                        with: .color(endCol.opacity(dstPin))
-                                    )
-                                }
-
-                                // 3. In-flight luminous comet-tail dots (speed + count driven by kW)
-                                for p in ch.particles {
-                                    let headR = 2.5 + 1.8 * p.intensity
-                                    let trailStep = min(0.014 + 0.012 * p.intensity, 0.024)
-                                    var minTrailT = 0.0
-                                    for seg in ch.segments {
-                                        if p.t >= seg.tailT - 0.03 && p.t <= seg.headT + 0.03 {
-                                            minTrailT = seg.tailT
-                                            break
-                                        }
-                                    }
-                                    for step in stride(from: 3, through: 0, by: -1) {
-                                        let tt = min(max(p.t - Double(step) * trailStep, minTrailT), 1.0)
-                                        let pt = evalCubic(from, c1, c2, to, t: tt)
-                                        let fade = 1.0 - Double(step) * 0.24
-                                        let edgeFade = min(max(min(tt, 1.0 - tt) * 8.0, 0.0), 1.0)
-                                        let alpha = fade * edgeFade
-                                        if alpha <= 0.01 { continue }
-                                        if step == 0 {
-                                            let haloR = headR * 2.3
-                                            graphics.fill(
-                                                Path(ellipseIn: CGRect(x: pt.x - haloR, y: pt.y - haloR, width: haloR * 2, height: haloR * 2)),
-                                                with: .color(blendRGB(startRGB, endRGB, tt, opacity: 0.36 * alpha))
-                                            )
-                                            let coreDotR = headR * 0.74
-                                            graphics.fill(
-                                                Path(ellipseIn: CGRect(x: pt.x - coreDotR, y: pt.y - coreDotR, width: coreDotR * 2, height: coreDotR * 2)),
-                                                with: .color(Color.white.opacity(0.95 * alpha))
-                                            )
-                                        } else {
-                                            let trailR = headR * (0.82 - Double(step) * 0.16)
-                                            graphics.fill(
-                                                Path(ellipseIn: CGRect(x: pt.x - trailR, y: pt.y - trailR, width: trailR * 2, height: trailR * 2)),
-                                                with: .color(blendRGB(startRGB, endRGB, tt, opacity: 0.55 * alpha))
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            func drawCardinal(
-                                _ id: EnergyConduitId,
-                                fromCenter: CGPoint, fromR: CGFloat, fromPort: CardinalPort,
-                                toCenter: CGPoint, toR: CGFloat, toPort: CardinalPort,
-                                startRGB: (Double, Double, Double),
-                                endRGB: (Double, Double, Double),
-                                drawDormantGuide: Bool = true
-                            ) {
-                                let from = portPoint(fromCenter, radius: fromR, port: fromPort)
-                                let to = portPoint(toCenter, radius: toR, port: toPort)
-                                let fromHoriz = fromPort == .left9 || fromPort == .right3
-                                let toHoriz = toPort == .left9 || toPort == .right3
-                                let c1: CGPoint
-                                let c2: CGPoint
-                                if fromHoriz && !toHoriz {
-                                    let k: CGFloat = 0.552
-                                    let dySign: CGFloat = toPort == .top12 ? -1 : 1
-                                    let dy = max(abs(to.y - from.y), 18)
-                                    c1 = CGPoint(x: from.x + (to.x - from.x) * k, y: from.y)
-                                    c2 = CGPoint(x: to.x, y: to.y + dySign * dy * k)
-                                } else if !fromHoriz && toHoriz {
-                                    let k: CGFloat = 0.552
-                                    let dySign: CGFloat = fromPort == .bottom6 ? 1 : -1
-                                    let dy = max(abs(to.y - from.y), 18)
-                                    c1 = CGPoint(x: from.x, y: from.y + dySign * dy * k)
-                                    c2 = CGPoint(x: to.x + (from.x - to.x) * k, y: to.y)
-                                } else if fromHoriz && toHoriz {
-                                    let midX = (from.x + to.x) * 0.5
-                                    c1 = CGPoint(x: midX, y: from.y)
-                                    c2 = CGPoint(x: midX, y: to.y)
-                                } else {
-                                    let midY = (from.y + to.y) * 0.5
-                                    c1 = CGPoint(x: from.x, y: midY)
-                                    c2 = CGPoint(x: to.x, y: midY)
-                                }
-                                drawConduit(id, from: from, to: to, c1: c1, c2: c2, startRGB: startRGB, endRGB: endRGB, drawDormantGuide: drawDormantGuide)
-                            }
-
-                            // Primary directional conduits
-                            drawCardinal(.solarHome, fromCenter: pSolar, fromR: nodeR, fromPort: .bottom6, toCenter: pHome, toR: homeR, toPort: .top12, startRGB: rgbSolar, endRGB: rgbHome)
-                            drawCardinal(.solarBattery, fromCenter: pSolar, fromR: nodeR, fromPort: .left9, toCenter: pBat, toR: nodeR, toPort: .top12, startRGB: rgbSolar, endRGB: rgbBatChg)
-                            drawCardinal(.solarGrid, fromCenter: pSolar, fromR: nodeR, fromPort: .right3, toCenter: pGrid, toR: nodeR, toPort: .top12, startRGB: rgbSolar, endRGB: rgbGridExp)
-                            drawCardinal(.batteryHome, fromCenter: pBat, fromR: nodeR, fromPort: .right3, toCenter: pHome, toR: homeR, toPort: .left9, startRGB: rgbBatDis, endRGB: rgbHome)
-                            drawCardinal(.gridHome, fromCenter: pGrid, fromR: nodeR, fromPort: .left9, toCenter: pHome, toR: homeR, toPort: .right3, startRGB: rgbGridImp, endRGB: rgbHome)
-
-                            // U-arch beneath Home for Grid <-> Battery direct flow
-                            let gSix = portPoint(pGrid, radius: nodeR, port: .bottom6)
-                            let bSix = portPoint(pBat, radius: nodeR, port: .bottom6)
-                            let archDipY = min(h - 8, gSix.y + nodeR * 1.45)
-                            if flows.gridToBattery > 0.05 || anim.hasVisibleState(.gridBattery) {
-                                drawConduit(.gridBattery, from: gSix, to: bSix, c1: CGPoint(x: gSix.x, y: archDipY), c2: CGPoint(x: bSix.x, y: archDipY), startRGB: rgbGridImp, endRGB: rgbBatChg, drawDormantGuide: false)
-                            }
-                            if flows.batteryToGrid > 0.05 || anim.hasVisibleState(.batteryGrid) {
-                                drawConduit(.batteryGrid, from: bSix, to: gSix, c1: CGPoint(x: bSix.x, y: archDipY), c2: CGPoint(x: gSix.x, y: archDipY), startRGB: rgbBatDis, endRGB: rgbGridExp, drawDormantGuide: false)
-                            }
-                            if showEv {
-                                drawCardinal(.homeEv, fromCenter: pHome, fromR: homeR, fromPort: .bottom6, toCenter: pEv, toR: nodeR, toPort: .top12, startRGB: rgbHome, endRGB: rgbEv)
-                            }
-                        }
-
-                        // Closed helper for live and MotionLevel.still Canvas rendering
-                        func renderEnergyCanvas(graphics: inout GraphicsContext, anim: EnergyConduitAnimator) {
-                            let rgbSolar = (0.96, 0.62, 0.04)   // #F2AE30
-                            let rgbHome = (0.38, 0.65, 0.98)    // #649EFF
-                            let rgbBatChg = (0.13, 0.77, 0.37)  // #2FD494
-                            let rgbBatDis = (0.18, 0.83, 0.75)  // #2BC4B2
-                            let rgbGridImp = (0.22, 0.74, 0.97) // #4DB6F2
-                            let rgbGridExp = (0.66, 0.33, 0.97) // #9387F7
-                            let rgbEv = HouseMotion.evRoseRGB     // #EC6E8A
-
-                            func drawStaticConduit(
-                                _ id: EnergyConduitId,
-                                from: CGPoint,
-                                to: CGPoint,
-                                c1: CGPoint,
-                                c2: CGPoint,
-                                startRGB: (Double, Double, Double),
-                                endRGB: (Double, Double, Double),
-                                drawDormantGuide: Bool = true
-                            ) {
-                                if drawDormantGuide {
-                                    var guide = Path()
-                                    guide.move(to: from)
-                                    guide.addCurve(to: to, control1: c1, control2: c2)
-                                    graphics.stroke(
-                                        guide,
-                                        with: .color(Color.white.opacity(0.075)),
-                                        style: StrokeStyle(lineWidth: 1.1, lineCap: .round, dash: [4, 7])
-                                    )
-                                }
-                                let ch = anim.channel(id)
-                                guard ch.hasVisibleState else { return }
-                                let startCol = blendRGB(startRGB, endRGB, 0, opacity: 1)
-                                let endCol = blendRGB(startRGB, endRGB, 1, opacity: 1)
-                                for seg in ch.segments {
-                                    if seg.headT - seg.tailT <= 0.002 { continue }
-                                    let (sp0, sc1, sc2, sp3) = sliceCubic(from, c1, c2, to, t0: seg.tailT, t1: seg.headT)
-                                    var sub = Path()
-                                    sub.move(to: sp0)
-                                    sub.addCurve(to: sp3, control1: sc1, control2: sc2)
-                                    let coreW = 1.5 + 2.5 * seg.intensity
-                                    let glowW = coreW * 3.3
-                                    let glowAlpha = 0.14 + 0.12 * seg.intensity
-                                    graphics.stroke(
-                                        sub,
-                                        with: .linearGradient(Gradient(colors: [startCol.opacity(glowAlpha), endCol.opacity(glowAlpha)]), startPoint: from, endPoint: to),
-                                        style: StrokeStyle(lineWidth: glowW, lineCap: .round)
-                                    )
-                                    graphics.stroke(
-                                        sub,
-                                        with: .linearGradient(Gradient(colors: [startCol, endCol]), startPoint: from, endPoint: to),
-                                        style: StrokeStyle(lineWidth: coreW, lineCap: .round)
-                                    )
-                                }
-                                let pinR: CGFloat = 2.4
-                                let srcPin = ch.sourcePinAlpha()
-                                if srcPin > 0.01 {
-                                    graphics.fill(Path(ellipseIn: CGRect(x: from.x - pinR, y: from.y - pinR, width: pinR * 2, height: pinR * 2)), with: .color(startCol.opacity(srcPin)))
-                                }
-                                let dstPin = ch.destPinAlpha()
-                                if dstPin > 0.01 {
-                                    graphics.fill(Path(ellipseIn: CGRect(x: to.x - pinR, y: to.y - pinR, width: pinR * 2, height: pinR * 2)), with: .color(endCol.opacity(dstPin)))
-                                }
-                                for p in ch.particles {
-                                    let headR = 2.5 + 1.8 * p.intensity
-                                    let trailStep = min(0.014 + 0.012 * p.intensity, 0.024)
-                                    var minTrailT = 0.0
-                                    for seg in ch.segments where p.t >= seg.tailT - 0.03 && p.t <= seg.headT + 0.03 {
-                                        minTrailT = seg.tailT
-                                        break
-                                    }
-                                    for step in stride(from: 3, through: 0, by: -1) {
-                                        let tt = min(max(p.t - Double(step) * trailStep, minTrailT), 1.0)
-                                        let pt = evalCubic(from, c1, c2, to, t: tt)
-                                        let fade = 1.0 - Double(step) * 0.24
-                                        let edgeFade = min(max(min(tt, 1.0 - tt) * 8.0, 0.0), 1.0)
-                                        let alpha = fade * edgeFade
-                                        if alpha <= 0.01 { continue }
-                                        if step == 0 {
-                                            let haloR = headR * 2.3
-                                            graphics.fill(Path(ellipseIn: CGRect(x: pt.x - haloR, y: pt.y - haloR, width: haloR * 2, height: haloR * 2)), with: .color(blendRGB(startRGB, endRGB, tt, opacity: 0.36 * alpha)))
-                                            let coreDotR = headR * 0.74
-                                            graphics.fill(Path(ellipseIn: CGRect(x: pt.x - coreDotR, y: pt.y - coreDotR, width: coreDotR * 2, height: coreDotR * 2)), with: .color(Color.white.opacity(0.95 * alpha)))
-                                        } else {
-                                            let trailR = headR * (0.82 - Double(step) * 0.16)
-                                            graphics.fill(Path(ellipseIn: CGRect(x: pt.x - trailR, y: pt.y - trailR, width: trailR * 2, height: trailR * 2)), with: .color(blendRGB(startRGB, endRGB, tt, opacity: 0.55 * alpha)))
-                                        }
-                                    }
-                                }
-                            }
-
-                            func drawStaticCardinal(
-                                _ id: EnergyConduitId,
-                                fromCenter: CGPoint, fromR: CGFloat, fromPort: CardinalPort,
-                                toCenter: CGPoint, toR: CGFloat, toPort: CardinalPort,
-                                startRGB: (Double, Double, Double),
-                                endRGB: (Double, Double, Double),
-                                drawDormantGuide: Bool = true
-                            ) {
-                                let from = portPoint(fromCenter, radius: fromR, port: fromPort)
-                                let to = portPoint(toCenter, radius: toR, port: toPort)
-                                let fromHoriz = fromPort == .left9 || fromPort == .right3
-                                let toHoriz = toPort == .left9 || toPort == .right3
-                                let c1: CGPoint
-                                let c2: CGPoint
-                                if fromHoriz && !toHoriz {
-                                    let k: CGFloat = 0.552
-                                    let dySign: CGFloat = toPort == .top12 ? -1 : 1
-                                    let dy = max(abs(to.y - from.y), 18)
-                                    c1 = CGPoint(x: from.x + (to.x - from.x) * k, y: from.y)
-                                    c2 = CGPoint(x: to.x, y: to.y + dySign * dy * k)
-                                } else if !fromHoriz && toHoriz {
-                                    let k: CGFloat = 0.552
-                                    let dySign: CGFloat = fromPort == .bottom6 ? 1 : -1
-                                    let dy = max(abs(to.y - from.y), 18)
-                                    c1 = CGPoint(x: from.x, y: from.y + dySign * dy * k)
-                                    c2 = CGPoint(x: to.x + (from.x - to.x) * k, y: to.y)
-                                } else if fromHoriz && toHoriz {
-                                    let midX = (from.x + to.x) * 0.5
-                                    c1 = CGPoint(x: midX, y: from.y)
-                                    c2 = CGPoint(x: midX, y: to.y)
-                                } else {
-                                    let midY = (from.y + to.y) * 0.5
-                                    c1 = CGPoint(x: from.x, y: midY)
-                                    c2 = CGPoint(x: to.x, y: midY)
-                                }
-                                drawStaticConduit(id, from: from, to: to, c1: c1, c2: c2, startRGB: startRGB, endRGB: endRGB, drawDormantGuide: drawDormantGuide)
-                            }
-
-                            drawStaticCardinal(.solarHome, fromCenter: pSolar, fromR: nodeR, fromPort: .bottom6, toCenter: pHome, toR: homeR, toPort: .top12, startRGB: rgbSolar, endRGB: rgbHome)
-                            drawStaticCardinal(.solarBattery, fromCenter: pSolar, fromR: nodeR, fromPort: .left9, toCenter: pBat, toR: nodeR, toPort: .top12, startRGB: rgbSolar, endRGB: rgbBatChg)
-                            drawStaticCardinal(.solarGrid, fromCenter: pSolar, fromR: nodeR, fromPort: .right3, toCenter: pGrid, toR: nodeR, toPort: .top12, startRGB: rgbSolar, endRGB: rgbGridExp)
-                            drawStaticCardinal(.batteryHome, fromCenter: pBat, fromR: nodeR, fromPort: .right3, toCenter: pHome, toR: homeR, toPort: .left9, startRGB: rgbBatDis, endRGB: rgbHome)
-                            drawStaticCardinal(.gridHome, fromCenter: pGrid, fromR: nodeR, fromPort: .left9, toCenter: pHome, toR: homeR, toPort: .right3, startRGB: rgbGridImp, endRGB: rgbHome)
-                            let gSix = portPoint(pGrid, radius: nodeR, port: .bottom6)
-                            let bSix = portPoint(pBat, radius: nodeR, port: .bottom6)
-                            let archDipY = min(h - 8, gSix.y + nodeR * 1.45)
-                            if flows.gridToBattery > 0.05 || anim.hasVisibleState(.gridBattery) {
-                                drawStaticConduit(.gridBattery, from: gSix, to: bSix, c1: CGPoint(x: gSix.x, y: archDipY), c2: CGPoint(x: bSix.x, y: archDipY), startRGB: rgbGridImp, endRGB: rgbBatChg, drawDormantGuide: false)
-                            }
-                            if flows.batteryToGrid > 0.05 || anim.hasVisibleState(.batteryGrid) {
-                                drawStaticConduit(.batteryGrid, from: bSix, to: gSix, c1: CGPoint(x: bSix.x, y: archDipY), c2: CGPoint(x: gSix.x, y: archDipY), startRGB: rgbBatDis, endRGB: rgbGridExp, drawDormantGuide: false)
-                            }
-                            if showEv {
-                                drawStaticCardinal(.homeEv, fromCenter: pHome, fromR: homeR, fromPort: .bottom6, toCenter: pEv, toR: nodeR, toPort: .top12, startRGB: rgbHome, endRGB: rgbEv)
-                            }
-                        }
 
                     // Orbital nodes anchored at exact conduit endpoints
                     energyNode(
@@ -987,6 +661,117 @@ struct AmbientModeView: View {
                     }
                 }
             }
+        }
+
+        private func renderEnergyCanvas(
+            graphics: inout GraphicsContext,
+            anim: EnergyConduitAnimator,
+            flows: AmbientEnergyFlows,
+            showEv: Bool,
+            pSolar: CGPoint, pBat: CGPoint, pHome: CGPoint, pGrid: CGPoint, pEv: CGPoint,
+            nodeR: CGFloat, homeR: CGFloat, h: CGFloat
+        ) {
+            let rgbSolar = (0.96, 0.62, 0.04)
+            let rgbHome = (0.38, 0.65, 0.98)
+            let rgbBatChg = (0.13, 0.77, 0.37)
+            let rgbBatDis = (0.18, 0.83, 0.75)
+            let rgbGridImp = (0.22, 0.74, 0.97)
+            let rgbGridExp = (0.66, 0.33, 0.97)
+            let rgbEv = HouseMotion.evRoseRGB
+
+            func drawConduit(_ id: EnergyConduitId, from: CGPoint, to: CGPoint, c1: CGPoint, c2: CGPoint, startRGB: (Double, Double, Double), endRGB: (Double, Double, Double), drawDormantGuide: Bool = true) {
+                if drawDormantGuide {
+                    var guide = Path(); guide.move(to: from); guide.addCurve(to: to, control1: c1, control2: c2)
+                    graphics.stroke(guide, with: .color(Color.white.opacity(0.075)), style: StrokeStyle(lineWidth: 1.1, lineCap: .round, dash: [4, 7]))
+                }
+                let ch = anim.channel(id)
+                guard ch.hasVisibleState else { return }
+                let startCol = blendRGB(startRGB, endRGB, 0, opacity: 1)
+                let endCol = blendRGB(startRGB, endRGB, 1, opacity: 1)
+                for seg in ch.segments where seg.headT - seg.tailT > 0.002 {
+                    let (sp0, sc1, sc2, sp3) = sliceCubic(from, c1, c2, to, t0: seg.tailT, t1: seg.headT)
+                    var sub = Path(); sub.move(to: sp0); sub.addCurve(to: sp3, control1: sc1, control2: sc2)
+                    let coreW = 1.5 + 2.5 * seg.intensity
+                    let grad = GraphicsContext.Shading.linearGradient(Gradient(colors: [startCol.opacity(0.14 + 0.12 * seg.intensity), endCol.opacity(0.14 + 0.12 * seg.intensity)]), startPoint: from, endPoint: to)
+                    graphics.stroke(sub, with: grad, style: StrokeStyle(lineWidth: coreW * 3.3, lineCap: .round))
+                    graphics.stroke(sub, with: .linearGradient(Gradient(colors: [startCol, endCol]), startPoint: from, endPoint: to), style: StrokeStyle(lineWidth: coreW, lineCap: .round))
+                }
+                let pinR: CGFloat = 2.4
+                let srcPin = ch.sourcePinAlpha()
+                if srcPin > 0.01 { graphics.fill(Path(ellipseIn: CGRect(x: from.x - pinR, y: from.y - pinR, width: pinR * 2, height: pinR * 2)), with: .color(startCol.opacity(srcPin))) }
+                let dstPin = ch.destPinAlpha()
+                if dstPin > 0.01 { graphics.fill(Path(ellipseIn: CGRect(x: to.x - pinR, y: to.y - pinR, width: pinR * 2, height: pinR * 2)), with: .color(endCol.opacity(dstPin))) }
+                if isStill {
+                    for ct in [0.35, 0.65] {
+                        let p0 = evalCubic(from, c1, c2, to, t: max(0.0, ct - 0.02))
+                        let p1 = evalCubic(from, c1, c2, to, t: min(1.0, ct + 0.02))
+                        let mid = evalCubic(from, c1, c2, to, t: ct)
+                        let ang = atan2(p1.y - p0.y, p1.x - p0.x)
+                        let len: CGFloat = 6.0
+                        var chev = Path()
+                        chev.move(to: CGPoint(x: mid.x - cos(ang - 0.55) * len, y: mid.y - sin(ang - 0.55) * len))
+                        chev.addLine(to: mid)
+                        chev.addLine(to: CGPoint(x: mid.x - cos(ang + 0.55) * len, y: mid.y - sin(ang + 0.55) * len))
+                        graphics.stroke(chev, with: .color(Color.white.opacity(0.88)), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                    }
+                    return
+                }
+                for p in ch.particles {
+                    let headR = 2.5 + 1.8 * p.intensity
+                    let trailStep = min(0.014 + 0.012 * p.intensity, 0.024)
+                    let minTrailT = ch.segments.first(where: { p.t >= $0.tailT - 0.03 && p.t <= $0.headT + 0.03 })?.tailT ?? 0.0
+                    for step in stride(from: 3, through: 0, by: -1) {
+                        let tt = min(max(p.t - Double(step) * trailStep, minTrailT), 1.0)
+                        let pt = evalCubic(from, c1, c2, to, t: tt)
+                        let alpha = (1.0 - Double(step) * 0.24) * min(max(min(tt, 1.0 - tt) * 8.0, 0.0), 1.0)
+                        if alpha <= 0.01 { continue }
+                        let r = step == 0 ? headR * 2.3 : headR * (0.82 - Double(step) * 0.16)
+                        graphics.fill(Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)), with: .color(blendRGB(startRGB, endRGB, tt, opacity: (step == 0 ? 0.36 : 0.55) * alpha)))
+                        if step == 0 {
+                            let cR = headR * 0.74
+                            graphics.fill(Path(ellipseIn: CGRect(x: pt.x - cR, y: pt.y - cR, width: cR * 2, height: cR * 2)), with: .color(Color.white.opacity(0.95 * alpha)))
+                        }
+                    }
+                }
+            }
+
+            func drawCardinal(_ id: EnergyConduitId, fromCenter: CGPoint, fromR: CGFloat, fromPort: CardinalPort, toCenter: CGPoint, toR: CGFloat, toPort: CardinalPort, startRGB: (Double, Double, Double), endRGB: (Double, Double, Double)) {
+                let from = portPoint(fromCenter, radius: fromR, port: fromPort)
+                let to = portPoint(toCenter, radius: toR, port: toPort)
+                let fromH = fromPort == .left9 || fromPort == .right3
+                let toH = toPort == .left9 || toPort == .right3
+                let k: CGFloat = 0.552
+                let c1: CGPoint; let c2: CGPoint
+                if fromH && !toH {
+                    let dySign: CGFloat = toPort == .top12 ? -1 : 1
+                    c1 = CGPoint(x: from.x + (to.x - from.x) * k, y: from.y)
+                    c2 = CGPoint(x: to.x, y: to.y + dySign * max(abs(to.y - from.y), 18) * k)
+                } else if !fromH && toH {
+                    let dySign: CGFloat = fromPort == .bottom6 ? 1 : -1
+                    c1 = CGPoint(x: from.x, y: from.y + dySign * max(abs(to.y - from.y), 18) * k)
+                    c2 = CGPoint(x: to.x + (from.x - to.x) * k, y: to.y)
+                } else if fromH && toH {
+                    let midX = (from.x + to.x) * 0.5; c1 = CGPoint(x: midX, y: from.y); c2 = CGPoint(x: midX, y: to.y)
+                } else {
+                    let midY = (from.y + to.y) * 0.5; c1 = CGPoint(x: from.x, y: midY); c2 = CGPoint(x: to.x, y: midY)
+                }
+                drawConduit(id, from: from, to: to, c1: c1, c2: c2, startRGB: startRGB, endRGB: endRGB)
+            }
+
+            drawCardinal(.solarHome, fromCenter: pSolar, fromR: nodeR, fromPort: .bottom6, toCenter: pHome, toR: homeR, toPort: .top12, startRGB: rgbSolar, endRGB: rgbHome)
+            drawCardinal(.solarBattery, fromCenter: pSolar, fromR: nodeR, fromPort: .left9, toCenter: pBat, toR: nodeR, toPort: .top12, startRGB: rgbSolar, endRGB: rgbBatChg)
+            drawCardinal(.solarGrid, fromCenter: pSolar, fromR: nodeR, fromPort: .right3, toCenter: pGrid, toR: nodeR, toPort: .top12, startRGB: rgbSolar, endRGB: rgbGridExp)
+            drawCardinal(.batteryHome, fromCenter: pBat, fromR: nodeR, fromPort: .right3, toCenter: pHome, toR: homeR, toPort: .left9, startRGB: rgbBatDis, endRGB: rgbHome)
+            drawCardinal(.gridHome, fromCenter: pGrid, fromR: nodeR, fromPort: .left9, toCenter: pHome, toR: homeR, toPort: .right3, startRGB: rgbGridImp, endRGB: rgbHome)
+            let gSix = portPoint(pGrid, radius: nodeR, port: .bottom6); let bSix = portPoint(pBat, radius: nodeR, port: .bottom6)
+            let archDipY = min(h - 8, gSix.y + nodeR * 1.45)
+            if flows.gridToBattery > 0.05 || anim.hasVisibleState(.gridBattery) {
+                drawConduit(.gridBattery, from: gSix, to: bSix, c1: CGPoint(x: gSix.x, y: archDipY), c2: CGPoint(x: bSix.x, y: archDipY), startRGB: rgbGridImp, endRGB: rgbBatChg, drawDormantGuide: false)
+            }
+            if flows.batteryToGrid > 0.05 || anim.hasVisibleState(.batteryGrid) {
+                drawConduit(.batteryGrid, from: bSix, to: gSix, c1: CGPoint(x: bSix.x, y: archDipY), c2: CGPoint(x: gSix.x, y: archDipY), startRGB: rgbBatDis, endRGB: rgbGridExp, drawDormantGuide: false)
+            }
+            if showEv { drawCardinal(.homeEv, fromCenter: pHome, fromR: homeR, fromPort: .bottom6, toCenter: pEv, toR: nodeR, toPort: .top12, startRGB: rgbHome, endRGB: rgbEv) }
         }
 
         private func energyNode(

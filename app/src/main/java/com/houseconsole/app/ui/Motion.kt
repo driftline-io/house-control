@@ -198,10 +198,12 @@ val LocalViewEpoch = compositionLocalOf { ViewEpoch(0, 0L) }
 fun Modifier.rise(): Modifier = composed {
     val epoch = LocalViewEpoch.current
     val reduced = LocalReducedMotion.current
+    val isStill = LocalMotionLevel.current == MotionLevel.STILL
     val density = LocalDensity.current
-    val p = remember(epoch) { Animatable(if (System.currentTimeMillis() - epoch.startedAt > 1200) 1f else 0f) }
+    val p = remember(epoch, isStill) { Animatable(if (isStill || System.currentTimeMillis() - epoch.startedAt > 1200) 1f else 0f) }
     var y by remember(epoch) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(epoch, y != null, reduced) {
+    LaunchedEffect(epoch, y != null, reduced, isStill) {
+        if (isStill) { p.snapTo(1f); return@LaunchedEffect }
         val top = y ?: return@LaunchedEffect
         if (p.value >= 1f) return@LaunchedEffect
         if (reduced) {
@@ -217,7 +219,7 @@ fun Modifier.rise(): Modifier = composed {
         .graphicsLayer {
             val v = p.value
             alpha = v
-            if (!reduced) {
+            if (!reduced && !isStill) {
                 translationY = (1 - v) * 22.dp.toPx()
                 scaleX = 0.985f + 0.015f * v
                 scaleY = scaleX
@@ -225,13 +227,14 @@ fun Modifier.rise(): Modifier = composed {
         }
 }
 
-/** A tap's feedback: pressed things shrink a little (respects [LocalReducedMotion]). */
+/** A tap's feedback: pressed things shrink a little (respects [LocalReducedMotion] and [MotionLevel.STILL]). */
 fun Modifier.pressScale(source: MutableInteractionSource, scale: Float = 0.97f): Modifier = composed {
     val reduced = LocalReducedMotion.current
+    val isStill = LocalMotionLevel.current == MotionLevel.STILL
     val pressed by source.collectIsPressedAsState()
     val s by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (pressed && !reduced) scale else 1f,
-        animationSpec = Motion.SpringTactile,
+        targetValue = if (pressed && !reduced && !isStill) scale else 1f,
+        animationSpec = if (isStill) androidx.compose.animation.core.snap() else Motion.SpringTactile,
         label = "press",
     )
     graphicsLayer { scaleX = s; scaleY = s }

@@ -68,19 +68,28 @@ private func evaluateServerTrustChallenge(
         return
     }
     let leafHex: String?
+    let spkiHex: String?
     if let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
        let leaf = chain.first {
         let der = SecCertificateCopyData(leaf) as Data
         leafHex = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
+        spkiHex = TlsSpkiPinHelper.spkiSha256Hex(for: leaf)
     } else {
         leafHex = nil
+        spkiHex = nil
     }
-    switch TlsPinEvaluator.decide(
+    let eval = TlsSpkiPinHelper.evaluatePinDecision(
         host: challenge.protectionSpace.host,
         port: challenge.protectionSpace.port,
-        presentedLeafSha256Hex: leafHex,
+        presentedSpkiHex: spkiHex,
+        presentedLeafHex: leafHex,
         pins: tlsPinStore.load()
-    ) {
+    )
+    if let upgraded = eval.shouldMigrateToSpki {
+        let key = TlsPinEvaluator.hostPortKey(host: challenge.protectionSpace.host, port: challenge.protectionSpace.port)
+        _ = tlsPinStore.savePin(hostPort: key, sha256Hex: upgraded)
+    }
+    switch eval.decision {
     case .useSystemTrust:
         completionHandler(.performDefaultHandling, nil)
     case .acceptPinned:

@@ -118,6 +118,8 @@ class NavMenuOrderStore(context: Context) {
 
     fun loadHidden(): Set<Tab> = parseHiddenTabs(prefs.getString(KEY_HIDDEN, null))
 
+    fun hasCustomMenu(): Boolean = prefs.contains(KEY_ORDER) || prefs.contains(KEY_HIDDEN)
+
     fun save(order: List<Tab>) {
         prefs.edit { putString(KEY_ORDER, serializeTabOrder(order)) }
     }
@@ -220,6 +222,10 @@ fun MenuOrderDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val visibleDockSet = visibleTabsFor(order, hidden).take(4).toSet()
+                    val firstOverflowIdx = order.indices.firstOrNull { i ->
+                        val tabItem = order[i]
+                        (tabItem == Tab.Overview || tabItem !in hidden) && tabItem !in visibleDockSet
+                    }
                     itemsIndexed(order, key = { _, tb -> tb.name }) { idx, tb ->
                         val isOverview = tb == Tab.Overview
                         val isVisible = isOverview || tb !in hidden
@@ -228,7 +234,7 @@ fun MenuOrderDialog(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (idx == 0) {
                             Text("PHONE DOCK (TOP 4 PINNED)", style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.sp), color = t.accent, modifier = Modifier.padding(top = 2.dp))
-                        } else if (idx == 4) {
+                        } else if (firstOverflowIdx != null && idx == firstOverflowIdx) {
                             Text("MORE MENU", style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.sp), color = t.inkMuted, modifier = Modifier.padding(top = 6.dp))
                         }
                         Row(

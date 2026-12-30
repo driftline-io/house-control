@@ -829,7 +829,7 @@ fun LivingModesHubDialog(
                     listOf(
                         AppConfig.UI_MODE_STANDARD to "Standard",
                         AppConfig.UI_MODE_SIMPLE to "Simple",
-                        AppConfig.UI_MODE_SENIOR to "Senior Large",
+                        AppConfig.UI_MODE_SENIOR to "Easy Read",
                     ).forEach { (m, lbl) ->
                         val sel = appConfig.uiMode == m
                         Box(

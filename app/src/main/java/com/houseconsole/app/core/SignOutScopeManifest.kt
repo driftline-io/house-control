@@ -92,6 +92,8 @@ object SignOutScopeManifest {
     val MULTI_HOME_PRESERVED_SECRET_PREFIXES: List<String> = listOf(
         "home-token-",
         "home-refresh-",
+        "lan_intercom_psk_",
+        "push_e2e_",
     )
 
     val MULTI_HOME_PRESERVED_SECRET_KEYS: Set<String> = setOf(
@@ -112,6 +114,18 @@ object SignOutScopeManifest {
  * accounts on a shared wall tablet triggers an automatic stale-state sweep.
  */
 object AccountSwitchGuard {
+    /**
+     * Produces a LAN↔WAN-stable home key so dynamic endpoint switching for the same home
+     * never triggers a false-positive SignOutSweeper wipe.
+     */
+    fun stableHomeKey(homeId: String, haLocalUrl: String, haRemoteUrl: String): String {
+        val cleanId = homeId.trim().lowercase()
+        if (cleanId.isNotEmpty()) return "id:$cleanId"
+        val loc = AppConfig.normalizeUrl(haLocalUrl).lowercase()
+        val rem = AppConfig.normalizeUrl(haRemoteUrl, defaultHttps = true).lowercase()
+        return "urls:$loc|$rem"
+    }
+
     fun fingerprint(haUrl: String, userId: String): String {
         val normalized = "${haUrl.trim().trimEnd('/').lowercase()}|${userId.trim().lowercase()}"
         val digest = MessageDigest.getInstance("SHA-256").digest(normalized.toByteArray(Charsets.UTF_8))
@@ -207,14 +221,30 @@ object SignOutSweeper {
     }
 
     /** Records the active `(haUrl, userId)` fingerprint and sweeps stale data if the account changed. */
-    fun checkAndSweepOnSwitch(context: Context, haUrl: String, userId: String): Boolean {
+    fun checkAndSweepOnSwitch(
+        context: Context,
+        haUrl: String,
+        userId: String,
+        legacyCandidateUrls: List<String> = emptyList(),
+    ): Boolean {
         val guard = context.getSharedPreferences(GUARD_PREFS, Context.MODE_PRIVATE)
-        val prev = guard.getString(KEY_ACTIVE_FP, null)
+        val prev = guard.getString(KEY_ACTIVE_FP, null)?.trim().orEmpty()
+        val nextFp = AccountSwitchGuard.fingerprint(haUrl, userId)
+        if (prev.isNotEmpty() && prev != nextFp) {
+            val matchesLegacy = legacyCandidateUrls.any { cand ->
+                val trimmed = cand.trim()
+                trimmed.isNotEmpty() && prev == AccountSwitchGuard.fingerprint(trimmed, userId)
+            }
+            if (matchesLegacy) {
+                guard.edit { putString(KEY_ACTIVE_FP, nextFp) }
+                return false
+            }
+        }
         val switched = AccountSwitchGuard.didSwitch(prev, haUrl, userId)
         if (switched) {
-            sweep(context, wipeWebStorage = true)
+            sweepForHomeSwitch(context, wipeWebStorage = true)
         }
-        guard.edit { putString(KEY_ACTIVE_FP, AccountSwitchGuard.fingerprint(haUrl, userId)) }
+        guard.edit { putString(KEY_ACTIVE_FP, nextFp) }
         return switched
     }
 }

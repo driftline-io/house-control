@@ -355,7 +355,7 @@ struct RootView: View {
                     }
                 }
                 .animation(
-                    HouseMotion.easeOut(duration: reduceMotion ? HouseMotion.micro : HouseMotion.base),
+                    motionLevel == .still ? nil : HouseMotion.easeOut(duration: reduceMotion ? HouseMotion.micro : HouseMotion.base),
                     value: app.focusedAreaId ?? "tab:\(app.activeTab.rawValue)"
                 )
             }

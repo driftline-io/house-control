@@ -260,7 +260,12 @@ fun CoverSheet(
     onClose: () -> Unit,
 ) {
     val t = LocalWc.current
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, containerColor = t.surface) {
+    val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = sheetState,
+        containerColor = t.surface,
+    ) {
         Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MdiIcon("blinds", t.ink, Modifier.size(28.dp))

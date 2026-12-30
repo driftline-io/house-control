@@ -825,6 +825,11 @@ fun ClimateSheet(
                 Icon(ClimateRules.icon(e.id), null, tint = t.ink, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.width(10.dp))
                 RisingText(e.name, WcType.headlineMd.copy(fontWeight = FontWeight.SemiBold), t.ink, Modifier.weight(1f), delayMs = 120)
+                val isOn = e.state != "off" && e.available
+                Box(Modifier.size(44.dp).clip(CircleShape).background(if (isOn) t.accent.copy(alpha = 0.14f) else t.sunken).clickable(enabled = e.available) { act.toggle(e.id) }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.PowerSettingsNew, if (isOn) "Turn off ${e.name}" else "Turn on ${e.name}", tint = if (isOn) t.accent else t.inkMuted, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(4.dp))
                 Box(Modifier.size(44.dp).clickable(onClick = onClose), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Close, "Close", tint = t.ink) }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(t.border))
@@ -1688,30 +1693,9 @@ private fun QuickOverrideSection(
                     abs(((liveOv.untilMs - liveOv.startedAtMs) / 60_000L) - chip.mins) <= 2L
                 val bg = if (isSelected) chip.tint.copy(alpha = if (t.dark) 0.22f else 0.14f) else t.sunken
                 val bd = if (isSelected) chip.tint.copy(alpha = 0.45f) else t.border
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(bg)
-                        .border(1.dp, bd, RoundedCornerShape(13.dp))
-                        .clickable { onStartOverride(chip.kind, chip.mins) }
-                        .padding(horizontal = 6.dp, vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        chip.label,
-                        style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
-                        color = if (isSelected) chip.tint else t.ink,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        chip.sub,
-                        style = WcType.label.copy(fontSize = 10.5.sp, letterSpacing = 0.6.sp),
-                        color = if (isSelected) chip.tint else t.inkMuted,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).background(bg).border(1.dp, bd, RoundedCornerShape(13.dp)).clickable { onStartOverride(chip.kind, chip.mins) }.padding(horizontal = 6.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(chip.label, style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold), color = if (isSelected) chip.tint else t.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(chip.sub, style = WcType.label.copy(fontSize = 10.5.sp, letterSpacing = 0.6.sp), color = if (isSelected) chip.tint else t.inkMuted, maxLines = 1, softWrap = false)
                 }
             }
         }

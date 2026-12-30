@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.29.0] - 2026-12-30
+
+### Added & Changed
+- **Release Infrastructure & Security Hardening (Wave 0)**: Single `VERSION` source of truth synced across Android, Home Assistant (`manifest.json`), and iOS (`project.yml`); unified 10-gate `tools/preflight.py`, polyglot `tools/check_file_size.py` (`<= 600` LOC new-file cap + ratcheted baseline), `tools/check_media_hygiene.py`, sharded CI workflows, HA Brain `websocket_api.py` decomposition (`ws_*.py`, `state_tx.py`, `rbac.py`, `push_security.py`, `store_backup.py`, `alert_presets.py`), pairing/RBAC/Magic Pass hardening, and ABI-scoped release NDK filters (`82M → 51M` on Kiosk & Phone APKs).
+- **Onboarding, Tactile Sheets, Truthfulness & HA Brain Sync (Wave 1)**: Two-Door Step 0 Setup Wizard, unified 3-tab `"Invite to Home"` dialog (*QR Device | LAN Transfer | Magic Pass*), deep-linked `FirstWeekChecklistCard` below People & Glance, `MagneticDeadboltThrowControl` & `DirectPullSlattedBlind` fixes, `ClimateSheet` header Power toggle, truthful Energy MPC (`"Estimated"` badge + synced tariffs), hub-synced `home_dossier` & `floorplan_meta` (`ws_dossier_floorplan.py`), `FLAG_SECURE` 2-of-3 Household Recovery Keys with `Restore from 2`, unit-aware Magic Pass steppers & real `"Share Pass"` intent, iOS Alert Calls / QR Pairing / Magic Pass / Memory parity, cleaned `AmbientModeView.swift` (`-215` LOC), pin-first SPKI TLS auto-migration + iOS Keychain `TlsPinStore` & `SignOutScopeManifest`, Compose stability config, and `profileinstaller` Baseline Profile.
+- **Overview Packing, Easy Read, Non-EV Garage, Auto-Tuck, `STILL` & Crypto Polish (Wave 2)**: 2-column tablet/iPad Overview packing, unbundled Overview cards, `Glance | Tuning` toggle, collapsed `"Advanced Keys & YAML"`, `"Something's Not Working"` & offline `"Emergency Manual"` sheets, pinned tablet rail `Edit` footer & overflow badge sum, `"Easy Read"` rename with `1.2s` hold-off buttons and live Locks/Blinds/Presence section, ICE/PHEV `Fuel & Garage` view, `SpaceVisibilityPolicy` auto-tuck, full `MotionLevel.STILL` compliance with 3rd `"Still Motion"` preview pill, `ApproachBloomBar` & `TouchOriginWakeBloomView` animation fixes, per-home `lan_intercom_psk` & `push_e2e_key`, `IntercomReplayGuard`, `PBKDF2WithHmacSHA256` Privacy Shield PIN hashing, timeout-bounded `blockingTokenForOkHttp()`, and `MainConsoleActionsFactory` extraction.
+
+### Fixed
+- **Account Switch Guard Upgrade & Home-Rename Wipe (`SignOutScopeManifest.kt`, `MainActivity.kt`, `Wave1Wave2FeatureTests.kt`)**: Removed mutable `homeName` from `AccountSwitchGuard.stableHomeKey`, added `legacyCandidateUrls` migration so `v0.28.2` single-URL fingerprints upgrade silently without wiping tokens, and switched `checkAndSweepOnSwitch` to `sweepForHomeSwitch(...)` so tokens and TLS pins survive legitimate home/user switches.
+
+### Documentation & Release Builds
+- **Refreshed Screenshots & Walkthroughs (`docs/screenshots/`)**: Re-captured 13 synthetic *Oakridge House* light/dark stills (`mobile-overview*`, `mobile-energy*`, `mobile-settings*`, `mobile-settings-appearance-light`, `tablet-overview*`, `tablet-energy*`, `tablet-settings*`) and rebuilt 24 fps `demo-tablet.{mp4,gif}` (`381 KB` MP4) and `demo-phone.{mp4,gif}` (`402 KB` MP4).
+- **Signed Release APKs (`release.sh --all`, `versionCode 523395`)**: Wall Tablet Kiosk (`house.apk`, `0.29.0.523395`, `51M`), Phone (`house-phone.apk`, `0.29.0.523395-phone`, `51M`), Wear OS (`house-wear.apk`, `0.29.0.523395-wear`, `3.9M`), Google TV (`house-tv.apk`, `0.29.0.523395-tv`, `3.1M`), and Kiosk Launcher (`house-launcher.apk`, `1.0.523395`, `66K`).
+
 ## [0.28.2] - 2026-12-30
 
 ### Changed

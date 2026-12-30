@@ -160,5 +160,37 @@ class RoleAccessControlTest {
         )
         assertEquals(setOf(SpaceMigration.SUBVIEW_CARS), RoleAccessControl.allowedSubViews(preUpgradeEnergyCarsOnly))
         assertEquals(setOf(SpaceMigration.SPACE_CARS), RoleAccessControl.allowedSpaces(preUpgradeEnergyCarsOnly))
+
+        // Unassigned EV security entities must require BOTH Security and Cars (never bypass security check).
+        assertFalse(
+            RoleAccessControl.isEntityAllowed(
+                AccessEntityInfo(id = "lock.ev_doors", domain = "lock", areaId = null, isEv = true),
+                carsOnly,
+            ),
+        )
+        assertFalse(
+            RoleAccessControl.isEntityAllowed(
+                AccessEntityInfo(id = "camera.ev_dashcam", domain = "camera", areaId = null, isEv = true),
+                carsOnly,
+            ),
+        )
+        val carsAndSecurity = AccessPolicyRule(
+            userId = "u_cars_sec",
+            enabled = true,
+            allowedTabs = listOf("Cars", "Security"),
+        )
+        assertTrue(
+            RoleAccessControl.isEntityAllowed(
+                AccessEntityInfo(id = "lock.ev_doors", domain = "lock", areaId = null, isEv = true),
+                carsAndSecurity,
+            ),
+        )
+        assertFalse(
+            RoleAccessControl.isEntityAllowed(
+                AccessEntityInfo(id = "camera.ev_dashcam", domain = "camera", areaId = null, isEv = true),
+                carsAndSecurity,
+                isRestrictedChild = true,
+            ),
+        )
     }
 }

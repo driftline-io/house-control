@@ -47,4 +47,28 @@ class AlertCallsAndReadabilityTest {
     fun climateRulesRetainsTimerPresetsForUnifiedCustomPicker() {
         assertEquals(listOf(15, 30, 45, 60, 90, 120), ClimateRules.timerPresets)
     }
+
+    @Test
+    fun pythonGeneratedAesGcmPushEnvelopeDecryptsInKotlin() {
+        val secret = "0123456789abcdef0123456789abcdef"
+        val keyB64 = "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA="
+        val envelopeJson = """{"v":1,"ref":"ref-py-vec-1","enc":"AelvMWfkskqoUPpGOrGal8tcLpclR5GPMoCqtHxvZK7cTSZXf5/ZAbTrykwOtEmF5Not7YPPK153ZAdBAxfAI76s0avm6YoLRWVL+PAxqW4D6pMJoWJUY7OQ1HiS+lliy5UflMNk7XZnMuU4086qQuVoqhuYOkdbSm9hkOnZlziZIN05zRpX4o9Z7tnLnWalypXMPISks8Mj"}"""
+        val env = UnifiedPushContract.verifyAlertEnvelope(
+            envelopeJson.toByteArray(Charsets.UTF_8),
+            secret,
+            listOf(keyB64),
+        )
+        assertNotNull(env)
+        assertEquals("pyvec1", env!!.callId)
+        assertEquals("doorbell", env.preset)
+        assertEquals("Front Door", env.title)
+        // Wrong key must fail closed
+        assertNull(
+            UnifiedPushContract.verifyAlertEnvelope(
+                envelopeJson.toByteArray(Charsets.UTF_8),
+                secret,
+                listOf("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+            ),
+        )
+    }
 }

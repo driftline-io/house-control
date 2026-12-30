@@ -120,6 +120,7 @@ class LanPeerIntercomManager(
     private var frameJob: Job? = null
     private var listenPort: Int = LanPeerCallProtocol.DEFAULT_PEER_PORT
     private val inboundSlots = java.util.concurrent.Semaphore(8)
+    private val replayGuard = com.houseconsole.core.ha.IntercomReplayGuard()
     private val frameChannel = Channel<Pair<ActiveLanCall, ByteArray>>(Channel.CONFLATED)
     private val lanHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -333,18 +334,11 @@ class LanPeerIntercomManager(
             val reqBytes = if (off == body.size) body else body.copyOf(off)
             val psk = pskProvider()
             if (path in setOf("/peer/info", "/peer/call", "/peer/frame")) {
-                val ok = com.houseconsole.core.ha.IntercomPskAuth.verify(
-                    psk = psk,
-                    method = method,
-                    path = path,
-                    body = reqBytes,
-                    tsHeader = headers[com.houseconsole.core.ha.IntercomPskAuth.HEADER_TS.lowercase()],
-                    sigHeader = headers[com.houseconsole.core.ha.IntercomPskAuth.HEADER_SIG.lowercase()],
-                )
-                if (!ok) {
-                    writeHttp(s, 401, "Unauthorized", """{"error":"unauthorized"}""")
-                    return
-                }
+                val tsH = headers[com.houseconsole.core.ha.IntercomPskAuth.HEADER_TS.lowercase()]
+                val sigH = headers[com.houseconsole.core.ha.IntercomPskAuth.HEADER_SIG.lowercase()]
+                val ok = com.houseconsole.core.ha.IntercomPskAuth.verify(psk = psk, method = method, path = path, body = reqBytes, tsHeader = tsH, sigHeader = sigH)
+                if (!ok) { writeHttp(s, 401, "Unauthorized", """{"error":"unauthorized"}"""); return }
+                if (!replayGuard.checkAndRecord("$tsH|$sigH")) { writeHttp(s, 401, "Unauthorized", """{"error":"replay_detected"}"""); return }
             }
 
             when {

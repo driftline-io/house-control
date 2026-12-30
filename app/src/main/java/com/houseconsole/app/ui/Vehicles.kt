@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlin.math.roundToInt
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -292,9 +293,35 @@ fun CarsTab(
             )
         }
 
-        // Card 1: Charging & Battery
-        item(key = "veh_charging_${active.index}") {
-            VehicleChargingCard(active, ::callEntity)
+        // Card 1: Charging & Battery (EV / PHEV only) or Fuel & Garage (ICE)
+        if (active.isElectric) {
+            item(key = "veh_charging_${active.index}") {
+                VehicleChargingCard(active, ::callEntity)
+            }
+        } else {
+            item(key = "veh_fuel_garage_${active.index}") {
+                WcCard(padding = 20.dp) {
+                    val t = LocalWc.current
+                    BentoHead("gas-station", t.accent, "GARAGE", t.accent)
+                    Spacer(Modifier.height(10.dp))
+                    Text("Fuel & Garage", style = WcType.headlineSm, color = t.ink)
+                    Spacer(Modifier.height(10.dp))
+                    val stats = buildList {
+                        active.fuelPct?.let { add("Fuel" to "$it%") }
+                        active.fuelRangeKm?.let { add("Range" to "$it ${active.rangeUnit.ifBlank { "km" }}") }
+                        active.odometer?.let { add("Odometer" to "${it.roundToInt()} ${active.odometerUnit}") }
+                    }
+                    if (stats.isNotEmpty()) StatPillGrid(stats)
+                    active.garageDoor?.let { gd ->
+                        Spacer(Modifier.height(10.dp))
+                        val isOpen = gd.state == "open"
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(t.sunken).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(gd.name, style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink, modifier = Modifier.weight(1f))
+                            Text(if (isOpen) "Close" else "Open", style = WcType.label.copy(fontWeight = FontWeight.Bold), color = t.accent, modifier = Modifier.clickable { callEntity("cover", if (isOpen) "close_cover" else "open_cover", gd.id, emptyMap()) }.padding(horizontal = 8.dp, vertical = 4.dp))
+                        }
+                    }
+                }
+            }
         }
 
         // Card 2: Climate & Comfort

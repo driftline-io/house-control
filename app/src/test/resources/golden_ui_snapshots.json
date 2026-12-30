@@ -20,6 +20,10 @@
     "command_receipt_tray_light": [
         "Recent actions (3) · 1 failed {click}"
     ],
+    "easy_read_hold_still": [
+        "All Lights OFF",
+        "Hold 1.2s"
+    ],
     "energy_glance_light": [
         "Glance {click}",
         "Tuning {click}",
@@ -50,6 +54,14 @@
         "Check family messages & alerts | Make sure household check-ins reach this phone. {click}",
         "Pin your 3–4 favorites | Keep the tabs you actually open on the bottom bar. {click}",
         "Set text size & privacy | Adjust readability, motion level, and location pause. {click}"
+    ],
+    "first_week_tablet_light": [
+        "FIRST-WEEK CHECKLIST",
+        "0 of 3 done",
+        "Dismiss {click}",
+        "Pin your 4 phone tabs | Choose which daily Spaces stay on your bottom bar. {click}",
+        "Try a Comfort Profile | Set Home, Eco, or Night once for every room. {click}",
+        "Run a Bedtime ready check | Verify locks, doors, and perimeter sensors before sleep. {click}"
     ],
     "handover_sheet_light": [
         "Handover & Outage Sheet",
@@ -147,7 +159,16 @@
         "LIVE READABILITY PREVIEW",
         "Night Dim {click}",
         "1.3× Text {click}",
+        "Still Motion {click}",
         "Living Room · 21.5°C",
         "3 lights on · Front Door locked"
+    ],
+    "wall_readability_still_light": [
+        "LIVE READABILITY PREVIEW",
+        "Night Dim {click}",
+        "1.3× Text {click}",
+        "Still Motion {click}",
+        "Living Room · 21.5°C",
+        "Static · Zero animation · Front Door locked"
     ]
 }

@@ -182,6 +182,7 @@ object HaAlertCallClient {
         deviceName: String,
         pushEndpoint: String = "",
         pushSecret: String = "",
+        pushE2eKey: String = "",
     ): Result<Unit> = runCatching {
         ha.call(
             "house_control/pairing_register_device",
@@ -191,8 +192,22 @@ object HaAlertCallClient {
                 put("platform", "android")
                 if (pushEndpoint.isNotBlank()) put("push_endpoint", pushEndpoint)
                 if (pushSecret.isNotBlank()) put("push_secret", pushSecret)
+                if (pushE2eKey.isNotBlank()) put("push_e2e_key", pushE2eKey)
             },
         )
+    }
+
+    suspend fun renewPairingToken(
+        ha: HaSocket,
+        deviceId: String,
+    ): Result<String> = runCatching {
+        val res = ha.call(
+            "house_control/pairing_renew_token",
+            buildJsonObject { put("device_id", deviceId) },
+        ) as? JsonObject ?: error("Empty renewal response")
+        val token = (res["access_token"] as? JsonPrimitive)?.content.orEmpty()
+        require(token.isNotBlank()) { "Missing access token in renewal response" }
+        token
     }
 
     suspend fun exchangePairingCode(

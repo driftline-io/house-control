@@ -22,6 +22,7 @@ val keyProps = Properties().apply {
     }
 }
 val vc = (project.findProperty("vc") as String?)?.toInt() ?: 1
+val baseVersion = rootProject.file("VERSION").takeIf { it.exists() }?.readText()?.trim()?.ifEmpty { "0.28.3" } ?: "0.28.3"
 val appId = localProp("app.applicationId", "com.houseconsole.app")
 
 android {
@@ -34,7 +35,7 @@ android {
         minSdk = 26
         targetSdk = 37
         versionCode = vc
-        versionName = "0.28.$vc-tv"
+        versionName = "$baseVersion.$vc-tv"
         resValue("string", "dream_settings_activity", "${applicationId}/com.houseconsole.tv.surfaces.HouseTvDreamSettingsActivity")
     }
 

@@ -9,8 +9,9 @@ enum HouseIntentRuntime {
     static func makeExecutor() -> WidgetActionExecutor {
         let kv = UserDefaultsKeyValueStore(suiteName: HouseSharedGroup.suiteName)
         let configStore = AppConfigStore(store: kv)
-        let http = URLSessionHTTPTransport()
         let secrets = KeychainSecretStore(accessGroup: HouseSharedGroup.keychainAccessGroup)
+        let pinStore = TlsPinStore(store: SecretKeyValueStore(secrets: secrets, legacy: kv))
+        let http = URLSessionHTTPTransport(tlsPinStore: pinStore)
         let auth = HaAuth(http: http, secrets: secrets, configStore: configStore)
         let endpoints = Endpoints(configStore: configStore, http: http)
         let snapshotStore = WidgetSnapshotStore(store: kv)

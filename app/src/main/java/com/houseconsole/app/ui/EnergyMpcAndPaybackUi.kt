@@ -91,11 +91,18 @@ fun WeeklyPaybackReceiptCard(
 @Composable
 fun EnergyMpcPlannerCard(
     appConfig: AppConfig,
+    entities: Map<String, Entity> = emptyMap(),
+    fuseLimitW: Double = 0.0,
+    onSaveTariff: ((com.houseconsole.app.core.TariffConfig) -> Unit)? = null,
 ) {
     val t = LocalWc.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val ha = remember(ctx) { runCatching { ctx.house.ha }.getOrNull() }
+    val energyNow = remember(entities, appConfig) { EnergyNow(entities, appConfig) }
+    val hasLiveSolar = energyNow.solarKw != null || energyNow.dSolar != null
+    val hasEv = remember(appConfig, entities) { com.houseconsole.app.core.EntityResolver.activeVehicles(appConfig, entities).isNotEmpty() }
+    val effectiveFuseW = fuseLimitW.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
     var showBillDialog by remember { mutableStateOf(false) }
     var summary by remember { mutableStateOf<String?>(null) }
     var parsedBadge by remember { mutableStateOf<String?>(null) }
@@ -107,7 +114,17 @@ fun EnergyMpcPlannerCard(
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text("48-Step Energy MPC & Bill Parser", style = WcType.headlineSm.copy(fontSize = 15.5.sp), color = t.ink)
-                Text("Co-optimizes HVAC thermal mass, battery, EV departure & fuse limit locally.", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
+                Text(
+                    if (hasLiveSolar) "Co-optimizes HVAC thermal mass, battery, EV & fuse limit locally."
+                    else "Connect solar or tariff sensors to compute a measured schedule.",
+                    style = WcType.bodySm.copy(fontSize = 11.5.sp),
+                    color = t.inkMuted,
+                )
+            }
+            if (!hasLiveSolar) {
+                Box(Modifier.clip(RoundedCornerShape(50)).background(WcTokens.Amber.copy(alpha = 0.16f)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                    Text("Estimated", style = WcType.label.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold), color = WcTokens.Amber)
+                }
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -116,11 +133,20 @@ fun EnergyMpcPlannerCard(
                 Modifier.clip(RoundedCornerShape(50)).background(t.accent)
                     .clickable(enabled = !busy) {
                         busy = true
-                        val rates = List(48) { s -> if (s in 30..41) appConfig.entities.tariff.peakRate else appConfig.entities.tariff.offPeakRate }
-                        val solar = List(48) { s -> if (s in 16..34) 3.8 else 0.0 }
+                        val tariff = appConfig.entities.tariff
+                        val rates = List(48) { s -> if (s in 30..41) tariff.peakRate else tariff.offPeakRate }
+                        val livePvKw = (energyNow.solarKw ?: 0.0).coerceAtLeast(0.0)
+                        val solar = List(48) { s ->
+                            if (hasLiveSolar && s in 14..36) {
+                                val bell = kotlin.math.sin(((s - 14).toDouble() / 22.0) * kotlin.math.PI)
+                                val basePeak = (energyNow.dSolar?.div(5.0) ?: livePvKw).coerceAtLeast(0.0)
+                                (basePeak * bell).coerceAtLeast(0.0)
+                            } else 0.0
+                        }
+                        val evTargetKwh = if (hasEv) 12.0 else 0.0
                         val client = ha
                         scope.launch {
-                            val remote = if (client != null) {
+                            val remote = if (client != null && hasLiveSolar) {
                                 runCatching {
                                     client.call(
                                         "house_control/run_energy_mpc",
@@ -128,8 +154,8 @@ fun EnergyMpcPlannerCard(
                                             put("config", buildJsonObject {
                                                 put("tariff_by_slot", buildJsonArray { rates.forEach { add(JsonPrimitive(it)) } })
                                                 put("solar_kw_by_slot", buildJsonArray { solar.forEach { add(JsonPrimitive(it)) } })
-                                                put("fuse_limit_w", 12_000.0)
-                                                put("ev_target_kwh", 12.0)
+                                                if (effectiveFuseW > 0.0) put("fuse_limit_w", effectiveFuseW)
+                                                put("ev_target_kwh", evTargetKwh)
                                             })
                                         },
                                     )
@@ -138,12 +164,14 @@ fun EnergyMpcPlannerCard(
                             if (remote != null) {
                                 val saved = (remote["projected_savings"] as? JsonPrimitive)?.doubleOrNull ?: 0.0
                                 val clipped = (remote["peak_clipped_w"] as? JsonPrimitive)?.doubleOrNull ?: 0.0
-                                summary = "24h plan ready: est. ${appConfig.entities.tariff.currencySymbol}${"%.2f".format(saved)} saved · peak clipped ${clipped.toInt()} W"
+                                summary = "24h plan ready (estimated): ${tariff.currencySymbol}${"%.2f".format(saved)} saved · peak clipped ${clipped.toInt()} W"
+                            } else if (!hasLiveSolar) {
+                                summary = "Connect solar/tariff sensors to compute a measured schedule."
                             } else {
                                 val local = CoreEnergyMpcAndCare.EnergyMpcEngine.planSimple48StepMpc(rates, solar)
                                 val chargeSlots = local.count { it.recommendedMode == "solar_charge" }
                                 val peakDis = local.count { it.recommendedMode == "peak_discharge" }
-                                summary = "Local 48-step plan: $chargeSlots solar-charge slots · $peakDis peak-shave slots"
+                                summary = "Local 48-step estimate: $chargeSlots solar-charge slots · $peakDis peak-shave slots"
                             }
                             busy = false
                         }
@@ -168,12 +196,22 @@ fun EnergyMpcPlannerCard(
     if (showBillDialog) {
         SnapYourBillTariffDialog(
             currencySymbol = appConfig.entities.tariff.currencySymbol,
+            canApply = onSaveTariff != null,
             onParsed = { parsed ->
-                parsedBadge = "Detected ${parsed.matchedFields} rate(s): " + listOfNotNull(
-                    parsed.peakRate?.let { "Peak ${appConfig.entities.tariff.currencySymbol}$it" },
-                    parsed.offPeakRate?.let { "Off-peak ${appConfig.entities.tariff.currencySymbol}$it" },
-                    parsed.exportRate?.let { "Export ${appConfig.entities.tariff.currencySymbol}$it" },
-                    parsed.dailySupply?.let { "Supply ${appConfig.entities.tariff.currencySymbol}$it" },
+                val cur = appConfig.entities.tariff
+                val updated = cur.copy(
+                    peakRate = parsed.peakRate ?: cur.peakRate,
+                    offPeakRate = parsed.offPeakRate ?: cur.offPeakRate,
+                    feedInRate = parsed.exportRate ?: cur.feedInRate,
+                    dailySupply = parsed.dailySupply ?: cur.dailySupply,
+                    useTou = if (parsed.peakRate != null && parsed.offPeakRate != null) true else cur.useTou,
+                )
+                onSaveTariff?.invoke(updated)
+                parsedBadge = (if (onSaveTariff != null) "Saved " else "Detected ") + "${parsed.matchedFields} rate(s): " + listOfNotNull(
+                    parsed.peakRate?.let { "Peak ${cur.currencySymbol}$it" },
+                    parsed.offPeakRate?.let { "Off-peak ${cur.currencySymbol}$it" },
+                    parsed.exportRate?.let { "Export ${cur.currencySymbol}$it" },
+                    parsed.dailySupply?.let { "Supply ${cur.currencySymbol}$it" },
                 ).joinToString(" · ")
                 showBillDialog = false
             },
@@ -185,6 +223,7 @@ fun EnergyMpcPlannerCard(
 @Composable
 private fun SnapYourBillTariffDialog(
     currencySymbol: String,
+    canApply: Boolean = false,
     onParsed: (CoreEnergyMpcAndCare.EnergyMpcEngine.ParsedBillTariff) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -215,7 +254,7 @@ private fun SnapYourBillTariffDialog(
                 }
             }
         },
-        confirmButton = { TextButton(enabled = preview.matchedFields > 0, onClick = { onParsed(preview) }) { Text("Use Rates") } },
+        confirmButton = { TextButton(enabled = preview.matchedFields > 0, onClick = { onParsed(preview) }) { Text(if (canApply) "Apply Rates" else "Use Rates") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

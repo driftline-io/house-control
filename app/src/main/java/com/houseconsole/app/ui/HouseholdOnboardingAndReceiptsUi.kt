@@ -53,6 +53,10 @@ fun FirstWeekChecklistCard(
     hasSolar: Boolean = false,
     hasClimate: Boolean = true,
     isAdminOverride: Boolean? = null,
+    onOpenCustomizeMenu: (() -> Unit)? = null,
+    onOpenSettings: (() -> Unit)? = null,
+    onOpenBedtime: (() -> Unit)? = null,
+    onGoSpaceKey: ((String) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val ha = remember(ctx) { (ctx.applicationContext as? com.houseconsole.app.HouseApp)?.ha }
@@ -103,11 +107,12 @@ fun FirstWeekChecklistCard(
                             FirstWeekChecklistEngine.markCompleted(ctx, isAdmin, step.id)
                             doneIds = FirstWeekChecklistEngine.completedIds(ctx, isAdmin)
                             when (step.targetAction) {
-                                "dock" -> onGo(Tab.Devices)
-                                "climate" -> onGo(Tab.Areas)
-                                "energy" -> onGo(Tab.Energy)
-                                "security" -> onGo(Tab.Security)
+                                "dock" -> if (onOpenCustomizeMenu != null) onOpenCustomizeMenu() else onGo(Tab.Devices)
+                                "climate" -> if (onGoSpaceKey != null) onGoSpaceKey("climate") else onGo(Tab.Areas)
+                                "energy" -> if (onGoSpaceKey != null) onGoSpaceKey("energy") else onGo(Tab.Energy)
+                                "security" -> if (onOpenBedtime != null) onOpenBedtime() else onGo(Tab.Security)
                                 "family" -> onGo(Tab.Family)
+                                "settings" -> if (onOpenSettings != null) onOpenSettings() else onGo(Tab.Devices)
                                 else -> onGo(Tab.Devices)
                             }
                         }

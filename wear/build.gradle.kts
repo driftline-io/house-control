@@ -24,6 +24,7 @@ val keyProps = Properties().apply {
     }
 }
 val vc = (project.findProperty("vc") as String?)?.toInt() ?: 1
+val baseVersion = rootProject.file("VERSION").takeIf { it.exists() }?.readText()?.trim()?.ifEmpty { "0.28.3" } ?: "0.28.3"
 val appId = localProp("app.applicationId", "com.houseconsole.app")
 
 android {
@@ -36,7 +37,7 @@ android {
         minSdk = 30
         targetSdk = 37
         versionCode = vc
-        versionName = "0.28.$vc-wear"
+        versionName = "$baseVersion.$vc-wear"
     }
 
     signingConfigs {

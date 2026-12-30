@@ -13,6 +13,10 @@ struct SettingsView: View {
     @State private var showEntityEditorSheet = false
     @State private var showAccessSheet = false
     @State private var showChoreoLivingSheet = false
+    @State private var showAlertCallsSheet = false
+    @State private var showQrPairingSheet = false
+    @State private var showMagicPassSheet = false
+    @State private var showMemorySheet = false
     @State private var showJsonSheet = false
     @State private var showSignOutConfirm = false
     @State private var searchQuery = ""
@@ -108,48 +112,18 @@ struct SettingsView: View {
                 }
             }
         }
-        .sheet(isPresented: $showMenuOrderSheet) {
-            MenuOrderSheet()
-                .environment(app)
-                .environment(\.wcTokens, t)
-        }
-        .sheet(isPresented: $showOverviewOrderSheet) {
-            OverviewCustomizeSheet()
-                .environment(app)
-                .environment(\.wcTokens, t)
-        }
-        .sheet(isPresented: $showEntityEditorSheet) {
-            EntityConfigEditorSheet {
-                jsonDraft = app.configStore.exportJson()
-                jsonError = nil
-                showJsonSheet = true
-            }
-            .environment(app)
-            .environment(\.wcTokens, t)
-        }
-        .sheet(isPresented: $showAccessSheet) {
-            UserAccessSettingsSheet()
-                .environment(app)
-                .environment(\.wcTokens, t)
-        }
-        .sheet(isPresented: $showChoreoLivingSheet) {
-            ChoreographyLivingEditorSheet()
-                .environment(app)
-                .environment(\.wcTokens, t)
-        }
-        .sheet(isPresented: Binding(get: { app.showHandoverSheet }, set: { app.showHandoverSheet = $0 })) {
-            HandoverPacketSheet()
-                .environment(app)
-                .environment(\.wcTokens, t)
-        }
-        .sheet(isPresented: Binding(get: { app.showTlsPinSheet }, set: { app.showTlsPinSheet = $0 })) {
-            TlsPinInspectorSheet()
-                .environment(app)
-                .environment(\.wcTokens, t)
-        }
-        .sheet(isPresented: $showJsonSheet) {
-            jsonConfigSheet
-        }
+        .sheet(isPresented: $showMenuOrderSheet) { MenuOrderSheet().environment(app).environment(\.wcTokens, t) }
+        .sheet(isPresented: $showOverviewOrderSheet) { OverviewCustomizeSheet().environment(app).environment(\.wcTokens, t) }
+        .sheet(isPresented: $showEntityEditorSheet) { EntityConfigEditorSheet { jsonDraft = app.configStore.exportJson(); jsonError = nil; showJsonSheet = true }.environment(app).environment(\.wcTokens, t) }
+        .sheet(isPresented: $showAccessSheet) { UserAccessSettingsSheet().environment(app).environment(\.wcTokens, t) }
+        .sheet(isPresented: $showChoreoLivingSheet) { ChoreographyLivingEditorSheet().environment(app).environment(\.wcTokens, t) }
+        .sheet(isPresented: Binding(get: { app.showHandoverSheet }, set: { app.showHandoverSheet = $0 })) { HandoverPacketSheet().environment(app).environment(\.wcTokens, t) }
+        .sheet(isPresented: Binding(get: { app.showTlsPinSheet }, set: { app.showTlsPinSheet = $0 })) { TlsPinInspectorSheet().environment(app).environment(\.wcTokens, t) }
+        .sheet(isPresented: $showJsonSheet) { jsonConfigSheet }
+        .sheet(isPresented: $showAlertCallsSheet) { AlertCallsSettingsSheet().environment(app).environment(\.wcTokens, t) }
+        .sheet(isPresented: $showQrPairingSheet) { QrDevicePairingSheet().environment(app).environment(\.wcTokens, t) }
+        .sheet(isPresented: $showMagicPassSheet) { MagicPassIssuerSheet().environment(app).environment(\.wcTokens, t) }
+        .sheet(isPresented: $showMemorySheet) { HouseMemoryAndDossierSheet().environment(app).environment(\.wcTokens, t) }
         .confirmationDialog("Sign out of Home Assistant?", isPresented: $showSignOutConfirm, titleVisibility: .visible) {
             Button("Sign Out", role: .destructive) {
                 Task { await app.signOut() }
@@ -759,10 +733,12 @@ struct SettingsView: View {
                         }
                     }
                     if app.haState.isAdmin {
-                        WcChip("Setup Wizard", symbol: "slider.horizontal.3") {
-                            app.openSetup(step: 0)
-                        }
+                        WcChip("Setup Wizard", symbol: "slider.horizontal.3") { app.openSetup(step: 0) }
+                        WcChip("QR Pairing", symbol: "qrcode") { showQrPairingSheet = true }
+                        WcChip("Magic Pass", symbol: "key.fill") { showMagicPassSheet = true }
                     }
+                    WcChip("Alert Calls", symbol: "bell.badge") { showAlertCallsSheet = true }
+                    WcChip("House Memory", symbol: "clock.arrow.circlepath") { showMemorySheet = true }
                 }
                 .padding(.top, 4)
             }

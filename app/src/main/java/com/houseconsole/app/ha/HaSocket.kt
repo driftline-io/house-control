@@ -905,13 +905,13 @@ class HaSocket(
                     if (Endpoints.isLocalAddress(cfg.haLocalUrl)) cfg.haLocalUrl else cfg.haRemoteUrl
                 }
                 val next = if (haBase.isNotBlank() && Endpoints.isSameOrigin(req.url.toString(), haBase)) {
-                    val tok = auth.cachedAccessToken() ?: kotlinx.coroutines.runBlocking { runCatching { auth.token() }.getOrNull() }.orEmpty()
+                    val tok = auth.blockingTokenForOkHttp()
                     if (tok.isNotBlank()) req.newBuilder().header("Authorization", "Bearer $tok").build() else req
                 } else req
                 val resp = chain.proceed(next)
                 if (resp.code == 401 && haBase.isNotBlank() && Endpoints.isSameOrigin(req.url.toString(), haBase) && !auth.hasLongLivedToken()) {
                     resp.close(); auth.invalidate()
-                    val fresh = kotlinx.coroutines.runBlocking { runCatching { auth.token() }.getOrNull() }.orEmpty()
+                    val fresh = auth.blockingTokenForOkHttp()
                     if (fresh.isNotBlank()) return@addInterceptor chain.proceed(req.newBuilder().header("Authorization", "Bearer $fresh").build())
                 }
                 resp

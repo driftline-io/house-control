@@ -69,10 +69,18 @@ def _install_ha_stubs() -> None:
 
 
 def _load(name: str, filename: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / filename)
+    pkg_name = "hc_alert_pairing_test_pkg"
+    if pkg_name not in sys.modules:
+        pkg = types.ModuleType(pkg_name)
+        pkg.__path__ = [str(ROOT)]
+        sys.modules[pkg_name] = pkg
+    full = f"{pkg_name}.{filename[:-3]}"
+    if full in sys.modules:
+        return sys.modules[full]
+    spec = importlib.util.spec_from_file_location(full, ROOT / filename)
     mod = importlib.util.module_from_spec(spec)
     assert spec and spec.loader
-    sys.modules[name] = mod
+    sys.modules[full] = mod
     spec.loader.exec_module(mod)
     return mod
 

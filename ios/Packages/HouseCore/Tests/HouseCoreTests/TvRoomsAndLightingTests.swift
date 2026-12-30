@@ -79,5 +79,24 @@ final class TvRoomsAndLightingTests: XCTestCase {
         XCTAssertEqual(TvRoomsAndLighting.resolveTvVoiceCommand(utterance: "unmute living room tv", rooms: [living])?.param, "false")
         XCTAssertEqual(TvRoomsAndLighting.resolveTvVoiceCommand(utterance: "cancel sleep timer on living room tv", rooms: [living])?.action, "clear_sleep_timer")
         XCTAssertEqual(TvRoomsAndLighting.resolveTvVoiceCommand(utterance: "turn off living room tv in 30 minutes", rooms: [living])?.action, "sleep_timer")
+
+        // Unassigned EV security entities must require BOTH Security and Cars.
+        let carsOnly = UserAccessPolicy(
+            userId: "u_cars",
+            enabled: true,
+            allowedTabs: ["Cars"]
+        )
+        let carsAndSec = UserAccessPolicy(
+            userId: "u_cars_sec",
+            enabled: true,
+            allowedTabs: ["Cars", "Security"]
+        )
+        let evLock = Entity(id: "lock.ev_doors", state: "locked")
+        let evClimate = Entity(id: "climate.ev_cabin", state: "off")
+        let evCfg = AppConfig(entities: EntityConfig(evLock: "lock.ev_doors", evClimate: "climate.ev_cabin"))
+        XCTAssertFalse(UserAccessControl.isEntityAllowed(evLock, areaOf: [:], policy: carsOnly, config: evCfg))
+        XCTAssertTrue(UserAccessControl.isEntityAllowed(evClimate, areaOf: [:], policy: carsOnly, config: evCfg))
+        XCTAssertTrue(UserAccessControl.isEntityAllowed(evLock, areaOf: [:], policy: carsAndSec, config: evCfg))
+        XCTAssertTrue(UserAccessControl.isEntityAllowed(evClimate, areaOf: [:], policy: carsAndSec, config: evCfg))
     }
 }

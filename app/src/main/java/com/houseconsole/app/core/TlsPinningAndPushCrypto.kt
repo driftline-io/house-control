@@ -69,7 +69,33 @@ class TlsPinStore(private val secrets: Secrets) {
     fun verify(hostPort: String, sha256Hex: String): TlsPinVerdict =
         CoreReliabilityAndRules.verifyTlsPin(hostPort, sha256Hex, cache)
 
+    /** Verifies SPKI pin (`spki:<hex>`) or legacy leaf SHA-256 pin; transparently upgrades legacy matches to SPKI. */
+    @Synchronized
+    fun verifyAndMigrate(hostPort: String, cert: X509Certificate): TlsPinVerdict {
+        val key = hostPort.lowercase()
+        val existing = cache[key] ?: return TlsPinVerdict.UNPINNED
+        val stored = existing.sha256Hex.lowercase()
+        return if (stored.startsWith(SPKI_PREFIX)) {
+            val presented = spkiSha256Hex(cert)
+            if (com.houseconsole.core.ha.CoreSecurityUtils.constantTimeEquals(stored, presented)) {
+                TlsPinVerdict.MATCHED
+            } else {
+                TlsPinVerdict.MISMATCH
+            }
+        } else {
+            val presentedLeaf = sha256Hex(cert)
+            if (com.houseconsole.core.ha.CoreSecurityUtils.constantTimeEquals(stored, presentedLeaf)) {
+                val upgraded = existing.copy(sha256Hex = spkiSha256Hex(cert))
+                persist(cache + (key to upgraded))
+                TlsPinVerdict.MATCHED
+            } else {
+                TlsPinVerdict.MISMATCH
+            }
+        }
+    }
+
     companion object {
+        const val SPKI_PREFIX = "spki:"
         const val SECRET_PINS = "tls_cert_pins"
         const val SECRET_PUSH_E2E_KEY = "push_e2e_key"
         const val SECRET_PUSH_E2E_PREV_KEY = "push_e2e_prev_key"
@@ -78,6 +104,10 @@ class TlsPinStore(private val secrets: Secrets) {
 
         fun sha256Hex(cert: X509Certificate): String =
             MessageDigest.getInstance("SHA-256").digest(cert.encoded)
+                .joinToString("") { "%02x".format(it) }
+
+        fun spkiSha256Hex(cert: X509Certificate): String =
+            SPKI_PREFIX + MessageDigest.getInstance("SHA-256").digest(cert.publicKey.encoded)
                 .joinToString("") { "%02x".format(it) }
 
         fun inspectCert(hostPort: String, cert: X509Certificate): TlsCertPin {
@@ -90,7 +120,7 @@ class TlsPinStore(private val secrets: Secrets) {
             }.getOrDefault(emptyList())
             return TlsCertPin(
                 hostPort = hostPort.lowercase(),
-                sha256Hex = sha256Hex(cert),
+                sha256Hex = spkiSha256Hex(cert),
                 subjectCn = subject,
                 issuerCn = issuer,
                 sans = sans.take(12),
@@ -121,12 +151,21 @@ class TofuTlsManager(val pinStore: TlsPinStore) {
         platformCheck: () -> Unit,
     ) {
         val leaf = chain?.firstOrNull() ?: throw CertificateException("Empty server certificate chain")
+        val normKey = hostPort.trim().lowercase()
+        // Pin-first evaluation: an explicit pin ALWAYS takes precedence over platform CA trust.
+        if (normKey.isNotEmpty()) {
+            when (pinStore.verifyAndMigrate(normKey, leaf)) {
+                TlsPinVerdict.MATCHED -> return
+                TlsPinVerdict.MISMATCH -> {
+                    _pendingReview.value = TlsPinStore.inspectCert(normKey, leaf)
+                    throw CertificateException("Pinned TLS certificate mismatch for $normKey")
+                }
+                TlsPinVerdict.UNPINNED -> Unit
+            }
+        }
         try {
             platformCheck()
         } catch (platformError: CertificateException) {
-            val fp = TlsPinStore.sha256Hex(leaf)
-            val normKey = hostPort.trim().lowercase()
-            if (normKey.isNotEmpty() && pinStore.verify(normKey, fp) == TlsPinVerdict.MATCHED) return
             _pendingReview.value = TlsPinStore.inspectCert(normKey.ifEmpty { leaf.subjectX500Principal?.name ?: "unknown" }, leaf)
             throw platformError
         }
@@ -181,11 +220,18 @@ class TofuTlsManager(val pinStore: TlsPinStore) {
         HostnameVerifier { hostname, session ->
             val port = session.peerPort.takeIf { it > 0 } ?: 443
             val key = "${hostname.lowercase()}:$port"
-            if (OkHostnameVerifier.verify(hostname, session)) return@HostnameVerifier true
             val leaf = runCatching { session.peerCertificates.firstOrNull() as? X509Certificate }.getOrNull()
                 ?: return@HostnameVerifier false
-            val fp = TlsPinStore.sha256Hex(leaf)
-            if (pinStore.verify(key, fp) == TlsPinVerdict.MATCHED) return@HostnameVerifier true
+            // Pin-first: mismatch immediately rejects even if hostname matches a CA-signed cert.
+            when (pinStore.verifyAndMigrate(key, leaf)) {
+                TlsPinVerdict.MATCHED -> return@HostnameVerifier true
+                TlsPinVerdict.MISMATCH -> {
+                    _pendingReview.value = TlsPinStore.inspectCert(key, leaf)
+                    return@HostnameVerifier false
+                }
+                TlsPinVerdict.UNPINNED -> Unit
+            }
+            if (OkHostnameVerifier.verify(hostname, session)) return@HostnameVerifier true
             _pendingReview.value = TlsPinStore.inspectCert(key, leaf)
             false
         }
@@ -210,37 +256,50 @@ class TofuTlsManager(val pinStore: TlsPinStore) {
         _pendingReview.value = null
     }
 
-    /** Optional E2E push encryption key helpers (stored exclusively in [Secrets]). */
+    /** Optional E2E push encryption key helpers (stored exclusively in [Secrets], optionally scoped per homeId). */
     companion object {
-        fun getOrCreatePushKey(secrets: Secrets): String {
-            secrets.get(TlsPinStore.SECRET_PUSH_E2E_KEY)?.takeIf { it.length >= 40 }?.let { return it }
-            return CoreReliabilityAndRules.PushCrypto.generateKeyBase64().also { secrets.put(TlsPinStore.SECRET_PUSH_E2E_KEY, it) }
+        private fun pushKeyName(homeId: String = ""): String =
+            homeId.trim().lowercase().takeIf { it.isNotEmpty() }?.let { "${TlsPinStore.SECRET_PUSH_E2E_KEY}_$it" } ?: TlsPinStore.SECRET_PUSH_E2E_KEY
+
+        private fun prevKeyName(homeId: String = ""): String =
+            homeId.trim().lowercase().takeIf { it.isNotEmpty() }?.let { "${TlsPinStore.SECRET_PUSH_E2E_PREV_KEY}_$it" } ?: TlsPinStore.SECRET_PUSH_E2E_PREV_KEY
+
+        private fun prevExpName(homeId: String = ""): String =
+            homeId.trim().lowercase().takeIf { it.isNotEmpty() }?.let { "${TlsPinStore.SECRET_PUSH_E2E_PREV_EXPIRES_MS}_$it" } ?: TlsPinStore.SECRET_PUSH_E2E_PREV_EXPIRES_MS
+
+        fun getOrCreatePushKey(secrets: Secrets, homeId: String = ""): String {
+            getPushKey(secrets, homeId)?.let { return it }
+            return CoreReliabilityAndRules.PushCrypto.generateKeyBase64().also { secrets.put(pushKeyName(homeId), it) }
         }
 
-        fun rotatePushKey(secrets: Secrets, nowMs: Long = System.currentTimeMillis()): String {
-            val prev = secrets.get(TlsPinStore.SECRET_PUSH_E2E_KEY)?.takeIf { it.length >= 40 }
+        fun rotatePushKey(secrets: Secrets, nowMs: Long = System.currentTimeMillis(), homeId: String = ""): String {
+            val prev = getPushKey(secrets, homeId)
             if (prev != null) {
-                secrets.put(TlsPinStore.SECRET_PUSH_E2E_PREV_KEY, prev)
-                secrets.put(TlsPinStore.SECRET_PUSH_E2E_PREV_EXPIRES_MS, (nowMs + TlsPinStore.PUSH_KEY_GRACE_MS).toString())
+                secrets.put(prevKeyName(homeId), prev)
+                secrets.put(prevExpName(homeId), (nowMs + TlsPinStore.PUSH_KEY_GRACE_MS).toString())
             }
             return CoreReliabilityAndRules.PushCrypto.generateKeyBase64().also {
-                secrets.put(TlsPinStore.SECRET_PUSH_E2E_KEY, it)
+                secrets.put(pushKeyName(homeId), it)
             }
         }
 
-        fun getPushKey(secrets: Secrets): String? =
-            secrets.get(TlsPinStore.SECRET_PUSH_E2E_KEY)?.takeIf { it.length >= 40 }
+        fun getPushKey(secrets: Secrets, homeId: String = ""): String? {
+            val scoped = secrets.get(pushKeyName(homeId))?.takeIf { it.length >= 40 }
+            if (scoped != null) return scoped
+            return if (homeId.isNotBlank()) secrets.get(TlsPinStore.SECRET_PUSH_E2E_KEY)?.takeIf { it.length >= 40 } else null
+        }
 
-        fun getValidPushKeys(secrets: Secrets, nowMs: Long = System.currentTimeMillis()): List<String> = buildList {
-            getPushKey(secrets)?.let { add(it) }
-            val prev = secrets.get(TlsPinStore.SECRET_PUSH_E2E_PREV_KEY)?.takeIf { it.length >= 40 }
-            val expires = secrets.get(TlsPinStore.SECRET_PUSH_E2E_PREV_EXPIRES_MS)?.toLongOrNull() ?: 0L
+        fun getValidPushKeys(secrets: Secrets, nowMs: Long = System.currentTimeMillis(), homeId: String = ""): List<String> = buildList {
+            getPushKey(secrets, homeId)?.let { add(it) }
+            val pk = prevKeyName(homeId); val ek = prevExpName(homeId)
+            val prev = secrets.get(pk)?.takeIf { it.length >= 40 }
+            val expires = secrets.get(ek)?.toLongOrNull() ?: 0L
             if (prev != null) {
                 if (nowMs < expires) {
                     if (prev !in this) add(prev)
                 } else {
-                    secrets.put(TlsPinStore.SECRET_PUSH_E2E_PREV_KEY, null)
-                    secrets.put(TlsPinStore.SECRET_PUSH_E2E_PREV_EXPIRES_MS, null)
+                    secrets.put(pk, null)
+                    secrets.put(ek, null)
                 }
             }
         }

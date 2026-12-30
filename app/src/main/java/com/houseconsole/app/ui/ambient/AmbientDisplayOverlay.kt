@@ -451,22 +451,20 @@ fun AmbientDisplayOverlay(
             )
         }
 
-        if (approachTier == com.houseconsole.core.ha.CoreTactileAndSpatialPhysics.ApproachBloomEngine.ApproachTier.NEAR_BLOOM && !suppressPhotosAtNight && onApproachAction != null) {
-            ApproachBloomBar(
-                visible = true,
-                personName = approachPersonName,
-                areaName = approachAreaName,
-                lightsOnInRoom = approachLightsOn,
-                tempC = approachTempC,
-                playingMediaTitle = playingTitle,
-                frontDoorLocked = locked,
-                onAction = onApproachAction,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 74.dp),
-            )
-        }
+        ApproachBloomBar(
+            visible = approachTier == com.houseconsole.core.ha.CoreTactileAndSpatialPhysics.ApproachBloomEngine.ApproachTier.NEAR_BLOOM && !suppressPhotosAtNight && onApproachAction != null,
+            personName = approachPersonName,
+            areaName = approachAreaName,
+            lightsOnInRoom = approachLightsOn,
+            tempC = approachTempC,
+            playingMediaTitle = playingTitle,
+            frontDoorLocked = locked,
+            onAction = { act -> onApproachAction?.invoke(act) },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 74.dp),
+        )
 
         val showNowPlayingPill = !suppressPhotosAtNight && settings.autoNowPlaying && playing != null && playingTitle != null
         if (!suppressPhotosAtNight && onChangeMode != null && (enabledModePairs.size > 1 || (enabledModePairs.isNotEmpty() && showNowPlayingPill))) {

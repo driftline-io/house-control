@@ -3,6 +3,7 @@ name: Android Build & Test
 on:
   push:
     paths:
+      - "VERSION"
       - "core-ha/**"
       - "core-transport/**"
       - "feature-lights/**"
@@ -22,6 +23,7 @@ on:
       - ".github/workflows/android.yml"
   pull_request:
     paths:
+      - "VERSION"
       - "core-ha/**"
       - "core-transport/**"
       - "feature-lights/**"
@@ -47,17 +49,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Run static gates, contract codegen/parity, replay self-test, HA protocol, and HA Brain tests
-        run: |
-          python3 -B tools/check_module_reachability.py
-          python3 -B tools/check_file_size.py
-          python3 -B tools/check_secrets.py
-          python3 -B tools/check_motion_tokens.py
-          python3 -B tools/generate_contracts.py --check
-          python3 -B tools/verify_contracts.py
-          python3 -B tools/replay_and_snapshot_diff.py --self-test
-          python3 -B tools/run_ha_live_protocol_check.py
-          python3 -B -m unittest discover -s home-assistant/tests -v
+      - name: Run preflight verification suite
+        run: python3 -B tools/preflight.py
 
   core-and-companion-tests:
     name: Core Modules, TV, Wear & Launcher Tests and APKs
@@ -120,7 +113,7 @@ jobs:
             :launcher:assembleDebug
 
   android-app-tests-and-lint:
-    name: App Unit Tests, Kover, Store Lint & Debug APKs
+    name: Phone Unit Tests, Kover, Store Lint & Debug APK
     runs-on: ubuntu-latest
     needs: static-and-ha-gates
     steps:
@@ -153,17 +146,60 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run app tests, Kover, store lint, and debug APKs
+      - name: Run phone tests, Kover, store lint, and phone debug APK
         uses: ./.github/actions/gradle-retry
         with:
           args: >-
             --no-daemon --no-parallel --max-workers=1 --console=plain
             -Dkotlin.daemon.jvmargs="-Xmx4096m -XX:+UseG1GC"
             :app:testPhoneDebugUnitTest
-            :app:testPhoneStoreDebugUnitTest
-            :app:testKioskDebugUnitTest
             :app:koverVerifyPhoneDebug
-            :app:assembleKioskDebug
-            :app:assemblePhoneDebug
-            :app:assemblePhoneStoreDebug
             :app:lintPhoneStoreDebug
+            :app:assemblePhoneDebug
+
+  android-app-flavor-verify:
+    name: Kiosk & Play Store Flavor Verification
+    runs-on: ubuntu-latest
+    needs: static-and-ha-gates
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          log-accepted-android-sdk-licenses: false
+          packages: platform-tools build-tools;37.0.0
+
+      - name: Install required Android API 37.2 platform
+        run: |
+          if sdkmanager --list | grep -q "platforms;android-37.2"; then
+            sdkmanager "platforms;android-37.2"
+          elif sdkmanager --list | grep -q "platforms;android-37"; then
+            sdkmanager "platforms;android-37"
+          else
+            echo "ERROR: required platforms;android-37.2 (or android-37) not found in SDK channel" >&2
+            sdkmanager --list | grep "platforms;android-3" >&2 || true
+            exit 1
+          fi
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Compile flavor tests, run flavor-divergent suites, and assemble APKs
+        uses: ./.github/actions/gradle-retry
+        with:
+          args: >-
+            --no-daemon --no-parallel --max-workers=1 --console=plain
+            -Dkotlin.daemon.jvmargs="-Xmx4096m -XX:+UseG1GC"
+            :app:compileKioskDebugUnitTestKotlin
+            :app:compilePhoneStoreDebugUnitTestKotlin
+            :app:testPhoneStoreDebugUnitTest --tests "*Updater*" --tests "*Security*"
+            :app:testKioskDebugUnitTest --tests "*Kiosk*" --tests "*Updater*"
+            :app:assembleKioskDebug
+            :app:assemblePhoneStoreDebug

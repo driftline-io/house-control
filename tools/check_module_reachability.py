@@ -49,7 +49,7 @@ STRICT_NON_REGISTRY = {
     "CareLogDialog",
     "FamilyPrivacyAuditCard",
     "TodaysHighlightsCard",
-    "InviteToHomeLanDialog",
+    "UnifiedInviteHouseholdDialog",
     "ConsoleNavController",
     "ConsoleCommandHelper",
     "HouseholdAutomationCoordinator",
@@ -131,54 +131,49 @@ def strip_comments_and_imports(text: str) -> str:
     return "\n".join(out_lines)
 
 
-def is_definition_file(cleaned: str, sym: str) -> bool:
-    pat = re.compile(rf"\b(?:class|object|interface|fun|val|var)\s+{re.escape(sym)}\b")
-    return bool(pat.search(cleaned))
-
-
-def count_real_callsites(cleaned: str, sym: str) -> int:
-    # Match call sites `Sym(`, member access `Sym.`, or type usage `: Sym` / `<Sym>`
-    # while ignoring definition header `class/object/fun Sym`.
-    without_defs = re.sub(
-        rf"\b(?:enum\s+class|data\s+class|class|object|interface|fun)\s+{re.escape(sym)}\b",
-        "",
-        cleaned,
-    )
-    use_pat = re.compile(rf"(?:\b{re.escape(sym)}\s*(?:\(|\.)|[:<,]\s*{re.escape(sym)}\b)")
-    return len(use_pat.findall(without_defs))
+def compile_symbol_patterns(sym: str) -> tuple[re.Pattern[str], re.Pattern[str], re.Pattern[str]]:
+    esc = re.escape(sym)
+    def_pat = re.compile(rf"\b(?:class|object|interface|fun|val|var)\s+{esc}\b")
+    def_strip_pat = re.compile(rf"\b(?:enum\s+class|data\s+class|class|object|interface|fun)\s+{esc}\b")
+    use_pat = re.compile(rf"(?:\b{esc}\s*(?:\(|\.)|[:<,]\s*{esc}\b)")
+    return def_pat, def_strip_pat, use_pat
 
 
 def main() -> int:
     sources: dict[str, str] = {}
+    is_registry: dict[str, bool] = {}
     for scan_root in SCAN_ROOTS:
         if not scan_root.exists():
             continue
         for p in scan_root.rglob("*.kt"):
-            sources[str(p)] = strip_comments_and_imports(
+            key = str(p)
+            sources[key] = strip_comments_and_imports(
                 p.read_text(encoding="utf-8", errors="replace")
             )
+            is_registry[key] = p.name == REGISTRY_FILENAME
 
     all_targets = TARGETS + [s for s in sorted(STRICT_NON_REGISTRY) if s not in TARGETS]
     orphans: list[str] = []
     registry_only: list[str] = []
     for sym in all_targets:
+        def_pat, def_strip_pat, use_pat = compile_symbol_patterns(sym)
         def_hits = 0
         external_uses = 0
         non_registry_uses = 0
         for path, cleaned in sources.items():
-            if is_definition_file(cleaned, sym):
+            if sym not in cleaned:
+                continue
+            is_def = bool(def_pat.search(cleaned))
+            if is_def:
                 def_hits += 1
-            uses = count_real_callsites(cleaned, sym)
+            without_defs = def_strip_pat.sub("", cleaned) if is_def else cleaned
+            uses = len(use_pat.findall(without_defs))
             if uses <= 0:
                 continue
-            if not is_definition_file(cleaned, sym):
+            if not is_def:
                 external_uses += uses
-                if pathlib.Path(path).name != REGISTRY_FILENAME:
+                if not is_registry[path]:
                     non_registry_uses += uses
-            elif pathlib.Path(path).name != REGISTRY_FILENAME:
-                # Self-file helper call outside definition declaration still only counts if non-definition external caller exists,
-                # unless it's defined inline without external callers -> require external caller!
-                pass
         print(
             f"  {sym:<26} external_uses={external_uses} non_registry={non_registry_uses} (defs={def_hits})"
         )

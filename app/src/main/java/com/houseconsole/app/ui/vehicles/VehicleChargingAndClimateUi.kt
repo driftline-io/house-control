@@ -59,6 +59,10 @@ internal fun VehicleChargingCard(
 
         val unitPrefs = LocalUnitPrefs.current
         val stats = buildList {
+            if (v.isHybrid) {
+                v.fuelPct?.let { add("Fuel" to "$it%") }
+                v.fuelRangeKm?.let { add("Fuel Range" to "$it ${v.rangeUnit.ifBlank { "km" }}") }
+            }
             v.chargePowerKw?.let { add("Power" to "${"%.1f".format(Locale.US, it)} kW") }
             v.chargeRate?.let {
                 val rKmh = HouseUnits.speedToKmh(it, v.chargeRateUnit, unitPrefs.isImperialDistance && v.chargeRateUnit.isBlank())

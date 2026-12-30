@@ -25,6 +25,8 @@ val keyProps = Properties().apply {
 }
 // A build's number: given by release.sh (minutes since 2026), 1 for a plain build
 val vc = (project.findProperty("vc") as String?)?.toInt() ?: 1
+val baseVersion = rootProject.file("VERSION").takeIf { it.exists() }?.readText()?.trim()?.ifEmpty { "0.28.3" } ?: "0.28.3"
+val releaseAbis = (project.findProperty("abi") as String?)?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: listOf("arm64-v8a", "armeabi-v7a")
 val appId = localProp("app.applicationId", "com.houseconsole.app")
 val authSchemeBase = localProp("app.authScheme", "housecontrol")
 
@@ -40,7 +42,7 @@ android {
         minSdk = 28
         targetSdk = 37
         versionCode = vc
-        versionName = "0.28.$vc"
+        versionName = "$baseVersion.$vc"
         // Optional prefill defaults (blank in public builds; users configure URLs in Setup)
         buildConfigField("String", "DEFAULT_HA_LAN", quote(localProp("app.defaultHaLan")))
         buildConfigField("String", "DEFAULT_HA_REMOTE", quote(localProp("app.defaultHaRemote")))
@@ -93,12 +95,14 @@ android {
             versionNameSuffix = "-debug"
             manifestPlaceholders["authScheme"] = "$authSchemeBase-debug"
             resValue("string", "dream_settings_activity", "$appId.debug/com.houseconsole.app.ambient.HouseDreamSettingsActivity")
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
+            ndk { abiFilters += releaseAbis }
         }
     }
     compileOptions {
@@ -106,7 +110,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true; buildConfig = true; resValues = true }
-    defaultConfig { ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") } }
     lint {
         baseline = file("lint-baseline.xml")
         checkTestSources = false
@@ -153,6 +156,7 @@ dependencies {
     implementation(libs.media3.datasource.okhttp)
     implementation(libs.litertlm)
     implementation(libs.car.app)
+    implementation(libs.profileinstaller)
     "phoneImplementation"(libs.car.app.projected)
     "phoneStoreImplementation"(libs.car.app.projected)
     testImplementation(libs.junit)
@@ -161,6 +165,10 @@ dependencies {
     testImplementation(libs.compose.ui.test.junit4)
     debugImplementation(platform(libs.compose.bom))
     debugImplementation(libs.compose.ui.test.manifest)
+}
+
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_stability.conf"))
 }
 
 kover {

@@ -104,4 +104,43 @@ class UpdaterTest {
         assertTrue(Updater.shouldShowBanner(Updater.Status.Installing(v1), 503200))
         assertTrue(Updater.shouldShowBanner(Updater.Status.Failed("network", v1), 503200))
     }
+
+    @Test
+    fun parseOfferSelectsPerAbiSplitAndFallsBackCleanly() {
+        val arm64Sha = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+        val json = """
+            {
+              "versionCode": 503120,
+              "versionName": "0.28.3.503120",
+              "apk": "house.apk",
+              "sha256": "$sampleSha",
+              "abis": {
+                "arm64-v8a": {"apk": "house-arm64-v8a.apk", "sha256": "$arm64Sha", "sig": "c2ln"},
+                "armeabi-v7a": {"apk": "house-phone-armeabi-v7a.apk", "sha256": "$arm64Sha"}
+              }
+            }
+        """.trimIndent()
+
+        val arm64 = Updater.parseOffer(json, defaultApk = "house.apk", supportedAbis = listOf("arm64-v8a", "armeabi-v7a"))
+        assertEquals("house-arm64-v8a.apk", arm64.apk)
+        assertEquals(arm64Sha, arm64.sha256)
+        assertEquals("c2ln", arm64.sig)
+
+        val fallback = Updater.parseOffer(json, defaultApk = "house.apk", supportedAbis = listOf("x86_64"))
+        assertEquals("house.apk", fallback.apk)
+        assertEquals(sampleSha, fallback.sha256)
+
+        // Wrong-edition ABI entry must be ignored in favor of universal fallback
+        val wrongEdition = Updater.parseOffer(json, defaultApk = "house.apk", supportedAbis = listOf("armeabi-v7a"))
+        assertEquals("house.apk", wrongEdition.apk)
+    }
+
+    @Test
+    fun isAllowedEditionApkAcceptsOnlyMatchingEditionAndArmAbis() {
+        assertTrue(Updater.isAllowedEditionApk("house.apk", "house.apk"))
+        assertTrue(Updater.isAllowedEditionApk("house-arm64-v8a.apk", "house.apk"))
+        assertTrue(Updater.isAllowedEditionApk("house-phone-armeabi-v7a.apk", "house-phone.apk"))
+        assertFalse(Updater.isAllowedEditionApk("house-phone-arm64-v8a.apk", "house.apk"))
+        assertFalse(Updater.isAllowedEditionApk("house-x86_64.apk", "house.apk"))
+    }
 }

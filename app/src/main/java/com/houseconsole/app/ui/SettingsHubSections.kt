@@ -20,6 +20,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +75,7 @@ object SettingsCategoryCatalog {
             Triple("intercom", "Doorbell, Intercom & Quiet Hours", "Doorbell calls, Quiet Hours & privacy"),
             Triple("rooms", "Rooms, Entities & Network", "Connection, Entities, Wi-Fi SSID & HA Sync"),
             Triple("ai", "Assistant & Intelligence", "House Brain, Choreography, Gemma AI, Learning & Activity Log"),
-            Triple("household", "Household, Kids & Access", "User Permissions, Guest Mode, Watch Companion & Updates"),
+            Triple("household", "Household, Kids & Access", if (readyCount > 0) "User Permissions, Guest Mode · $readyCount upkeep due" else "User Permissions, Guest Mode, Watch Companion & Updates"),
             Triple("kiosk", "Wall Tablet & Kiosk", "Room Positioning, Ambient Photo Clock & Kiosk Admin PIN"),
             Triple("advanced", "Advanced & Developer", "Local MCP Gateway, Entity JSON, OTA URL, Diagnostics & In-Car"),
         )
@@ -252,7 +254,7 @@ fun SecurityTlsAndPushKeyChips(
                 SecurityActionPill("shield-lock", "Copy E2E Key") {
                     runWithPin {
                         val k = com.houseconsole.app.core.TofuTlsManager.getOrCreatePushKey(app.secrets)
-                        ctx.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Push E2E Key", k))
+                        copySensitiveClip(ctx, "Push E2E Key", k)
                         statusMsg = "E2E key copied"
                     }
                 }
@@ -471,5 +473,28 @@ fun HaBrainPreferenceCard(
                 )
             }
         }
+    }
+}
+
+/** Accessible help & offline emergency manual chips available to all household members. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun TroubleshootAndManualChips(appConfig: AppConfig, entities: Map<String, com.houseconsole.app.ha.Entity>) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val app = remember(ctx) { ctx.applicationContext as? com.houseconsole.app.HouseApp } ?: return
+    val link by app.ha.link.collectAsState()
+    val currentUser by app.ha.currentUser.collectAsState()
+    var showTroubleshoot by remember { mutableStateOf(false) }
+    var showManual by remember { mutableStateOf(false) }
+    Spacer(Modifier.height(10.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SecurityActionPill("lifebuoy", "Something's Not Working") { showTroubleshoot = true }
+        SecurityActionPill("book-alert-outline", "Emergency Manual") { showManual = true }
+    }
+    if (showTroubleshoot) {
+        TroubleshootSheet(link = link, entities = entities, ha = app.ha, senderName = currentUser?.name.orEmpty()) { showTroubleshoot = false }
+    }
+    if (showManual) {
+        EmergencyManualSheet(ha = app.ha, guestWifiSsid = appConfig.entities.guestStay.wifiSsid, emergencyContacts = appConfig.entities.guestStay.emergencyContacts) { showManual = false }
     }
 }

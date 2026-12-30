@@ -25,6 +25,8 @@
     "emergency_safeties",
     "energy_watch",
     "event_ledger",
+    "floorplan_meta",
+    "home_dossier",
     "kept_quiet",
     "light_schedules",
     "load_shedding",
@@ -45,7 +47,7 @@
     "tv_sleep_timers",
     "wall_panels"
   ],
-  "coreContractsSha256": "c903fc7566b0dc911e2a6f8eb5d607c9697333175be07cf37955b0e7e30bf31c",
+  "coreContractsSha256": "0697b4a47264f2f79a0dc4454ac874a7b929e21606e0de07c2906e8b88bcbc4c",
   "fadePresetsSeconds": [
     0,
     1,
@@ -62,6 +64,8 @@
     "batons",
     "comfort_profiles",
     "energy_watch",
+    "floorplan_meta",
+    "home_dossier",
     "kept_quiet",
     "light_schedules",
     "load_shedding",

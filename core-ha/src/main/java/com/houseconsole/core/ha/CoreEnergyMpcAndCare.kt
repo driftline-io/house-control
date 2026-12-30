@@ -238,11 +238,33 @@ object CoreEnergyMpcAndCare {
             return CameraCutoffState.UNVERIFIED
         }
 
+        private const val PBKDF2_ITERATIONS = 120_000
+        private const val PBKDF2_PREFIX = "pbkdf2$$PBKDF2_ITERATIONS$"
+
         private fun sha256Hex(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
+        private fun pbkdf2Hex(pin: String, saltHex: String, iterations: Int): String {
+            val spec = javax.crypto.spec.PBEKeySpec(pin.toCharArray(), saltHex.toByteArray(Charsets.UTF_8), iterations, 256)
+            val skf = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            return skf.generateSecret(spec).encoded.joinToString("") { "%02x".format(it) }
+        }
+
         fun hashPinHex(pin: String, saltHex: String): String =
-            sha256Hex("$saltHex:$pin".toByteArray(Charsets.UTF_8))
+            "$PBKDF2_PREFIX${pbkdf2Hex(pin, saltHex, PBKDF2_ITERATIONS)}"
+
+        fun needsHashUpgrade(hashHex: String): Boolean = !hashHex.startsWith("pbkdf2$")
+
+        private fun matchesStoredHash(candidate: String, storedHash: String, saltHex: String): Boolean {
+            val low = storedHash.trim().lowercase()
+            if (low.startsWith("pbkdf2$")) {
+                val parts = low.split('$')
+                val iters = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(1_000, 1_000_000) ?: return false
+                val digest = parts.getOrNull(2) ?: return false
+                return CoreSecurityUtils.constantTimeEquals(pbkdf2Hex(candidate, saltHex, iters), digest)
+            }
+            return CoreSecurityUtils.constantTimeEquals(sha256Hex("$saltHex:$candidate".toByteArray(Charsets.UTF_8)), low)
+        }
 
         fun evaluateDuressAwarePin(
             candidate: String,
@@ -254,10 +276,9 @@ object CoreEnergyMpcAndCare {
             if (!duressHashHex.isNullOrBlank() && CoreSecurityUtils.constantTimeEquals(normalHashHex.lowercase(), duressHashHex.lowercase())) {
                 return PinMatchKind.MISMATCH
             }
-            val actual = hashPinHex(candidate, saltHex)
             return when {
-                CoreSecurityUtils.constantTimeEquals(actual, normalHashHex.lowercase()) -> PinMatchKind.NORMAL
-                !duressHashHex.isNullOrBlank() && CoreSecurityUtils.constantTimeEquals(actual, duressHashHex.lowercase()) -> PinMatchKind.SILENT_DURESS
+                matchesStoredHash(candidate, normalHashHex, saltHex) -> PinMatchKind.NORMAL
+                !duressHashHex.isNullOrBlank() && matchesStoredHash(candidate, duressHashHex, saltHex) -> PinMatchKind.SILENT_DURESS
                 else -> PinMatchKind.MISMATCH
             }
         }

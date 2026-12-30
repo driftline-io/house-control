@@ -311,10 +311,10 @@ public enum UserAccessControl {
         }
         if restrictedControllableDomains.contains(entity.domain) {
             if !hasAreaRules && !hasEntityRules && anyControlTab {
-                if isEv { return carsAllowed }
                 if ["lock", "alarm_control_panel", "siren", "camera"].contains(entity.domain) {
-                    return securityTabAllowed
+                    return isEv ? (securityTabAllowed && carsAllowed) : securityTabAllowed
                 }
+                if isEv { return carsAllowed }
                 return isDomainAllowedBySubViews(entity.domain, subViews: subViews)
             }
             return false

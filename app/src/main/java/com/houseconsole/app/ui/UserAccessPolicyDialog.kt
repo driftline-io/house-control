@@ -136,7 +136,7 @@ internal fun UserAccessPolicyDialog(
                             selectedTabs = setOf(Tab.Overview.name, Tab.Areas.name, Tab.Family.name)
                             selectedSubViews = setOf("overview", "lights", "climate", "family")
                         }
-                        PresetChip("Senior Large UI") { enabled = true; uiMode = AppConfig.UI_MODE_SENIOR }
+                        PresetChip("Easy Read") { enabled = true; uiMode = AppConfig.UI_MODE_SENIOR }
                         PresetChip("All Spaces") { selectedTabs = emptySet(); selectedSubViews = emptySet(); uiMode = ""; hideExactGps = false }
                     }
                 }
@@ -144,7 +144,7 @@ internal fun UserAccessPolicyDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("INTERFACE MODE & LOCATION PRIVACY", style = WcType.label.copy(fontSize = 11.sp), color = t.inkMuted)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("" to "Device Default", AppConfig.UI_MODE_SIMPLE to "Simple Companion", AppConfig.UI_MODE_SENIOR to "Senior Large").forEach { (modeId, label) ->
+                        listOf("" to "Device Default", AppConfig.UI_MODE_SIMPLE to "Simple Companion", AppConfig.UI_MODE_SENIOR to "Easy Read").forEach { (modeId, label) ->
                             val sel = uiMode == modeId
                             Box(
                                 Modifier.clip(RoundedCornerShape(50)).background(if (sel) t.accent else t.sunken)

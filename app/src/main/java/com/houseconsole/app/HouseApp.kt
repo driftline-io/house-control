@@ -89,9 +89,13 @@ class HouseApp : Application() {
     fun isWallModeActive(): Boolean =
         getSharedPreferences("app", Context.MODE_PRIVATE).getBoolean("wall", false)
     val audioEndpoint by lazy { com.houseconsole.app.audio.TabletAudioEndpoint(this, secrets, scope) }
-    fun ensureLanIntercomPsk(): String =
-        secrets.get("lan_intercom_psk")?.takeIf { it.isNotBlank() }
-            ?: com.houseconsole.core.ha.IntercomPskAuth.generatePsk().also { secrets.put("lan_intercom_psk", it) }
+    fun ensureLanIntercomPsk(): String {
+        val homeSlug = config.current.homeName.trim().lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
+        val scopedKey = if (homeSlug.isNotEmpty()) "lan_intercom_psk_$homeSlug" else "lan_intercom_psk"
+        return secrets.get(scopedKey)?.takeIf { it.isNotBlank() }
+            ?: secrets.get("lan_intercom_psk")?.takeIf { it.isNotBlank() }?.also { if (scopedKey != "lan_intercom_psk") secrets.put(scopedKey, it) }
+            ?: com.houseconsole.core.ha.IntercomPskAuth.generatePsk().also { secrets.put(scopedKey, it) }
+    }
 
     val lanPeers by lazy {
         val devId = runCatching {

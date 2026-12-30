@@ -647,7 +647,7 @@ private struct SingleUserAccessEditorSheet: View {
                     Picker("Forced Ergonomic Mode", selection: $draft.uiMode) {
                         Text("Device Default").tag("")
                         Text("Simple Companion").tag(AppConfig.uiModeSimple)
-                        Text("Senior Large").tag(AppConfig.uiModeSenior)
+                        Text("Easy Read").tag(AppConfig.uiModeSenior)
                     }
                     Toggle("Hide Exact Family GPS (Home/Away only)", isOn: $draft.hideExactGps)
                 }

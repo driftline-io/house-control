@@ -333,7 +333,20 @@ internal fun AmbientEnergyConduitCanvas(
                 drawCircle(endCol.copy(alpha = dstPin), radius = pinR, center = to)
             }
 
-            if (!enReduced) for (p in ch.particles) {
+            if (enReduced) {
+                for (ct in floatArrayOf(0.35f, 0.65f)) {
+                    val p0 = cubicBezierPoint(from, ctrl1, ctrl2, to, (ct - 0.02f).coerceAtLeast(0f))
+                    val p1 = cubicBezierPoint(from, ctrl1, ctrl2, to, (ct + 0.02f).coerceAtMost(1f))
+                    val mid = cubicBezierPoint(from, ctrl1, ctrl2, to, ct)
+                    val ang = kotlin.math.atan2((p1.y - p0.y).toDouble(), (p1.x - p0.x).toDouble())
+                    val len = 6.dp.toPx()
+                    reusableSubPath.rewind()
+                    reusableSubPath.moveTo(mid.x - (kotlin.math.cos(ang - 0.55) * len).toFloat(), mid.y - (kotlin.math.sin(ang - 0.55) * len).toFloat())
+                    reusableSubPath.lineTo(mid.x, mid.y)
+                    reusableSubPath.lineTo(mid.x - (kotlin.math.cos(ang + 0.55) * len).toFloat(), mid.y - (kotlin.math.sin(ang + 0.55) * len).toFloat())
+                    drawPath(reusableSubPath, Color.White.copy(alpha = 0.88f), style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round))
+                }
+            } else for (p in ch.particles) {
                 val headR = (2.6f + 1.8f * p.intensity).dp.toPx()
                 val trailStep = (0.014f + 0.012f * p.intensity).coerceAtMost(0.024f)
                 var minTrailT = 0f

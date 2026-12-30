@@ -1381,7 +1381,7 @@ struct LivingModesHubSheet: View {
                                     ForEach([
                                         (AppConfig.uiModeStandard, "Standard"),
                                         (AppConfig.uiModeSimple, "Simple"),
-                                        (AppConfig.uiModeSenior, "Senior Large"),
+                                        (AppConfig.uiModeSenior, "Easy Read"),
                                     ], id: \.0) { modeId, label in
                                         WcChip(label, active: app.config.uiMode == modeId) {
                                             app.setDeviceUiMode(modeId)

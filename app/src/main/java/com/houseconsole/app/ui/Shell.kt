@@ -142,81 +142,64 @@ fun ConsoleShell(
                         Modifier
                             .fillMaxSize()
                             .graphicsLayer { translationX = (pixelShiftX * 0.6f).toPx(); translationY = pixelShiftY.toPx() }
-                            .verticalScroll(rememberScrollState())
                             .padding(vertical = 12.dp, horizontal = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        orderedTabs.forEach { RailTab(it, it == tab, badges[it] ?: 0) { onTab(it) } }
-                        if (onTimers != null) {
-                            Box(Modifier.padding(vertical = 2.dp).width(44.dp).height(1.dp).background(t.dockInkMuted.copy(alpha = 0.24f)))
-                            Column(
-                                Modifier.width(76.dp).clip(RoundedCornerShape(14.dp)).background(if (activeTimerCount > 0) Color(0x28F2AE30) else Color.Transparent).clickable(onClick = onTimers).padding(vertical = 7.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Box {
-                                    Icon(
-                                        MdiIcons.of("clock-outline"),
-                                        "Timers & Alarms",
-                                        tint = if (activeTimerCount > 0) Color(0xFFF2AE30) else t.dockInkMuted,
-                                        modifier = Modifier.size(21.dp),
-                                    )
-                                    if (activeTimerCount > 0) {
-                                        Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(Color(0xFFF2AE30)))
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            orderedTabs.forEach { RailTab(it, it == tab, badges[it] ?: 0) { onTab(it) } }
+                            if (onTimers != null) {
+                                Box(Modifier.padding(vertical = 2.dp).width(44.dp).height(1.dp).background(t.dockInkMuted.copy(alpha = 0.24f)))
+                                Column(
+                                    Modifier.width(76.dp).clip(RoundedCornerShape(14.dp)).background(if (activeTimerCount > 0) Color(0x28F2AE30) else Color.Transparent).clickable(onClick = onTimers).padding(vertical = 7.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Box {
+                                        Icon(MdiIcons.of("clock-outline"), "Timers & Alarms", tint = if (activeTimerCount > 0) Color(0xFFF2AE30) else t.dockInkMuted, modifier = Modifier.size(21.dp))
+                                        if (activeTimerCount > 0) Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(Color(0xFFF2AE30)))
+                                    }
+                                    Spacer(Modifier.height(3.dp))
+                                    Text("Timers", fontSize = 12.sp, lineHeight = 13.sp, color = if (activeTimerCount > 0) Color(0xFFF2AE30) else t.dockInkMuted, maxLines = 1)
+                                }
+                            }
+                            if (onIntercom != null) {
+                                Column(
+                                    Modifier.width(76.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onIntercom).padding(vertical = 7.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Icon(MdiIcons.of("microphone"), "Intercom", tint = t.dockInkMuted, modifier = Modifier.size(21.dp))
+                                    Spacer(Modifier.height(3.dp))
+                                    Text("Intercom", fontSize = 12.sp, lineHeight = 13.sp, color = t.dockInkMuted, maxLines = 1)
+                                }
+                            }
+                            if (onYouTubeMusic != null || onHomeAssistant != null) {
+                                Box(Modifier.padding(vertical = 2.dp).width(44.dp).height(1.dp).background(t.dockInkMuted.copy(alpha = 0.24f)))
+                                if (onYouTubeMusic != null) {
+                                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onYouTubeMusic), contentAlignment = Alignment.Center) {
+                                        Icon(MdiIcons.of("youtube-music"), "YouTube Music", tint = t.dockInkMuted, modifier = Modifier.size(22.dp))
                                     }
                                 }
-                                Spacer(Modifier.height(3.dp))
-                                Text("Timers", fontSize = 12.sp, lineHeight = 13.sp, color = if (activeTimerCount > 0) Color(0xFFF2AE30) else t.dockInkMuted, maxLines = 1)
-                            }
-                        }
-                        if (onIntercom != null) {
-                            Column(
-                                Modifier
-                                    .width(76.dp)
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable(onClick = onIntercom)
-                                    .padding(vertical = 7.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Icon(
-                                    MdiIcons.of("microphone"),
-                                    "Intercom",
-                                    tint = t.dockInkMuted,
-                                    modifier = Modifier.size(21.dp),
-                                )
-                                Spacer(Modifier.height(3.dp))
-                                Text("Intercom", fontSize = 12.sp, lineHeight = 13.sp, color = t.dockInkMuted, maxLines = 1)
-                            }
-                        }
-                        if (onYouTubeMusic != null || onHomeAssistant != null) {
-                            Box(Modifier.padding(vertical = 2.dp).width(44.dp).height(1.dp).background(t.dockInkMuted.copy(alpha = 0.24f)))
-                            if (onYouTubeMusic != null) {
-                                Box(
-                                    Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onYouTubeMusic),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(MdiIcons.of("youtube-music"), "YouTube Music", tint = t.dockInkMuted, modifier = Modifier.size(22.dp))
-                                }
-                            }
-                            if (onHomeAssistant != null) {
-                                Box(
-                                    Modifier.size(48.dp).clip(CircleShape).background(Color(0x2903A9F4)).clickable(onClick = onHomeAssistant),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(MdiIcons.of("home-automation"), "Home Assistant", tint = Color(0xFF41BDF5), modifier = Modifier.size(22.dp))
+                                if (onHomeAssistant != null) {
+                                    Box(Modifier.size(48.dp).clip(CircleShape).background(Color(0x2903A9F4)).clickable(onClick = onHomeAssistant), contentAlignment = Alignment.Center) {
+                                        Icon(MdiIcons.of("home-automation"), "Home Assistant", tint = Color(0xFF41BDF5), modifier = Modifier.size(22.dp))
+                                    }
                                 }
                             }
                         }
                         if (onCustomizeMenu != null) {
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(6.dp))
                             Row(
                                 Modifier
                                     .width(76.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(t.dockInk.copy(alpha = 0.10f))
                                     .clickable(onClick = onCustomizeMenu)
-                                    .padding(vertical = 6.dp),
+                                    .padding(vertical = 7.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -315,11 +298,12 @@ fun ConsoleShell(
                                 )
                             }
                             if (overflowTabs.isNotEmpty() || onTimers != null || onCustomizeMenu != null || onYouTubeMusic != null || onHomeAssistant != null) {
+                                val overflowBadgeSum = overflowTabs.sumOf { badges[it] ?: 0 } + (if (activeTimerCount > 0) activeTimerCount else 0)
                                 PhoneDockItem(
                                     icon = Icons.Filled.MoreHoriz,
                                     label = "More",
                                     active = activeInOverflow || moreOpen,
-                                    badge = if (activeTimerCount > 0) activeTimerCount else 0,
+                                    badge = overflowBadgeSum,
                                     modifier = Modifier.weight(1f),
                                     onClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -343,151 +327,19 @@ fun ConsoleShell(
             }
 
             if (moreOpen) {
-                val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-                ModalBottomSheet(
-                    onDismissRequest = { moreOpen = false },
-                    sheetState = sheetState,
-                    containerColor = t.dockBg,
-                    contentColor = t.dockInk,
-                ) {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 18.dp)
-                            .padding(bottom = 22.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Navigate", style = WcType.headlineSm, color = t.dockInk)
-                                Text(
-                                    "First 4 visible tabs sit in the bottom dock",
-                                    style = WcType.bodySm.copy(fontSize = 12.sp),
-                                    color = t.dockInkMuted,
-                                )
-                            }
-                            if (onCustomizeMenu != null) {
-                                Row(
-                                    Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .background(Color(0x18FFFFFF))
-                                        .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(50))
-                                        .clickable {
-                                            moreOpen = false
-                                            onCustomizeMenu()
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(Icons.Filled.Tune, null, tint = t.dockInk, modifier = Modifier.size(14.dp))
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("Edit Menu", style = WcType.label, color = t.dockInk, maxLines = 1)
-                                }
-                            }
-                        }
-
-                        val gridTabs = overflowTabs.ifEmpty { orderedTabs }
-                        gridTabs.chunked(3).forEach { row ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                row.forEach { tb ->
-                                    val active = tb == tab
-                                    val badge = badges[tb] ?: 0
-                                    Column(
-                                        Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(if (active) t.dockInk else Color(0x12FFFFFF))
-                                            .border(1.dp, if (active) Color.Transparent else Color(0x18FFFFFF), RoundedCornerShape(16.dp))
-                                            .clickable {
-                                                moreOpen = false
-                                                onTab(tb)
-                                            }
-                                            .padding(horizontal = 8.dp, vertical = 12.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                    ) {
-                                        Box {
-                                            Icon(tb.icon, null, tint = if (active) Color.Black else t.dockInk, modifier = Modifier.size(22.dp))
-                                            if (badge > 0) {
-                                                Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(WcTokens.Amber))
-                                            }
-                                        }
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            tb.label,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (active) Color.Black else t.dockInk,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                            }
-                        }
-
-                        if (onTimers != null || onYouTubeMusic != null || onHomeAssistant != null) {
-                            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x1FFFFFFF)))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (onTimers != null) {
-                                    Row(
-                                        Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(if (activeTimerCount > 0) Color(0x28F2AE30) else Color(0x12FFFFFF))
-                                            .clickable { moreOpen = false; onTimers() }
-                                            .padding(horizontal = 12.dp, vertical = 11.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center,
-                                    ) {
-                                        Icon(MdiIcons.of("clock-outline"), null, tint = if (activeTimerCount > 0) Color(0xFFF2AE30) else t.dockInkMuted, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            if (activeTimerCount > 0) "Timers ($activeTimerCount)" else "Timers",
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = t.dockInk,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                                if (onYouTubeMusic != null) {
-                                    Row(
-                                        Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(Color(0x12FFFFFF))
-                                            .clickable { moreOpen = false; onYouTubeMusic() }
-                                            .padding(horizontal = 12.dp, vertical = 11.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center,
-                                    ) {
-                                        Icon(MdiIcons.of("youtube-music"), null, tint = t.dockInkMuted, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("YT Music", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = t.dockInk, maxLines = 1)
-                                    }
-                                }
-                                if (onHomeAssistant != null) {
-                                    Row(
-                                        Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(Color(0x2203A9F4))
-                                            .clickable { moreOpen = false; onHomeAssistant() }
-                                            .padding(horizontal = 12.dp, vertical = 11.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center,
-                                    ) {
-                                        Icon(MdiIcons.of("home-automation"), null, tint = Color(0xFF41BDF5), modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("HA", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = t.dockInk, maxLines = 1)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                PhoneMoreNavigationSheet(
+                    activeTab = tab,
+                    gridTabs = overflowTabs.ifEmpty { orderedTabs },
+                    badges = badges,
+                    activeTimerCount = activeTimerCount,
+                    onDismiss = { moreOpen = false },
+                    onSelectTab = onTab,
+                    onCustomizeMenu = onCustomizeMenu,
+                    onTimers = onTimers,
+                    onIntercom = onIntercom,
+                    onYouTubeMusic = onYouTubeMusic,
+                    onHomeAssistant = onHomeAssistant,
+                )
             }
         }
     }

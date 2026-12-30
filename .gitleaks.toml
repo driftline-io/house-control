@@ -33,6 +33,51 @@ description = "Hardcoded Home Assistant long-lived access token (JWT)"
 regex = '''eyJ[A-Za-z0-9_-]{20,}\.eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}'''
 tags = ["token", "home-assistant"]
 
+[[rules]]
+id = "hc-magic-pass-token"
+description = "House Control Magic Pass capability token"
+regex = '''hc1\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{32,}'''
+tags = ["token", "house-control"]
+  [rules.allowlist]
+  paths = [
+    '''^home-assistant/tests/''',
+    '''^app/src/test/''',
+    '''^core-ha/src/test/''',
+    '''^ios/Packages/HouseCore/Tests/''',
+    '''^shared-contracts/fixtures/''',
+    '''^docs/''',
+  ]
+
+[[rules]]
+id = "hc-secret-token"
+description = "House Control Sentinel webhook secret token"
+regex = '''hcsec_[A-Za-z0-9_-]{24,}'''
+tags = ["token", "house-control"]
+  [rules.allowlist]
+  paths = [
+    '''^home-assistant/tests/''',
+    '''^app/src/test/''',
+    '''^core-ha/src/test/''',
+    '''^ios/Packages/HouseCore/Tests/''',
+    '''^shared-contracts/fixtures/''',
+    '''^docs/''',
+  ]
+
+[[rules]]
+id = "hc-pairing-deep-link"
+description = "House Control QR pairing deep link containing a pairing code"
+regex = '''housecontrol://pair\?[^"'\s]*code=[A-Za-z0-9_-]{24,}'''
+tags = ["token", "house-control"]
+  [rules.allowlist]
+  paths = [
+    '''^home-assistant/tests/''',
+    '''^app/src/test/''',
+    '''^core-ha/src/test/''',
+    '''^ios/Packages/HouseCore/Tests/''',
+    '''^shared-contracts/fixtures/''',
+    '''^docs/''',
+  ]
+
 [allowlist]
 description = "Allow test fixtures and documentation placeholders"
 paths = [

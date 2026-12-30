@@ -94,6 +94,16 @@ interface SettingsActions {
     fun liveOverviewCameraIds(ids: Set<String>) {}
 }
 
+internal fun copySensitiveClip(ctx: android.content.Context, label: String, text: String) {
+    val clip = ClipData.newPlainText(label, text)
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+        clip.description.extras = android.os.PersistableBundle().apply {
+            putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+    }
+    ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+}
+
 /** "today 06:12", "yesterday 21:40", "3 days ago" (learning-card.js learningSummary). */
 fun lastLearned(generated: String?, zone: ZoneId = ZoneId.systemDefault()): String {
     val at = generated?.let { runCatching { OffsetDateTime.parse(it).atZoneSameInstant(zone) }.getOrNull() } ?: return "never"
@@ -163,8 +173,7 @@ fun SettingsPage(
     val t = LocalWc.current
     val settingsCtx = androidx.compose.ui.platform.LocalContext.current
     fun copyText(text: String) {
-        val cm = settingsCtx.getSystemService(ClipboardManager::class.java)
-        cm?.setPrimaryClip(ClipData.newPlainText("House Control", text))
+        copySensitiveClip(settingsCtx, "House Control", text)
     }
     val scope = rememberCoroutineScope()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -303,17 +312,14 @@ fun SettingsPage(
                     if (currentCategory == "hub") {
                         Spacer(Modifier.height(12.dp))
                         val readyCount = appConfig.entities.upkeepTasks.count {
-                            com.houseconsole.app.core.MaintenanceLogPolicy.statusAt(it) == com.houseconsole.app.core.MaintenanceStatus.OVERDUE
+                            val st = com.houseconsole.app.core.MaintenanceLogPolicy.statusAt(it)
+                            st == com.houseconsole.app.core.MaintenanceStatus.OVERDUE || st == com.houseconsole.app.core.MaintenanceStatus.DUE_SOON
                         }
                         val catDefs = SettingsCategoryCatalog.visibleHubCategories(readyCount, forcedKidMode, isRestrictedSession)
                         catDefs.forEach { (catId, title, sub) ->
-                            SettingsCategoryRow(
-                                icon = SettingsCategoryCatalog.iconsByCategory[catId] ?: "cog",
-                                title = title,
-                                subtitle = sub,
-                                onClick = { setCategory(catId) },
-                            )
+                            SettingsCategoryRow(SettingsCategoryCatalog.iconsByCategory[catId] ?: "cog", title, sub) { setCategory(catId) }
                         }
+                        TroubleshootAndManualChips(appConfig, entities)
                     }
                 }
             }
@@ -329,7 +335,7 @@ fun SettingsPage(
                     }
                     if (onOpenLivingModes != null) {
                         val modeTag = when (appConfig.uiMode) {
-                            AppConfig.UI_MODE_SENIOR -> " · Senior"
+                            AppConfig.UI_MODE_SENIOR -> " · Easy Read"
                             AppConfig.UI_MODE_SIMPLE -> " · Simple"
                             else -> ""
                         }
@@ -672,52 +678,32 @@ fun SettingsPage(
                             style = WcType.bodySm.copy(fontSize = 11.5.sp),
                             color = if (pushSnap.lastError != null) Color(0xFFF2695E) else if (pushSnap.isRegistered) t.accent else t.inkMuted,
                         )
+                        var showAdvancedKeys by remember { mutableStateOf(false) }
                         Spacer(Modifier.height(8.dp))
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(t.sunken)
+                                .clickable { showAdvancedKeys = !showAdvancedKeys }.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Advanced Keys & YAML", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink, modifier = Modifier.weight(1f))
+                            MdiIcon(if (showAdvancedKeys) "chevron-up" else "chevron-down", t.inkMuted, Modifier.size(18.dp))
+                        }
+                        if (showAdvancedKeys) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (pushSnap.enabled) {
-                                Chip("bell-off", "Disconnect Push") {
-                                    runWithAdminPinIfSet {
-                                        com.houseconsole.app.doorbell.DoorbellPushClient.unregister(dCtx)
-                                        pushSnap = com.houseconsole.app.doorbell.DoorbellPushPrefs.load(dCtx, pushApp.secrets)
-                                    }
-                                }
-                                Chip("content-copy", if (pushCopied) "Copied HA YAML" else "Copy HA Push YAML", active = pushCopied) {
-                                    runWithAdminPinIfSet {
-                                        val triggerId = ec.doorbellTrigger.ifBlank { com.houseconsole.app.core.EntityResolver.doorbellTriggerCandidates(entities).firstOrNull()?.id.orEmpty() }
-                                        val yaml = com.houseconsole.app.doorbell.UnifiedPushContract.buildHomeAssistantYaml(endpointUrl = pushSnap.endpointUrl, payloadSecret = pushSnap.payloadSecret, triggerEntityId = triggerId)
-                                        dCtx.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("HA Doorbell Push YAML", yaml))
-                                        pushCopied = true
-                                    }
-                                }
-                                Chip("key-change", "Rotate Secret") {
-                                    runWithAdminPinIfSet {
-                                        com.houseconsole.app.doorbell.DoorbellPushPrefs.rotatePayloadSecret(pushApp.secrets)
-                                        pushSnap = com.houseconsole.app.doorbell.DoorbellPushPrefs.load(dCtx, pushApp.secrets)
-                                        pushCopied = false
-                                    }
-                                }
+                                Chip("bell-off", "Disconnect Push") { runWithAdminPinIfSet { com.houseconsole.app.doorbell.DoorbellPushClient.unregister(dCtx); pushSnap = com.houseconsole.app.doorbell.DoorbellPushPrefs.load(dCtx, pushApp.secrets) } }
+                                Chip("content-copy", if (pushCopied) "Copied HA YAML" else "Copy HA Push YAML", active = pushCopied) { runWithAdminPinIfSet { val triggerId = ec.doorbellTrigger.ifBlank { com.houseconsole.app.core.EntityResolver.doorbellTriggerCandidates(entities).firstOrNull()?.id.orEmpty() }; copySensitiveClip(dCtx, "HA Doorbell Push YAML", com.houseconsole.app.doorbell.UnifiedPushContract.buildHomeAssistantYaml(endpointUrl = pushSnap.endpointUrl, payloadSecret = pushSnap.payloadSecret, triggerEntityId = triggerId)); pushCopied = true } }
+                                Chip("key-change", "Rotate Secret") { runWithAdminPinIfSet { com.houseconsole.app.doorbell.DoorbellPushPrefs.rotatePayloadSecret(pushApp.secrets); pushSnap = com.houseconsole.app.doorbell.DoorbellPushPrefs.load(dCtx, pushApp.secrets); pushCopied = false } }
                                 com.houseconsole.app.ui.SecurityTlsAndPushKeyChips(pushApp, isHaAdmin, showPushE2e = true, runWithPin = ::runWithAdminPinIfSet)
                             } else {
-                                distributors.forEach { dist ->
-                                    Chip("bell-ring-outline", "Connect ${dist.label}") {
-                                        if (android.os.Build.VERSION.SDK_INT >= 33 &&
-                                            androidx.core.content.ContextCompat.checkSelfPermission(dCtx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
-                                        ) {
-                                            notifPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                                        }
-                                        val cam = resolvedCam
-                                        com.houseconsole.app.doorbell.DoorbellPushClient.register(
-                                            context = dCtx,
-                                            distributorPkg = dist.packageName,
-                                            cameraId = cam?.id.orEmpty(),
-                                            cameraName = cam?.name ?: "Doorbell",
-                                        )
-                                        pushSnap = com.houseconsole.app.doorbell.DoorbellPushPrefs.load(dCtx, pushApp.secrets)
-                                    }
-                                }
+                                distributors.forEach { dist -> Chip("bell-ring-outline", "Connect ${dist.label}") {
+                                    if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(dCtx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) notifPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                    val cam = resolvedCam; com.houseconsole.app.doorbell.DoorbellPushClient.register(dCtx, dist.packageName, cam?.id.orEmpty(), cam?.name ?: "Doorbell"); pushSnap = com.houseconsole.app.doorbell.DoorbellPushPrefs.load(dCtx, pushApp.secrets)
+                                } }
                             }
                         }
                         if (!pushSnap.enabled) com.houseconsole.app.ui.SecurityTlsAndPushKeyChips(pushApp, isHaAdmin, showPushE2e = false, runWithPin = ::runWithAdminPinIfSet)
+                        }
                     }
                 }
             }
@@ -976,7 +962,7 @@ fun SettingsPage(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         VectorChip(Icons.Filled.Tune, "Connection Setup") { runWithAdminPinIfSet { act.openSetup(0) } }
                         if (onBuildPairingBundle != null && isHaAdmin && !forcedKidMode) {
-                            Chip("cellphone-link", "Invite to Home (LAN QR)") {
+                            Chip("cellphone-link", "Invite to Home") {
                                 runWithAdminPinIfSet { showLanPairingDialog = true }
                             }
                         }
@@ -1467,7 +1453,7 @@ fun SettingsPage(
         )
     }
     if (showLanPairingDialog && onBuildPairingBundle != null) {
-        InviteToHomeLanDialog(onBuildBundle = onBuildPairingBundle, onCopyText = ::copyText, haAccounts = haAccounts) { showLanPairingDialog = false }
+        UnifiedInviteHouseholdDialog(appConfig, haAccounts, allEntities, allAreas, onBuildPairingBundle, ::copyText) { showLanPairingDialog = false }
     }
     if (showChoreoLivingEditor && onUpdateEntityConfig != null) {
         ChoreographyAndLivingEditorDialog(

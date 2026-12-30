@@ -549,6 +549,21 @@ fun EnergyArbiterPvAndShedSection(
                 isAdmin = isAdmin,
             )
         }
-        EnergyMpcPlannerCard(appConfig = appCfg)
+        val houseApp = remember(ctx) { ctx.applicationContext as? com.houseconsole.app.HouseApp }
+        EnergyMpcPlannerCard(
+            appConfig = appCfg,
+            entities = entities,
+            fuseLimitW = if (shedCfg.enabled) shedCfg.subscribedPowerW else 0.0,
+            onSaveTariff = if (isAdmin && houseApp != null) ({ nextTariff ->
+                houseApp.config.update { c -> c.copy(entities = c.entities.copy(tariff = nextTariff)) }
+                scope.launch {
+                    runCatching {
+                        val shared = houseApp.config.current.toSharedHomeConfig()
+                        ha.saveSharedConfig(shared)
+                        houseApp.config.markConfigSynced(shared.updatedAt)
+                    }
+                }
+            }) else null,
+        )
     }
 }

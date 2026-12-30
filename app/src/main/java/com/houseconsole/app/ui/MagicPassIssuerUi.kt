@@ -1,8 +1,7 @@
 package com.houseconsole.app.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.nfc.NfcAdapter
+import android.content.Intent
+import com.houseconsole.app.core.HouseUnits
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -173,11 +172,17 @@ fun MagicPassIssuerSection(
             }
         }
 
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("AC range", style = WcType.bodySm, color = t.inkMuted, modifier = Modifier.weight(1f))
-            Box(Modifier.clip(RoundedCornerShape(8.dp)).background(t.surface).clickable { tempMin = (tempMin - 1.0).coerceAtLeast(16.0) }.padding(horizontal = 8.dp, vertical = 4.dp)) { Text("−", color = t.ink) }
-            Text("${tempMin.toInt()}°–${tempMax.toInt()}°C", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
-            Box(Modifier.clip(RoundedCornerShape(8.dp)).background(t.surface).clickable { tempMax = (tempMax + 1.0).coerceAtMost(28.0) }.padding(horizontal = 8.dp, vertical = 4.dp)) { Text("+", color = t.ink) }
+        val unitPrefs = LocalUnitPrefs.current
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Min", style = WcType.label, color = t.inkMuted)
+            Box(Modifier.clip(RoundedCornerShape(8.dp)).background(t.surface).clickable { tempMin = (tempMin - 1.0).coerceAtLeast(16.0) }.padding(horizontal = 9.dp, vertical = 4.dp)) { Text("−", color = t.ink) }
+            Text(HouseUnits.formatCanonicalTempC(tempMin, unitPrefs, decimals = 0), style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+            Box(Modifier.clip(RoundedCornerShape(8.dp)).background(t.surface).clickable { tempMin = (tempMin + 1.0).coerceAtMost(tempMax - 1.0) }.padding(horizontal = 9.dp, vertical = 4.dp)) { Text("+", color = t.ink) }
+            Spacer(Modifier.weight(1f))
+            Text("Max", style = WcType.label, color = t.inkMuted)
+            Box(Modifier.clip(RoundedCornerShape(8.dp)).background(t.surface).clickable { tempMax = (tempMax - 1.0).coerceAtLeast(tempMin + 1.0) }.padding(horizontal = 9.dp, vertical = 4.dp)) { Text("−", color = t.ink) }
+            Text(HouseUnits.formatCanonicalTempC(tempMax, unitPrefs, decimals = 0), style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+            Box(Modifier.clip(RoundedCornerShape(8.dp)).background(t.surface).clickable { tempMax = (tempMax + 1.0).coerceAtMost(28.0) }.padding(horizontal = 9.dp, vertical = 4.dp)) { Text("+", color = t.ink) }
         }
 
         Box(
@@ -212,7 +217,7 @@ fun MagicPassIssuerSection(
                             val tok = ((res as? JsonObject)?.get("token") as? JsonPrimitive)?.content.orEmpty()
                             val url = if (tok.isNotEmpty() && haUrl.isNotBlank()) CoreMagicPassAndMemory.MagicPassEngine.buildPassUrl(haUrl, tok) else tok
                             issuedUrl = url
-                            status = "Magic Pass ready — share QR or tap an NFC tag."
+                            status = "Magic Pass ready — share QR or pass link."
                             loadPasses()
                         }.onFailure { err ->
                             status = "Could not issue pass: ${err.message ?: "House Control integration required"}"
@@ -247,7 +252,7 @@ fun MagicPassIssuerSection(
                 Box(
                     Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(t.surface).border(1.dp, t.border, RoundedCornerShape(10.dp))
                         .clickable {
-                            ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Magic Pass", url))
+                            copySensitiveClip(ctx, "Magic Pass", url)
                             status = "Pass link copied."
                         }.padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center,
@@ -255,12 +260,15 @@ fun MagicPassIssuerSection(
                 Box(
                     Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(t.surface).border(1.dp, t.border, RoundedCornerShape(10.dp))
                         .clickable {
-                            val nfc = runCatching { NfcAdapter.getDefaultAdapter(ctx) }.getOrNull()
-                            val payloadSize = CoreMagicPassAndMemory.MagicPassEngine.buildNfcNdefUriRecordBytes(url).size
-                            status = if (nfc != null && nfc.isEnabled) "NFC ready ($payloadSize B NDEF URI) — hold an NTAG213/215 tag to back of phone." else "NFC unavailable on this device — use QR or Copy Link."
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, url)
+                                putExtra(Intent.EXTRA_SUBJECT, "House Control Magic Pass")
+                            }
+                            runCatching { ctx.startActivity(Intent.createChooser(send, "Share Magic Pass")) }
                         }.padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text("Prepare NFC", style = WcType.label.copy(fontWeight = FontWeight.SemiBold), color = t.accent) }
+                ) { Text("Share Pass", style = WcType.label.copy(fontWeight = FontWeight.SemiBold), color = t.accent) }
             }
         }
 

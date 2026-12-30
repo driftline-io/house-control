@@ -270,10 +270,11 @@ object RoleAccessControl {
         }
         if (entity.domain in RESTRICTED_CONTROLLABLE_DOMAINS) {
             if (!hasAreaRules && !hasEntityRules && anyControlTab) {
-                if (entity.isEv) return carsAllowed
                 if (entity.domain in SECURITY_DOMAINS) {
-                    return securityTabAllowed && !(isRestrictedChild && entity.domain == "camera")
+                    val secOk = securityTabAllowed && !(isRestrictedChild && entity.domain == "camera")
+                    return if (entity.isEv) secOk && carsAllowed else secOk
                 }
+                if (entity.isEv) return carsAllowed
                 return isDomainAllowedBySubViews(entity.domain, subViews)
             }
             return false

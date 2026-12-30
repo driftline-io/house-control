@@ -237,7 +237,7 @@ final class AppState {
     init() {
         let secrets = KeychainSecretStore(accessGroup: HouseSharedGroup.keychainAccessGroup)
         let kv = UserDefaultsKeyValueStore(suiteName: HouseSharedGroup.suiteName)
-        let tlsPinStore = TlsPinStore(store: kv)
+        let tlsPinStore = TlsPinStore(store: SecretKeyValueStore(secrets: secrets, legacy: kv))
         let http = URLSessionHTTPTransport(tlsPinStore: tlsPinStore)
         let ws = URLSessionWebSocketTransport(tlsPinStore: tlsPinStore)
 
@@ -1187,9 +1187,9 @@ final class AppState {
         let appSupportDir = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)
             .first ?? FileManager.default.temporaryDirectory
-        try? FileManager.default.removeItem(at: appSupportDir.appendingPathComponent("home-plan.json"))
-        try? FileManager.default.removeItem(at: appSupportDir.appendingPathComponent("3d-models", isDirectory: true))
-        try? FileManager.default.removeItem(at: appSupportDir.appendingPathComponent("ha-cache.json"))
+        let sweepKv = UserDefaultsKeyValueStore(suiteName: HouseSharedGroup.suiteName)
+        SignOutScopeManifest.sweep(store: sweepKv, appSupportDir: appSupportDir); SignOutScopeManifest.sweep(store: SecretKeyValueStore(secrets: secrets))
+        tlsPins = [:]
         signedIn = false
         recencyHistoryFetched = false
         threeDBootstrapped = false

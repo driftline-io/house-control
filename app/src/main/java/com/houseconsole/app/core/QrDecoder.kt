@@ -10,6 +10,7 @@ import kotlin.math.roundToInt
  */
 object QrDecoder {
     sealed interface SetupQrResult {
+        data class DevicePairingLink(val baseUrl: String, val code: String, val uri: String) : SetupQrResult
         data class PairingLink(val uri: String) : SetupQrResult
         data class HaUrl(val url: String) : SetupQrResult
         data class CompanionJson(val url: String, val token: String?) : SetupQrResult
@@ -27,6 +28,9 @@ object QrDecoder {
                 return SetupQrResult.CompanionJson(norm, tok?.takeIf { it.isNotEmpty() })
             }
             return SetupQrResult.Invalid("Unrecognized JSON setup QR code")
+        }
+        com.houseconsole.core.ha.CoreAlertCallsAndPairing.QrDevicePairingContract.parsePairingUri(clean)?.let { parsed ->
+            return SetupQrResult.DevicePairingLink(parsed.baseUrl, parsed.code, clean)
         }
         if (com.houseconsole.app.ha.LanPairingManager.parsePairingInput(clean) != null) {
             return SetupQrResult.PairingLink(clean)

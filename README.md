@@ -53,7 +53,7 @@
 
 | Wall Tablet (Light) | Phone (Dark) |
 | :---: | :---: |
-| ![Tablet walkthrough](docs/screenshots/demo-tablet.gif)<br>*Floorplan · Climate · Energy · Vehicles* · [HD MP4 (367 KB)](docs/screenshots/demo-tablet.mp4) | ![Phone walkthrough](docs/screenshots/demo-phone.gif)<br>*Overview · Floorplan · Climate · Energy · Vehicles* · [HD MP4 (417 KB)](docs/screenshots/demo-phone.mp4) |
+| ![Tablet walkthrough](docs/screenshots/demo-tablet.gif)<br>*Floorplan · Climate · Energy · Vehicles* · [HD MP4 (381 KB)](docs/screenshots/demo-tablet.mp4) | ![Phone walkthrough](docs/screenshots/demo-phone.gif)<br>*Overview · Floorplan · Climate · Energy · Vehicles* · [HD MP4 (402 KB)](docs/screenshots/demo-phone.mp4) |
 
 ### Ambient Mode · Google TV · Wear OS
 
@@ -90,15 +90,16 @@
 | **Private House Memory &amp; 48-Step Energy MPC** | 100% local, zero-subscription causal `explain_entity` provenance chains, FTS5 *While You Were Out* memory search, Home Dossier &amp; drift notes, RC thermal 48-step Energy MPC planner with 14-day counterfactual replay, Snap-Your-Bill tariff parser, and *Weekly Solar Payback Receipt*. |
 | **Care Circle, Privacy Shield &amp; Safety Passport** | *Gentle Pulse* Dinner Bell, exact GF(256) 2-of-3 Household Heirloom Recovery, *Privacy Shield* (`0.0W Verified` camera cutoffs &amp; Silent Duress PIN), real iOS `SecTrust` SPKI TLS pinning, AES-256-GCM LAN peer intercom, and *Glasshouse Safety Passport* SHA-256 Merkle root. |
 | **Coordinated Alert Calls, 10-Min QR Pairing &amp; Latency Diagnostics** | 100% local / UnifiedPush full-screen alerts with parallel HLS pre-warming, atomic first-to-answer cancel (*"Answered by …"*), timeout escalation, broadcast hazard confirm, 6 native presets with Speaker/Earpiece &amp; async snapshots, 10-minute single-use admin QR pairing (revocable per-device HA tokens), and opt-in NTP-anchored Doze/latency tracing. |
+| **Two-Door Onboarding, Easy Read &amp; Pin-First SPKI TLS** | Two-Door Step 0 Setup Wizard, unified 3-tab *Invite to Home* dialog (*QR Device | LAN Transfer | Magic Pass*), hub-synced Home Dossier &amp; Floorplan pins, *Easy Read* `1.2s` hold-off controls, non-EV *Fuel &amp; Garage* view, *Something's Not Working* &amp; offline *Emergency Manual*, pin-first SPKI TLS auto-migration, `PBKDF2` Privacy Shield PINs, and full `MotionLevel.STILL` compliance. |
 
 ## Every Screen in the House
 
 | Surface | Highlights |
 | --- | --- |
-| **Android Phone & Tablet** | Native Kotlin / Jetpack Compose console across **7 unified Spaces** (*Home*, *Rooms*, *Family*, *Security*, *Weather*, *Energy*, *Manage*) with phone bottom dock, tablet nav rail, **Setup Doctor**, Home Screen widgets, Android Auto (`HouseCarAppService`), and Play-Protect-safe sideload or store builds. |
+| **Android Phone & Tablet** | Native Kotlin / Jetpack Compose console across **8 unified Spaces** (*Home*, *Rooms*, *Family*, *Security*, *Weather*, *Energy*, *Vehicles*, *Manage*) with phone bottom dock, tablet nav rail, **Setup Doctor**, Home Screen widgets, Android Auto (`HouseCarAppService`), and Play-Protect-safe sideload or store builds. |
 | **Google TV / Android TV** (`tv/`) | 10-foot D-pad hub with LAN QR phone pairing, live 2×2/3×2 camera theater, animated energy conduits, dimming/climate controls, and native `DreamService` screensavers with live lyrics. |
 | **Wear OS** (`wear/`) | Lean true-black OLED watch app with automatic phone sync, direct Wi-Fi/LTE HA connection, rotary dimmer & thermostat dial, EV/Energy/Security/Family, voice assist, Tile & Complications. |
-| **iOS, iPadOS & watchOS** (`ios/`) | Native Swift 6 / SwiftUI apps sharing the same household config — **7 unified Spaces** (*Home*, *Rooms*, *Family*, *Security*, *Weather*, *Energy*, *Manage*), MapKit Family Locator, foreground **BLE Proximity Radar**, Frigate clip timeline, Live Activities, CarPlay preview (entitlement pending), Apple Watch app, and Smart Stack widgets. |
+| **iOS, iPadOS & watchOS** (`ios/`) | Native Swift 6 / SwiftUI apps sharing the same household config — **8 unified Spaces** (*Home*, *Rooms*, *Family*, *Security*, *Weather*, *Energy*, *Vehicles*, *Manage*), MapKit Family Locator, foreground **BLE Proximity Radar**, Frigate clip timeline, Live Activities, CarPlay preview (entitlement pending), Apple Watch app, and Smart Stack widgets. |
 
 <p align="center"><img src="docs/brand/divider.svg" width="100%" height="6" alt="" /></p>
 

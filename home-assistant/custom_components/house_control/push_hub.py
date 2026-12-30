@@ -29,6 +29,8 @@ TRACKED_SECTIONS = (
     "load_shedding",
     "comfort_profiles",
     "alert_calls",
+    "home_dossier",
+    "floorplan_meta",
 )
 
 

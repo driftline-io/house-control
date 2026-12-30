@@ -35,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +56,7 @@ import com.houseconsole.app.core.KidRoutine
 import com.houseconsole.app.core.PetGuardianConfig
 import com.houseconsole.app.core.ServiceCallSpec
 import com.houseconsole.app.ha.Entity
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 internal val HL_EMERALD = Color(0xFF0E7C52)
@@ -479,6 +481,7 @@ fun AdaptiveHomeScreen(
     val playing = remember(entities) {
         entities.values.firstOrNull { it.domain == "media_player" && it.state == "playing" }
     }
+    var showAllEasyRooms by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -504,7 +507,7 @@ fun AdaptiveHomeScreen(
                     )
                     val tempStr = weatherTemp?.let { "${it.roundToInt()}°" } ?: ""
                     val sub = listOfNotNull(
-                        if (isSenior) "Senior Large Mode" else "Simple Companion",
+                        if (isSenior) "Easy Read" else "Simple Companion",
                         tempStr.takeIf { it.isNotBlank() },
                         weatherCond?.takeIf { it.isNotBlank() && it !in setOf("unknown", "unavailable") }?.replaceFirstChar(Char::uppercase),
                     ).joinToString(" · ")
@@ -606,29 +609,9 @@ fun AdaptiveHomeScreen(
 
         // Quick Actions Row
         item(key = "adapt_quick") {
-            val h = if (isSenior) 76.dp else 56.dp
-            val txtSp = if (isSenior) 17.sp else 13.5.sp
             Row(Modifier.rise().fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    Modifier.weight(1f).height(h).clip(RoundedCornerShape(18.dp))
-                        .background(WcTokens.Amber.copy(alpha = if (t.dark) 0.22f else 0.14f))
-                        .border(if (isSenior) 2.dp else 1.dp, WcTokens.Amber.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
-                        .clickable(onClick = onAllLightsOff)
-                        .padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("All Lights OFF", style = WcType.body.copy(fontSize = txtSp, fontWeight = FontWeight.Bold), color = if (t.dark) WcTokens.Amber else t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Box(
-                    Modifier.weight(1f).height(h).clip(RoundedCornerShape(18.dp))
-                        .background(HL_COOL.copy(alpha = if (t.dark) 0.22f else 0.14f))
-                        .border(if (isSenior) 2.dp else 1.dp, HL_COOL.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
-                        .clickable(onClick = onAllClimateOff)
-                        .padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("All AC OFF", style = WcType.body.copy(fontSize = txtSp, fontWeight = FontWeight.Bold), color = if (t.dark) HL_COOL else t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                EasyReadHoldOffButton("All Lights OFF", WcTokens.Amber, isSenior, Modifier.weight(1f), onConfirmed = onAllLightsOff)
+                EasyReadHoldOffButton("All AC OFF", HL_COOL, isSenior, Modifier.weight(1f), onConfirmed = onAllClimateOff)
             }
             if (!isSenior) {
                 Spacer(Modifier.height(10.dp))
@@ -701,14 +684,14 @@ fun AdaptiveHomeScreen(
         val lightRooms = summaries.filter { it.lights > 0 }
         if (lightRooms.isNotEmpty()) {
             item(key = "adapt_rooms_hdr") {
-                Text(
-                    "ROOMS & LIGHTS",
-                    style = WcType.label.copy(fontSize = if (isSenior) 14.sp else 11.5.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold),
-                    color = t.inkMuted,
-                    modifier = Modifier.rise(),
-                )
+                Row(Modifier.rise().fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("ROOMS & LIGHTS", style = WcType.label.copy(fontSize = if (isSenior) 14.sp else 11.5.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold), color = t.inkMuted, modifier = Modifier.weight(1f))
+                    if (isSenior && lightRooms.size > 6) {
+                        Text(if (showAllEasyRooms) "Show fewer" else "Show all (${lightRooms.size})", style = WcType.label.copy(fontWeight = FontWeight.Bold), color = t.accent, modifier = Modifier.clickable { showAllEasyRooms = !showAllEasyRooms }.padding(horizontal = 8.dp, vertical = 4.dp))
+                    }
+                }
             }
-            items(lightRooms.take(if (isSenior) 6 else 12), key = { "ar_${it.area.id}" }) { s ->
+            items(if (isSenior && !showAllEasyRooms) lightRooms.take(6) else lightRooms, key = { "ar_${it.area.id}" }) { s ->
                 val isOn = s.lightsOn > 0
                 Row(
                     Modifier
@@ -846,6 +829,17 @@ fun AdaptiveHomeScreen(
             }
         }
 
+        item(key = "adapt_locks_blinds_presence") {
+            val lCtx = androidx.compose.ui.platform.LocalContext.current
+            val lScope = rememberCoroutineScope()
+            val ha = remember(lCtx) { (lCtx.applicationContext as? com.houseconsole.app.HouseApp)?.ha }
+            EasyReadLocksBlindsPresenceSection(
+                entities = entities,
+                isSenior = isSenior,
+                onToggleLock = if (ha != null) ({ lock -> lScope.launch { runCatching { ha.callService("lock", if (lock.state == "locked") "unlock" else "lock", lock.id) } } }) else null,
+                onCoverAction = if (ha != null) ({ cv, svc -> lScope.launch { runCatching { ha.callService("cover", svc, cv.id) } } }) else null,
+            )
+        }
         if (playing != null) {
             item(key = "adapt_media") {
                 Row(

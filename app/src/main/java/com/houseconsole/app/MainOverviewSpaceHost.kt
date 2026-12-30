@@ -140,6 +140,8 @@ internal fun OverviewSpaceHost(
     onOpenHomeSwitcher: () -> Unit,
     onOpenGuestPack: () -> Unit,
     onOpenCustomizeOverview: () -> Unit,
+    onOpenCustomizeMenu: (() -> Unit)? = null,
+    onOpenSettings: (() -> Unit)? = null,
     onOpenAddOverviewCard: () -> Unit,
     onOpenVacationSchedule: () -> Unit,
     onOpenTimers: () -> Unit,
@@ -323,6 +325,10 @@ internal fun OverviewSpaceHost(
                 onOpenHomeSwitcher = if (!env.forcedKidMode) onOpenHomeSwitcher else null,
                 onOpenGuestPack = if (!env.forcedKidMode) onOpenGuestPack else null,
                 onCustomizeOverview = if (!env.forcedKidMode) ({ onOverviewEditModeChange(!overviewEditMode) }) else null,
+                onOpenCustomizeMenu = onOpenCustomizeMenu,
+                onOpenSettings = onOpenSettings,
+                onOpenBedtime = { env.onNavigate(Tab.Security) },
+                onGoSpaceKey = env.onNavigateToSpaceKey,
             )
         }
         val nowZoned = ZonedDateTime.now(homeZone)
@@ -336,9 +342,12 @@ internal fun OverviewSpaceHost(
             s.id !in planDisabled && "${planToday.dateIso}:${s.id}" !in executedSteps && nowMinuteOfDay <= s.timeMinute + 20
         } ?: 0
         val baseKeys = overviewLayout.visibleKeys()
-        val (contextKeys, contextBadgeLabel) = if (!overviewEditMode && overviewLayout.autoReorderWhenAway) {
+        val (rawContextKeys, contextBadgeLabel) = if (!overviewEditMode && overviewLayout.autoReorderWhenAway) {
             HouseIntelligence.smartContextOrder(baseKeys = baseKeys, entities = entities, hourOfDay = nowZoned.hour)
         } else baseKeys to null
+        val contextKeys = if (!overviewEditMode && env.wide) {
+            com.houseconsole.app.core.OverviewGridPacker.packForColumns(rawContextKeys, overviewLayout::isWide, columns = 2)
+        } else rawContextKeys
         if (overviewEditMode && !env.forcedKidMode) {
             item(key = "overview_edit_bar", span = FullLine) {
                 OverviewEditBar(

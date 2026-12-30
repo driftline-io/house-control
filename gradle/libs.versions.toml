@@ -20,6 +20,7 @@ wearInput = "1.2.0"
 concurrentFutures = "1.3.0"
 fragment = "1.9.1"
 carApp = "1.8.0"
+profileinstaller = "1.4.1"
 kover = "0.9.11"
 robolectric = "4.14.1"
 
@@ -63,6 +64,7 @@ media3-datasource-okhttp = { module = "androidx.media3:media3-datasource-okhttp"
 litertlm = { module = "com.google.ai.edge.litertlm:litertlm-android", version.ref = "litertlm" }
 car-app = { module = "androidx.car.app:app", version.ref = "carApp" }
 car-app-projected = { module = "androidx.car.app:app-projected", version.ref = "carApp" }
+profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
 junit = { module = "junit:junit", version = "4.13.2" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 

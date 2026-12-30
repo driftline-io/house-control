@@ -163,7 +163,7 @@ class ConsoleUiComponentsTest {
                 }
             }
         }
-        rule.onNodeWithText("Senior Large Mode", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Easy Read", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Full View").assertIsDisplayed()
         rule.onNodeWithText("Rooms").assertIsDisplayed()
         rule.onNodeWithText("Family").assertIsDisplayed()

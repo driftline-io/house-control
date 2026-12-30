@@ -125,10 +125,8 @@ object FloorplanUploadStore {
         }
     }
 
-    fun clearFloor(context: Context, floorName: String) {
-        runCatching { imageFile(context, floorName).delete() }
-        revision += 1
-    }
+    fun bumpRevision() { revision += 1 }
+    fun clearFloor(context: Context, floorName: String) { runCatching { imageFile(context, floorName).delete() }; revision += 1 }
 
     fun getPin(context: Context, areaId: String): FloorplanLayoutEngine.FloorplanPin? {
         @Suppress("UNUSED_VARIABLE")
@@ -142,10 +140,9 @@ object FloorplanUploadStore {
     }
 
     fun setPin(context: Context, areaId: String, x: Float, y: Float) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
-            putString("pin_$areaId", "${x.coerceIn(0.05f, 0.95f)},${y.coerceIn(0.05f, 0.95f)}")
-        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString("pin_$areaId", "${x.coerceIn(0.05f, 0.95f)},${y.coerceIn(0.05f, 0.95f)}") }
         revision += 1
+        (context.applicationContext as? com.houseconsole.app.HouseApp)?.let { app -> app.scope.launch { com.houseconsole.app.core.HaDossierAndFloorplanClient.pushLocalPinsToHub(context, PREFS) } }
     }
 }
 
@@ -169,6 +166,7 @@ fun SpatialFloorplanView(
     onSelectArea: (String) -> Unit,
 ) {
     val t = LocalWc.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val homeZone = LocalHomeZone.current
+    LaunchedEffect(Unit) { if (com.houseconsole.app.core.HaDossierAndFloorplanClient.syncPinsFromHub(ctx)) FloorplanUploadStore.bumpRevision() }
     var overlay by remember { mutableStateOf(FloorplanLayoutEngine.FloorplanOverlay.STANDARD) }
     var interactionMode by remember { mutableStateOf(FloorplanInteractionMode.EXPLORE) }
     var paintBrush by remember { mutableStateOf(PaintLightBrush.WARM) }

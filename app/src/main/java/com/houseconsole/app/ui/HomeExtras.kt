@@ -469,6 +469,9 @@ val DEFAULT_OVERVIEW_CARDS = listOf(
     OverviewCardDef("suggested", "Suggested Actions", Icons.Filled.Lightbulb, conditional = true, category = OverviewCardCategory.INTEL),
     OverviewCardDef("right_now", "Right Now Summary", Icons.Filled.Dashboard, conditional = false, category = OverviewCardCategory.CORE),
     OverviewCardDef("power", "Energy & Solar", Icons.Filled.Bolt, conditional = true, category = OverviewCardCategory.CORE),
+    OverviewCardDef("payback_receipt", "Weekly Solar Payback", Icons.Filled.Bolt, conditional = true, category = OverviewCardCategory.CORE),
+    OverviewCardDef("while_you_were_out", "While You Were Out", Icons.Filled.Schedule, conditional = true, category = OverviewCardCategory.INTEL),
+    OverviewCardDef("care_heirloom", "Care Circle & Hearth", Icons.Filled.Favorite, conditional = true, category = OverviewCardCategory.LIVING),
     OverviewCardDef("vehicle", "EV / Vehicle", Icons.Filled.ElectricCar, conditional = true, category = OverviewCardCategory.CORE),
     OverviewCardDef("parking", "Parking Watch", Icons.Filled.DirectionsCar, conditional = true, category = OverviewCardCategory.CORE),
     OverviewCardDef("air", "Air Quality", Icons.Filled.Air, conditional = true, category = OverviewCardCategory.CORE),
@@ -502,6 +505,8 @@ val DEFAULT_HIDDEN_OVERVIEW_CARDS: Set<String> = setOf(
     "air",
     "snapshots",
     "broadcast",
+    "while_you_were_out",
+    "care_heirloom",
 )
 
 /** Reorders [keys] by moving the item at [fromIndex] to [toIndex], returning an unchanged list if out of bounds. */
@@ -842,18 +847,10 @@ fun OverviewCustomizeDialog(
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
-                        order = DEFAULT_OVERVIEW_CARDS.map { it.key }
-                        hidden = emptySet()
-                        wideCards = DEFAULT_WIDE_OVERVIEW_CARDS
-                        autoAway = true
-                    }) { Text("Reset") }
+                    TextButton(onClick = { order = DEFAULT_OVERVIEW_CARDS.map { it.key }; hidden = DEFAULT_HIDDEN_OVERVIEW_CARDS; wideCards = DEFAULT_WIDE_OVERVIEW_CARDS; autoAway = true }) { Text("Reset") }
                     Row {
                         TextButton(onClick = onClose) { Text("Cancel") }
-                        TextButton(onClick = {
-                            onSave(OverviewLayout(order = order, hidden = hidden, autoReorderWhenAway = autoAway, wideCards = wideCards))
-                            onClose()
-                        }) { Text("Save", fontWeight = FontWeight.SemiBold) }
+                            TextButton(onClick = { onSave(OverviewLayout(order = order, hidden = hidden, autoReorderWhenAway = autoAway, wideCards = wideCards)); onClose() }) { Text("Save", fontWeight = FontWeight.SemiBold) }
                     }
                 }
             }
