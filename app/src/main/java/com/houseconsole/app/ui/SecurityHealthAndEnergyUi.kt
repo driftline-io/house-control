@@ -76,7 +76,7 @@ internal fun CameraStillGridTile(cam: Entity, still: suspend (String) -> ByteArr
     var bmp by remember(cam.id) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(cam.id) {
         bmp = withContext(Dispatchers.IO) {
-            runCatching { still(cam.id).let { b -> UiBitmapLoader.decodeBytesSampled(b, maxDimPx = 640) } }.getOrNull()
+            runCatching { still(cam.id).let { b -> decodeCameraStillOrNull(b, maxDimPx = 640) } }.getOrNull()
         }
     }
     Box(
@@ -92,7 +92,11 @@ internal fun CameraStillGridTile(cam: Entity, still: suspend (String) -> ByteArr
             Image(bmp!!, cam.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Videocam, null, tint = t.inkDim, modifier = Modifier.size(26.dp))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Filled.Videocam, null, tint = t.inkDim, modifier = Modifier.size(26.dp))
+                    Spacer(Modifier.height(4.dp))
+                    Text("Live · Tap to view", style = WcType.bodySm.copy(fontSize = 11.sp), color = t.inkDim)
+                }
             }
         }
         Box(

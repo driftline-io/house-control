@@ -135,7 +135,7 @@ fun CameraWallDialog(
                     val bmp = runCatching {
                         val bytes = still(activeFocus.id)
                         withContext(Dispatchers.Default) {
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                            decodeCameraStillOrNull(bytes)
                         }
                     }.getOrNull()
                     if (bmp != null) focusFrame = bmp
@@ -420,7 +420,7 @@ internal fun CameraWallTile(
             val bmp = runCatching {
                 val bytes = still(cam.id)
                 withContext(Dispatchers.Default) {
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    decodeCameraStillOrNull(bytes)
                 }
             }.getOrNull()
             if (bmp != null) { frame = bmp; CameraWallPreviewCache.put(cam.id, bmp) }

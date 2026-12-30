@@ -1079,23 +1079,32 @@ fun CameraSheet(
     }
 
     var webRtcFailed by remember(entityId) { mutableStateOf(false) }
-    LaunchedEffect(entityId, webRtcFailed) {
-        if (!webRtcFailed) {
-            val caps = ha?.let { runCatching { it.cameraCapabilities(entityId) }.getOrNull() }.orEmpty()
-            if ("web_rtc" in caps) { useWebRtc = true; return@LaunchedEffect }
+    var streamError by remember(entityId) { mutableStateOf<String?>(null) }
+    var retryNonce by remember(entityId) { androidx.compose.runtime.mutableIntStateOf(0) }
+    var autoRetried by remember(entityId) { mutableStateOf(false) }
+    var autoRetryPending by remember(entityId) { mutableStateOf(false) }
+    LaunchedEffect(entityId, webRtcFailed, retryNonce) {
+        val caps = ha?.let { runCatching { it.cameraCapabilities(entityId) }.getOrNull() }.orEmpty()
+        if (!webRtcFailed && "web_rtc" in caps) { useWebRtc = true; streamFailed = false; return@LaunchedEffect }
+        if (webRtcFailed && "web_rtc" in caps && "hls" !in caps) {
+            useWebRtc = false; hls = null; streamFailed = true; return@LaunchedEffect
         }
         val resolvedHls = streamUrl?.let { runCatching { it(entityId) }.getOrNull() }
         useWebRtc = false; hls = resolvedHls; streamFailed = (resolvedHls == null)
     }
-    LaunchedEffect(entityId, live, clipState.clipMode) {
+    LaunchedEffect(entityId, autoRetryPending) {
+        if (!autoRetryPending) return@LaunchedEffect
+        delay(2_500L)
+        CameraStreamPool.invalidate(entityId)
+        autoRetryPending = false; live = false; retryNonce += 1
+    }
+    LaunchedEffect(entityId, live, clipState.clipMode, useWebRtc) {
         while (!live && !clipState.clipMode) {
             runCatching {
                 val b = still(entityId)
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap()
-                }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { decodeCameraStillOrNull(b) }
             }.getOrNull()?.let { img = it }
-            delay(1000)
+            delay(if (useWebRtc == true) 4_000L else 1_000L)
         }
     }
     LaunchedEffect(muted, exoRef) {
@@ -1115,41 +1124,38 @@ fun CameraSheet(
                 if (clipState.clipMode) {
                     CameraClipVideoPlayer(clip = clipState.selectedClip, ha = ha, muted = muted, fallbackStill = img, state = clipState)
                 } else if (useWebRtc == true && ha != null && !streamFailed) {
-                    CameraWebRtcSurface(
-                        entityId = entityId,
-                        ha = ha,
-                        muted = muted,
-                        twoWayAudio = wantTwoWay,
-                        micMuted = !liveMicActive,
-                        onTwoWayStatus = { supported ->
-                            twoWaySupported = supported
-                            if (supported) {
-                                sentFeedback = "Live two-way talk connected" to false
-                            } else if (wantTwoWay) {
-                                wantTwoWay = false
-                                liveMicActive = false
-                                if (onSendVoiceReply != null) {
-                                    sentFeedback = "Camera is listen-only — tap Talk to send speaker voice reply" to false
-                                } else {
-                                    sentFeedback = "Camera is listen-only — use Quick Replies below" to false
+                    androidx.compose.runtime.key(entityId, retryNonce, wantTwoWay) {
+                        CameraWebRtcSurface(
+                            entityId = entityId,
+                            ha = ha,
+                            muted = muted,
+                            forceFresh = retryNonce > 0,
+                            twoWayAudio = wantTwoWay,
+                            micMuted = !liveMicActive,
+                            onTwoWayStatus = { supported ->
+                                twoWaySupported = supported
+                                if (supported) {
+                                    sentFeedback = "Live two-way talk connected" to false
+                                } else if (wantTwoWay) {
+                                    wantTwoWay = false; liveMicActive = false
+                                    sentFeedback = (if (onSendVoiceReply != null) "Camera is listen-only — tap Talk to send speaker voice reply" else "Camera is listen-only — use Quick Replies below") to false
                                 }
-                            }
-                        },
-                        onLive = { live = it },
-                        onFailed = {
-                            if (wantTwoWay) {
-                                twoWaySupported = false
-                                wantTwoWay = false
-                                liveMicActive = false
-                                live = false
-                                sentFeedback = "Live 2-way unsupported — switched to speaker voice reply" to false
-                            } else {
-                                live = false
-                                webRtcFailed = true
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().fillMaxHeight(),
-                    )
+                            },
+                            onErrorMessage = { streamError = it },
+                            onLive = { live = it; if (it) streamError = null },
+                            onFailed = {
+                                if (wantTwoWay) {
+                                    twoWaySupported = false; wantTwoWay = false; liveMicActive = false; live = false
+                                    sentFeedback = "Live 2-way unsupported — switched to speaker voice reply" to false
+                                } else if (!autoRetried) {
+                                    autoRetried = true; live = false; autoRetryPending = true
+                                } else {
+                                    live = false; webRtcFailed = true
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                        )
+                    }
                 } else {
                     val url = hls?.takeIf { !streamFailed }
                     if (url != null) {
@@ -1189,29 +1195,10 @@ fun CameraSheet(
                     }
                 }
                 if (!live && !clipState.clipMode) {
-                    // Opaque dark scrim hides Chromium's default empty <video> placeholder until live frames arrive
-                    Box(Modifier.fillMaxWidth().fillMaxHeight().background(Color(0xFF0B0F17)), contentAlignment = Alignment.Center) {
-                        img?.let { Image(it, name, Modifier.fillMaxWidth().fillMaxHeight(), contentScale = ContentScale.Crop, alpha = 0.5f) }
-                        if (!streamFailed) {
-                            Row(
-                                Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(Color.Black.copy(alpha = 0.72f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                androidx.compose.material3.CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = Color.White,
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Text("Connecting live stream…", style = WcType.bodySm, color = Color.White)
-                            }
-                        } else if (img == null) {
-                            Text("Camera unavailable", style = WcType.bodySm, color = Color.White.copy(alpha = 0.7f))
-                        }
+                    CameraLiveOverlayScrim(name, img, streamFailed, retryNonce > 0, streamError) {
+                        CameraStreamPool.invalidate(entityId)
+                        streamError = null; streamFailed = false; webRtcFailed = false
+                        autoRetried = false; autoRetryPending = false; live = false; retryNonce += 1
                     }
                 }
             }

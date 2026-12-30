@@ -1762,7 +1762,7 @@ class HaSocket(
 
         // Track HA server-side restarts so panels can settle-refresh cameras and registries
         _connectedAtMs.value = System.currentTimeMillis()
-        subHa("homeassistant_started") { _lastHaStartedAtMs.value = System.currentTimeMillis() }
+        if (_isAdmin.value) subHa("homeassistant_started") { _lastHaStartedAtMs.value = System.currentTimeMillis() }
 
         // Live-refresh HA labels when user tags/untags devices or entities in Home Assistant (admin-only WS event)
         if (_isAdmin.value) {
@@ -1782,7 +1782,7 @@ class HaSocket(
             }
         }
         // Subscribe to persistent notification updates for all users (admin ingests relays, non-admin refreshes pending relays)
-        subHa("persistent_notifications_updated") { _ ->
+        if (_isAdmin.value) subHa("persistent_notifications_updated") { _ ->
             subScope.launch { com.houseconsole.core.ha.suspendRunCatching { if (_isAdmin.value) ingestRelayedFamilyMessages() else loadFamilyMessages() } }
         }
         // Subscribe to device-to-device intercom events (HA restricts custom event subscriptions to admins)

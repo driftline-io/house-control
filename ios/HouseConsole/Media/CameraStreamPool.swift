@@ -308,128 +308,106 @@ final class CameraStreamPool {
     <!doctype html>
     <html>
     <head>
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src mediastream: blob:; connect-src https://localhost;">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src mediastream: blob:; connect-src https://localhost stun: turn: turns:;">
     <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
     <style>
       html, body { margin:0; padding:0; width:100%; height:100%; background:#0B0F17; overflow:hidden; }
-      video { width:100%; height:100%; object-fit:cover; background:#0B0F17; opacity:0; transition:opacity 240ms ease; }
-      video.ready { opacity:1; }
+      video { width:100%; height:100%; object-fit:cover; background:#0B0F17; }
     </style>
     </head>
     <body>
     <video id="v" autoplay playsinline muted></video>
     <script>
-    const post = (obj) => {
-      try { window.webkit.messageHandlers.haBridge.postMessage(obj); } catch (e) {}
-    };
-    let pc = null, sessionId = null, remoteReady = false, localStream = null, wantedTwoWay = false, connectTimer = null;
+    const post = (obj) => { try { window.webkit.messageHandlers.haBridge.postMessage(obj); } catch (e) {} };
+    let pc = null, sessionId = null, remoteReady = false, localStream = null, wantedTwoWay = false, connectTimer = null, isReady = false, lastOfferSdp = '';
     let desiredMuted = true, desiredMicMuted = true;
     const localQueue = [], remoteQueue = [];
     const remoteStream = new MediaStream();
     const v = document.getElementById('v');
-    v.srcObject = remoteStream;
     const clearConnectTimer = () => { if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; } };
+    const toIceCand = (c) => (c && (c.sdpMid || c.sdpMLineIndex != null)) ? new RTCIceCandidate(c) : new RTCIceCandidate({ candidate: c.candidate, sdpMid: '0' });
+    const sdpDir = (sdp, kind) => {
+      let inSec = false;
+      for (const line of (sdp || '').split(/\r?\n/)) {
+        if (line.startsWith('m=')) inSec = line.startsWith('m=' + kind);
+        else if (inSec && /^a=(sendrecv|sendonly|recvonly|inactive)/.test(line)) return line.slice(2).trim();
+      }
+      return null;
+    };
+    const fixSdpAnswer = (offerSdp, answerSdp) => {
+      const fixV = sdpDir(offerSdp, 'video') === 'recvonly', fixA = sdpDir(offerSdp, 'audio') === 'recvonly';
+      let cur = '', idx = 1;
+      return (answerSdp || '').split(/\r?\n/).map((line) => {
+        if (line.startsWith('m=')) cur = line.startsWith('m=video') ? 'video' : (line.startsWith('m=audio') ? 'audio' : '');
+        else if (((cur === 'video' && fixV) || (cur === 'audio' && fixA)) && line.startsWith('a=sendrecv')) return line.replace('a=sendrecv', 'a=sendonly');
+        return line.startsWith('a=candidate: ') ? line.replace('a=candidate: ', 'a=candidate:' + (idx++) + ' ') : line;
+      }).join('\r\n');
+    };
     const applyDesiredMute = () => {
-      v.muted = desiredMuted;
-      v.volume = desiredMuted ? 0.0 : 1.0;
+      v.muted = desiredMuted; v.volume = desiredMuted ? 0.0 : 1.0;
       remoteStream.getAudioTracks().forEach((tr) => { tr.enabled = !desiredMuted; });
-      if (localStream) { localStream.getAudioTracks().forEach((tr) => { tr.enabled = !desiredMicMuted; }); }
+      if (localStream) localStream.getAudioTracks().forEach((tr) => { tr.enabled = !desiredMicMuted; });
     };
-    const markLive = () => { clearConnectTimer(); applyDesiredMute(); v.classList.add('ready'); post({ type: 'live' }); };
-    v.addEventListener('playing', markLive);
-    v.addEventListener('loadeddata', markLive);
-    v.addEventListener('canplay', markLive);
-
-    window.setMuted = (m) => {
-      desiredMuted = !!m;
-      applyDesiredMute();
-      if (!desiredMuted) { v.play().catch(() => {}); }
-    };
-    window.setMicMuted = (m) => {
-      desiredMicMuted = !!m;
-      applyDesiredMute();
-    };
+    const markLive = () => { if (isReady) return; isReady = true; clearConnectTimer(); applyDesiredMute(); post({ type: 'live' }); };
+    v.addEventListener('playing', markLive); v.addEventListener('loadeddata', markLive); v.addEventListener('canplay', markLive);
+    v.addEventListener('loadedmetadata', () => { if (v.videoWidth > 0 && v.videoHeight > 0) markLive(); });
+    v.addEventListener('resize', () => { if (v.videoWidth > 0 && v.videoHeight > 0) markLive(); });
+    window.setMuted = (m) => { desiredMuted = !!m; applyDesiredMute(); if (!desiredMuted) v.play().catch(() => {}); };
+    window.setMicMuted = (m) => { desiredMicMuted = !!m; applyDesiredMute(); };
     window.stopStream = () => {
-      clearConnectTimer();
+      clearConnectTimer(); isReady = false;
       try { if (localStream) { localStream.getTracks().forEach((tr) => tr.stop()); localStream = null; } } catch (e) {}
       try { if (pc) { pc.close(); pc = null; } } catch (e) {}
       try { remoteStream.getTracks().forEach((tr) => remoteStream.removeTrack(tr)); v.srcObject = null; } catch (e) {}
     };
-
     window.initPeer = async (res, enableTwoWay) => {
       try {
-        wantedTwoWay = !!enableTwoWay;
+        isReady = false; wantedTwoWay = !!enableTwoWay;
         const cfg = (res && res.configuration && Array.isArray(res.configuration.iceServers) && res.configuration.iceServers.length > 0)
-          ? res.configuration
-          : { iceServers: [{ urls: 'stun:stun.home-assistant.io:3478' }, { urls: 'stun:stun.l.google.com:19302' }] };
-        pc = new RTCPeerConnection(cfg);
-        clearConnectTimer();
-        connectTimer = setTimeout(() => { if (!v.classList.contains('ready')) { post({ type: 'error', message: 'connect_timeout' }); } }, 18000);
+          ? res.configuration : { iceServers: [{ urls: 'stun:stun.home-assistant.io:3478' }, { urls: 'stun:stun.l.google.com:19302' }] };
+        pc = new RTCPeerConnection(cfg); clearConnectTimer();
+        connectTimer = setTimeout(() => { if (!isReady) post({ type: 'error', message: 'connect_timeout' }); }, 18000);
         let addedMic = false;
         if (wantedTwoWay && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
           try {
-            localStream = await navigator.mediaDevices.getUserMedia({
-              audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-              video: false
-            });
+            localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
             const micTracks = localStream.getAudioTracks();
-            if (micTracks.length > 0) {
-              micTracks.forEach((tr) => { tr.enabled = !desiredMicMuted; });
-              pc.addTransceiver(micTracks[0], { direction: 'sendrecv', streams: [localStream] });
-              addedMic = true;
-            }
-          } catch (_) {
-            post({ type: 'twoWay', supported: false });
-          }
+            if (micTracks.length > 0) { micTracks.forEach((tr) => { tr.enabled = !desiredMicMuted; }); pc.addTransceiver(micTracks[0], { direction: 'sendrecv', streams: [localStream] }); addedMic = true; }
+          } catch (_) { post({ type: 'twoWay', supported: false }); }
         }
-        if (!addedMic) {
-          pc.addTransceiver('audio', { direction: 'recvonly' });
-          if (wantedTwoWay) { post({ type: 'twoWay', supported: false }); }
-        }
+        if (!addedMic) { pc.addTransceiver('audio', { direction: 'recvonly' }); if (wantedTwoWay) post({ type: 'twoWay', supported: false }); }
         pc.addTransceiver('video', { direction: 'recvonly' });
-        if (res && res.dataChannel) { pc.createDataChannel(res.dataChannel); }
+        if (res && res.dataChannel) pc.createDataChannel(res.dataChannel);
         pc.ontrack = (ev) => {
-          if (ev.track && !remoteStream.getTracks().some((t) => t.id === ev.track.id)) {
-            remoteStream.addTrack(ev.track);
+          if (ev.track && !remoteStream.getTracks().some((t) => t.id === ev.track.id)) remoteStream.addTrack(ev.track);
+          if (ev.track && ev.track.kind === 'video') {
+            ev.track.onunmute = () => { v.play().catch(() => {}); };
+            if (typeof v.requestVideoFrameCallback === 'function') v.requestVideoFrameCallback(() => markLive());
           }
-          applyDesiredMute();
-          if (v.srcObject !== remoteStream) v.srcObject = remoteStream;
-          v.play().catch(() => {});
+          applyDesiredMute(); v.srcObject = remoteStream; v.play().catch(() => {});
         };
         pc.onicecandidate = (ev) => {
           if (!ev.candidate) return;
           const c = JSON.stringify(ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate);
-          if (sessionId) post({ type: 'candidate', sessionId, candidate: c });
-          else localQueue.push(c);
+          if (sessionId) post({ type: 'candidate', sessionId, candidate: c }); else localQueue.push(c);
         };
         pc.oniceconnectionstatechange = () => {
-          if (pc && (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed')) {
-            post({ type: 'error', message: 'ice:' + pc.iceConnectionState });
-          }
+          if (!pc) return;
+          if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') v.play().catch(() => {});
+          else if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') post({ type: 'error', message: 'ice:' + pc.iceConnectionState });
         };
-        pc.onconnectionstatechange = () => {
-          if (pc && (pc.connectionState === 'failed' || pc.connectionState === 'closed')) {
-            post({ type: 'error', message: 'conn:' + pc.connectionState });
-          }
-        };
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
+        pc.onconnectionstatechange = () => { if (pc && (pc.connectionState === 'failed' || pc.connectionState === 'closed')) post({ type: 'error', message: 'conn:' + pc.connectionState }); };
+        const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
         if (pc.iceGatheringState !== 'complete') {
           await new Promise((resolve) => {
-            const done = () => { clearTimeout(tm); resolve(); };
-            const tm = setTimeout(done, 1500);
-            pc.addEventListener('icegatheringstatechange', () => {
-              if (pc && pc.iceGatheringState === 'complete') done();
-            });
+            const done = () => { clearTimeout(tm); resolve(); }; const tm = setTimeout(done, 1500);
+            pc.addEventListener('icegatheringstatechange', () => { if (pc && pc.iceGatheringState === 'complete') done(); });
           });
         }
         const finalSdp = (pc.localDescription && pc.localDescription.sdp) || offer.sdp;
-        post({ type: 'offer', sdp: finalSdp });
-      } catch (e) {
-        post({ type: 'error', message: String(e && e.message || e) });
-      }
+        lastOfferSdp = finalSdp; post({ type: 'offer', sdp: finalSdp });
+      } catch (e) { post({ type: 'error', message: String(e && e.message || e) }); }
     };
-
     window.onHaEvent = async (ev) => {
       try {
         if (!pc || !ev) return;
@@ -437,33 +415,21 @@ final class CameraStreamPool {
           sessionId = ev.session_id;
           while (localQueue.length) post({ type: 'candidate', sessionId, candidate: localQueue.shift() });
         } else if (ev.type === 'answer' && ev.answer) {
-          await pc.setRemoteDescription({ type: 'answer', sdp: ev.answer });
-          remoteReady = true;
+          const fixedSdp = fixSdpAnswer(lastOfferSdp, ev.answer);
+          await pc.setRemoteDescription({ type: 'answer', sdp: fixedSdp }); remoteReady = true;
           if (wantedTwoWay && localStream) {
-            const audioSection = (ev.answer.split('m=audio')[1] || '').split('m=')[0] || '';
+            const audioSection = (fixedSdp.split('m=audio')[1] || '').split('m=')[0] || '';
             const acceptsUpload = /a=(sendrecv|recvonly)/.test(audioSection);
-            if (!acceptsUpload) {
-              try { localStream.getTracks().forEach((tr) => tr.stop()); localStream = null; } catch (_) {}
-            }
+            if (!acceptsUpload) { try { localStream.getTracks().forEach((tr) => tr.stop()); localStream = null; } catch (_) {} }
             post({ type: 'twoWay', supported: acceptsUpload });
           }
-          while (remoteQueue.length) {
-            try { await pc.addIceCandidate(new RTCIceCandidate(remoteQueue.shift())); } catch (_) {}
-          }
+          while (remoteQueue.length) { try { await pc.addIceCandidate(toIceCand(remoteQueue.shift())); } catch (_) {} }
         } else if (ev.type === 'candidate' && ev.candidate) {
-          if (remoteReady) {
-            try { await pc.addIceCandidate(new RTCIceCandidate(ev.candidate)); } catch (_) {}
-          } else {
-            remoteQueue.push(ev.candidate);
-          }
-        } else if (ev.type === 'error') {
-          post({ type: 'error', message: String(ev.message || ev.code || 'ha_error') });
-        }
-      } catch (e) {
-        post({ type: 'error', message: String(e && e.message || e) });
-      }
+          if (remoteReady) { try { await pc.addIceCandidate(toIceCand(ev.candidate)); } catch (_) {} }
+          else remoteQueue.push(ev.candidate);
+        } else if (ev.type === 'error') post({ type: 'error', message: String(ev.message || ev.code || 'ha_error') });
+      } catch (e) { post({ type: 'error', message: String(e && e.message || e) }); }
     };
-
     post({ type: 'start' });
     </script>
     </body>

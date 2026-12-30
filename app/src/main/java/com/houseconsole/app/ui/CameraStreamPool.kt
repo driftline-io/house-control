@@ -2,8 +2,9 @@ package com.houseconsole.app.ui
 
 import android.Manifest
 import android.content.Context
+import android.content.MutableContextWrapper
 import android.content.pm.PackageManager
-import android.graphics.Color as AndroidColor
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
@@ -51,6 +52,8 @@ object CameraStreamPool {
         val entityId: String,
         val ha: HaSocket,
         val webView: WebView,
+        val contextWrapper: MutableContextWrapper,
+        val appContext: Context,
         val scope: CoroutineScope,
         val twoWayAudio: Boolean = false,
         val sessionEpoch: Long = ha.sessionEpoch,
@@ -61,6 +64,7 @@ object CameraStreamPool {
         var subId: Int? = null
         var attachedCount: Int = 0
         var releaseJob: Job? = null
+        var loadedHtml: Boolean = false
         var disposed: Boolean = false
     }
 
@@ -78,21 +82,26 @@ object CameraStreamPool {
             existing.releaseJob?.cancel()
             existing.releaseJob = null
             existing.attachedCount += 1
-            runCatching { existing.webView.onResume(); existing.webView.evaluateJavascript("window.resumePlay && window.resumePlay();", null) }
+            runCatching {
+                existing.contextWrapper.baseContext = context
+                existing.webView.onResume()
+                existing.webView.resumeTimers()
+                if (existing.loadedHtml) existing.webView.evaluateJavascript("window.resumePlay && window.resumePlay();", null)
+            }
             if (com.houseconsole.app.BuildConfig.DEBUG) android.util.Log.d("CameraWebRTC", "pool HIT ($key, live=${existing.live.value}, attached=${existing.attachedCount})")
             return existing
         }
         if (existing != null) destroyEntry(key)
 
         val appCtx = context.applicationContext
+        val ctxWrapper = MutableContextWrapper(context)
         val streamScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         lateinit var entry: PooledStream
-        val wv = WebView(appCtx).apply {
+        val wv = WebView(ctxWrapper).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
-            setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
             setBackgroundColor("#0B0F17".toColorInt())
             settings.javaScriptEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
@@ -131,14 +140,25 @@ object CameraStreamPool {
                 }
 
                 override fun onConsoleMessage(cm: ConsoleMessage): Boolean {
-                    if (com.houseconsole.app.BuildConfig.DEBUG) {
+                    if (cm.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                        android.util.Log.w("CameraWebRTC", "[$key] ${cm.message()} (${cm.lineNumber()})")
+                    } else if (com.houseconsole.app.BuildConfig.DEBUG) {
                         android.util.Log.d("CameraWebRTC", "[$key] ${cm.message()} (${cm.lineNumber()})")
                     }
                     return true
                 }
             }
         }
-        entry = PooledStream(poolKey = key, entityId = entityId, ha = ha, webView = wv, scope = streamScope, twoWayAudio = twoWayAudio).apply {
+        entry = PooledStream(
+            poolKey = key,
+            entityId = entityId,
+            ha = ha,
+            webView = wv,
+            contextWrapper = ctxWrapper,
+            appContext = appCtx,
+            scope = streamScope,
+            twoWayAudio = twoWayAudio,
+        ).apply {
             attachedCount = 1
         }
         val bridge = CameraWebRtcBridge(
@@ -211,15 +231,31 @@ object CameraStreamPool {
         )
         wv.addJavascriptInterface(bridge, "HaBridge")
         streams[key] = entry
-        wv.loadDataWithBaseURL("https://localhost/", WEBRTC_PLAYER_HTML, "text/html", "utf-8", null)
         if (com.houseconsole.app.BuildConfig.DEBUG) android.util.Log.d("CameraWebRTC", "pool MISS ($key, startDelay=${startDelayMs}ms, 2way=$twoWayAudio)")
         return entry
+    }
+
+    /** Attaches the live host context, resumes timers, and loads the WebRTC player only once mounted. */
+    fun ensureAttachedAndLoaded(stream: PooledStream, hostContext: Context) {
+        if (stream.disposed) return
+        runCatching { stream.contextWrapper.baseContext = hostContext }
+        runCatching {
+            stream.webView.onResume()
+            stream.webView.resumeTimers()
+        }
+        if (!stream.loadedHtml) {
+            stream.loadedHtml = true
+            stream.webView.loadDataWithBaseURL("https://localhost/", WEBRTC_PLAYER_HTML, "text/html", "utf-8", null)
+        } else {
+            runCatching { stream.webView.evaluateJavascript("window.resumePlay && window.resumePlay();", null) }
+        }
     }
 
     fun release(stream: PooledStream) {
         stream.attachedCount = (stream.attachedCount - 1).coerceAtLeast(0)
         if (stream.attachedCount > 0 || stream.disposed) return
-        // Mute speaker + mic immediately when detached
+        // Mute speaker + mic and drop Activity context immediately when detached
+        runCatching { stream.contextWrapper.baseContext = stream.appContext }
         runCatching {
             stream.webView.evaluateJavascript("window.setMuted && window.setMuted(true); window.setMicMuted && window.setMicMuted(true);", null)
             stream.webView.onPause()
@@ -274,6 +310,7 @@ object CameraStreamPool {
         entry.scope.cancel()
         entry.subId?.let { entry.ha.unsubscribeWebRtc(it) }
         entry.subId = null
+        runCatching { entry.contextWrapper.baseContext = entry.appContext }
         val wv = entry.webView
         (wv.parent as? ViewGroup)?.removeView(wv)
         var destroyed = false
@@ -395,6 +432,13 @@ internal fun CameraWebRtcSurface(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                     ),
                 )
+                addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: View) {
+                        CameraStreamPool.ensureAttachedAndLoaded(stream, v.context)
+                    }
+                    override fun onViewDetachedFromWindow(v: View) = Unit
+                })
+                if (isAttachedToWindow) CameraStreamPool.ensureAttachedAndLoaded(stream, context)
                 hostHolder[0] = this
             }
         },
@@ -409,6 +453,9 @@ internal fun CameraWebRtcSurface(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                     ),
                 )
+            }
+            if (!stream.loadedHtml && host.isAttachedToWindow) {
+                CameraStreamPool.ensureAttachedAndLoaded(stream, host.context)
             }
             hostHolder[0] = host
         },
@@ -431,169 +478,3 @@ class CameraWebRtcBridge(
     @JavascriptInterface fun onError(msg: String) = onStreamError(msg)
     @JavascriptInterface fun onTwoWay(supported: Boolean) = onTwoWayState(supported)
 }
-
-internal val WEBRTC_PLAYER_HTML = """
-<!doctype html>
-<html>
-<head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src mediastream: blob:; connect-src https://localhost;">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<style>
-  html, body { margin:0; padding:0; width:100%; height:100%; background:#0B0F17; overflow:hidden; }
-  video { width:100%; height:100%; object-fit:contain; background:#0B0F17; opacity:0; transition:opacity 240ms ease; }
-  video.ready { opacity:1; }
-</style>
-</head>
-<body>
-<video id="v" autoplay playsinline muted></video>
-<script>
-let pc = null, sessionId = null, remoteReady = false, localStream = null, wantedTwoWay = false, connectTimer = null;
-const localQueue = [], remoteQueue = [];
-const remoteStream = new MediaStream();
-const v = document.getElementById('v');
-v.srcObject = remoteStream;
-const clearConnectTimer = () => { if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; } };
-const markLive = () => { clearConnectTimer(); v.classList.add('ready'); try { HaBridge.onLive(); } catch (e) {} };
-v.addEventListener('playing', () => { console.log('video playing', v.videoWidth, v.videoHeight); markLive(); });
-v.addEventListener('loadeddata', () => { console.log('video loadeddata', v.videoWidth, v.videoHeight); markLive(); });
-v.addEventListener('canplay', () => { console.log('video canplay', v.videoWidth, v.videoHeight); markLive(); });
-
-window.setMuted = (m) => {
-  const muted = !!m;
-  v.muted = muted;
-  v.volume = muted ? 0.0 : 1.0;
-  remoteStream.getAudioTracks().forEach((tr) => { tr.enabled = !muted; });
-  if (!muted) { v.play().catch((e) => console.log('unmute play err', e)); }
-};
-window.setMicMuted = (m) => {
-  const muted = !!m;
-  if (localStream) {
-    localStream.getAudioTracks().forEach((tr) => { tr.enabled = !muted; });
-  }
-};
-window.resumePlay = () => {
-  try { if (v && v.srcObject) v.play().catch(() => {}); } catch (e) {}
-};
-window.stopStream = () => {
-  clearConnectTimer();
-  try { if (localStream) { localStream.getTracks().forEach((tr) => tr.stop()); localStream = null; } } catch (e) {}
-  try { if (pc) { pc.close(); pc = null; } } catch (e) {}
-  try { remoteStream.getTracks().forEach((tr) => remoteStream.removeTrack(tr)); v.srcObject = null; } catch (e) {}
-};
-
-window.initPeer = async (res, enableTwoWay) => {
-  try {
-    wantedTwoWay = !!enableTwoWay;
-    const cfg = (res && res.configuration && Array.isArray(res.configuration.iceServers) && res.configuration.iceServers.length > 0)
-      ? res.configuration
-      : { iceServers: [{ urls: 'stun:stun.home-assistant.io:3478' }, { urls: 'stun:stun.l.google.com:19302' }] };
-    pc = new RTCPeerConnection(cfg);
-    clearConnectTimer();
-    connectTimer = setTimeout(() => { if (!v.classList.contains('ready')) { try { HaBridge.onError('connect_timeout'); } catch (_) {} } }, 18000);
-    let addedMic = false;
-    if (wantedTwoWay && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-      try {
-        localStream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-          video: false
-        });
-        const micTracks = localStream.getAudioTracks();
-        if (micTracks.length > 0) {
-          pc.addTransceiver(micTracks[0], { direction: 'sendrecv', streams: [localStream] });
-          addedMic = true;
-        }
-      } catch (micErr) {
-        console.log('getUserMedia err', micErr && micErr.message);
-        try { HaBridge.onTwoWay(false); } catch (_) {}
-      }
-    }
-    if (!addedMic) {
-      pc.addTransceiver('audio', { direction: 'recvonly' });
-      if (wantedTwoWay) { try { HaBridge.onTwoWay(false); } catch (_) {} }
-    }
-    pc.addTransceiver('video', { direction: 'recvonly' });
-    if (res && res.dataChannel) { pc.createDataChannel(res.dataChannel); }
-    pc.ontrack = (ev) => {
-      console.log('ontrack', ev.track && ev.track.kind, 'streams=', ev.streams ? ev.streams.length : 0);
-      if (ev.track && !remoteStream.getTracks().some((t) => t.id === ev.track.id)) {
-        remoteStream.addTrack(ev.track);
-      }
-      if (v.srcObject !== remoteStream) v.srcObject = remoteStream;
-      v.play().catch((e) => console.log('play err', e));
-    };
-    pc.onicecandidate = (ev) => {
-      if (!ev.candidate) return;
-      const c = JSON.stringify(ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate);
-      if (sessionId) HaBridge.sendCandidate(sessionId, c);
-      else localQueue.push(c);
-    };
-    pc.oniceconnectionstatechange = () => {
-      if (pc && (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed')) {
-        try { HaBridge.onError('ice:' + pc.iceConnectionState); } catch (e) {}
-      }
-    };
-    pc.onconnectionstatechange = () => {
-      console.log('connState', pc && pc.connectionState);
-      if (pc && (pc.connectionState === 'failed' || pc.connectionState === 'closed')) {
-        try { HaBridge.onError('conn:' + pc.connectionState); } catch (e) {}
-      }
-    };
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    // Wait briefly for initial ICE gathering (required by Google Nest SDM WebRTC)
-    if (pc.iceGatheringState !== 'complete') {
-      await new Promise((resolve) => {
-        const done = () => { clearTimeout(tm); resolve(); };
-        const tm = setTimeout(done, 1500);
-        pc.addEventListener('icegatheringstatechange', () => {
-          if (pc && pc.iceGatheringState === 'complete') done();
-        });
-      });
-    }
-    const finalSdp = (pc.localDescription && pc.localDescription.sdp) || offer.sdp;
-    HaBridge.sendOffer(finalSdp);
-  } catch (e) {
-    console.log('initPeer err', e && e.message);
-    try { HaBridge.onError(String(e && e.message || e)); } catch (_) {}
-  }
-};
-
-window.onHaEvent = async (ev) => {
-  try {
-    if (!pc || !ev) return;
-    if (ev.type === 'session' && ev.session_id) {
-      sessionId = ev.session_id;
-      while (localQueue.length) HaBridge.sendCandidate(sessionId, localQueue.shift());
-    } else if (ev.type === 'answer' && ev.answer) {
-      await pc.setRemoteDescription({ type: 'answer', sdp: ev.answer });
-      remoteReady = true;
-      if (wantedTwoWay && localStream) {
-        const audioSection = (ev.answer.split('m=audio')[1] || '').split('m=')[0] || '';
-        const acceptsUpload = /a=(sendrecv|recvonly)/.test(audioSection);
-        if (!acceptsUpload) {
-          try { localStream.getTracks().forEach((tr) => tr.stop()); localStream = null; } catch (_) {}
-        }
-        try { HaBridge.onTwoWay(acceptsUpload); } catch (_) {}
-      }
-      while (remoteQueue.length) {
-        try { await pc.addIceCandidate(new RTCIceCandidate(remoteQueue.shift())); } catch (_) {}
-      }
-    } else if (ev.type === 'candidate' && ev.candidate) {
-      if (remoteReady) {
-        try { await pc.addIceCandidate(new RTCIceCandidate(ev.candidate)); } catch (_) {}
-      } else {
-        remoteQueue.push(ev.candidate);
-      }
-    } else if (ev.type === 'error') {
-      try { HaBridge.onError(String(ev.message || ev.code || 'ha_error')); } catch (_) {}
-    }
-  } catch (e) {
-    try { HaBridge.onError(String(e && e.message || e)); } catch (_) {}
-  }
-};
-
-HaBridge.start();
-</script>
-</body>
-</html>
-""".trimIndent()
