@@ -34,4 +34,32 @@ final class AlertCallsAndPairingTests: XCTestCase {
         XCTAssertEqual(sum.deliveryMs, 60)
         XCTAssertEqual(sum.loadMs, 60)
     }
+
+    func testAlertCallsStateParsingAndSensitiveActionDetection() {
+        let obj: JSONObject = [
+            "version": .int(3),
+            "updated_at_ms": .int(500),
+            "alert_calls": .object([
+                "updated_at_ms": .int(500),
+                "active": .array([
+                    .object([
+                        "call_id": .string("c1"),
+                        "preset": .string("doorbell"),
+                        "state": .string("ringing"),
+                        "title": .string("Door"),
+                        "body": .string("Hi"),
+                        "actions": .array([
+                            .object(["id": .string("unlock"), "label": .string("Unlock"), "kind": .string("unlock")]),
+                            .object(["id": .string("reply"), "label": .string("Reply"), "kind": .string("tts")]),
+                        ]),
+                    ]),
+                ]),
+            ]),
+        ]
+        let snap = HouseControlProtocol.parseStateSnapshot(obj)
+        XCTAssertEqual(snap.alertCalls.active.count, 1)
+        let call = snap.alertCalls.active[0]
+        XCTAssertTrue(AlertCallsAndPairing.isSensitiveAlertAction(call.actions[0]))
+        XCTAssertFalse(AlertCallsAndPairing.isSensitiveAlertAction(call.actions[1]))
+    }
 }

@@ -49,15 +49,24 @@ struct WatchHomeView: View {
                                 .background(Capsule().fill(.green))
                         }
                     }
+                    if !model.livingRoomGlanceLine.isEmpty {
+                        Text(model.livingRoomGlanceLine)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .listRowBackground(Color.clear)
             }
 
+            // Coordinated HA Brain Alert Calls
+            WatchAlertCallsSection()
+
             // Doorbell Quick Reply Alert (from iPhone relay or live doorbell trigger entity)
+            let hasCoordDoorbell = model.activeAlertCalls.contains { $0.preset == "doorbell" }
             let dbTrigId = model.config.entities.doorbellTrigger
             let liveRing = !dbTrigId.isEmpty && ["on", "detected", "ringing"].contains(model.visibleEntities[dbTrigId]?.state.lowercased() ?? "")
             let freshDb = model.doorbellAlertAt.map { Date().timeIntervalSince($0) < 120.0 } ?? false
-            if !model.isRestrictedSession && (freshDb || liveRing) {
+            if !hasCoordDoorbell && !model.isRestrictedSession && (freshDb || liveRing) {
                 Section("Doorbell Ringing · \(model.doorbellAlertTitle ?? "Front Door")") {
                     let replies = model.doorbellAlertReplies.isEmpty
                         ? (model.config.entities.doorbellQuickReplies.isEmpty

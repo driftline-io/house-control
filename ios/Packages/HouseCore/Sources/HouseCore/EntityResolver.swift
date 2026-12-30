@@ -532,18 +532,15 @@ public enum EntityResolver {
         config.entities.resolvedEvs().filter { ev in
             let bat = ev.batteryLevel.nilIfBlank.flatMap { entities[$0] }.flatMap { Double($0.state) }
             let rng = ev.range.nilIfBlank.flatMap { entities[$0] }.flatMap { Double($0.state) }
-            return bat != nil || rng != nil
+            let pref = ev.prefix.lowercased()
+            let hasFuel = !pref.isEmpty && entities.values.contains { $0.domain == "sensor" && $0.id.lowercased().contains(".\(pref)") && ($0.id.lowercased().hasSuffix("_fuel_level") || $0.id.lowercased().hasSuffix("_fuel_range")) }
+            return bat != nil || rng != nil || ev.garage?.manualOnly == true || hasFuel
         }
     }
-
-    public static func hasVehicle(config: AppConfig, entities: [String: Entity]) -> Bool {
-        !activeVehicles(config: config, entities: entities).isEmpty
-    }
-
+    public static func hasVehicle(config: AppConfig, entities: [String: Entity]) -> Bool { !activeVehicles(config: config, entities: entities).isEmpty }
     public static func hasPool(config: AppConfig, entities: [String: Entity]) -> Bool {
         let p = config.entities
-        let ids = [p.poolHeater, p.poolWaterTemp, p.poolPump, p.poolLights, p.poolJets, p.poolBubbles, p.poolPh, p.poolOrp, p.poolChlorinator, p.poolVacuum]
-        return ids.contains { !$0.isBlank && entities[$0] != nil }
+        return [p.poolHeater, p.poolWaterTemp, p.poolPump, p.poolLights, p.poolJets, p.poolBubbles, p.poolPh, p.poolOrp, p.poolChlorinator, p.poolVacuum].contains { !$0.isBlank && entities[$0] != nil }
     }
 
     public static func homeLatLon(entities: [String: Entity]) -> (Double, Double)? {

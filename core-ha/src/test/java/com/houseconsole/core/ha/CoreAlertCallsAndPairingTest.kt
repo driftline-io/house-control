@@ -97,4 +97,44 @@ class CoreAlertCallsAndPairingTest {
         assertEquals(60L, summary.loadMs)
         assertEquals(145L, summary.totalMs)
     }
+
+    @Test
+    fun alertCallsStateRoundTripsThroughProtocolAndDetectsSensitiveActions() {
+        val stateJson = buildJsonObject {
+            put("version", 5L)
+            put("updated_at_ms", 1000L)
+            put("alert_calls", buildJsonObject {
+                put("updated_at_ms", 999L)
+                put("active", buildJsonArray {
+                    add(buildJsonObject {
+                        put("call_id", "call-1")
+                        put("preset", "doorbell")
+                        put("state", "ringing")
+                        put("title", "Front Door")
+                        put("body", "Visitor waiting")
+                        put("actions", buildJsonArray {
+                            add(buildJsonObject { put("id", "unlock"); put("label", "Unlock"); put("kind", "unlock") })
+                            add(buildJsonObject { put("id", "chime"); put("label", "Reply"); put("kind", "tts") })
+                        })
+                    })
+                })
+            })
+        }
+        val snap = HouseControlProtocol.parseStateSnapshot(stateJson)
+        assertEquals(1, snap.alertCalls.active.size)
+        val call = snap.alertCalls.active.single()
+        assertEquals("call-1", call.callId)
+        assertTrue(CoreAlertCallsAndPairing.isSensitiveAlertAction(call.actions[0]))
+        assertFalse(CoreAlertCallsAndPairing.isSensitiveAlertAction(call.actions[1]))
+
+        val deltaJson = buildJsonObject {
+            put("version", 6L)
+            put("updated_at_ms", 2000L)
+            put("changed", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("alert_calls")) })
+            put("alert_calls", buildJsonObject { put("updated_at_ms", 2000L); put("active", buildJsonArray {}) })
+        }
+        val updated = HouseControlProtocol.applyDelta(snap, HouseControlProtocol.parseDeltaEvent(deltaJson))
+        assertTrue(updated.alertCalls.active.isEmpty())
+        assertEquals(6L, updated.version)
+    }
 }

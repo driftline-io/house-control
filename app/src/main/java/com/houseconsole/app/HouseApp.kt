@@ -196,6 +196,7 @@ class HouseApp : Application() {
         com.houseconsole.app.doorbell.DoorbellListenerService.sync(this)
         com.houseconsole.app.core.ClimateOverrideScheduler.sync(this, config.current.entities.climateOverrides)
         com.houseconsole.app.core.LocalMcpGateway.syncRuntime(this, scope)
+        com.houseconsole.app.core.CarBluetoothParkReceiver.registerSafe(this, config)
     }
 
     override fun onTrimMemory(level: Int) {

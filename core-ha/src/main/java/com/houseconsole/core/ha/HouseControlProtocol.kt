@@ -142,14 +142,13 @@ object HouseControlProtocol {
         val presenceState: HouseControlLatterProtocol.PresenceStateSnapshot? = null,
         val tvRooms: CoreTvAndMediaControl.TvRoomsState? = null,
         val tvSleepTimers: Map<String, CoreTvAndMediaControl.TvSleepTimerState>? = null,
+        val alertCalls: CoreAlertCallsAndPairing.AlertCallsStateSnapshot? = null,
     )
 
     @Serializable
     data class StateSnapshot(
-        val version: Long = 0L,
-        val updatedAtMs: Long = 0L,
-        val batonsUpdatedAtMs: Long? = null,
-        val claimsUpdatedAtMs: Long? = null,
+        val version: Long = 0L, val updatedAtMs: Long = 0L,
+        val batonsUpdatedAtMs: Long? = null, val claimsUpdatedAtMs: Long? = null,
         val batons: Map<String, BatonEntry> = emptyMap(),
         val applianceClaims: Map<String, ApplianceClaimEntry> = emptyMap(),
         val wallPanels: Map<String, WallPanelOptionsSnapshot> = emptyMap(),
@@ -158,10 +157,8 @@ object HouseControlProtocol {
         val presenceState: HouseControlLatterProtocol.PresenceStateSnapshot = HouseControlLatterProtocol.PresenceStateSnapshot(),
         val tvRooms: CoreTvAndMediaControl.TvRoomsState = CoreTvAndMediaControl.TvRoomsState(),
         val tvSleepTimers: Map<String, CoreTvAndMediaControl.TvSleepTimerState> = emptyMap(),
-        val promiseCount: Int = 0,
-        val thermostatCount: Int = 0,
-        val lightScheduleCount: Int = 0,
-        val rescueCount: Int = 0,
+        val alertCalls: CoreAlertCallsAndPairing.AlertCallsStateSnapshot = CoreAlertCallsAndPairing.AlertCallsStateSnapshot(),
+        val promiseCount: Int = 0, val thermostatCount: Int = 0, val lightScheduleCount: Int = 0, val rescueCount: Int = 0,
     )
 
     @Serializable
@@ -361,20 +358,10 @@ object HouseControlProtocol {
         val pState = (obj["presence_state"] as? JsonObject)?.let(HouseControlLatterProtocol::parsePresenceState)
         val tvR = (obj["tv_rooms"] as? JsonObject)?.let(CoreTvAndMediaControl::parseTvRoomsState)
         val tvTimers = (obj["tv_sleep_timers"] as? JsonObject)?.let(CoreTvAndMediaControl::parseTvSleepTimers)
+        val alerts = (obj["alert_calls"] as? JsonObject)?.let(CoreAlertCallsAndPairing::parseAlertCallsState)
         return DeltaEvent(
-            version = version,
-            updatedAtMs = updatedAtMs,
-            batonsUpdatedAtMs = batonsUpdatedAtMs,
-            claimsUpdatedAtMs = claimsUpdatedAtMs,
-            changed = changed,
-            batons = batons,
-            applianceClaims = claims,
-            wallPanels = panels,
-            sentinelIncidents = incidents,
-            sentinelConfigured = sConf,
-            presenceState = pState,
-            tvRooms = tvR,
-            tvSleepTimers = tvTimers,
+            version, updatedAtMs, batonsUpdatedAtMs, claimsUpdatedAtMs, changed,
+            batons, claims, panels, incidents, sConf, pState, tvR, tvTimers, alerts,
         )
     }
 
@@ -393,6 +380,7 @@ object HouseControlProtocol {
             presenceState = HouseControlLatterProtocol.parsePresenceState(stateObj["presence_state"] as? JsonObject),
             tvRooms = CoreTvAndMediaControl.parseTvRoomsState(stateObj["tv_rooms"] as? JsonObject),
             tvSleepTimers = CoreTvAndMediaControl.parseTvSleepTimers(stateObj["tv_sleep_timers"] as? JsonObject),
+            alertCalls = CoreAlertCallsAndPairing.parseAlertCallsState(stateObj["alert_calls"] as? JsonObject),
             promiseCount = (stateObj["promises"] as? JsonArray)?.size ?: 0,
             thermostatCount = (stateObj["thermostats"] as? JsonArray)?.size ?: 0,
             lightScheduleCount = (stateObj["light_schedules"] as? JsonArray)?.size ?: 0,
@@ -439,6 +427,7 @@ object HouseControlProtocol {
             presenceState = delta.presenceState ?: current.presenceState,
             tvRooms = delta.tvRooms ?: current.tvRooms,
             tvSleepTimers = delta.tvSleepTimers ?: current.tvSleepTimers,
+            alertCalls = delta.alertCalls ?: current.alertCalls,
         )
 
     private fun parseSentinelList(arr: JsonArray): List<SentinelIncidentSnapshot> = arr.mapNotNull { el ->

@@ -87,6 +87,7 @@ fun TvDashboardScreen(
     live: TvLiveState,
     ha: TvHaClient,
     onNavigate: (TvNavTab) -> Unit,
+    onOpenWeather: () -> Unit = { onNavigate(TvNavTab.Climate) },
     onLaunchAmbient: (String?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -121,7 +122,13 @@ fun TvDashboardScreen(
     val scenes = remember(live.visibleEntities) { TvDomainResolver.resolveScenes(live.visibleEntities) }
     val lightsOn = remember(rooms) { rooms.sumOf { it.lightsOn } }
     val primaryLock = security.locks.firstOrNull()
-    val primaryEv = evs.firstOrNull()
+    val garageVehicles = remember(live.visibleEntities, live.sharedConfig) {
+        com.houseconsole.tv.core.TvCompanionResolvers.resolveGarageVehicles(live)
+    }
+    val glanceItems = remember(live.visibleEntities, live.sharedConfig, live.forecasts, live.calendarEvents, live.isRestricted) {
+        com.houseconsole.tv.core.TvCompanionResolvers.buildLivingGlanceStrip(live)
+    }
+    val primaryVehicle = garageVehicles.firstOrNull()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -211,6 +218,10 @@ fun TvDashboardScreen(
             }
         }
 
+        if (glanceItems.isNotEmpty()) {
+            item { TvLivingGlanceStrip(glanceItems) }
+        }
+
         // 2. Quick Living-Room Actions & Scenes Row
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -224,7 +235,7 @@ fun TvDashboardScreen(
                         TvFocusCard(
                             onClick = { onLaunchAmbient(null) },
                             accent = TvColors.Violet,
-                            modifier = Modifier.width(196.dp).height(86.dp),
+                            modifier = Modifier.width(196.dp).height(104.dp),
                         ) {
                             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                                 Icon(Icons.Filled.Nightlight, null, tint = TvColors.Violet, modifier = Modifier.size(26.dp))
@@ -244,7 +255,7 @@ fun TvDashboardScreen(
                                 TvHoldToConfirmCard(
                                     onConfirmed = { scope.launch { ha.callService("lock", "unlock", primaryLock.id) } },
                                     accent = TvColors.Emerald,
-                                    modifier = Modifier.width(214.dp).height(86.dp),
+                                    modifier = Modifier.width(214.dp).height(104.dp),
                                 ) { _, holding, _ ->
                                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                                         Icon(Icons.Filled.Lock, null, tint = TvColors.Emerald, modifier = Modifier.size(26.dp))
@@ -265,7 +276,7 @@ fun TvDashboardScreen(
                                     onClick = { scope.launch { ha.callService("lock", "lock", primaryLock.id) } },
                                     accent = TvColors.Amber,
                                     active = true,
-                                    modifier = Modifier.width(214.dp).height(86.dp),
+                                    modifier = Modifier.width(214.dp).height(104.dp),
                                 ) {
                                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                                         Icon(Icons.Filled.LockOpen, null, tint = TvColors.Amber, modifier = Modifier.size(26.dp))
@@ -291,7 +302,7 @@ fun TvDashboardScreen(
                                     }
                                 },
                                 accent = TvColors.Amber,
-                                modifier = Modifier.width(204.dp).height(86.dp),
+                                modifier = Modifier.width(204.dp).height(104.dp),
                             ) { _, holding, _ ->
                                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                                     Icon(Icons.Filled.PowerSettingsNew, null, tint = TvColors.Amber, modifier = Modifier.size(26.dp))
@@ -315,7 +326,7 @@ fun TvDashboardScreen(
                         TvFocusCard(
                             onClick = { scope.launch { ha.callService("scene", "turn_on", sc.id) } },
                             accent = TvColors.Sky,
-                            modifier = Modifier.width(190.dp).height(86.dp),
+                            modifier = Modifier.width(190.dp).height(104.dp),
                         ) {
                             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                                 Icon(Icons.Filled.AutoAwesome, null, tint = TvColors.Sky, modifier = Modifier.size(24.dp))
@@ -370,9 +381,19 @@ fun TvDashboardScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     val activeClimates = rooms.sumOf { it.activeClimates }
                     DashboardGlanceCard(
-                        title = "Climate & Weather",
+                        title = "Weather",
                         value = weather?.tempC?.let { "${it.roundToInt()}°" } ?: "--°",
-                        subtitle = if (activeClimates > 0) "$activeClimates AC zones active" else weather?.conditionLabel ?: "All zones idle",
+                        subtitle = weather?.conditionLabel ?: "No weather sensor",
+                        icon = Icons.Filled.WbSunny,
+                        accent = TvColors.Gold,
+                        active = weather != null,
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenWeather,
+                    )
+                    DashboardGlanceCard(
+                        title = "Climate",
+                        value = if (activeClimates > 0) "$activeClimates active" else "Idle",
+                        subtitle = "${rooms.size} rooms monitored",
                         icon = Icons.Filled.Thermostat,
                         accent = TvColors.Blue,
                         active = activeClimates > 0,
@@ -380,15 +401,16 @@ fun TvDashboardScreen(
                         onClick = { onNavigate(TvNavTab.Climate) },
                     )
                     DashboardGlanceCard(
-                        title = primaryEv?.name ?: "EV & Charging",
-                        value = primaryEv?.socPct?.let { "$it%" } ?: "Ready",
-                        subtitle = primaryEv?.let {
-                            if (it.isCharging) "Charging · +%.1f kW · ${it.rangeKm ?: 0} ${it.rangeUnit}".format(it.chargerKw ?: 0.0)
-                            else "${it.chargingState} · ${it.rangeKm ?: 0} ${it.rangeUnit}"
-                        } ?: "Open Energy & EV",
+                        title = primaryVehicle?.name ?: "Vehicles & Garage",
+                        value = primaryVehicle?.let { v ->
+                            v.batteryPct?.let { "$it%" } ?: v.fuelPct?.let { "$it% fuel" } ?: v.statusLabel
+                        } ?: "Ready",
+                        subtitle = primaryVehicle?.let { v ->
+                            v.reminderBadge ?: listOfNotNull(v.subtitle, v.rangeLabel).joinToString(" · ")
+                        } ?: "Open Energy & Vehicles",
                         icon = Icons.Filled.ElectricCar,
-                        accent = TvColors.Pink,
-                        active = primaryEv?.isCharging == true,
+                        accent = if (primaryVehicle?.reminderUrgent == true) TvColors.Red else TvColors.Pink,
+                        active = primaryVehicle?.statusLabel == "Charging" || primaryVehicle?.reminderUrgent == true,
                         modifier = Modifier.weight(1f),
                         onClick = { onNavigate(TvNavTab.Energy) },
                     )
@@ -401,7 +423,7 @@ fun TvDashboardScreen(
                     }
                     DashboardGlanceCard(
                         title = "Family & Security",
-                        value = if (family.isEmpty()) "No members" else "$homeCount of ${family.size} home",
+                        value = if (family.isEmpty()) "No members" else "$homeCount home",
                         subtitle = secSubtitle,
                         icon = Icons.Filled.Groups,
                         accent = TvColors.Teal,
@@ -469,7 +491,7 @@ private fun DashboardGlanceCard(
         onClick = onClick,
         accent = accent,
         active = active,
-        modifier = modifier.height(92.dp),
+        modifier = modifier.height(104.dp),
     ) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

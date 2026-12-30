@@ -399,13 +399,15 @@ data class EvConfig(
     val lock: String = "",
     val insideTemp: String = "",
     val climate: String = "",
+    val garage: com.houseconsole.core.ha.EvGarageMeta? = null,
 ) {
     fun hasAnyMapping(): Boolean =
         name.isNotBlank() || prefix.isNotBlank() || subtitle.isNotBlank() ||
             imageUrl.isNotBlank() || drivingImageUrl.isNotBlank() || chargingImageUrl.isNotBlank() ||
             topDownImageUrl.isNotBlank() || batteryLevel.isNotBlank() || range.isNotBlank() ||
             charging.isNotBlank() || power.isNotBlank() || cable.isNotBlank() || location.isNotBlank() ||
-            lock.isNotBlank() || insideTemp.isNotBlank() || climate.isNotBlank()
+            lock.isNotBlank() || insideTemp.isNotBlank() || climate.isNotBlank() ||
+            garage?.manualOnly == true
 
     /** Strips device-local `file://` paths so only Home Assistant / remote URLs sync across devices. */
     fun sanitizedForSharedSync(): EvConfig = copy(

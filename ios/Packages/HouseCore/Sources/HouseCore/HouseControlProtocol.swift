@@ -341,29 +341,12 @@ public enum HouseControlProtocol {
         public var sentinelIncidents: [SentinelIncidentSnapshot]?
         public var sentinelConfigured: Bool?
         public var presenceState: PresenceStateSnapshot?
+        public var alertCalls: AlertCallsAndPairing.AlertCallsStateSnapshot?
 
-        public init(
-            version: Int64 = 0,
-            updatedAtMs: Int64 = 0,
-            batonsUpdatedAtMs: Int64? = nil,
-            claimsUpdatedAtMs: Int64? = nil,
-            changed: [String] = [],
-            batons: [String: BatonEntry]? = nil,
-            applianceClaims: [String: ApplianceClaimEntry]? = nil,
-            sentinelIncidents: [SentinelIncidentSnapshot]? = nil,
-            sentinelConfigured: Bool? = nil,
-            presenceState: PresenceStateSnapshot? = nil
-        ) {
-            self.version = version
-            self.updatedAtMs = updatedAtMs
-            self.batonsUpdatedAtMs = batonsUpdatedAtMs
-            self.claimsUpdatedAtMs = claimsUpdatedAtMs
-            self.changed = changed
-            self.batons = batons
-            self.applianceClaims = applianceClaims
-            self.sentinelIncidents = sentinelIncidents
-            self.sentinelConfigured = sentinelConfigured
-            self.presenceState = presenceState
+        public init(version: Int64 = 0, updatedAtMs: Int64 = 0, batonsUpdatedAtMs: Int64? = nil, claimsUpdatedAtMs: Int64? = nil, changed: [String] = [], batons: [String: BatonEntry]? = nil, applianceClaims: [String: ApplianceClaimEntry]? = nil, sentinelIncidents: [SentinelIncidentSnapshot]? = nil, sentinelConfigured: Bool? = nil, presenceState: PresenceStateSnapshot? = nil, alertCalls: AlertCallsAndPairing.AlertCallsStateSnapshot? = nil) {
+            self.version = version; self.updatedAtMs = updatedAtMs; self.batonsUpdatedAtMs = batonsUpdatedAtMs; self.claimsUpdatedAtMs = claimsUpdatedAtMs
+            self.changed = changed; self.batons = batons; self.applianceClaims = applianceClaims; self.sentinelIncidents = sentinelIncidents
+            self.sentinelConfigured = sentinelConfigured; self.presenceState = presenceState; self.alertCalls = alertCalls
         }
     }
 
@@ -377,39 +360,17 @@ public enum HouseControlProtocol {
         public var sentinelIncidents: [SentinelIncidentSnapshot]
         public var sentinelConfigured: Bool
         public var presenceState: PresenceStateSnapshot
+        public var alertCalls: AlertCallsAndPairing.AlertCallsStateSnapshot
         public var promiseCount: Int
         public var thermostatCount: Int
         public var lightScheduleCount: Int
         public var rescueCount: Int
 
-        public init(
-            version: Int64 = 0,
-            updatedAtMs: Int64 = 0,
-            batonsUpdatedAtMs: Int64? = nil,
-            claimsUpdatedAtMs: Int64? = nil,
-            batons: [String: BatonEntry] = [:],
-            applianceClaims: [String: ApplianceClaimEntry] = [:],
-            sentinelIncidents: [SentinelIncidentSnapshot] = [],
-            sentinelConfigured: Bool = false,
-            presenceState: PresenceStateSnapshot = PresenceStateSnapshot(),
-            promiseCount: Int = 0,
-            thermostatCount: Int = 0,
-            lightScheduleCount: Int = 0,
-            rescueCount: Int = 0
-        ) {
-            self.version = version
-            self.updatedAtMs = updatedAtMs
-            self.batonsUpdatedAtMs = batonsUpdatedAtMs
-            self.claimsUpdatedAtMs = claimsUpdatedAtMs
-            self.batons = batons
-            self.applianceClaims = applianceClaims
-            self.sentinelIncidents = sentinelIncidents
-            self.sentinelConfigured = sentinelConfigured
-            self.presenceState = presenceState
-            self.promiseCount = promiseCount
-            self.thermostatCount = thermostatCount
-            self.lightScheduleCount = lightScheduleCount
-            self.rescueCount = rescueCount
+        public init(version: Int64 = 0, updatedAtMs: Int64 = 0, batonsUpdatedAtMs: Int64? = nil, claimsUpdatedAtMs: Int64? = nil, batons: [String: BatonEntry] = [:], applianceClaims: [String: ApplianceClaimEntry] = [:], sentinelIncidents: [SentinelIncidentSnapshot] = [], sentinelConfigured: Bool = false, presenceState: PresenceStateSnapshot = PresenceStateSnapshot(), alertCalls: AlertCallsAndPairing.AlertCallsStateSnapshot = AlertCallsAndPairing.AlertCallsStateSnapshot(), promiseCount: Int = 0, thermostatCount: Int = 0, lightScheduleCount: Int = 0, rescueCount: Int = 0) {
+            self.version = version; self.updatedAtMs = updatedAtMs; self.batonsUpdatedAtMs = batonsUpdatedAtMs; self.claimsUpdatedAtMs = claimsUpdatedAtMs
+            self.batons = batons; self.applianceClaims = applianceClaims; self.sentinelIncidents = sentinelIncidents; self.sentinelConfigured = sentinelConfigured
+            self.presenceState = presenceState; self.alertCalls = alertCalls
+            self.promiseCount = promiseCount; self.thermostatCount = thermostatCount; self.lightScheduleCount = lightScheduleCount; self.rescueCount = rescueCount
         }
     }
 
@@ -507,18 +468,8 @@ public enum HouseControlProtocol {
         let incidents = obj.arr("sentinel_incidents").map(parseSentinelIncidents)
         let sentinelCfg = obj.bool("sentinel_configured")
         let pState = obj.obj("presence_state").map(parsePresenceState)
-        return DeltaEvent(
-            version: version,
-            updatedAtMs: updatedAtMs,
-            batonsUpdatedAtMs: batonsUpdatedAtMs,
-            claimsUpdatedAtMs: claimsUpdatedAtMs,
-            changed: changed,
-            batons: batons,
-            applianceClaims: claims,
-            sentinelIncidents: incidents,
-            sentinelConfigured: sentinelCfg,
-            presenceState: pState
-        )
+        let alerts = obj.obj("alert_calls").map(AlertCallsAndPairing.parseAlertCallsState)
+        return DeltaEvent(version: version, updatedAtMs: updatedAtMs, batonsUpdatedAtMs: batonsUpdatedAtMs, claimsUpdatedAtMs: claimsUpdatedAtMs, changed: changed, batons: batons, applianceClaims: claims, sentinelIncidents: incidents, sentinelConfigured: sentinelCfg, presenceState: pState, alertCalls: alerts)
     }
 
     public static func parseStateSnapshot(_ obj: JSONObject) -> StateSnapshot {
@@ -533,6 +484,7 @@ public enum HouseControlProtocol {
             sentinelIncidents: st.arr("sentinel_incidents").map(parseSentinelIncidents) ?? [],
             sentinelConfigured: st.bool("sentinel_configured") ?? false,
             presenceState: st.obj("presence_state").map(parsePresenceState) ?? PresenceStateSnapshot(),
+            alertCalls: AlertCallsAndPairing.parseAlertCallsState(st.obj("alert_calls")),
             promiseCount: st.arr("promises")?.count ?? 0,
             thermostatCount: st.arr("thermostats")?.count ?? 0,
             lightScheduleCount: st.arr("light_schedules")?.count ?? 0,
@@ -568,6 +520,7 @@ public enum HouseControlProtocol {
             sentinelIncidents: delta.sentinelIncidents ?? current.sentinelIncidents,
             sentinelConfigured: delta.sentinelConfigured ?? current.sentinelConfigured,
             presenceState: delta.presenceState ?? current.presenceState,
+            alertCalls: delta.alertCalls ?? current.alertCalls,
             promiseCount: current.promiseCount,
             thermostatCount: current.thermostatCount,
             lightScheduleCount: current.lightScheduleCount,

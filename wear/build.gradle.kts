@@ -74,6 +74,7 @@ android {
 
 dependencies {
     implementation(project(":core-ha"))
+    implementation(project(":core-transport"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.icons)

@@ -8,8 +8,12 @@ public enum AlertCallsAndPairing {
         "qr_device_pairing",
         "alert_latency_trace",
     ]
+    public static let cmdAlertAnswer = "house_control/alert_answer"
+    public static let cmdAlertDecline = "house_control/alert_decline"
+    public static let cmdAlertHangup = "house_control/alert_hangup"
+    public static let cmdAlertRunAction = "house_control/alert_run_action"
 
-    public enum AlertCallState: String, Equatable, Sendable, CaseIterable {
+    public enum AlertCallState: String, Codable, Equatable, Sendable, CaseIterable {
         case ringing
         case answered
         case declined
@@ -25,7 +29,7 @@ public enum AlertCallsAndPairing {
         }
     }
 
-    public enum AudioOutputRoute: String, Equatable, Sendable {
+    public enum AudioOutputRoute: String, Codable, Equatable, Sendable {
         case speaker
         case earpiece
 
@@ -64,6 +68,86 @@ public enum AlertCallsAndPairing {
     public static func preset(id: String?) -> AlertCallPreset {
         let key = id?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
         return presets.first(where: { $0.id == key }) ?? presets[0]
+    }
+
+    public struct AlertCallAction: Codable, Equatable, Sendable, Identifiable {
+        public let id: String
+        public let label: String
+        public let kind: String
+        public let icon: String
+        public let requiresUnlock: Bool
+        public let requiresCode: Bool
+        public let closeAfter: Bool
+        public let target: String
+
+        public init(id: String, label: String, kind: String, icon: String = "check", requiresUnlock: Bool = false, requiresCode: Bool = false, closeAfter: Bool = false, target: String = "") {
+            self.id = id; self.label = label; self.kind = kind; self.icon = icon
+            self.requiresUnlock = requiresUnlock; self.requiresCode = requiresCode; self.closeAfter = closeAfter; self.target = target
+        }
+    }
+
+    public struct AlertCallSnapshot: Codable, Equatable, Sendable, Identifiable {
+        public let callId: String
+        public let preset: String
+        public let state: AlertCallState
+        public let title: String
+        public let body: String
+        public let cameraEntity: String
+        public let snapshotUrl: String
+        public let answeredBy: String
+        public let answeredByName: String
+        public let actions: [AlertCallAction]
+        public let startedAtMs: Int64
+        public var id: String { callId }
+
+        public init(callId: String, preset: String, state: AlertCallState, title: String, body: String, cameraEntity: String = "", snapshotUrl: String = "", answeredBy: String = "", answeredByName: String = "", actions: [AlertCallAction] = [], startedAtMs: Int64 = 0) {
+            self.callId = callId; self.preset = preset; self.state = state; self.title = title; self.body = body
+            self.cameraEntity = cameraEntity; self.snapshotUrl = snapshotUrl; self.answeredBy = answeredBy; self.answeredByName = answeredByName
+            self.actions = actions; self.startedAtMs = startedAtMs
+        }
+    }
+
+    public struct AlertCallsStateSnapshot: Codable, Equatable, Sendable {
+        public var active: [AlertCallSnapshot]
+        public var recent: [AlertCallSnapshot]
+        public var updatedAtMs: Int64
+
+        public init(active: [AlertCallSnapshot] = [], recent: [AlertCallSnapshot] = [], updatedAtMs: Int64 = 0) {
+            self.active = active; self.recent = recent; self.updatedAtMs = updatedAtMs
+        }
+    }
+
+    public static func isSensitiveAlertAction(_ action: AlertCallAction) -> Bool {
+        let k = action.kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let aid = action.id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return action.requiresUnlock || action.requiresCode ||
+            ["unlock", "disarm", "open_cover", "open_garage", "garage", "lock.unlock", "alarm_control_panel.alarm_disarm", "cover.open_cover"].contains(k) ||
+            ["unlock", "disarm", "open_gate", "open_garage"].contains(aid)
+    }
+
+    public static func parseAlertCallSnapshot(_ obj: JSONObject) -> AlertCallSnapshot? {
+        let callId = (obj.str("call_id") ?? obj.str("id") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !callId.isEmpty else { return nil }
+        let p = preset(id: obj.str("preset"))
+        let actions: [AlertCallAction] = (obj.arr("actions") ?? []).compactMap { val in
+            guard let o = val.objectValue, let aid = o.str("id"), let lbl = o.str("label"), let kind = o.str("kind"), !aid.isEmpty, !lbl.isEmpty, !kind.isEmpty else { return nil }
+            return AlertCallAction(id: aid, label: lbl, kind: kind.lowercased(), icon: o.str("icon") ?? "check", requiresUnlock: o.bool("requires_unlock") ?? false, requiresCode: o.bool("requires_code") ?? false, closeAfter: o.bool("close_after") ?? false, target: o.str("target") ?? "")
+        }
+        return AlertCallSnapshot(
+            callId: callId, preset: p.id, state: AlertCallState.fromWire(obj.str("state") ?? "ringing"),
+            title: obj.str("title").flatMap { $0.isEmpty ? nil : $0 } ?? p.title,
+            body: obj.str("body").flatMap { $0.isEmpty ? nil : $0 } ?? p.defaultBody,
+            cameraEntity: obj.str("camera_entity") ?? "", snapshotUrl: obj.str("snapshot_url") ?? "",
+            answeredBy: obj.str("answered_by") ?? "", answeredByName: obj.str("answered_by_name") ?? "",
+            actions: actions, startedAtMs: obj.int64("started_at_ms") ?? 0
+        )
+    }
+
+    public static func parseAlertCallsState(_ obj: JSONObject?) -> AlertCallsStateSnapshot {
+        guard let obj else { return AlertCallsStateSnapshot() }
+        let active = (obj.arr("active") ?? []).compactMap { $0.objectValue.flatMap(parseAlertCallSnapshot) }
+        let recent = (obj.arr("recent") ?? []).compactMap { $0.objectValue.flatMap(parseAlertCallSnapshot) }
+        return AlertCallsStateSnapshot(active: active, recent: recent, updatedAtMs: obj.int64("updated_at_ms") ?? 0)
     }
 
     public static func formatAnsweredElsewhereNotice(state: AlertCallState, answeredByName: String?) -> String {

@@ -116,6 +116,8 @@ data class VehicleSnapshot(
     val isElectric: Boolean = true,
     val isHybrid: Boolean = false,
     val garageDoor: Entity? = null,
+    val isManualOnly: Boolean = false,
+    val garageMeta: com.houseconsole.core.ha.EvGarageMeta? = null,
 )
 
 object VehicleDiscovery {
@@ -323,7 +325,27 @@ object VehicleDiscovery {
         val coreAllUnknown = battPct == null && rangeKm == null && lockEnt?.available != true && insideTempEnt?.num() == null
         val asleep = !isDriving && !isCharging && (statusAsleep || (coreAllUnknown && matched.isNotEmpty()))
 
+        val manualOnly = ev.garage?.manualOnly == true
+        val normPowertrain = com.houseconsole.core.ha.CoreVehicleGarageAndReminders.normalizePowertrain(ev.garage?.powertrain)
+        val hasElectricSensors = battEnt != null || chargingEnt != null || powerEnt != null || ev.batteryLevel.isNotBlank()
+        val resolvedElectric = when (normPowertrain) {
+            "ice" -> false
+            "phev", "ev" -> true
+            else -> hasElectricSensors
+        }
+        val resolvedHybrid = normPowertrain == "phev" || (hasElectricSensors && (fuelEnt != null || fuelRangeEnt != null))
+        val pLat = ev.garage?.parkedLat
+        val pLon = ev.garage?.parkedLon
         val motionState = when {
+            manualOnly && pLat != null && pLon != null -> {
+                val h = entities["zone.home"]
+                val hLat = h?.double("latitude"); val hLon = h?.double("longitude")
+                if (hLat != null && hLon != null) {
+                    val distKm = computeVehicleDirection(hLat, hLon, pLat, pLon)?.first
+                    if (distKm != null && distKm <= 0.15) VehicleMotionState.PARKED_HOME else VehicleMotionState.PARKED_AWAY
+                } else VehicleMotionState.PARKED_AWAY
+            }
+            manualOnly -> VehicleMotionState.PARKED_HOME
             isDriving -> VehicleMotionState.DRIVING
             isCharging -> VehicleMotionState.CHARGING
             asleep -> VehicleMotionState.ASLEEP
@@ -403,7 +425,7 @@ object VehicleDiscovery {
             routeTracker = routeTracker,
             speedKmh = speedKmh,
             shiftState = shiftStr,
-            odometer = odoEnt?.num(),
+            odometer = odoEnt?.num() ?: ev.garage?.manualOdometerKm,
             odometerUnit = odoEnt?.str("unit_of_measurement").orEmpty().ifBlank { "km" },
             destination = destEnt?.takeIf { it.available }?.state,
             distanceToArrival = distArrEnt?.num(),
@@ -422,9 +444,11 @@ object VehicleDiscovery {
             entityCount = matched.size,
             fuelPct = fuelEnt?.num()?.roundToInt(),
             fuelRangeKm = fuelRangeEnt?.num()?.roundToInt(),
-            isElectric = battEnt != null || chargingEnt != null || powerEnt != null || ev.batteryLevel.isNotBlank(),
-            isHybrid = (battEnt != null || chargingEnt != null || powerEnt != null) && (fuelEnt != null || fuelRangeEnt != null),
+            isElectric = resolvedElectric,
+            isHybrid = resolvedHybrid,
             garageDoor = garageEnt,
+            isManualOnly = manualOnly,
+            garageMeta = ev.garage,
         )
     }
 }

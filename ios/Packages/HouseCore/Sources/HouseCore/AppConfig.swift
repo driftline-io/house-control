@@ -696,41 +696,13 @@ public struct EvConfig: Codable, Equatable, Hashable, Sendable {
     public var lock: String
     public var insideTemp: String
     public var climate: String
+    public var garage: EvGarageMeta?
 
-    public init(
-        name: String = "",
-        prefix: String = "",
-        subtitle: String = "",
-        imageUrl: String = "",
-        drivingImageUrl: String = "",
-        chargingImageUrl: String = "",
-        topDownImageUrl: String = "",
-        batteryLevel: String = "",
-        range: String = "",
-        charging: String = "",
-        power: String = "",
-        cable: String = "",
-        location: String = "",
-        lock: String = "",
-        insideTemp: String = "",
-        climate: String = ""
-    ) {
-        self.name = name
-        self.prefix = prefix
-        self.subtitle = subtitle
-        self.imageUrl = imageUrl
-        self.drivingImageUrl = drivingImageUrl
-        self.chargingImageUrl = chargingImageUrl
-        self.topDownImageUrl = topDownImageUrl
-        self.batteryLevel = batteryLevel
-        self.range = range
-        self.charging = charging
-        self.power = power
-        self.cable = cable
-        self.location = location
-        self.lock = lock
-        self.insideTemp = insideTemp
-        self.climate = climate
+    public init(name: String = "", prefix: String = "", subtitle: String = "", imageUrl: String = "", drivingImageUrl: String = "", chargingImageUrl: String = "", topDownImageUrl: String = "", batteryLevel: String = "", range: String = "", charging: String = "", power: String = "", cable: String = "", location: String = "", lock: String = "", insideTemp: String = "", climate: String = "", garage: EvGarageMeta? = nil) {
+        self.name = name; self.prefix = prefix; self.subtitle = subtitle
+        self.imageUrl = imageUrl; self.drivingImageUrl = drivingImageUrl; self.chargingImageUrl = chargingImageUrl; self.topDownImageUrl = topDownImageUrl
+        self.batteryLevel = batteryLevel; self.range = range; self.charging = charging; self.power = power; self.cable = cable
+        self.location = location; self.lock = lock; self.insideTemp = insideTemp; self.climate = climate; self.garage = garage
     }
 
     public init(from decoder: Decoder) throws {
@@ -751,14 +723,11 @@ public struct EvConfig: Codable, Equatable, Hashable, Sendable {
         lock = try c.decodeIfPresent(String.self, forKey: .lock) ?? ""
         insideTemp = try c.decodeIfPresent(String.self, forKey: .insideTemp) ?? ""
         climate = try c.decodeIfPresent(String.self, forKey: .climate) ?? ""
+        garage = try c.decodeIfPresent(EvGarageMeta.self, forKey: .garage)
     }
 
     public func hasAnyMapping() -> Bool {
-        !name.isBlank || !prefix.isBlank || !subtitle.isBlank ||
-            !imageUrl.isBlank || !drivingImageUrl.isBlank || !chargingImageUrl.isBlank ||
-            !topDownImageUrl.isBlank || !batteryLevel.isBlank || !range.isBlank ||
-            !charging.isBlank || !power.isBlank || !cable.isBlank || !location.isBlank ||
-            !lock.isBlank || !insideTemp.isBlank || !climate.isBlank
+        !name.isBlank || !prefix.isBlank || !subtitle.isBlank || !imageUrl.isBlank || !drivingImageUrl.isBlank || !chargingImageUrl.isBlank || !topDownImageUrl.isBlank || !batteryLevel.isBlank || !range.isBlank || !charging.isBlank || !power.isBlank || !cable.isBlank || !location.isBlank || !lock.isBlank || !insideTemp.isBlank || !climate.isBlank || (garage?.manualOnly == true)
     }
 
     public func sanitizedForSharedSync() -> EvConfig {

@@ -92,6 +92,7 @@ fun CarsTab(
     val safeIdx = selectedIdx.coerceIn(0, (vehicles.size - 1).coerceAtLeast(0))
     val active = vehicles.getOrNull(safeIdx)
     var editingPhotos by remember { mutableStateOf(false) }
+    var addingManualCar by remember { mutableStateOf(false) }
 
     // Live handheld GPS for distance + compass bearing when car is away
     val isWall = remember(ctx) { ctx.getSharedPreferences("app", Context.MODE_PRIVATE).getBoolean("wall", false) }
@@ -178,6 +179,18 @@ fun CarsTab(
                             Text("Auto-Link ${detectedVehicles.size} EV${if (detectedVehicles.size == 1) "" else "s"}", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
                         }
                     }
+                    if (isAdmin) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(t.sunken)
+                                .border(1.dp, t.border, RoundedCornerShape(50))
+                                .clickable { addingManualCar = true }
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                        ) {
+                            Text("+ Add Manual Car", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+                        }
+                    }
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(50))
@@ -189,6 +202,12 @@ fun CarsTab(
                     }
                 }
             }
+        }
+        if (addingManualCar && isAdmin) {
+            AddManualVehicleDialog(
+                onAdd = { ev -> onUpdateEv(vehicles.size, ev); addingManualCar = false },
+                onDismiss = { addingManualCar = false },
+            )
         }
         return
     }
@@ -202,9 +221,9 @@ fun CarsTab(
         if (lat != null && lon != null) lat to lon else null
     }
     val origin = if (isWall) homeCoords else (deviceLoc ?: ownerCoords ?: homeCoords)
-    val direction = remember(origin, active.locationTracker) {
-        val carLat = active.locationTracker?.double("latitude")
-        val carLon = active.locationTracker?.double("longitude")
+    val direction = remember(origin, active.locationTracker, active.garageMeta?.parkedLat, active.garageMeta?.parkedLon) {
+        val carLat = active.locationTracker?.double("latitude") ?: active.garageMeta?.parkedLat
+        val carLon = active.locationTracker?.double("longitude") ?: active.garageMeta?.parkedLon
         if (origin == null || carLat == null || carLon == null) null
         else computeVehicleDirection(origin.first, origin.second, carLat, carLon)
     }
@@ -240,8 +259,8 @@ fun CarsTab(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalItemSpacing = 16.dp,
     ) {
-        // Multi-vehicle selector bar (only shown when > 1 car exists)
-        if (vehicles.size > 1) {
+        // Multi-vehicle selector bar + Add Manual Car pill
+        if (vehicles.size > 1 || isAdmin) {
             item(key = "veh_switcher", span = StaggeredGridItemSpan.FullLine) {
                 Row(
                     Modifier.rise().fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -259,14 +278,14 @@ fun CarsTab(
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            MdiIcon("car-electric", if (sel) Color.White else t.inkMuted, Modifier.size(16.dp))
+                            MdiIcon(if (v.isElectric) "car-electric" else "car", if (sel) Color.White else t.inkMuted, Modifier.size(16.dp))
                             Spacer(Modifier.width(7.dp))
                             Text(
                                 v.name,
                                 style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold),
                                 color = if (sel) Color.White else t.ink,
                             )
-                            v.batteryPct?.let { pct ->
+                            (v.batteryPct ?: v.fuelPct)?.let { pct ->
                                 Spacer(Modifier.width(6.dp))
                                 Text(
                                     "$pct%",
@@ -274,6 +293,21 @@ fun CarsTab(
                                     color = if (sel) Color.White.copy(alpha = 0.85f) else t.inkMuted,
                                 )
                             }
+                        }
+                    }
+                    if (isAdmin) {
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(t.surface)
+                                .border(1.dp, t.border, RoundedCornerShape(50))
+                                .clickable { addingManualCar = true }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MdiIcon("plus", t.accent, Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Add Car", style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = t.accent)
                         }
                     }
                 }
@@ -338,6 +372,23 @@ fun CarsTab(
         item(key = "veh_details_${active.index}") {
             VehicleLocationAndControlsCard(active, direction, ::callEntity)
         }
+
+        // Card 5: Mixed-Powertrain Maintenance Reminders, Bluetooth Auto-Pin & Parked Spot Pin
+        item(key = "veh_garage_extras_${active.index}") {
+            VehicleMaintenanceAndParkCard(
+                v = active,
+                deviceLoc = deviceLoc,
+                canEdit = isAdmin,
+                onUpdateEv = { updated -> onUpdateEv(active.index, updated) },
+            )
+        }
+    }
+
+    if (addingManualCar && isAdmin) {
+        AddManualVehicleDialog(
+            onAdd = { ev -> onUpdateEv(vehicles.size, ev); selectedIdx = vehicles.size; addingManualCar = false },
+            onDismiss = { addingManualCar = false },
+        )
     }
 
     if (editingPhotos && isAdmin) {

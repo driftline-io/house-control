@@ -255,6 +255,12 @@ fun WearHouseRoot(
                         onToast = ::showToast,
                     )
                 }
+                composable("favorites") {
+                    WearFavoritesEditorScreen(live = live, onDone = { nav.popBackStack() }, onToast = ::showToast)
+                }
+                composable("alert_call/{callId}") { back ->
+                    WearAlertCallDetailScreen(app = app, live = live, callId = dec(back.arguments?.getString("callId").orEmpty()), onBack = { nav.popBackStack() }, onToast = ::showToast)
+                }
             }
         }
 
@@ -462,6 +468,10 @@ private fun WearHomeScreen(
     }
 
     val pushedAlert by app.doorbellAlert.collectAsState()
+    val favPins = remember(ctx) { com.houseconsole.wear.core.WearFavoritesStore.loadPins(ctx) }
+    val resolvedFavs = remember(live.visibleEntities, live.isRestricted, live.isLockedDown, favPins) {
+        com.houseconsole.wear.core.WearFavoritesResolver.resolveSlots(live, favPins)
+    }
 
     WearListScaffold {
         // Header + live status pill
@@ -527,21 +537,23 @@ private fun WearHomeScreen(
             }
         }
 
-        // Live Doorbell Alert Banner (from phone relay or standalone doorbell trigger entity)
+        // Coordinated Alert Call / Doorbell Banner
+        val activeAlertCall = if (!live.isLockedDown) live.haBrainState?.alertCalls?.active?.firstOrNull { it.state.isActive } else null
         val liveTriggerId = cfg.doorbellTrigger
-        val liveRinging = liveTriggerId.isNotBlank() &&
-            live.visibleEntities[liveTriggerId]?.state in setOf("on", "detected", "ringing")
+        val liveRinging = liveTriggerId.isNotBlank() && live.visibleEntities[liveTriggerId]?.state in setOf("on", "detected", "ringing")
         val freshAlert = pushedAlert?.takeIf { System.currentTimeMillis() - it.timestampMs < 120_000L }
-        if (!live.isLockedDown && (freshAlert != null || liveRinging)) {
+        val fallbackDoorbell = if (!live.isLockedDown && (freshAlert != null || liveRinging)) (freshAlert?.cameraName ?: "Front Door") else null
+        if (!live.isLockedDown && (activeAlertCall != null || fallbackDoorbell != null)) {
             item {
-                WearNavChip(
-                    label = "Doorbell: ${freshAlert?.cameraName ?: "Front Door"}",
-                    secondary = "Tap for Quick Reply / Porch",
-                    icon = Icons.Filled.Notifications,
-                    tint = WearColors.Coral,
-                    onClick = { onNavigate("doorbell") },
-                )
+                WearActiveAlertBanner(activeAlertCall, fallbackDoorbell, { onNavigate("alert_call/${enc(it)}") }, { onNavigate("doorbell") })
             }
+        }
+        if (resolvedFavs.isNotEmpty()) {
+            item { WearFavoritesGrid2x2(app = app, favorites = resolvedFavs, onEdit = { onNavigate("favorites") }, onToast = onToast) }
+        }
+        val unlockedCount = if (allowSecurity) security.locks.count { it.state != "locked" } else 0
+        if (unlockedCount > 0 || timers.isNotEmpty()) {
+            item { WearWristGlanceStrip(unlockedCount, timers.size) { onNavigate("security") } }
         }
 
         // Quick Primary Lock (1-tap Lock, Hold-to-Confirm Unlock)
@@ -550,62 +562,29 @@ private fun WearHomeScreen(
                 val locked = primaryLock.state == "locked"
                 if (locked) {
                     HoldToConfirmChip(
-                        label = "Unlock ${primaryLock.name}",
-                        secondaryLabel = "Locked · Hold to unlock",
-                        icon = Icons.Filled.Lock,
-                        accent = WearColors.Emerald,
-                        onConfirmed = {
-                            scope.launch {
-                                app.ha.callService("lock", "unlock", listOf(primaryLock.id))
-                                    .onSuccess { onToast("Unlocked ${primaryLock.name}") }
-                                    .onFailure { onToast(it.message ?: "Failed") }
-                            }
-                        },
+                        label = "Unlock ${primaryLock.name}", secondaryLabel = "Locked · Hold to unlock",
+                        icon = Icons.Filled.Lock, accent = WearColors.Emerald,
+                        onConfirmed = { scope.launch { app.ha.callService("lock", "unlock", listOf(primaryLock.id)).onSuccess { onToast("Unlocked ${primaryLock.name}") }.onFailure { onToast(it.message ?: "Failed") } } },
                     )
                 } else {
                     WearNavChip(
-                        label = "Lock ${primaryLock.name}",
-                        secondary = "Unlocked · Tap to lock",
-                        icon = Icons.Filled.LockOpen,
-                        tint = WearColors.Coral,
-                        onClick = {
-                            scope.launch {
-                                app.ha.callService("lock", "lock", listOf(primaryLock.id))
-                                    .onSuccess { onToast("Locked ${primaryLock.name}") }
-                                    .onFailure { onToast(it.message ?: "Failed") }
-                            }
-                        },
+                        label = "Lock ${primaryLock.name}", secondary = "Unlocked · Tap to lock",
+                        icon = Icons.Filled.LockOpen, tint = WearColors.Coral,
+                        onClick = { scope.launch { app.ha.callService("lock", "lock", listOf(primaryLock.id)).onSuccess { onToast("Locked ${primaryLock.name}") }.onFailure { onToast(it.message ?: "Failed") } } },
                     )
                 }
             }
         }
-
-        // Active Timers glance
         if (timers.isNotEmpty()) {
             item {
                 val first = timers.first()
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(WearColors.Surface)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(WearColors.Surface).padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Filled.Timer, contentDescription = null, tint = WearColors.Gold, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = first.label,
-                        color = WearColors.Ink,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = first.remainingText,
-                        color = WearColors.Gold,
+                    Icon(Icons.Filled.Timer, null, tint = WearColors.Gold, modifier = Modifier.size(16.dp))
+                    Text(first.label, color = WearColors.Ink, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(first.remainingText, color = WearColors.Gold,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,

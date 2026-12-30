@@ -6,6 +6,10 @@ import com.houseconsole.wear.core.WearArea
 import com.houseconsole.wear.core.WearCredentialPayload
 import com.houseconsole.wear.core.WearDomainResolver
 import com.houseconsole.wear.core.WearEntity
+import com.houseconsole.wear.core.WearFavoritePin
+import com.houseconsole.wear.core.WearFavoritesResolver
+import com.houseconsole.wear.core.WearHaUser
+import com.houseconsole.wear.core.WearLiveState
 import com.houseconsole.wear.core.WearPersonRole
 import com.houseconsole.wear.core.WearSharedEntityConfig
 import com.houseconsole.wear.core.WearSharedEvConfig
@@ -364,5 +368,45 @@ class WearDomainAndSyncTest {
         assertFalse("light.hall" in homeFiltered)
         assertFalse("lock.front" in homeFiltered)
         assertFalse("switch.boiler" in homeFiltered)
+    }
+
+    @Test
+    fun wearFavoritesResolverHonorsPinsLockHoldAndRestrictions() {
+        val liveAdmin = WearLiveState(
+            currentUser = WearHaUser("u1", "Admin", isAdmin = true, isOwner = true),
+            policyReady = true,
+            visibleEntities = mapOf(
+                "light.kitchen" to WearEntity("light.kitchen", "on"),
+                "lock.front" to WearEntity("lock.front", "locked"),
+                "climate.living" to WearEntity("climate.living", "cool"),
+                "scene.movie" to WearEntity("scene.movie", "scening"),
+                "switch.fan" to WearEntity("switch.fan", "off"),
+            ),
+        )
+        val autoSlots = WearFavoritesResolver.resolveSlots(liveAdmin, emptyList())
+        assertEquals(4, autoSlots.size)
+        assertTrue(autoSlots.first { it.entityId == "lock.front" }.requiresHold)
+        assertFalse(autoSlots.first { it.entityId == "light.kitchen" }.requiresHold)
+
+        val pinned = WearFavoritesResolver.resolveSlots(
+            liveAdmin,
+            listOf(WearFavoritePin("switch.fan", "Ceiling Fan"), WearFavoritePin("scene.movie")),
+        )
+        assertEquals("Ceiling Fan", pinned[0].label)
+        assertEquals("scene.movie", pinned[1].entityId)
+
+        val restricted = liveAdmin.copy(
+            currentUser = WearHaUser("u2", "Guest", isAdmin = false, isOwner = false),
+            activePolicy = WearUserAccessPolicy(userId = "u2", enabled = true, allowedTabs = listOf("Areas")),
+        )
+        val guestSlots = WearFavoritesResolver.resolveSlots(restricted, listOf(WearFavoritePin("lock.front")))
+        assertFalse(guestSlots.any { it.entityId == "lock.front" })
+
+        val kid = liveAdmin.copy(
+            currentUser = WearHaUser("u3", "Kid", isAdmin = false, isOwner = false),
+            personRole = WearPersonRole.CHILD,
+            policyReady = true,
+        )
+        assertTrue(WearFavoritesResolver.resolveSlots(kid, emptyList()).isEmpty())
     }
 }

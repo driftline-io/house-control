@@ -60,8 +60,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -115,10 +113,12 @@ fun HouseTvRoot(
     }
 
     var activeTab by remember { mutableStateOf(TvNavTab.Home) }
+    var climateInitialSection by remember { mutableStateOf("weather") }
     var ambientActive by remember { mutableStateOf(false) }
     var ambientInitialMode by remember { mutableStateOf<String?>(null) }
     var railFocused by remember { mutableStateOf(false) }
     var dismissedPipAtMs by remember { mutableLongStateOf(0L) }
+    val dismissedAlertIds = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     var pipNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val scope = rememberCoroutineScope()
 
@@ -129,9 +129,21 @@ fun HouseTvRoot(
         }
     }
 
-    val activeDoorbellPip = remember(live.visibleEntities, pipNowMs, dismissedPipAtMs) {
-        TvDomainResolver.resolveDoorbellPipTrigger(live, nowMs = pipNowMs)
-            ?.takeIf { it.triggeredAtMs > dismissedPipAtMs }
+    val activeAlertCall = remember(live.haBrainState, live.activePolicy, live.personRole, live.policyReady, dismissedAlertIds.size) {
+        com.houseconsole.tv.core.TvCompanionResolvers.resolveActiveAlertCall(live, dismissedAlertIds.toSet())
+    }
+    val activeDoorbellPip = remember(live.visibleEntities, pipNowMs, dismissedPipAtMs, activeAlertCall) {
+        if (activeAlertCall?.preset == "doorbell") null
+        else TvDomainResolver.resolveDoorbellPipTrigger(live, nowMs = pipNowMs)?.takeIf { it.triggeredAtMs > dismissedPipAtMs }
+    }
+    LaunchedEffect(activeDoorbellPip?.triggeredAtMs) {
+        val ts = activeDoorbellPip?.triggeredAtMs ?: return@LaunchedEffect
+        delay(30_000L)
+        if (dismissedPipAtMs < ts) dismissedPipAtMs = ts
+    }
+    BackHandler(enabled = activeAlertCall != null || activeDoorbellPip != null) {
+        if (activeAlertCall != null) dismissedAlertIds.add(activeAlertCall.callId)
+        else activeDoorbellPip?.let { dismissedPipAtMs = it.triggeredAtMs }
     }
     val allowedTabKeys = remember(live.activePolicy, live.personRole, live.currentUser, live.policyReady) {
         TvAccessControl.allowedTabKeys(live.activePolicy, live.personRole, live.isAdmin, policyReady = live.policyReady)
@@ -219,6 +231,7 @@ fun HouseTvRoot(
                                 live = live,
                                 ha = app.ha,
                                 onNavigate = { dst -> if (dst in visibleNavTabs) activeTab = dst },
+                                onOpenWeather = { climateInitialSection = "weather"; if (TvNavTab.Climate in visibleNavTabs) activeTab = TvNavTab.Climate },
                                 onLaunchAmbient = { mode ->
                                     ambientInitialMode = mode
                                     ambientActive = true
@@ -227,7 +240,7 @@ fun HouseTvRoot(
                             TvNavTab.Cameras -> TvCamerasScreen(live = live, ha = app.ha, prefs = ambientPrefs)
                             TvNavTab.Rooms -> TvRoomsScreen(live = live, ha = app.ha)
                             TvNavTab.Energy -> TvEnergyEvScreen(live = live, ha = app.ha)
-                            TvNavTab.Climate -> TvClimateWeatherScreen(live = live, ha = app.ha)
+                            TvNavTab.Climate -> TvClimateWeatherScreen(live = live, ha = app.ha, initialSection = climateInitialSection)
                             TvNavTab.Family -> TvFamilySecurityScreen(live = live, ha = app.ha)
                             TvNavTab.Settings -> TvSettingsScreen(
                                 app = app,
@@ -308,8 +321,27 @@ fun HouseTvRoot(
             }
         }
 
-        // #4 Cross-Device Choreography: Doorbell & Front-Motion Live Camera PiP Overlay (even over Ambient!)
+        // Coordinated Alert Call Overlay (never steals focus; Back hides locally)
         val pipStill = LocalTvMotionLevel.current == TvMotionLevel.STILL
+        AnimatedVisibility(
+            visible = activeAlertCall != null,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(24.dp),
+            enter = if (pipStill) fadeIn(tween(0)) else slideInHorizontally(tween(260)) { it } + fadeIn(tween(220)),
+            exit = if (pipStill) fadeOut(tween(0)) else slideOutHorizontally(tween(220)) { it } + fadeOut(tween(180)),
+        ) {
+            activeAlertCall?.let { call ->
+                TvAlertCallOverlay(
+                    call = call, ha = app.ha, isRestricted = live.isRestricted,
+                    onAnswer = { scope.launch { app.ha.answerAlertCall(call.callId) } },
+                    onDecline = { scope.launch { app.ha.declineAlertCall(call.callId) }; dismissedAlertIds.add(call.callId) },
+                    onHangup = { scope.launch { app.ha.hangupAlertCall(call.callId) }; dismissedAlertIds.add(call.callId) },
+                    onRunAction = { aid -> scope.launch { app.ha.runAlertAction(call.callId, aid) } },
+                    onDismissLocal = { dismissedAlertIds.add(call.callId) },
+                )
+            }
+        }
+
+        // #4 Cross-Device Choreography: Doorbell & Front-Motion Live Camera PiP Overlay (passive, no focus theft)
         AnimatedVisibility(
             visible = activeDoorbellPip != null,
             modifier = Modifier.align(Alignment.BottomEnd).padding(24.dp),
@@ -360,148 +392,6 @@ fun HouseTvRoot(
                     },
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun TvDoorbellPipCard(
-    event: TvDomainResolver.TvDoorbellPipEvent,
-    ha: TvHaClient,
-    isRestricted: Boolean,
-    onUnlock: (() -> Unit)?,
-    onOpenCameras: () -> Unit,
-    onDismiss: () -> Unit,
-    porchLight: com.houseconsole.tv.core.TvEntity? = null,
-    onQuickReply: (String) -> Unit = {},
-) {
-    var frame by remember(event.camera.entity.id) { mutableStateOf<ImageBitmap?>(null) }
-    var fetchFailed by remember(event.camera.entity.id, event.triggeredAtMs) { mutableStateOf(false) }
-    var sentReplyLabel by remember(event.triggeredAtMs) { mutableStateOf<String?>(null) }
-    val replyScope = rememberCoroutineScope()
-    val primaryFocus = remember { FocusRequester() }
-    LaunchedEffect(event.triggeredAtMs) {
-        runCatching { primaryFocus.requestFocus() }
-    }
-
-    LaunchedEffect(event.camera.entity.id, event.triggeredAtMs, event.camera.entity.available) {
-        if (!event.camera.entity.available) {
-            fetchFailed = true
-            return@LaunchedEffect
-        }
-        while (true) {
-            val bmp = withContext(Dispatchers.IO) {
-                ha.proxyImage(event.camera.proxyPath)?.let { b ->
-                    decodeTvSampledBitmap(b, maxW = 640, maxH = 360)
-                }
-            }
-            if (bmp != null) {
-                frame = bmp
-                fetchFailed = false
-            } else {
-                fetchFailed = true
-            }
-            delay(1_200L)
-        }
-    }
-
-    Column(
-        Modifier
-            .width(340.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xF00B1120))
-            .border(1.5.dp, TvColors.Sky.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
-            .padding(10.dp),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(175.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF050811)),
-        ) {
-            if (frame != null) {
-                Image(frame!!, event.camera.entity.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            } else {
-                Icon(Icons.Filled.Videocam, null, tint = TvColors.InkDim, modifier = Modifier.size(38.dp).align(Alignment.Center))
-            }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(60.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))),
-            )
-            val (pipBadgeLabel, pipBadgeBg) = resolveTvDoorbellPipBadge(
-                available = event.camera.entity.available,
-                hasFrame = frame != null,
-                fetchFailed = fetchFailed,
-            )
-            TvCameraStatusBadge(
-                label = pipBadgeLabel,
-                dotColor = Color.White,
-                bgColor = pipBadgeBg,
-                fontSize = 9.5.sp,
-                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
-            )
-            Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
-                Text(event.camera.entity.name, style = TvType.h3, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(event.triggerLabel, style = TvType.bodySm.copy(fontSize = 11.sp), color = Color.White.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (onUnlock != null && !isRestricted) {
-                TvHoldToConfirmCard(
-                    onConfirmed = onUnlock,
-                    accent = TvColors.Emerald,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1f),
-                ) { _, holding, _ ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Filled.LockOpen, null, tint = TvColors.Emerald, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            if (holding) "Hold…" else "Hold Unlock",
-                            style = TvType.bodySm,
-                            color = if (holding) TvColors.Amber else TvColors.Ink,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-            TvFocusCard(
-                onClick = onOpenCameras,
-                accent = TvColors.Sky,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                modifier = Modifier.weight(1f).focusRequester(primaryFocus),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Filled.Videocam, null, tint = TvColors.Sky, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Theater", style = TvType.bodySm, color = TvColors.Ink, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            TvFocusCard(
-                onClick = onDismiss,
-                accent = TvColors.InkMuted,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-            ) {
-                Icon(Icons.Filled.Close, "Dismiss", tint = TvColors.InkMuted, modifier = Modifier.size(16.dp))
-            }
-        }
-        if (!isRestricted) {
-            Spacer(Modifier.height(6.dp))
-            TvDoorbellQuickRepliesRow(
-                sentReplyLabel = sentReplyLabel,
-                porchLightId = porchLight?.id,
-                porchLightOn = porchLight?.isOn == true,
-                onQuickReply = { label, msg -> onQuickReply(msg); sentReplyLabel = label },
-                onTogglePorchLight = { id -> replyScope.launch { ha.callService("light", "toggle", id) } },
-            )
         }
     }
 }

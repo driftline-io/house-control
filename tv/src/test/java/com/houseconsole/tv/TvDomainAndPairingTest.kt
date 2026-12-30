@@ -1,6 +1,7 @@
 package com.houseconsole.tv
 
 import com.houseconsole.tv.core.TvArea
+import com.houseconsole.tv.core.TvCompanionResolvers
 import com.houseconsole.tv.core.TvDomainResolver
 import com.houseconsole.tv.core.TvEntity
 import com.houseconsole.tv.core.TvEntityConfig
@@ -527,5 +528,42 @@ class TvDomainAndPairingTest {
             out.flush()
             return BufferedReader(InputStreamReader(sock.getInputStream(), Charsets.UTF_8)).readText()
         }
+    }
+
+    @Test
+    fun companionResolversSurfaceAlertCallsGarageVehiclesAndGlanceStrip() {
+        val alertCall = com.houseconsole.core.ha.CoreAlertCallsAndPairing.AlertCallSnapshot(
+            callId = "ac1",
+            preset = "doorbell",
+            state = com.houseconsole.core.ha.CoreAlertCallsAndPairing.AlertCallState.RINGING,
+            title = "Front Door",
+            body = "Visitor waiting",
+        )
+        val brain = com.houseconsole.core.ha.HouseControlProtocol.StateSnapshot(
+            alertCalls = com.houseconsole.core.ha.CoreAlertCallsAndPairing.AlertCallsStateSnapshot(active = listOf(alertCall)),
+        )
+        val live = TvLiveState(
+            currentUser = TvHaUser("u1", "Admin", isAdmin = true, isOwner = true),
+            policyReady = true,
+            haBrainState = brain,
+            sharedConfig = TvSharedHomeConfig(
+                entities = TvEntityConfig(evs = listOf(TvEvConfig(name = "Family SUV", prefix = "suv_"))),
+            ),
+            visibleEntities = mapOf(
+                "sensor.suv_fuel_level" to TvEntity("sensor.suv_fuel_level", "68"),
+                "lock.front_door" to TvEntity("lock.front_door", "locked"),
+                "timer.pasta" to TvEntity("timer.pasta", "active"),
+            ),
+        )
+        assertEquals("ac1", TvCompanionResolvers.resolveActiveAlertCall(live, emptySet())?.callId)
+        assertNull(TvCompanionResolvers.resolveActiveAlertCall(live, setOf("ac1")))
+
+        val garage = TvCompanionResolvers.resolveGarageVehicles(live)
+        assertEquals(1, garage.size)
+        assertEquals(68, garage.single().fuelPct)
+
+        val strip = TvCompanionResolvers.buildLivingGlanceStrip(live)
+        assertTrue(strip.any { it.label == "DOORS" && it.value == "All locked" })
+        assertTrue(strip.any { it.label == "TIMERS" && it.value == "1 active" })
     }
 }

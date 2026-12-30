@@ -105,6 +105,8 @@ public struct VehicleSnapshot: Equatable, Identifiable, Sendable {
     public let activeImageUrl: String?
     public let topDownImageUrl: String?
     public let entityCount: Int
+    public let isManualOnly: Bool
+    public let garageMeta: EvGarageMeta?
 
     public typealias BooleanFlag = Bool
 }
@@ -397,7 +399,7 @@ public enum VehicleDiscovery {
             locationTracker: locTracker,
             speedKmh: speedKmh,
             shiftState: shiftStr,
-            odometerRaw: num(odoEnt),
+            odometerRaw: num(odoEnt) ?? ev.garage?.manualOdometerKm,
             odometerUnit: odoEnt?.str("unit_of_measurement")?.nilIfBlank ?? "km",
             destination: destEnt.flatMap { $0.available ? $0.state : nil },
             distanceToArrivalRaw: num(distArrEnt),
@@ -410,7 +412,9 @@ public enum VehicleDiscovery {
             homelinkButton: homelinkBtn,
             activeImageUrl: activeUrl,
             topDownImageUrl: ev.topDownImageUrl.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank,
-            entityCount: matched.count
+            entityCount: matched.count,
+            isManualOnly: ev.garage?.manualOnly == true,
+            garageMeta: ev.garage
         )
     }
 }

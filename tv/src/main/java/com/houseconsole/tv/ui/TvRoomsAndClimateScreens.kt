@@ -257,7 +257,7 @@ private fun TvRoomDetailView(
                                         onClick = { scope.launch { ha.callService("light", "toggle", light.id) } },
                                         accent = TvColors.Amber,
                                         active = light.isOn,
-                                        modifier = Modifier.fillMaxWidth().height(98.dp),
+                                        modifier = Modifier.fillMaxWidth().height(104.dp),
                                     ) {
                                         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -427,6 +427,7 @@ private fun TvRoomDetailView(
 fun TvClimateWeatherScreen(
     live: TvLiveState,
     ha: TvHaClient,
+    initialSection: String = "weather",
 ) {
     val weather = remember(live.visibleEntities, live.sharedConfig, live.forecasts) {
         TvDomainResolver.resolveWeather(live.visibleEntities, live.sharedConfig.entities, live.forecasts)
@@ -436,7 +437,7 @@ fun TvClimateWeatherScreen(
             .filter { it.domain == "climate" && !com.houseconsole.tv.core.TvAccessControl.isEvEntity(live.sharedConfig.entities, it.id) }
             .sortedBy { it.name.lowercase() }
     }
-    var section by remember(weather != null) { mutableStateOf(if (weather != null) "weather" else "climate") }
+    var section by remember(initialSection, weather != null) { mutableStateOf(if (initialSection == "weather" && weather != null) "weather" else if (weather == null) "climate" else initialSection) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -530,7 +531,7 @@ fun TvClimateWeatherScreen(
                                     Column(
                                         Modifier
                                             .width(122.dp)
-                                            .height(94.dp)
+                                            .height(104.dp)
                                             .clip(RoundedCornerShape(16.dp))
                                             .background(Color.Black.copy(alpha = 0.26f))
                                             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))

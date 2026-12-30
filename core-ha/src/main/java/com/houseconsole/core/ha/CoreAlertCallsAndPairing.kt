@@ -1,5 +1,6 @@
 package com.houseconsole.core.ha
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -20,6 +21,11 @@ object CoreAlertCallsAndPairing {
         "alert_latency_trace",
     )
 
+    const val CMD_ALERT_ANSWER = "house_control/alert_answer"
+    const val CMD_ALERT_DECLINE = "house_control/alert_decline"
+    const val CMD_ALERT_HANGUP = "house_control/alert_hangup"
+    const val CMD_ALERT_RUN_ACTION = "house_control/alert_run_action"
+
     val BLOCKED_ALERT_ACTION_DOMAINS: Set<String> = setOf(
         "homeassistant",
         "shell_command",
@@ -28,6 +34,7 @@ object CoreAlertCallsAndPairing {
         "supervisor",
     )
 
+    @Serializable
     enum class AlertCallState(val wire: String) {
         RINGING("ringing"),
         ANSWERED("answered"),
@@ -44,6 +51,7 @@ object CoreAlertCallsAndPairing {
         }
     }
 
+    @Serializable
     enum class AudioOutputRoute(val wire: String) {
         SPEAKER("speaker"),
         EARPIECE("earpiece");
@@ -131,6 +139,7 @@ object CoreAlertCallsAndPairing {
     fun presetById(id: String?): AlertCallPreset =
         PRESETS.firstOrNull { it.id.equals(id?.trim(), ignoreCase = true) } ?: PRESETS.first()
 
+    @Serializable
     data class AlertCallAction(
         val id: String,
         val label: String,
@@ -142,12 +151,14 @@ object CoreAlertCallsAndPairing {
         val target: String = "",
     )
 
+    @Serializable
     data class ActiveEntityChip(
         val entityId: String,
         val name: String,
         val state: String,
     )
 
+    @Serializable
     data class AlertCallSnapshot(
         val callId: String,
         val preset: String,
@@ -167,6 +178,33 @@ object CoreAlertCallsAndPairing {
         val startedAtMs: Long = 0L,
         val traceEnabled: Boolean = false,
     )
+
+    @Serializable
+    data class AlertCallsStateSnapshot(
+        val active: List<AlertCallSnapshot> = emptyList(),
+        val recent: List<AlertCallSnapshot> = emptyList(),
+        val updatedAtMs: Long = 0L,
+    )
+
+    fun isSensitiveAlertAction(action: AlertCallAction): Boolean {
+        val k = action.kind.trim().lowercase()
+        val aid = action.id.trim().lowercase()
+        return action.requiresUnlock ||
+            action.requiresCode ||
+            k in setOf("unlock", "disarm", "open_cover", "open_garage", "garage", "lock.unlock", "alarm_control_panel.alarm_disarm", "cover.open_cover") ||
+            aid in setOf("unlock", "disarm", "open_gate", "open_garage")
+    }
+
+    fun parseAlertCallsState(obj: JsonObject?): AlertCallsStateSnapshot {
+        if (obj == null) return AlertCallsStateSnapshot()
+        val active = (obj["active"] as? JsonArray)?.mapNotNull { el -> (el as? JsonObject)?.let(::parseAlertCallSnapshot) }.orEmpty()
+        val recent = (obj["recent"] as? JsonArray)?.mapNotNull { el -> (el as? JsonObject)?.let(::parseAlertCallSnapshot) }.orEmpty()
+        return AlertCallsStateSnapshot(
+            active = active,
+            recent = recent,
+            updatedAtMs = (obj["updated_at_ms"] as? JsonPrimitive)?.longOrNull ?: 0L,
+        )
+    }
 
     data class UnifiedPushAlertEnvelope(
         val type: String,

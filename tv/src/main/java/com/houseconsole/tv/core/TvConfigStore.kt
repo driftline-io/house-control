@@ -35,7 +35,7 @@ data class TvAmbientPrefs(
  */
 class TvConfigStore(
     context: Context,
-    private val secrets: TvSecrets,
+    internal val secrets: TvSecrets,
 ) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }

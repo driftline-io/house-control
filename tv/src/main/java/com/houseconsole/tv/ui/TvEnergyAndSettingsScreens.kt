@@ -194,7 +194,7 @@ fun TvEnergyEvScreen(
                         Row(
                             Modifier
                                 .weight(1.4f)
-                                .height(94.dp)
+                                .height(104.dp)
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(TvColors.Surface)
                                 .border(1.dp, TvColors.Pink.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
@@ -240,7 +240,7 @@ fun TvEnergyEvScreen(
                                 },
                                 accent = TvColors.Sky,
                                 active = primaryEv.climateOn,
-                                modifier = Modifier.weight(0.8f).height(94.dp),
+                                modifier = Modifier.weight(0.8f).height(104.dp),
                             ) {
                                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                                     Icon(Icons.Filled.AcUnit, null, tint = TvColors.Sky, modifier = Modifier.size(24.dp))
@@ -269,7 +269,7 @@ fun TvEnergyEvScreen(
                                         }
                                     },
                                     accent = TvColors.Emerald,
-                                    modifier = Modifier.weight(0.8f).height(94.dp),
+                                    modifier = Modifier.weight(0.8f).height(104.dp),
                                 ) { _, holding, _ ->
                                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                                         Icon(Icons.Filled.Bolt, null, tint = TvColors.Emerald, modifier = Modifier.size(24.dp))
@@ -284,7 +284,7 @@ fun TvEnergyEvScreen(
                                     onClick = { scope.launch { ha.callService("cover", if (primaryEv.chargePortOpen) "close_cover" else "open_cover", pid) } },
                                     accent = TvColors.Emerald,
                                     active = primaryEv.chargePortOpen,
-                                    modifier = Modifier.weight(0.8f).height(94.dp),
+                                    modifier = Modifier.weight(0.8f).height(104.dp),
                                 ) {
                                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                                         Icon(Icons.Filled.Bolt, null, tint = TvColors.Emerald, modifier = Modifier.size(24.dp))
@@ -304,7 +304,7 @@ fun TvEnergyEvScreen(
                                 TvHoldToConfirmCard(
                                     onConfirmed = { scope.launch { ha.callService("lock", "unlock", lid) } },
                                     accent = TvColors.Amber,
-                                    modifier = Modifier.weight(0.8f).height(94.dp),
+                                    modifier = Modifier.weight(0.8f).height(104.dp),
                                 ) { _, holding, _ ->
                                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                                         Icon(Icons.Filled.LockOpen, null, tint = TvColors.Amber, modifier = Modifier.size(24.dp))
@@ -318,7 +318,7 @@ fun TvEnergyEvScreen(
                                 TvFocusCard(
                                     onClick = { scope.launch { ha.callService("lock", "lock", lid) } },
                                     accent = TvColors.Emerald,
-                                    modifier = Modifier.weight(0.8f).height(94.dp),
+                                    modifier = Modifier.weight(0.8f).height(104.dp),
                                 ) {
                                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                                         Icon(Icons.Filled.Lock, null, tint = TvColors.Emerald, modifier = Modifier.size(24.dp))
@@ -336,7 +336,7 @@ fun TvEnergyEvScreen(
                             TvFocusCard(
                                 onClick = { scope.launch { ha.callService("button", "press", wid) } },
                                 accent = TvColors.Amber,
-                                modifier = Modifier.weight(0.75f).height(94.dp),
+                                modifier = Modifier.weight(0.75f).height(104.dp),
                             ) {
                                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                                     Icon(Icons.Filled.PowerSettingsNew, null, tint = TvColors.Amber, modifier = Modifier.size(24.dp))

@@ -35,11 +35,18 @@ class HouseQuickTileService : TileService() {
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> {
         val app = applicationContext.wearApp
         val clickId = requestParams.currentState.lastClickableId
-
+        val live = app.ha.state.value
+        val snap = app.store.currentGlance
+        val favPins = com.houseconsole.wear.core.WearFavoritesStore.loadPins(this)
+        val favSlots = if (!live.isLockedDown && !snap.isRestricted) {
+            com.houseconsole.wear.core.WearFavoritesResolver.resolveSlots(live, favPins)
+        } else emptyList()
+        val favId = if (clickId.startsWith(ACT_FAV_PREFIX)) clickId.removePrefix(ACT_FAV_PREFIX) else null
+        val matchFav = favId?.let { id -> favSlots.firstOrNull { it.entityId == id } }
         return CallbackToFutureAdapter.getFuture { completer ->
-            if (clickId == ACT_LIGHTS_OFF || clickId == ACT_BEDTIME) {
+            if (clickId == ACT_LIGHTS_OFF || clickId == ACT_BEDTIME || (matchFav != null && !matchFav.requiresHold)) {
                 app.scope.launch {
-                    val statusMsg = executeTileAction(app, clickId)
+                    val statusMsg = if (matchFav != null) executeFavoriteAction(app, matchFav) else executeTileAction(app, clickId)
                     completer.set(buildTile(app, requestParams.deviceConfiguration, feedback = statusMsg))
                 }
             } else {
@@ -47,6 +54,19 @@ class HouseQuickTileService : TileService() {
             }
             "house_quick_tile_$clickId"
         }
+    }
+
+    private suspend fun executeFavoriteAction(app: WearHouseApp, fav: com.houseconsole.wear.core.ResolvedWearFavorite): String {
+        val (domain, svc) = when (fav.kind) {
+            com.houseconsole.wear.core.FavoriteKind.LIGHT -> "light" to "toggle"
+            com.houseconsole.wear.core.FavoriteKind.SWITCH -> "switch" to "toggle"
+            com.houseconsole.wear.core.FavoriteKind.SCENE -> "scene" to "turn_on"
+            com.houseconsole.wear.core.FavoriteKind.CLIMATE -> "climate" to "toggle"
+            com.houseconsole.wear.core.FavoriteKind.LOCK -> return "Open watch to unlock"
+            com.houseconsole.wear.core.FavoriteKind.COVER -> return "Open watch to move"
+        }
+        val res = app.ha.callServiceOrRest(domain, svc, listOf(fav.entityId))
+        return if (res.isSuccess) "${fav.label} ✓" else "Offline — open app"
     }
 
     private suspend fun executeTileAction(app: WearHouseApp, actionId: String): String {
@@ -169,8 +189,56 @@ class HouseQuickTileService : TileService() {
             )
             .build()
 
+        val favPins = com.houseconsole.wear.core.WearFavoritesStore.loadPins(this)
+        val resolvedFavs = if (!live.isLockedDown && !snap.isRestricted && favPins.isNotEmpty()) {
+            com.houseconsole.wear.core.WearFavoritesResolver.resolveSlots(live, favPins)
+        } else emptyList()
+
         val statusLine = feedback ?: "$lockText · $lightsText"
-        val bodyColumn = LayoutElementBuilders.Column.Builder()
+        val bodyColumn = if (resolvedFavs.size >= 2) {
+            val top = resolvedFavs.take(2)
+            val bot = resolvedFavs.drop(2).take(2)
+            fun favBtn(f: com.houseconsole.wear.core.ResolvedWearFavorite) = actionPill(
+                label = f.label.take(11),
+                accentArgb = if (f.isActive) 0xFF38D39F.toInt() else 0xFF4CC9F0.toInt(),
+                clickable = if (f.requiresHold) routeClickable("fav_open_${f.slotIndex}", null) else actionClickable("$ACT_FAV_PREFIX${f.entityId}"),
+            )
+            LayoutElementBuilders.Column.Builder()
+                .setWidth(DimensionBuilders.expand())
+                .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+                .addContent(
+                    LayoutElementBuilders.Row.Builder().setWidth(DimensionBuilders.expand())
+                        .addContent(favBtn(top[0]))
+                        .addContent(LayoutElementBuilders.Spacer.Builder().setWidth(DimensionBuilders.dp(6f)).build())
+                        .addContent(favBtn(top[1]))
+                        .build(),
+                )
+                .addContent(LayoutElementBuilders.Spacer.Builder().setHeight(DimensionBuilders.dp(6f)).build())
+                .apply {
+                    if (bot.isNotEmpty()) {
+                        addContent(
+                            LayoutElementBuilders.Row.Builder().setWidth(DimensionBuilders.expand())
+                                .addContent(favBtn(bot[0]))
+                                .apply {
+                                    if (bot.size > 1) {
+                                        addContent(LayoutElementBuilders.Spacer.Builder().setWidth(DimensionBuilders.dp(6f)).build())
+                                        addContent(favBtn(bot[1]))
+                                    }
+                                }
+                                .build(),
+                        )
+                        addContent(LayoutElementBuilders.Spacer.Builder().setHeight(DimensionBuilders.dp(4f)).build())
+                    }
+                }
+                .addContent(
+                    Text.Builder(this, statusLine)
+                        .setTypography(Typography.TYPOGRAPHY_CAPTION2)
+                        .setColor(ColorBuilders.argb(if (feedback != null) 0xFF38D39F.toInt() else 0xFFB5C0CE.toInt()))
+                        .setMaxLines(1)
+                        .build(),
+                )
+                .build()
+        } else LayoutElementBuilders.Column.Builder()
             .setWidth(DimensionBuilders.expand())
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .addContent(metricRow)
@@ -324,5 +392,6 @@ class HouseQuickTileService : TileService() {
         const val RESOURCES_VERSION = "2"
         const val ACT_LIGHTS_OFF = "act_lights_off"
         const val ACT_BEDTIME = "act_bedtime"
+        const val ACT_FAV_PREFIX = "act_fav:"
     }
 }

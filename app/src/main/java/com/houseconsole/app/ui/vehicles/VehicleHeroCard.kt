@@ -119,12 +119,18 @@ internal fun VehicleHeroCard(
         VehicleMotionState.ASLEEP -> t.inkMuted
     }
     val unitPrefs = LocalUnitPrefs.current
-    val stateLabel = when (v.motionState) {
-        VehicleMotionState.DRIVING -> v.speedKmh?.let { "DRIVING · ${com.houseconsole.app.core.HouseUnits.formatSpeedKmh(it, unitPrefs.isImperialDistance)}" } ?: "DRIVING"
-        VehicleMotionState.CHARGING -> v.chargePowerKw?.let { "CHARGING · ${"%.1f".format(Locale.US, it)} kW" } ?: "CHARGING"
-        VehicleMotionState.PARKED_HOME -> "PARKED · HOME"
-        VehicleMotionState.PARKED_AWAY -> direction?.let { "AWAY · ${it.third} ${it.second}" } ?: "PARKED · AWAY"
-        VehicleMotionState.ASLEEP -> "ASLEEP"
+    val stateLabel = when {
+        v.isManualOnly && v.motionState == VehicleMotionState.PARKED_AWAY ->
+            direction?.let { "PARKED · ${it.third} ${it.second}" } ?: "PARKED · PINNED"
+        v.isManualOnly -> buildList {
+            add(com.houseconsole.core.ha.CoreVehicleGarageAndReminders.powertrainLabel(v.garageMeta, v.isElectric, v.isHybrid))
+            v.garageMeta?.licensePlate?.takeIf { it.isNotBlank() }?.let { add(it) } ?: add("GARAGE")
+        }.joinToString(" · ")
+        v.motionState == VehicleMotionState.DRIVING -> v.speedKmh?.let { "DRIVING · ${com.houseconsole.app.core.HouseUnits.formatSpeedKmh(it, unitPrefs.isImperialDistance)}" } ?: "DRIVING"
+        v.motionState == VehicleMotionState.CHARGING -> v.chargePowerKw?.let { "CHARGING · ${"%.1f".format(Locale.US, it)} kW" } ?: "CHARGING"
+        v.motionState == VehicleMotionState.PARKED_HOME -> "PARKED · HOME"
+        v.motionState == VehicleMotionState.PARKED_AWAY -> direction?.let { "AWAY · ${it.third} ${it.second}" } ?: "PARKED · AWAY"
+        else -> "ASLEEP"
     }
 
     val studioBg = Color(0xFF101215)

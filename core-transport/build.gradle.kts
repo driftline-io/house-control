@@ -17,6 +17,7 @@ kotlin {
 
 dependencies {
     implementation(project(":core-ha"))
+    implementation(libs.okhttp)
     implementation(libs.kxser.json)
     implementation(libs.coroutines.core)
     testImplementation(libs.junit)

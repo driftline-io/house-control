@@ -558,7 +558,12 @@ object EntityResolver {
         config.entities.resolvedEvs().filter { ev ->
             val bat = ev.batteryLevel.takeIf { it.isNotBlank() }?.let { entities[it]?.state?.toDoubleOrNull() }
             val rng = ev.range.takeIf { it.isNotBlank() }?.let { entities[it]?.state?.toDoubleOrNull() }
-            bat != null || rng != null
+            val manual = ev.garage?.manualOnly == true
+            val hasFuel = ev.prefix.isNotBlank() && entities.values.any {
+                val sl = it.id.substringAfter('.').lowercase()
+                it.domain == "sensor" && sl.startsWith(ev.prefix.lowercase()) && (sl.endsWith("_fuel_level") || sl.endsWith("_fuel_range"))
+            }
+            bat != null || rng != null || manual || hasFuel
         }
 
     fun hasVehicle(config: AppConfig, entities: Map<String, Entity>): Boolean =

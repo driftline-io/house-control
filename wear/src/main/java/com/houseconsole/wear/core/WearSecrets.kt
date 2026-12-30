@@ -11,7 +11,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Encrypts Home Assistant credentials on Wear OS using an AndroidKeyStore AES-GCM key. */
-class WearSecrets(context: Context) {
+class WearSecrets(context: Context) : com.houseconsole.app.core.SecretKeyValueStore {
     private val prefs = context.getSharedPreferences("wear_secrets", Context.MODE_PRIVATE)
     private val lock = Any()
     @Volatile
@@ -37,7 +37,7 @@ class WearSecrets(context: Context) {
         return resolved
     }
 
-    fun put(name: String, value: String?) {
+    override fun put(name: String, value: String?) {
         synchronized(lock) {
             if (value == null) {
                 prefs.edit().remove(name).apply()
@@ -49,7 +49,7 @@ class WearSecrets(context: Context) {
         }
     }
 
-    fun get(name: String): String? = synchronized(lock) {
+    override fun get(name: String): String? = synchronized(lock) {
         val raw = prefs.getString(name, null) ?: return@synchronized null
         runCatching {
             val bytes = Base64.decode(raw, Base64.NO_WRAP)

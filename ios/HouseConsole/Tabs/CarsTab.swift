@@ -12,6 +12,7 @@ struct CarsTab: View {
     @State private var confirmCableLockUnlock: Entity?
     @State private var confirmClosure: (title: String, entity: Entity, service: String)?
     @State private var confirmHonk = false
+    @State private var showAddManualCar = false
 
     private var vehicles: [VehicleSnapshot] {
         VehicleDiscovery.discover(
@@ -31,16 +32,19 @@ struct CarsTab: View {
                     EmptyStateCard(
                         symbol: "car.fill",
                         title: HouseStrings.localized("ev.empty.title", fallback: "No vehicles detected"),
-                        message: "Add an EV integration in Home Assistant or configure vehicle entities in Setup."
+                        message: "Add an EV integration in Home Assistant or add a manual car below.",
+                        actionTitle: app.haState.isAdmin ? "Add Manual Car" : nil,
+                        action: app.haState.isAdmin ? { showAddManualCar = true } : nil
                     )
                 } else {
-                    if list.count > 1 {
+                    if list.count > 1 || app.haState.isAdmin {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(Array(list.enumerated()), id: \.element.id) { idx, v in
-                                    WcChip(v.name, symbol: "car.fill", active: idx == min(selectedIndex, list.count - 1)) {
-                                        selectedIndex = idx
-                                    }
+                                    WcChip(v.name, symbol: "car.fill", active: idx == min(selectedIndex, list.count - 1)) { selectedIndex = idx }
+                                }
+                                if app.haState.isAdmin {
+                                    WcChip("Add Car", symbol: "plus", active: false, activeColor: t.accent) { showAddManualCar = true }
                                 }
                             }
                         }
@@ -51,10 +55,13 @@ struct CarsTab: View {
                     chargingCard(v, prefs: prefs)
                     securityClosuresCard(v)
                     climateComfortCard(v, prefs: prefs)
-                    if v.tireFL != nil || v.tireFR != nil || v.tireRL != nil || v.tireRR != nil {
-                        tiresCard(v)
-                    }
+                    if v.tireFL != nil || v.tireFR != nil || v.tireRL != nil || v.tireRR != nil { tiresCard(v) }
                     tripAndActionsCard(v, prefs: prefs)
+                    VehicleGarageExtrasCard(vehicle: v, canEdit: app.haState.isAdmin) { updated in
+                        var evs = app.config.entities.resolvedEvs()
+                        if v.index < evs.count { evs[v.index] = updated } else { evs.append(updated) }
+                        app.updateEntityConfig { $0 = $0.withEvs(evs) }
+                    }
                 }
             }
             .padding(16)
@@ -116,6 +123,12 @@ struct CarsTab: View {
                 }
             }
             Button("Cancel", role: .cancel) {}
+        }
+        .sheet(isPresented: $showAddManualCar) {
+            AddManualVehicleSheet { ev in
+                var evs = app.config.entities.resolvedEvs(); evs.append(ev)
+                app.updateEntityConfig { $0 = $0.withEvs(evs) }; selectedIndex = max(0, evs.count - 1)
+            }
         }
     }
 
@@ -630,69 +643,29 @@ struct CarsTab: View {
     private func miniStat(symbol: String, label: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
-                Image(systemName: symbol)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(t.accent)
-                Text(label.uppercased())
-                    .font(WcFont.micro)
-                    .foregroundStyle(t.inkDim)
+                Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(t.accent)
+                Text(label.uppercased()).font(WcFont.micro).foregroundStyle(t.inkDim)
             }
-            Text(value)
-                .font(WcFont.bodySmSemi)
-                .foregroundStyle(t.ink)
-                .lineLimit(1)
+            Text(value).font(WcFont.bodySmSemi).foregroundStyle(t.ink).lineLimit(1)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(10)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(t.sunken))
     }
 
     @ViewBuilder
-    private func numberSliderRow(
-        title: String,
-        entity: Entity,
-        value: Double,
-        unit: String,
-        fallbackMin: Double,
-        fallbackMax: Double
-    ) -> some View {
+    private func numberSliderRow(title: String, entity: Entity, value: Double, unit: String, fallbackMin: Double, fallbackMax: Double) -> some View {
         let minV = entity.double("min") ?? fallbackMin
         let maxV = max(entity.double("max") ?? fallbackMax, minV + 1)
         let stepV = max(entity.double("step") ?? 1, 1)
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(title)
-                    .font(WcFont.bodySm)
-                    .foregroundStyle(t.inkMuted)
-                Spacer()
-                Text("\(Int(value.rounded()))\(unit)")
-                    .font(WcFont.bodySmSemi)
-                    .foregroundStyle(t.ink)
-            }
+            HStack { Text(title).font(WcFont.bodySm).foregroundStyle(t.inkMuted); Spacer(); Text("\(Int(value.rounded()))\(unit)").font(WcFont.bodySmSemi).foregroundStyle(t.ink) }
             HStack(spacing: 8) {
-                Button {
-                    app.setNumber(entity.id, value: max(minV, value - stepV))
-                } label: {
-                    Image(systemName: "minus.circle.fill")
-                        .font(.system(size: 20))
-                        .foregroundStyle(t.inkMuted)
-                }
-                .buttonStyle(.plain)
-
+                Button { app.setNumber(entity.id, value: max(minV, value - stepV)) } label: { Image(systemName: "minus.circle.fill").font(.system(size: 20)).foregroundStyle(t.inkMuted) }.buttonStyle(.plain)
                 Spacer()
-
-                Button {
-                    app.setNumber(entity.id, value: min(maxV, value + stepV))
-                } label: {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.system(size: 20))
-                        .foregroundStyle(t.accent)
-                }
-                .buttonStyle(.plain)
+                Button { app.setNumber(entity.id, value: min(maxV, value + stepV)) } label: { Image(systemName: "plus.circle.fill").font(.system(size: 20)).foregroundStyle(t.accent) }.buttonStyle(.plain)
             }
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(t.sunken))
+        .padding(10).background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(t.sunken))
     }
 
     private func nextSelectOption(current: String, options: [String]) -> String {
