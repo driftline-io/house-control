@@ -2,6 +2,7 @@ package com.houseconsole.app
 
 import com.houseconsole.app.core.AudioSyncPlanner
 import com.houseconsole.app.core.ClockDriftFilter
+import com.houseconsole.app.core.GestureSettings
 import com.houseconsole.app.core.LanPeerCallProtocol
 import com.houseconsole.app.core.LocalAlarm
 import com.houseconsole.app.core.OfflineAlarmMath
@@ -144,5 +145,10 @@ class CoreTransportModuleTest {
         val decoded = LanPeerCallProtocol.decodeSignal(LanPeerCallProtocol.encodeSignal(sig))
         assertEquals("c1", decoded?.callId)
         assertTrue(LanPeerCallProtocol.constantTimeEquals("abc", "abc"))
+    }
+
+    @Test
+    fun gestureSettingsDefaultDoesNotTriggerAllLightsOff() {
+        assertEquals("none", GestureSettings().threeFingerTap)
     }
 }

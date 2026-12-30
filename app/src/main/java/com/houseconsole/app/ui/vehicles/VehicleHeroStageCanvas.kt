@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -72,7 +73,7 @@ internal fun VehicleShowcaseStage(
                 animationSpec = tween(if (LocalMotionLevel.current == MotionLevel.STILL) 0 else 650),
                 label = "car_render",
             ) { (url, mState) ->
-                val bmp = rememberArtwork(url, imageLoader)
+                val bmp = rememberArtwork(url, imageLoader, maxDimPx = 2048)
                 if (bmp != null) {
                     val useFit = wide && bmp.width > bmp.height
                     val stageBackdrop by produceState<List<Color>?>(
@@ -135,6 +136,7 @@ internal fun VehicleShowcaseStage(
                                 bitmap = bmp,
                                 contentDescription = v.name,
                                 contentScale = if (useFit) ContentScale.Fit else ContentScale.Crop,
+                                filterQuality = FilterQuality.High,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .then(
@@ -147,6 +149,7 @@ internal fun VehicleShowcaseStage(
                                                     val bh = bmp.height.toFloat().coerceAtLeast(1f)
                                                     val fitScale = minOf(size.width / bw, size.height / bh)
                                                     val fitW = bw * fitScale
+                                                    val fitH = bh * fitScale
                                                     val leftEdge = (size.width - fitW) * 0.5f
                                                     if (leftEdge > 2f && size.width > 0f) {
                                                         val fadeW = fitW * 0.11f
@@ -162,6 +165,27 @@ internal fun VehicleShowcaseStage(
                                                                     f1 to Color.Black,
                                                                     f2 to Color.Black,
                                                                     f3 to Color.Transparent,
+                                                                    1f to Color.Transparent,
+                                                                ),
+                                                            ),
+                                                            blendMode = BlendMode.DstIn,
+                                                        )
+                                                    }
+                                                    val topEdge = (size.height - fitH) * 0.5f
+                                                    if (topEdge > 2f && size.height > 0f) {
+                                                        val fadeH = fitH * 0.14f
+                                                        val t0 = (topEdge / size.height).coerceIn(0f, 0.45f)
+                                                        val t1 = ((topEdge + fadeH) / size.height).coerceIn(t0 + 0.01f, 0.49f)
+                                                        val t2 = ((topEdge + fitH - fadeH) / size.height).coerceIn(0.51f, 0.99f)
+                                                        val t3 = ((topEdge + fitH) / size.height).coerceIn(t2 + 0.01f, 1f)
+                                                        drawRect(
+                                                            brush = Brush.verticalGradient(
+                                                                colorStops = arrayOf(
+                                                                    0f to Color.Transparent,
+                                                                    t0 to Color.Transparent,
+                                                                    t1 to Color.Black,
+                                                                    t2 to Color.Black,
+                                                                    t3 to Color.Transparent,
                                                                     1f to Color.Transparent,
                                                                 ),
                                                             ),

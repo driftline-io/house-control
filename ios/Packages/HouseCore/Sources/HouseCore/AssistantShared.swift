@@ -597,7 +597,7 @@ public struct GestureSettings: Codable, Equatable, Hashable, Sendable {
         enabled: Bool = true,
         twoFingerDown: String = "ambient",
         twoFingerUp: String = "security",
-        threeFingerTap: String = "all_lights_off",
+        threeFingerTap: String = "none",
         clapEnabled: Bool = false,
         clapAction: String = "one_button"
     ) {
@@ -614,7 +614,7 @@ public struct GestureSettings: Codable, Equatable, Hashable, Sendable {
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         twoFingerDown = try c.decodeIfPresent(String.self, forKey: .twoFingerDown) ?? "ambient"
         twoFingerUp = try c.decodeIfPresent(String.self, forKey: .twoFingerUp) ?? "security"
-        threeFingerTap = try c.decodeIfPresent(String.self, forKey: .threeFingerTap) ?? "all_lights_off"
+        threeFingerTap = try c.decodeIfPresent(String.self, forKey: .threeFingerTap) ?? "none"
         clapEnabled = try c.decodeIfPresent(Bool.self, forKey: .clapEnabled) ?? false
         clapAction = try c.decodeIfPresent(String.self, forKey: .clapAction) ?? "one_button"
     }

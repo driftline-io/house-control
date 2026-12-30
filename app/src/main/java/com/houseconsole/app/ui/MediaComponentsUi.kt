@@ -49,26 +49,38 @@ fun rememberBlurredArtwork(url: String?, loader: (suspend (String) -> ByteArray)
     return bmp
 }
 
+internal fun computeArtworkSampleSize(outWidth: Int, outHeight: Int, maxDimPx: Int): Int {
+    if (outWidth <= 0 || outHeight <= 0 || maxDimPx <= 0) return 1
+    var sample = 1
+    while (outWidth / sample > maxDimPx || outHeight / sample > maxDimPx) sample *= 2
+    return sample
+}
+
 /** Loads an HA entity_picture (e.g. album or TV art) lazily, cached in memory to prevent scroll flicker/jumps. */
 @Composable
-fun rememberArtwork(url: String?, loader: (suspend (String) -> ByteArray)?): ImageBitmap? {
-    var bmp by remember(url) { mutableStateOf(url?.let { ArtworkCache.get(it) }) }
-    LaunchedEffect(url, loader) {
-        if (url.isNullOrBlank() || loader == null) { bmp = null; return@LaunchedEffect }
-        ArtworkCache.get(url)?.let { bmp = it; return@LaunchedEffect }
+fun rememberArtwork(
+    url: String?,
+    loader: (suspend (String) -> ByteArray)?,
+    maxDimPx: Int = 640,
+): ImageBitmap? {
+    val cacheKey = url?.takeIf { it.isNotBlank() }?.let { if (maxDimPx == 640) it else "$it@$maxDimPx" }
+    var bmp by remember(cacheKey) { mutableStateOf(cacheKey?.let { ArtworkCache.get(it) }) }
+    LaunchedEffect(cacheKey, loader) {
+        if (url.isNullOrBlank() || cacheKey == null || loader == null) { bmp = null; return@LaunchedEffect }
+        ArtworkCache.get(cacheKey)?.let { bmp = it; return@LaunchedEffect }
         val decoded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             runCatching {
                 val b = loader(url)
                 if (b.isEmpty()) return@runCatching null
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(b, 0, b.size, bounds)
-                var sample = 1
-                while (bounds.outWidth / sample > 640 || bounds.outHeight / sample > 640) sample *= 2
-                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = computeArtworkSampleSize(bounds.outWidth, bounds.outHeight, maxDimPx)
+                }
                 BitmapFactory.decodeByteArray(b, 0, b.size, opts)?.asImageBitmap()
             }.getOrNull()
         }
-        if (decoded != null) ArtworkCache.put(url, decoded)
+        if (decoded != null) ArtworkCache.put(cacheKey, decoded)
         bmp = decoded
     }
     return bmp

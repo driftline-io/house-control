@@ -823,20 +823,12 @@ struct LightsTab: View {
         }
     }
 
+    private var sortMode: TabSortMode { app.sortMode(for: "lights") }
+
     private var filteredRooms: [LightRoom] {
-        let base: [LightRoom]
-        if selectedFilter == "all" {
-            base = allRooms
-        } else if selectedFilter == "on" {
-            base = allRooms.filter { $0.onCount > 0 }
-        } else {
-            base = allRooms.filter { $0.floor == selectedFilter }
-        }
-        return base.sorted { lhs, rhs in
-            let lOn = lhs.onCount > 0
-            let rOn = rhs.onCount > 0
-            if lOn != rOn { return lOn }
-            return lhs.name.lowercased() < rhs.name.lowercased()
+        let base = selectedFilter == "all" ? allRooms : (selectedFilter == "on" ? allRooms.filter { $0.onCount > 0 } : allRooms.filter { $0.floor == selectedFilter })
+        return TabSort.sortByMode(base, mode: sortMode, nameOf: \.name) {
+            TabSort.effectiveGroupLastUsedSec(entityIds: $0.lights.map(\.id), entities: app.visibleEntities, localTouches: app.recencyTouches, historyTimes: app.recencyHistoryTimes)
         }
     }
 
@@ -1177,23 +1169,20 @@ struct LightsTab: View {
     }
 
     private func filterBar(totalOn: Int, totalCount: Int) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                filterPill("All (\(totalCount))", selected: selectedFilter == "all") {
-                    selectedFilter = "all"
-                }
-                filterPill("On (\(totalOn))", selected: selectedFilter == "on", dot: totalOn > 0) {
-                    selectedFilter = "on"
-                }
-                if floors.count > 1 {
-                    ForEach(floors, id: \.self) { fl in
-                        let flOn = allRooms.filter { $0.floor == fl }.reduce(0) { $0 + $1.onCount }
-                        filterPill(flOn > 0 ? "\(fl) · \(flOn)" : fl, selected: selectedFilter == fl, dot: flOn > 0) {
-                            selectedFilter = fl
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    filterPill("All (\(totalCount))", selected: selectedFilter == "all") { selectedFilter = "all" }
+                    filterPill("On (\(totalOn))", selected: selectedFilter == "on", dot: totalOn > 0) { selectedFilter = "on" }
+                    if floors.count > 1 {
+                        ForEach(floors, id: \.self) { fl in
+                            let flOn = allRooms.filter { $0.floor == fl }.reduce(0) { $0 + $1.onCount }
+                            filterPill(flOn > 0 ? "\(fl) · \(flOn)" : fl, selected: selectedFilter == fl, dot: flOn > 0) { selectedFilter = fl }
                         }
                     }
                 }
             }
+            TabSortPill(mode: sortMode) { app.toggleSortMode(for: "lights") }
         }
     }
 

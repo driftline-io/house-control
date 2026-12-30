@@ -1,5 +1,6 @@
 package com.houseconsole.app.ui
 
+import com.houseconsole.app.ha.Area
 import com.houseconsole.app.ha.Entity
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -210,5 +211,82 @@ class TabSortTest {
         )
         val reconciled = applyKeyOrder(modifiedItems, listOf("a", "b", "c")) { it.id }
         assertEquals(listOf("a", "c", "d"), reconciled.map { it.id })
+    }
+
+    @Test
+    fun sortLightRoomsAndLightsRespectModeAndFilters() {
+        val kitchen = AreaSummary(Area("kitchen", "Kitchen", "Ground"), lightsOn = 1, lights = 2, lightIds = listOf("light.k_b", "light.k_a"), coversOpen = 0, covers = 0, temp = null)
+        val attic = AreaSummary(Area("attic", "Attic", "Upstairs"), lightsOn = 0, lights = 1, lightIds = listOf("light.attic"), coversOpen = 0, covers = 0, temp = null)
+        val bedroom = AreaSummary(Area("bedroom", "Bedroom", "Upstairs"), lightsOn = 1, lights = 1, lightIds = listOf("light.bed"), coversOpen = 0, covers = 0, temp = null)
+        val entities = mapOf(
+            "light.k_a" to entity("light.k_a", "Pendant", state = "on", lastChanged = 100.0),
+            "light.k_b" to entity("light.k_b", "Bench", state = "off", lastChanged = 500.0),
+            "light.attic" to entity("light.attic", "Attic Bulb", state = "off", lastChanged = 900.0),
+            "light.bed" to entity("light.bed", "Lamp", state = "on", lastChanged = 200.0),
+        )
+        val localTouches = mapOf("light.k_a" to 1200.0)
+        val historyTimes = mapOf("light.bed" to 1500.0, "light.attic" to 300.0, "light.k_b" to 400.0)
+        val rooms = listOf(kitchen, attic, bedroom)
+
+        assertEquals(
+            listOf("bedroom", "kitchen", "attic"),
+            sortLightRooms(rooms, "all", TabSortMode.RECENT, entities, localTouches, historyTimes).map { it.area.id },
+        )
+        assertEquals(
+            listOf("attic", "bedroom", "kitchen"),
+            sortLightRooms(rooms, "all", TabSortMode.ALPHA, entities, localTouches, historyTimes).map { it.area.id },
+        )
+        assertEquals(
+            listOf("bedroom", "kitchen"),
+            sortLightRooms(rooms, "on", TabSortMode.RECENT, entities, localTouches, historyTimes).map { it.area.id },
+        )
+        assertEquals(
+            listOf("attic", "bedroom"),
+            sortLightRooms(rooms, "Upstairs", TabSortMode.ALPHA, entities, localTouches, historyTimes).map { it.area.id },
+        )
+
+        // Tie-break in RECENT mode falls back to A–Z
+        val tied = sortLightRooms(listOf(kitchen, attic), "all", TabSortMode.RECENT, entities, emptyMap(), mapOf("light.k_a" to 0.0, "light.k_b" to 0.0, "light.attic" to 0.0))
+        assertEquals(listOf("attic", "kitchen"), tied.map { it.area.id })
+
+        // Individual room lights sort by RECENT or A–Z
+        assertEquals(
+            listOf("light.k_a", "light.k_b"),
+            sortRoomLights(kitchen.lightIds, entities, TabSortMode.RECENT, localTouches, historyTimes).map { it.id },
+        )
+        assertEquals(
+            listOf("light.k_b", "light.k_a"),
+            sortRoomLights(kitchen.lightIds, entities, TabSortMode.ALPHA, localTouches, historyTimes).map { it.id },
+        )
+    }
+
+    @Test
+    fun historyDetectsLightBrightnessChangesAndIgnoresReconnectBlips() {
+        fun pt(state: String, lu: Double, bri: Int? = null) = JsonObject(
+            buildMap {
+                put("s", JsonPrimitive(state))
+                put("lu", JsonPrimitive(lu))
+                if (bri != null) put("a", JsonObject(mapOf("brightness" to JsonPrimitive(bri))))
+            },
+        )
+        val history = mapOf(
+            "light.kitchen" to listOf(
+                pt("on", 1000.0, bri = 100),
+                pt("on", 2000.0, bri = 105), // delta 5 < 8, ignored
+                pt("on", 3000.0, bri = 160), // delta 55 >= 8, counted
+                pt("unavailable", 4000.0),
+                pt("on", 4001.0, bri = 160), // reconnect blip, ignored
+            ),
+        )
+        val realTimes = extractRealLastUsedFromHistory(listOf("light.kitchen"), history)
+        assertEquals(3000.0, realTimes["light.kitchen"]!!, 0.001)
+    }
+
+    @Test
+    fun artworkSampleSizePreservesVehicleResolution() {
+        assertEquals(4, computeArtworkSampleSize(1344, 756, 640))
+        assertEquals(1, computeArtworkSampleSize(1344, 756, 2048))
+        assertEquals(2, computeArtworkSampleSize(4032, 3024, 2048))
+        assertEquals(1, computeArtworkSampleSize(0, 0, 2048))
     }
 }

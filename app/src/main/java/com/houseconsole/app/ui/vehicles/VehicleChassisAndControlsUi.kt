@@ -38,6 +38,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
@@ -60,7 +61,7 @@ internal fun VehicleChassisCard(
     val t = LocalWc.current
     val emerald = Color(0xFF119B67)
     val amber = Color(0xFFDF840C)
-    val topDownBmp = rememberArtwork(v.topDownImageUrl, imageLoader)
+    val topDownBmp = rememberArtwork(v.topDownImageUrl, imageLoader, maxDimPx = 1280)
     val studioBg = Color(0xFF101215)
     val onDarkStage = topDownBmp != null
 
@@ -129,7 +130,7 @@ internal fun VehicleChassisCard(
                 val rrDoorOpen = v.rearPassengerDoor?.on == true
 
                 if (topDownBmp != null) {
-                    Image(bitmap = topDownBmp, contentDescription = "${v.name} top-down view", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                    Image(bitmap = topDownBmp, contentDescription = "${v.name} top-down view", contentScale = ContentScale.Fit, filterQuality = FilterQuality.High, modifier = Modifier.fillMaxSize())
                 }
 
                 Canvas(Modifier.fillMaxSize()) {

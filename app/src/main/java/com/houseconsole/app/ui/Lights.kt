@@ -48,6 +48,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -1239,6 +1240,7 @@ fun CohesiveLightsTab(
     fun sendLightService(service: String, lights: List<Entity>, data: JsonObject = JsonObject(emptyMap()), customFade: Int = fadeSec) {
         val ids = lights.filter { it.available }.map { it.id }.distinct()
         if (ids.isEmpty()) return
+        EntityRecencyStore.recordAll(ids)
         val payload = com.houseconsole.app.core.LightDynamics.withTransition(data, customFade)
         if (onLightCall != null) {
             onLightCall(service, ids, payload)
@@ -1274,19 +1276,18 @@ fun CohesiveLightsTab(
         roomsWithLights.mapNotNull { it.area.floor?.takeIf { f -> f.isNotBlank() } }.distinct()
     }
     var selectedFilter by remember { mutableStateOf("all") } // "all", "on", or floor name
+    var sortMode by rememberTabSortMode("lights")
+    val localTouches by EntityRecencyStore.touches.collectAsState()
+    val historyTimes by EntityRecencyStore.historyTimes.collectAsState()
+    LaunchedEffect(Unit) { EntityRecencyStore.flush() }
     val expandedRooms = remember { mutableStateMapOf<String, Boolean>() }
     var globalTuneOpen by remember { mutableStateOf(false) }
     var optimisticPresetId by remember { mutableStateOf<String?>(null) }
 
-    val filteredSummaries = remember(roomsWithLights, selectedFilter) {
-        val base = when (selectedFilter) {
-            "all" -> roomsWithLights
-            "on" -> roomsWithLights.filter { it.lightsOn > 0 }
-            else -> roomsWithLights.filter { it.area.floor == selectedFilter }
-        }
-        base.sortedWith(compareByDescending<AreaSummary> { it.lightsOn > 0 }.thenBy { it.area.name.lowercase() })
+    val filteredSummaries = remember(roomsWithLights, selectedFilter, sortMode, entities, localTouches, historyTimes) {
+        sortLightRooms(roomsWithLights, selectedFilter, sortMode, entities, localTouches, historyTimes)
     }
-    val orderedSummaries = rememberDelayedOrder(filteredSummaries, keyOf = { it.area.id })
+    val orderedSummaries = rememberDelayedOrder(filteredSummaries, keyOf = { it.area.id }, immediateKey = sortMode)
 
     val scopedLights = remember(filteredSummaries, entities) {
         filteredSummaries.flatMap { it.lightIds }.distinct().mapNotNull { entities[it] }
@@ -1531,31 +1532,16 @@ fun CohesiveLightsTab(
                         }
                     }
                 }
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    item("f_all") {
-                        LightsFilterPill("All ($totalCount)", selected = selectedFilter == "all") {
-                            selectedFilter = "all"
-                        }
-                    }
-                    item("f_on") {
-                        LightsFilterPill("On ($totalOn)", selected = selectedFilter == "on", accentDot = totalOn > 0) {
-                            selectedFilter = "on"
-                        }
-                    }
-                    if (floors.size > 1) {
-                        items(floors, key = { "fl_$it" }) { fl ->
-                            val flOn = roomsWithLights.filter { it.area.floor == fl }.sumOf { it.lightsOn }
-                            LightsFilterPill(
-                                label = if (flOn > 0) "$fl · $flOn" else fl,
-                                selected = selectedFilter == fl,
-                                accentDot = flOn > 0,
-                            ) { selectedFilter = fl }
-                        }
-                    }
-                }
+                LightsFilterAndSortRow(
+                    totalCount = totalCount,
+                    totalOn = totalOn,
+                    floors = floors,
+                    roomsWithLights = roomsWithLights,
+                    selectedFilter = selectedFilter,
+                    onSelectFilter = { selectedFilter = it },
+                    sortMode = sortMode,
+                    onToggleSort = { sortMode = sortMode.next() },
+                )
             }
         }
         }
@@ -1646,8 +1632,8 @@ fun CohesiveLightsTab(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         pair.forEach { s ->
-                            val roomLights = remember(s.lightIds, entities) {
-                                s.lightIds.mapNotNull { entities[it] }.sortedBy { it.name.lowercase() }
+                            val roomLights = remember(s.lightIds, entities, sortMode, localTouches, historyTimes) {
+                                sortRoomLights(s.lightIds, entities, sortMode, localTouches, historyTimes)
                             }
                             LightGesturePad(
                                 title = s.area.name,
@@ -1699,8 +1685,8 @@ fun CohesiveLightsTab(
                 RoomFixtureRoleAndMusicSyncCard(areas = areas, entities = entities, areaOf = areaOf, isAdmin = isAdmin)
             }
             items(orderedSummaries, key = { it.area.id }) { s ->
-                val roomLights = remember(s.lightIds, entities) {
-                    s.lightIds.mapNotNull { entities[it] }.sortedBy { it.name.lowercase() }
+                val roomLights = remember(s.lightIds, entities, sortMode, localTouches, historyTimes) {
+                    sortRoomLights(s.lightIds, entities, sortMode, localTouches, historyTimes)
                 }
                 val since = remember(roomLights, homeZone) { LightsModel.formatSince(roomLights, zone = homeZone) }
                 val sub = when {
@@ -1720,7 +1706,7 @@ fun CohesiveLightsTab(
                         if (onLightCall != null) {
                             val turnOff = roomLights.any { it.on }
                             sendLightService(if (turnOff) "turn_off" else "turn_on", if (turnOff) roomLights.filter { it.on } else roomLights)
-                        } else onToggleArea(s)
+                        } else { EntityRecencyStore.recordAll(roomLights.map { it.id }); onToggleArea(s) }
                     },
                     onGroupBrightness = { pct -> fadeGroupBri(s.area.name, roomLights, pct) },
                     onGroupKelvin = { k -> fadeGroupKelvin(s.area.name, roomLights, k) },
@@ -1738,7 +1724,7 @@ fun CohesiveLightsTab(
     sheetRoomId?.let { rid ->
         val summary = roomsWithLights.firstOrNull { it.area.id == rid }
         if (summary != null) {
-            val roomLights = summary.lightIds.mapNotNull { entities[it] }.sortedBy { it.name.lowercase() }
+            val roomLights = sortRoomLights(summary.lightIds, entities, sortMode, localTouches, historyTimes)
             val roomScenes = entities.values
                 .filter { it.domain == "scene" && it.available && areaOf[it.id] == rid }
                 .sortedBy { it.name.lowercase() }

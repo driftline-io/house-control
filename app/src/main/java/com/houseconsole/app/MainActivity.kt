@@ -640,7 +640,7 @@ class MainActivity : ComponentActivity() {
                 entities.values.forEach { e ->
                     if (e.domain == "climate" && !com.houseconsole.app.core.EntityResolver.isEvEntity(appConfig, e.id)) add(e.id)
                     else if (e.domain == "cover" && !com.houseconsole.app.core.EntityResolver.isEvEntity(appConfig, e.id)) add(e.id)
-                    else if (e.domain == "vacuum") add(e.id)
+                    else if (e.domain == "vacuum" || e.domain == "light") add(e.id)
                 }
                 listOf(
                     ec.coffeeSwitch, ec.coffeeBrewing, ec.coffeeSteamBoiler, ec.coffeeBackflush,

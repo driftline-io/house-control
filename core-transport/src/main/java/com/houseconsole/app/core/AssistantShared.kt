@@ -275,7 +275,7 @@ data class GestureSettings(
     /** "none", "ambient", "security", "house_3d", "timers", "one_button", "all_lights_off", "bedtime" */
     val twoFingerDown: String = "ambient",
     val twoFingerUp: String = "security",
-    val threeFingerTap: String = "all_lights_off",
+    val threeFingerTap: String = "none",
     val clapEnabled: Boolean = false,
     val clapAction: String = "one_button",
 )

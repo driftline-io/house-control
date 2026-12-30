@@ -1057,7 +1057,7 @@ final class AppState {
 
     func refreshRecencyHistory() async {
         let ids = visibleEntities.values
-            .filter { ["climate", "cover", "vacuum"].contains($0.domain) }
+            .filter { ["climate", "cover", "vacuum", "light"].contains($0.domain) }
             .map(\.id)
         guard !ids.isEmpty else { return }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)

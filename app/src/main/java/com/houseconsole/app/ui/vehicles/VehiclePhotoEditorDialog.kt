@@ -209,7 +209,7 @@ internal fun VehicleStatePhotoSlot(
     portrait: Boolean = false,
 ) {
     val t = LocalWc.current
-    val bmp = rememberArtwork(url.takeIf { it.isNotBlank() }, imageLoader)
+    val bmp = rememberArtwork(url.takeIf { it.isNotBlank() }, imageLoader, maxDimPx = 1280)
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(16.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),

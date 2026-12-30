@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -61,6 +62,75 @@ import com.houseconsole.core.ha.CoreWledAndAudioDsp.WledEffectCategory
 import com.houseconsole.core.ha.CoreWledAndAudioDsp.WledReachability
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
+
+internal fun sortLightRooms(
+    rooms: List<AreaSummary>,
+    filter: String,
+    sortMode: TabSortMode,
+    entities: Map<String, Entity>,
+    localTouches: Map<String, Double>,
+    historyTimes: Map<String, Double> = emptyMap(),
+): List<AreaSummary> {
+    val base = when (filter) {
+        "all" -> rooms
+        "on" -> rooms.filter { it.lightsOn > 0 }
+        else -> rooms.filter { it.area.floor == filter }
+    }
+    return sortByMode(
+        items = base,
+        mode = sortMode,
+        nameOf = { it.area.name },
+        lastUsedSecOf = { effectiveGroupLastUsedSec(it.lightIds, entities, localTouches, historyTimes = historyTimes) },
+    )
+}
+
+internal fun sortRoomLights(
+    lightIds: List<String>,
+    entities: Map<String, Entity>,
+    sortMode: TabSortMode,
+    localTouches: Map<String, Double>,
+    historyTimes: Map<String, Double> = emptyMap(),
+): List<Entity> = sortByMode(
+    items = lightIds.mapNotNull { entities[it] },
+    mode = sortMode,
+    nameOf = { it.name },
+    lastUsedSecOf = { effectiveLastUsedSec(it, localTouches, historyTimes) },
+)
+
+@Composable
+internal fun LightsFilterAndSortRow(
+    totalCount: Int,
+    totalOn: Int,
+    floors: List<String>,
+    roomsWithLights: List<AreaSummary>,
+    selectedFilter: String,
+    onSelectFilter: (String) -> Unit,
+    sortMode: TabSortMode,
+    onToggleSort: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        LazyRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item("f_all") {
+                LightsFilterPill("All ($totalCount)", selected = selectedFilter == "all") { onSelectFilter("all") }
+            }
+            item("f_on") {
+                LightsFilterPill("On ($totalOn)", selected = selectedFilter == "on", accentDot = totalOn > 0) { onSelectFilter("on") }
+            }
+            if (floors.size > 1) {
+                items(floors, key = { "fl_$it" }) { fl ->
+                    val flOn = roomsWithLights.filter { it.area.floor == fl }.sumOf { it.lightsOn }
+                    LightsFilterPill(
+                        label = if (flOn > 0) "$fl · $flOn" else fl,
+                        selected = selectedFilter == fl,
+                        accentDot = flOn > 0,
+                    ) { onSelectFilter(fl) }
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        TabSortPill(sortMode, onToggle = onToggleSort)
+    }
+}
 
 /** Shared category pill extracted from Lights.kt. */
 @Composable

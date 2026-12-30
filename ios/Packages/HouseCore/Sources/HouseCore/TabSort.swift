@@ -41,6 +41,7 @@ public enum TabSort {
             var lastTargetTemp: Double?
             var lastFanMode: String?
             var lastCoverPos: Int?
+            var lastLightBri: Int?
             var lastRealTs = 0.0
 
             for i in sorted.indices {
@@ -64,12 +65,14 @@ public enum TabSort {
                 let targetTemp = attrs?.double("temperature")
                 let fanMode = attrs?.str("fan_mode")
                 let coverPos = attrs?.int("current_position")
+                let lightBri = domain == "light" ? attrs?.int("brightness") : nil
 
                 guard let prevValid = lastValidState else {
                     lastValidState = state
                     lastTargetTemp = targetTemp
                     lastFanMode = fanMode
                     lastCoverPos = coverPos
+                    lastLightBri = lightBri
                     continue
                 }
 
@@ -86,6 +89,11 @@ public enum TabSort {
                         genuineChange = true
                     }
                 }
+                if !genuineChange && domain == "light" {
+                    if let lb = lightBri, let plb = lastLightBri, abs(lb - plb) >= 8 {
+                        genuineChange = true
+                    }
+                }
 
                 if genuineChange && lu > lastRealTs {
                     lastRealTs = lu
@@ -94,6 +102,7 @@ public enum TabSort {
                 if let t = targetTemp { lastTargetTemp = t }
                 if let fm = fanMode { lastFanMode = fm }
                 if let cp = coverPos { lastCoverPos = cp }
+                if let lb = lightBri { lastLightBri = lb }
             }
             out[id] = lastRealTs
         }
@@ -174,7 +183,7 @@ public final class EntityRecencyStore: @unchecked Sendable {
     private static let storeKey = "house_console.entity_recency.json"
     private static let maxEntries = 200
     private static let invalidStates: Set<String> = ["", "unavailable", "unknown"]
-    private static let trackedDomains: Set<String> = ["climate", "cover", "vacuum", "switch", "input_boolean"]
+    private static let trackedDomains: Set<String> = ["light", "climate", "cover", "vacuum", "switch", "input_boolean"]
 
     private let lock = NSLock()
     private let store: KeyValueStore
@@ -182,6 +191,7 @@ public final class EntityRecencyStore: @unchecked Sendable {
     private var lastValidState: [String: String] = [:]
     private var lastTargetTemp: [String: Double] = [:]
     private var lastCoverPos: [String: Int] = [:]
+    private var lastLightBri: [String: Int] = [:]
     private var _historyTimes: [String: Double] = [:]
 
     public init(store: KeyValueStore = UserDefaultsKeyValueStore()) {
@@ -219,18 +229,22 @@ public final class EntityRecencyStore: @unchecked Sendable {
                 if Self.invalidStates.contains(st) { continue }
                 let temp = e.domain == "climate" ? e.double("temperature") : nil
                 let pos = e.domain == "cover" ? e.int("current_position") : nil
+                let bri = e.domain == "light" ? e.int("brightness") : nil
                 guard let prev = lastValidState[id] else {
                     lastValidState[id] = st
                     if let temp { lastTargetTemp[id] = temp }
                     if let pos { lastCoverPos[id] = pos }
+                    if let bri { lastLightBri[id] = bri }
                     continue
                 }
                 let genuine = st != prev ||
                     (temp != nil && lastTargetTemp[id].map { abs(temp! - $0) >= 0.1 } == true) ||
-                    (pos != nil && lastCoverPos[id].map { abs(pos! - $0) >= 3 } == true)
+                    (pos != nil && lastCoverPos[id].map { abs(pos! - $0) >= 3 } == true) ||
+                    (bri != nil && lastLightBri[id].map { abs(bri! - $0) >= 8 } == true)
                 lastValidState[id] = st
                 if let temp { lastTargetTemp[id] = temp }
                 if let pos { lastCoverPos[id] = pos }
+                if let bri { lastLightBri[id] = bri }
                 if genuine {
                     rawMs[id] = nowMs
                     changed = true

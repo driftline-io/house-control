@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -236,15 +235,6 @@ private class ScallopShape(private val lobes: Int = 12, private val depth: Float
     }
 }
 
-private fun skyPalette(cond: String?): Pair<Color, Color> = when (cond) {
-    "clear-night", "partlycloudy-night" -> Color(0xFF141B3A) to Color(0xFF283566)
-    "rainy", "pouring" -> Color(0xFF1F304D) to Color(0xFF39557D)
-    "lightning", "lightning-rainy" -> Color(0xFF251D44) to Color(0xFF473778)
-    "cloudy", "fog" -> Color(0xFF383B42) to Color(0xFF566882)
-    "partlycloudy" -> Color(0xFF283E88) to Color(0xFF4F69C6)
-    else -> Color(0xFF233986) to Color(0xFF4A64C4) // crisp sunny royal blue (like Pixel Weather)
-}
-
 /** The redesigned Pixel Weather–inspired Weather tab. */
 @Composable
 fun WeatherTab(
@@ -365,86 +355,18 @@ fun WeatherTab(
     val wZone = entities["zone.home"] ?: entities.values.firstOrNull { it.domain == "zone" && it.double("latitude") != null }
     TabGrid(480.dp) {
         item(key = "weather_ensemble_conf", span = FullLine) { com.houseconsole.app.core.WeatherEnsembleConfidenceCard(wCfg.weatherEnsembleEnabled, wZone?.double("latitude"), wZone?.double("longitude"), wApp.http, { en -> wApp.config.update { it.copy(weatherEnsembleEnabled = en) } }, canToggle = wApp.ha.isAdmin.collectAsState().value && !wApp.ha.isRestrictedOrChildSession()) }
-        // 1. Atmospheric Sky Hero Card
+        // 1. Atmospheric Sky Hero Card (compact horizontal on tablets, tall vertical on phones)
         item(span = FullLine) {
-            val (skyTop, skyBot) = skyPalette(cond)
-            Box(Modifier.rise().fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Brush.verticalGradient(listOf(skyTop, skyBot)))) {
-                // Soft atmospheric sun/moon halo glow in top-right (matching Pixel Weather)
-                Canvas(Modifier.matchParentSize()) {
-                    val orbCenter = Offset(size.width * 0.88f, size.height * 0.18f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.08f), Color.Transparent),
-                            center = orbCenter,
-                            radius = size.width * 0.55f,
-                        ),
-                        radius = size.width * 0.55f,
-                        center = orbCenter,
-                    )
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.08f),
-                        radius = size.width * 0.72f,
-                        center = orbCenter,
-                        style = Stroke(width = 1.5.dp.toPx()),
-                    )
-                }
-
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                station,
-                                style = WcType.headlineSm.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (updated != null) {
-                                Text(
-                                    updated,
-                                    style = WcType.bodySm,
-                                    color = Color.White.copy(alpha = 0.72f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.14f)).padding(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Text(sourceBadge, style = WcType.label.copy(fontSize = 11.sp), color = Color.White.copy(alpha = 0.9f), maxLines = 1, softWrap = false)
-                        }
-                    }
-
-                    Spacer(Modifier.height(14.dp))
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        WxIcon(cond, if (cond == "sunny" || cond == "partlycloudy") Color(0xFFFACC15) else Color.White, 28.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(Wx.label(cond), style = WcType.headlineSm.copy(fontWeight = FontWeight.Medium), color = Color.White)
-                    }
-
-                    TweenText(
-                        fmtWeatherTemp(temp) ?: "—",
-                        WcType.headlineXl.copy(fontSize = 96.sp, lineHeight = 102.sp, fontWeight = FontWeight.Light),
-                        Color.White,
-                    )
-
-                    feelsLike?.let {
-                        Text("Feels like ${fmtWeatherTemp(it) ?: "—"}", style = WcType.body.copy(fontSize = 18.sp, fontWeight = FontWeight.Medium), color = Color.White.copy(alpha = 0.92f))
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "High ${fmtWeatherTemp(hiToday, hiSrcUnit) ?: "—"}  ·  Low ${fmtWeatherTemp(loToday, loSrcUnit) ?: "—"}",
-                        style = WcType.body.copy(fontSize = 16.sp),
-                        color = Color.White.copy(alpha = 0.78f),
-                    )
-                }
-            }
+            WeatherHeroCard(
+                station = station,
+                updated = updated,
+                sourceBadge = sourceBadge,
+                cond = cond,
+                tempText = fmtWeatherTemp(temp),
+                feelsLikeText = feelsLike?.let { fmtWeatherTemp(it) ?: "—" },
+                hiText = fmtWeatherTemp(hiToday, hiSrcUnit),
+                loText = fmtWeatherTemp(loToday, loSrcUnit),
+            )
         }
 
         // 2. BOM Weather Warnings (if any active)
@@ -524,206 +446,203 @@ fun WeatherTab(
             }
         }
 
-        // 4. 7-Day Forecast Pill Capsules
-        item(span = FullLine) {
-            WcCard(padding = 20.dp) {
-                SectionTitle(
-                    Icons.Filled.CalendarMonth,
-                    if (daily.isEmpty()) "Daily forecast" else "${daily.size.coerceAtMost(10)}-day forecast",
-                )
-                Spacer(Modifier.height(16.dp))
-                if (daily.isEmpty()) {
-                    Text(
-                        when {
-                            forecastLoading -> "Loading daily forecast…"
-                            !forecastError.isNullOrBlank() -> "Daily forecast unavailable (${forecastError})"
-                            else -> "Daily forecast unavailable"
-                        },
-                        style = WcType.bodySm,
-                        color = t.inkMuted,
+        // 4. 7-Day Forecast & Today's Outlook (side-by-side on wide tablets, stacked on phones)
+        item(key = "wx_daily_and_outlook", span = FullLine) {
+            val dailyCard: @Composable () -> Unit = {
+                WcCard(padding = 20.dp) {
+                    SectionTitle(
+                        Icons.Filled.CalendarMonth,
+                        if (daily.isEmpty()) "Daily forecast" else "${daily.size.coerceAtMost(10)}-day forecast",
                     )
-                } else {
-                    val currentLocale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
-                    val dayDowFmt = remember(currentLocale) { DateTimeFormatter.ofPattern("EEE", currentLocale) }
-                    val todayDate = ZonedDateTime.now(homeTimeZone).toLocalDate()
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(daily.take(10), key = { it.time }) { d ->
-                            val z = Instant.ofEpochMilli(d.time).atZone(homeTimeZone)
-                            val isToday = z.toLocalDate() == todayDate
-                            val dayName = if (isToday) "Today" else dayDowFmt.format(z)
-                            val pillBg = if (isToday) t.accent.copy(alpha = if (t.dark) 0.16f else 0.10f) else t.sunken
-                            val pillBorder = if (isToday) t.accent.copy(alpha = 0.55f) else t.border
-                            Column(
-                                Modifier
-                                    .width(76.dp)
-                                    .clip(RoundedCornerShape(38.dp))
-                                    .background(pillBg)
-                                    .border(1.dp, pillBorder, RoundedCornerShape(38.dp))
-                                    .padding(vertical = 16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Text(fmtWeatherTemp(d.hi) ?: "—", style = WcType.body.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), color = t.ink, maxLines = 1, softWrap = false)
-                                Text(fmtWeatherTemp(d.lo) ?: "", style = WcType.bodySm.copy(fontSize = 14.sp), color = t.inkMuted, maxLines = 1, softWrap = false)
-                                WxIcon(d.cond, Wx.color(d.cond), 28.dp, Modifier.padding(vertical = 10.dp))
-                                Text(
-                                    d.rainChance?.let { "${it.roundToInt()}%" } ?: "",
-                                    style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                                    color = Color(0xFF588DFF),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Text(dayName, style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = t.ink, maxLines = 1, softWrap = false)
-                                Text(if (unitPrefs.isUsEnglish) "${z.monthValue}/${z.dayOfMonth}" else "${z.dayOfMonth}/${z.monthValue}", style = WcType.bodySm.copy(fontSize = 12.sp), color = t.inkDim, maxLines = 1, softWrap = false)
+                    Spacer(Modifier.height(16.dp))
+                    if (daily.isEmpty()) {
+                        Text(
+                            when {
+                                forecastLoading -> "Loading daily forecast…"
+                                !forecastError.isNullOrBlank() -> "Daily forecast unavailable (${forecastError})"
+                                else -> "Daily forecast unavailable"
+                            },
+                            style = WcType.bodySm,
+                            color = t.inkMuted,
+                        )
+                    } else {
+                        val currentLocale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
+                        val dayDowFmt = remember(currentLocale) { DateTimeFormatter.ofPattern("EEE", currentLocale) }
+                        val todayDate = ZonedDateTime.now(homeTimeZone).toLocalDate()
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(daily.take(10), key = { it.time }) { d ->
+                                val z = Instant.ofEpochMilli(d.time).atZone(homeTimeZone)
+                                val isToday = z.toLocalDate() == todayDate
+                                val dayName = if (isToday) "Today" else dayDowFmt.format(z)
+                                val pillBg = if (isToday) t.accent.copy(alpha = if (t.dark) 0.16f else 0.10f) else t.sunken
+                                val pillBorder = if (isToday) t.accent.copy(alpha = 0.55f) else t.border
+                                Column(
+                                    Modifier
+                                        .width(76.dp)
+                                        .clip(RoundedCornerShape(38.dp))
+                                        .background(pillBg)
+                                        .border(1.dp, pillBorder, RoundedCornerShape(38.dp))
+                                        .padding(vertical = 16.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(fmtWeatherTemp(d.hi) ?: "—", style = WcType.body.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), color = t.ink, maxLines = 1, softWrap = false)
+                                    Text(fmtWeatherTemp(d.lo) ?: "", style = WcType.bodySm.copy(fontSize = 14.sp), color = t.inkMuted, maxLines = 1, softWrap = false)
+                                    WxIcon(d.cond, Wx.color(d.cond), 28.dp, Modifier.padding(vertical = 10.dp))
+                                    Text(
+                                        d.rainChance?.let { "${it.roundToInt()}%" } ?: "",
+                                        style = WcType.bodySm.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                                        color = Color(0xFF588DFF),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(dayName, style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = t.ink, maxLines = 1, softWrap = false)
+                                    Text(if (unitPrefs.isUsEnglish) "${z.monthValue}/${z.dayOfMonth}" else "${z.dayOfMonth}/${z.monthValue}", style = WcType.bodySm.copy(fontSize = 12.sp), color = t.inkDim, maxLines = 1, softWrap = false)
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-
-        // 5. Expressive Metric Tiles — Row 1: Precipitation + Circular Wind
-        item {
-            Row(Modifier.rise().fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                PrecipitationTile(rainMm, rainChance, raining, Modifier.weight(1f).aspectRatio(1f))
-                WindCircleTile(windKmh, windDir, windBearing, windGustKmh, homeLat, homeLon, Modifier.weight(1f).aspectRatio(1f))
-            }
-        }
-
-        // 6. Expressive Metric Tiles — Row 2: Sunrise/Sunset + Scalloped UV Index
-        item {
-            Row(Modifier.rise().fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                SunHorizonTile(entities["sun.sun"], now, Modifier.weight(1f).aspectRatio(1f))
-                UvScallopTile(uv, Modifier.weight(1f).aspectRatio(1f))
-            }
-        }
-
-        // 7. Expressive Metric Tiles — Row 3: Air Quality + Scalloped Visibility
-        item {
-            Row(Modifier.rise().fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                AirQualityTile(aqi, Modifier.weight(1f).aspectRatio(1f))
-                VisibilityCircleTile(visKm, Modifier.weight(1f).aspectRatio(1f))
-            }
-        }
-
-        // 8. Expressive Metric Tiles — Row 4: Wavy Humidity + Circular Pressure Gauge
-        item {
-            Row(Modifier.rise().fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                HumidityWaveTile(rh, Wx.dew(tempC, rh), Modifier.weight(1f).aspectRatio(1f))
-                PressureGaugeTile(pressureHpa, Modifier.weight(1f).aspectRatio(1f))
-            }
-        }
-
-        // 9. Today's Summary & 12h Rain Outlook
-        item(span = FullLine) {
-            WcCard(padding = 20.dp) {
-                val (title, detail, levels) = Wx.rainBrief(upcoming, now, raining, homeTimeZone, unitPrefs.use12HourClock)
-                SectionTitle(Icons.Filled.Subject, "Today's outlook")
-                str("sensor.bom_weather_forecast_today")?.let {
-                    Spacer(Modifier.height(10.dp))
-                    Text(it, style = WcType.body.copy(fontSize = 17.sp, fontWeight = FontWeight.Medium), color = t.ink)
-                }
-                Spacer(Modifier.height(6.dp))
-                Text("$title · $detail", style = WcType.bodySm.copy(fontSize = 14.sp), color = t.inkMuted)
-                val next12 = upcoming.take(12)
-                if (next12.isNotEmpty()) {
-                    val hasChance = next12.any { it.rainChance != null }
-                    val peakPct = next12.mapNotNull { it.rainChance }.maxOrNull()?.roundToInt()
-                    val totalMm = next12.sumOf { it.rainMm }
-                    val maxMm = next12.maxOfOrNull { it.rainMm }?.coerceAtLeast(1.0) ?: 1.0
-                    val maxDisp = com.houseconsole.app.core.HouseUnits.mmToDisplay(maxMm, unitPrefs.isImperialDistance)
-                    val maxMmLabel = if (unitPrefs.isImperialDistance) {
-                        "%.1f".format(Locale.US, maxDisp) + unitPrefs.precipUnit
-                    } else {
-                        (if (maxMm >= 2.0) "${Math.ceil(maxMm).toInt()}" else "%.1f".format(Locale.US, maxMm).removeSuffix(".0")) + "mm"
+            val outlookCard: @Composable () -> Unit = {
+                WcCard(padding = 20.dp) {
+                    val (title, detail, levels) = Wx.rainBrief(upcoming, now, raining, homeTimeZone, unitPrefs.use12HourClock)
+                    SectionTitle(Icons.Filled.Subject, "Today's outlook")
+                    str("sensor.bom_weather_forecast_today")?.let {
+                        Spacer(Modifier.height(10.dp))
+                        Text(it, style = WcType.body.copy(fontSize = 17.sp, fontWeight = FontWeight.Medium), color = t.ink)
                     }
-                    val totalDisp = com.houseconsole.app.core.HouseUnits.mmToDisplay(totalMm, unitPrefs.isImperialDistance)
-                    val summaryMeta = buildList {
-                        if (peakPct != null && peakPct > 0) add("Peak $peakPct%")
-                        if (totalMm >= 0.2) {
-                            val fmtTot = if (unitPrefs.isImperialDistance) "%.2f".format(Locale.US, totalDisp) else "%.1f".format(Locale.US, totalDisp).removeSuffix(".0")
-                            add("$fmtTot ${unitPrefs.precipUnit}")
+                    Spacer(Modifier.height(6.dp))
+                    Text("$title · $detail", style = WcType.bodySm.copy(fontSize = 14.sp), color = t.inkMuted)
+                    val next12 = upcoming.take(12)
+                    if (next12.isNotEmpty()) {
+                        val hasChance = next12.any { it.rainChance != null }
+                        val peakPct = next12.mapNotNull { it.rainChance }.maxOrNull()?.roundToInt()
+                        val totalMm = next12.sumOf { it.rainMm }
+                        val maxMm = next12.maxOfOrNull { it.rainMm }?.coerceAtLeast(1.0) ?: 1.0
+                        val maxDisp = com.houseconsole.app.core.HouseUnits.mmToDisplay(maxMm, unitPrefs.isImperialDistance)
+                        val maxMmLabel = if (unitPrefs.isImperialDistance) {
+                            "%.1f".format(Locale.US, maxDisp) + unitPrefs.precipUnit
+                        } else {
+                            (if (maxMm >= 2.0) "${Math.ceil(maxMm).toInt()}" else "%.1f".format(Locale.US, maxMm).removeSuffix(".0")) + "mm"
                         }
-                    }.joinToString(" · ")
+                        val totalDisp = com.houseconsole.app.core.HouseUnits.mmToDisplay(totalMm, unitPrefs.isImperialDistance)
+                        val summaryMeta = buildList {
+                            if (peakPct != null && peakPct > 0) add("Peak $peakPct%")
+                            if (totalMm >= 0.2) {
+                                val fmtTot = if (unitPrefs.isImperialDistance) "%.2f".format(Locale.US, totalDisp) else "%.1f".format(Locale.US, totalDisp).removeSuffix(".0")
+                                add("$fmtTot ${unitPrefs.precipUnit}")
+                            }
+                        }.joinToString(" · ")
 
-                    Spacer(Modifier.height(14.dp))
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            if (hasChance) "RAIN CHANCE · NEXT 12H" else "RAINFALL · NEXT 12H",
-                            style = WcType.label.copy(fontSize = 10.5.sp, letterSpacing = 0.8.sp),
-                            color = t.inkDim,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (summaryMeta.isNotEmpty()) {
-                            Spacer(Modifier.width(8.dp))
-                            Text(summaryMeta, style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium), color = Color(0xFF588DFF), maxLines = 1, softWrap = false)
+                        Spacer(Modifier.height(14.dp))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (hasChance) "RAIN CHANCE · NEXT 12H" else "RAINFALL · NEXT 12H",
+                                style = WcType.label.copy(fontSize = 10.5.sp, letterSpacing = 0.8.sp),
+                                color = t.inkDim,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (summaryMeta.isNotEmpty()) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(summaryMeta, style = WcType.bodySm.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium), color = Color(0xFF588DFF), maxLines = 1, softWrap = false)
+                            }
                         }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(Modifier.fillMaxWidth().height(58.dp), verticalAlignment = Alignment.Bottom) {
-                        Column(
-                            Modifier.width(34.dp).fillMaxHeight().padding(end = 6.dp),
-                            verticalArrangement = Arrangement.SpaceBetween,
-                            horizontalAlignment = Alignment.End,
-                        ) {
-                            Text(if (hasChance) "100%" else maxMmLabel, style = WcType.bodySm.copy(fontSize = 10.sp), color = t.inkDim, maxLines = 1)
-                            Text(if (hasChance) "0%" else "0", style = WcType.bodySm.copy(fontSize = 10.sp), color = t.inkDim, maxLines = 1)
-                        }
-                        Row(
-                            Modifier.weight(1f).fillMaxHeight(),
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            next12.forEachIndexed { idx, h ->
-                                val frac = if (hasChance) {
-                                    val raw = ((h.rainChance ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
-                                    if (idx == 0 && raining == false && levels.getOrNull(0) == 0) 0f else raw
-                                } else {
-                                    (h.rainMm / maxMm).toFloat().coerceIn(0f, 1f)
-                                }
-                                val barCol = when {
-                                    frac >= 0.7f -> Color(0xFF2155DB)
-                                    frac >= 0.35f -> Color(0xFF588DFF)
-                                    else -> Color(0xFF93C5FD)
-                                }
-                                Box(
-                                    Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(t.sunken.copy(alpha = 0.55f)),
-                                    contentAlignment = Alignment.BottomCenter,
-                                ) {
-                                    if (frac > 0.02f) {
-                                        Box(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .fillMaxHeight(frac.coerceAtLeast(0.14f))
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(barCol),
-                                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(Modifier.fillMaxWidth().height(58.dp), verticalAlignment = Alignment.Bottom) {
+                            Column(
+                                Modifier.width(34.dp).fillMaxHeight().padding(end = 6.dp),
+                                verticalArrangement = Arrangement.SpaceBetween,
+                                horizontalAlignment = Alignment.End,
+                            ) {
+                                Text(if (hasChance) "100%" else maxMmLabel, style = WcType.bodySm.copy(fontSize = 10.sp), color = t.inkDim, maxLines = 1)
+                                Text(if (hasChance) "0%" else "0", style = WcType.bodySm.copy(fontSize = 10.sp), color = t.inkDim, maxLines = 1)
+                            }
+                            Row(
+                                Modifier.weight(1f).fillMaxHeight(),
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                next12.forEachIndexed { idx, h ->
+                                    val frac = if (hasChance) {
+                                        val raw = ((h.rainChance ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
+                                        if (idx == 0 && raining == false && levels.getOrNull(0) == 0) 0f else raw
+                                    } else {
+                                        (h.rainMm / maxMm).toFloat().coerceIn(0f, 1f)
+                                    }
+                                    val barCol = when {
+                                        frac >= 0.7f -> Color(0xFF2155DB)
+                                        frac >= 0.35f -> Color(0xFF588DFF)
+                                        else -> Color(0xFF93C5FD)
+                                    }
+                                    Box(
+                                        Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(t.sunken.copy(alpha = 0.55f)),
+                                        contentAlignment = Alignment.BottomCenter,
+                                    ) {
+                                        if (frac > 0.02f) {
+                                            Box(
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .fillMaxHeight(frac.coerceAtLeast(0.14f))
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(barCol),
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Row(Modifier.fillMaxWidth().padding(start = 34.dp)) {
-                        listOf(0, 3, 6, 9).forEach { i ->
-                            val label = next12.getOrNull(i)?.let { if (i == 0) "Now" else Wx.hourLabel(it.time, homeTimeZone, unitPrefs.use12HourClock) }.orEmpty()
-                            Text(
-                                label,
-                                style = WcType.bodySm.copy(fontSize = 11.sp),
-                                color = t.inkDim,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                            )
+                        Spacer(Modifier.height(6.dp))
+                        Row(Modifier.fillMaxWidth().padding(start = 34.dp)) {
+                            listOf(0, 3, 6, 9).forEach { i ->
+                                val label = next12.getOrNull(i)?.let { if (i == 0) "Now" else Wx.hourLabel(it.time, homeTimeZone, unitPrefs.use12HourClock) }.orEmpty()
+                                Text(
+                                    label,
+                                    style = WcType.bodySm.copy(fontSize = 11.sp),
+                                    color = t.inkDim,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
             }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxWidth >= 820.dp) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
+                        Box(Modifier.weight(1.1f)) { dailyCard() }
+                        Box(Modifier.weight(1f)) { outlookCard() }
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        dailyCard()
+                        outlookCard()
+                    }
+                }
+            }
+        }
+
+        // 5. Expressive Metric Tiles (4×2 compact grid on tablets, 2×4 square grid on phones)
+        item(key = "wx_metrics", span = FullLine) {
+            WeatherMetricTilesGrid(
+                listOf(
+                    false to { m -> PrecipitationTile(rainMm, rainChance, raining, m) },
+                    true to { m -> WindCircleTile(windKmh, windDir, windBearing, windGustKmh, homeLat, homeLon, m) },
+                    false to { m -> SunHorizonTile(entities["sun.sun"], now, m) },
+                    true to { m -> UvScallopTile(uv, m) },
+                    false to { m -> AirQualityTile(aqi, m) },
+                    true to { m -> VisibilityCircleTile(visKm, m) },
+                    false to { m -> HumidityWaveTile(rh, Wx.dew(tempC, rh), m) },
+                    true to { m -> PressureGaugeTile(pressureHpa, m) },
+                ),
+            )
         }
     }
 }

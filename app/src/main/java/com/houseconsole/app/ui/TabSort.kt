@@ -84,6 +84,7 @@ fun extractRealLastUsedFromHistory(
         var lastTargetTemp: Double? = null
         var lastFanMode: String? = null
         var lastCoverPos: Int? = null
+        var lastLightBri: Int? = null
         var lastRealTs = 0.0
 
         for (i in sorted.indices) {
@@ -106,6 +107,7 @@ fun extractRealLastUsedFromHistory(
             val targetTemp = (attrs?.get("temperature") as? JsonPrimitive)?.doubleOrNull
             val fanMode = (attrs?.get("fan_mode") as? JsonPrimitive)?.content
             val coverPos = (attrs?.get("current_position") as? JsonPrimitive)?.intOrNull
+            val lightBri = if (domain == "light") (attrs?.get("brightness") as? JsonPrimitive)?.intOrNull else null
 
             if (lastValidState == null) {
                 // Baseline state at start of history window (does not count as a recent change on its own)
@@ -113,6 +115,7 @@ fun extractRealLastUsedFromHistory(
                 lastTargetTemp = targetTemp
                 lastFanMode = fanMode
                 lastCoverPos = coverPos
+                lastLightBri = lightBri
                 continue
             }
 
@@ -129,6 +132,11 @@ fun extractRealLastUsedFromHistory(
                     genuineChange = true
                 }
             }
+            if (!genuineChange && domain == "light") {
+                if (lightBri != null && lastLightBri != null && abs(lightBri - lastLightBri) >= 8) {
+                    genuineChange = true
+                }
+            }
 
             if (genuineChange && lu > lastRealTs) {
                 lastRealTs = lu
@@ -137,6 +145,7 @@ fun extractRealLastUsedFromHistory(
             if (targetTemp != null) lastTargetTemp = targetTemp
             if (fanMode != null) lastFanMode = fanMode
             if (coverPos != null) lastCoverPos = coverPos
+            if (lightBri != null) lastLightBri = lightBri
         }
         out[id] = lastRealTs
     }
@@ -295,6 +304,7 @@ object EntityRecencyStore {
     private val lastValidState = HashMap<String, String>()
     private val lastTargetTemp = HashMap<String, Double>()
     private val lastCoverPos = HashMap<String, Int>()
+    private val lastLightBri = HashMap<String, Int>()
     private var debounceJob: Job? = null
     private var hasPendingDebounce = false
 
@@ -333,7 +343,7 @@ object EntityRecencyStore {
      * fooled by `unavailable -> sameState` reconnect bursts. Visual card reordering is
      * held smoothly at the UI layer via [rememberDelayedOrder].
      */
-    private val OBSERVED_DOMAINS = setOf("climate", "cover", "vacuum", "switch", "input_boolean")
+    private val OBSERVED_DOMAINS = setOf("light", "climate", "cover", "vacuum", "switch", "input_boolean")
 
     fun observeEntities(entities: Map<String, Entity>, nowMs: Long = System.currentTimeMillis()) {
         if (entities.isEmpty()) return
@@ -347,18 +357,22 @@ object EntityRecencyStore {
                 val prev = lastValidState[id]
                 val temp = if (dom == "climate") e.double("temperature") else null
                 val pos = if (dom == "cover") e.int("current_position") else null
+                val bri = if (dom == "light") e.int("brightness") else null
                 if (prev == null) {
                     lastValidState[id] = st
                     if (temp != null) lastTargetTemp[id] = temp
                     if (pos != null) lastCoverPos[id] = pos
+                    if (bri != null) lastLightBri[id] = bri
                     continue
                 }
                 val genuine = st != prev ||
                     (temp != null && lastTargetTemp[id]?.let { abs(temp - it) >= 0.1 } == true) ||
-                    (pos != null && lastCoverPos[id]?.let { abs(pos - it) >= 3 } == true)
+                    (pos != null && lastCoverPos[id]?.let { abs(pos - it) >= 3 } == true) ||
+                    (bri != null && lastLightBri[id]?.let { abs(bri - it) >= 8 } == true)
                 lastValidState[id] = st
                 if (temp != null) lastTargetTemp[id] = temp
                 if (pos != null) lastCoverPos[id] = pos
+                if (bri != null) lastLightBri[id] = bri
                 if (genuine) {
                     rawMs[id] = nowMs
                     toWrite[id] = nowMs
@@ -384,11 +398,18 @@ object EntityRecencyStore {
      */
     fun record(entityId: String, debounceMs: Long = 0L, nowMs: Long = System.currentTimeMillis()) {
         if (entityId.isBlank()) return
+        recordAll(listOf(entityId), debounceMs = debounceMs, nowMs = nowMs)
+    }
+
+    /** Records a user interaction on multiple entities atomically in a single prefs write. */
+    fun recordAll(entityIds: Collection<String>, debounceMs: Long = 0L, nowMs: Long = System.currentTimeMillis()) {
+        val validIds = entityIds.filter { it.isNotBlank() }
+        if (validIds.isEmpty()) return
         synchronized(lock) {
-            rawMs[entityId] = nowMs
+            validIds.forEach { rawMs[it] = nowMs }
             val prunedKeys = pruneLocked()
             prefs?.edit {
-                putLong(entityId, nowMs)
+                validIds.forEach { putLong(it, nowMs) }
                 prunedKeys.forEach { remove(it) }
             }
             if (debounceMs <= 0L) {
