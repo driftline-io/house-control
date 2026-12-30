@@ -70,7 +70,7 @@ fun normalizeTabOrder(order: List<Tab>): List<Tab> {
     return seen.toList()
 }
 
-/** Parses a persisted comma-separated list of legacy or canonical tab names into a complete normalized 7-Space order. */
+/** Parses a persisted comma-separated list of legacy or canonical tab names into a complete normalized 8-Space order. */
 fun parseTabOrder(raw: String?): List<Tab> {
     if (raw.isNullOrBlank()) return Tab.entries.toList()
     val byName = Tab.entries.associateBy { it.name }
@@ -107,7 +107,7 @@ fun visibleTabsFor(order: List<Tab>, hidden: Set<Tab>, allowHideOverview: Boolea
 
 /** Default 4-slot phone dock prioritizes family essentials: Home · Rooms · Family · Security. */
 val DEFAULT_FAMILY_DOCK_ORDER: List<Tab> = normalizeTabOrder(
-    listOf(Tab.Overview, Tab.Areas, Tab.Family, Tab.Security, Tab.Weather, Tab.Energy, Tab.Devices),
+    listOf(Tab.Overview, Tab.Areas, Tab.Family, Tab.Security, Tab.Weather, Tab.Energy, Tab.Cars, Tab.Devices),
 )
 
 /** Per-device local storage for the left navigation rail / drawer tab order and visibility. */
@@ -195,9 +195,9 @@ fun MenuOrderDialog(
                 Spacer(Modifier.height(6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
-                        "Home + Weather" to listOf(Tab.Overview, Tab.Areas, Tab.Weather, Tab.Security, Tab.Family, Tab.Energy, Tab.Devices),
+                        "Home + Weather" to listOf(Tab.Overview, Tab.Areas, Tab.Weather, Tab.Security, Tab.Family, Tab.Energy, Tab.Cars, Tab.Devices),
                         "Family First" to DEFAULT_FAMILY_DOCK_ORDER,
-                        "Energy & Solar" to listOf(Tab.Overview, Tab.Energy, Tab.Areas, Tab.Weather, Tab.Security, Tab.Family, Tab.Devices),
+                        "Energy & Solar" to listOf(Tab.Overview, Tab.Energy, Tab.Areas, Tab.Weather, Tab.Security, Tab.Family, Tab.Cars, Tab.Devices),
                     ).forEach { (presetName, presetOrder) ->
                         Box(
                             Modifier

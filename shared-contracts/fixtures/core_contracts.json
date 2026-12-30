@@ -271,7 +271,7 @@
       },
       {
         "input": "Cars",
-        "expectedSpace": "Energy",
+        "expectedSpace": "Cars",
         "expectedSubViews": [
           "cars"
         ]

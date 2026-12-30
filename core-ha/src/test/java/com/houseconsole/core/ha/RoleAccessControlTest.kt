@@ -121,5 +121,44 @@ class RoleAccessControlTest {
         )
         assertEquals(setOf(SpaceMigration.SUBVIEW_WEATHER), RoleAccessControl.allowedSubViews(preUpgradeV2Weather))
         assertEquals(setOf(SpaceMigration.SPACE_WEATHER), RoleAccessControl.allowedSpaces(preUpgradeV2Weather))
+
+        val carsOnly = AccessPolicyRule(
+            userId = "u_cars",
+            enabled = true,
+            allowedTabs = listOf("Cars"),
+        )
+        assertEquals(setOf(SpaceMigration.SPACE_CARS), RoleAccessControl.allowedSpaces(carsOnly))
+        assertEquals(setOf(SpaceMigration.SUBVIEW_CARS), RoleAccessControl.allowedSubViews(carsOnly))
+        assertTrue(RoleAccessControl.isTabOrRouteAllowed("Cars", carsOnly))
+        assertFalse(RoleAccessControl.isTabOrRouteAllowed("Energy", carsOnly))
+
+        val energyOnly = AccessPolicyRule(
+            userId = "u_energy",
+            enabled = true,
+            allowedTabs = listOf("Energy"),
+        )
+        assertEquals(setOf(SpaceMigration.SPACE_ENERGY), RoleAccessControl.allowedSpaces(energyOnly))
+        assertEquals(setOf(SpaceMigration.SUBVIEW_ENERGY), RoleAccessControl.allowedSubViews(energyOnly))
+        assertFalse(RoleAccessControl.isTabOrRouteAllowed("Cars", energyOnly))
+
+        val preUpgradeEnergyBoth = AccessPolicyRule(
+            userId = "u_v2_en_both",
+            enabled = true,
+            allowedTabs = listOf("Energy"),
+            allowedSubViews = listOf(SpaceMigration.SUBVIEW_ENERGY, SpaceMigration.SUBVIEW_CARS),
+            schemaVersion = 2,
+        )
+        assertEquals(setOf(SpaceMigration.SUBVIEW_ENERGY, SpaceMigration.SUBVIEW_CARS), RoleAccessControl.allowedSubViews(preUpgradeEnergyBoth))
+        assertEquals(setOf(SpaceMigration.SPACE_ENERGY, SpaceMigration.SPACE_CARS), RoleAccessControl.allowedSpaces(preUpgradeEnergyBoth))
+
+        val preUpgradeEnergyCarsOnly = AccessPolicyRule(
+            userId = "u_v2_en_cars",
+            enabled = true,
+            allowedTabs = listOf("Energy"),
+            allowedSubViews = listOf(SpaceMigration.SUBVIEW_CARS),
+            schemaVersion = 2,
+        )
+        assertEquals(setOf(SpaceMigration.SUBVIEW_CARS), RoleAccessControl.allowedSubViews(preUpgradeEnergyCarsOnly))
+        assertEquals(setOf(SpaceMigration.SPACE_CARS), RoleAccessControl.allowedSpaces(preUpgradeEnergyCarsOnly))
     }
 }

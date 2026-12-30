@@ -41,7 +41,7 @@ class MenuOrderAndAmbientTest {
 
     @Test
     fun menuOrderDefaultsNormalizesAndRoundTrips() {
-        assertEquals(7, Tab.entries.size)
+        assertEquals(8, Tab.entries.size)
         assertEquals(Tab.entries.toList(), parseTabOrder(null))
         assertEquals(Tab.entries.toList(), parseTabOrder(""))
 
@@ -62,6 +62,10 @@ class MenuOrderAndAmbientTest {
         val migratedClimWx = parseTabOrder("Climate,Weather,Overview")
         assertEquals(listOf(Tab.Areas, Tab.Weather, Tab.Overview), migratedClimWx.take(3))
         assertEquals(Tab.entries.size, migratedClimWx.size)
+
+        val migratedCarsEnergy = parseTabOrder("Cars,Energy,Overview")
+        assertEquals(listOf(Tab.Cars, Tab.Energy, Tab.Overview), migratedCarsEnergy.take(3))
+        assertEquals(Tab.entries.size, migratedCarsEnergy.size)
     }
 
     @Test
@@ -83,7 +87,9 @@ class MenuOrderAndAmbientTest {
         assertTrue(Tab.Areas !in parseHiddenTabs("Covers"))
         assertTrue(Tab.Areas !in parseHiddenTabs("Climate"))
         assertTrue(Tab.Weather !in parseHiddenTabs("Climate"))
+        assertTrue(Tab.Cars in parseHiddenTabs("Cars"))
         assertTrue(Tab.Energy !in parseHiddenTabs("Cars"))
+        assertTrue(Tab.Cars !in parseHiddenTabs("Energy"))
     }
 
     @Test

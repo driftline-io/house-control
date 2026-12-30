@@ -365,6 +365,25 @@ final class HaSocketAndAuthTests: XCTestCase {
         let preUpgradeWx = UserAccessPolicy(userId: "u_v2_wx", allowedTabs: ["Climate"], schemaVersion: 2, allowedSubViews: ["weather"])
         XCTAssertEqual(UserAccessControl.allowedSubViews(policy: preUpgradeWx), [SpaceMigration.subviewWeather])
         XCTAssertEqual(UserAccessControl.allowedSpaces(policy: preUpgradeWx), [SpaceMigration.spaceWeather])
+
+        let carsOnly = UserAccessPolicy(userId: "u_cars", allowedTabs: ["Cars"])
+        XCTAssertEqual(UserAccessControl.allowedSpaces(policy: carsOnly), [SpaceMigration.spaceCars])
+        XCTAssertEqual(UserAccessControl.allowedSubViews(policy: carsOnly), [SpaceMigration.subviewCars])
+        XCTAssertTrue(UserAccessControl.isTabNameAllowed("Cars", policy: carsOnly))
+        XCTAssertFalse(UserAccessControl.isTabNameAllowed("Energy", policy: carsOnly))
+
+        let energyOnly = UserAccessPolicy(userId: "u_energy", allowedTabs: ["Energy"])
+        XCTAssertEqual(UserAccessControl.allowedSpaces(policy: energyOnly), [SpaceMigration.spaceEnergy])
+        XCTAssertEqual(UserAccessControl.allowedSubViews(policy: energyOnly), [SpaceMigration.subviewEnergy])
+        XCTAssertFalse(UserAccessControl.isTabNameAllowed("Cars", policy: energyOnly))
+
+        let preUpgradeEnergyBoth = UserAccessPolicy(userId: "u_v2_en_both", allowedTabs: ["Energy"], schemaVersion: 2, allowedSubViews: ["energy", "cars"])
+        XCTAssertEqual(UserAccessControl.allowedSubViews(policy: preUpgradeEnergyBoth), [SpaceMigration.subviewEnergy, SpaceMigration.subviewCars])
+        XCTAssertEqual(UserAccessControl.allowedSpaces(policy: preUpgradeEnergyBoth), [SpaceMigration.spaceEnergy, SpaceMigration.spaceCars])
+
+        let preUpgradeEnergyCarsOnly = UserAccessPolicy(userId: "u_v2_en_cars", allowedTabs: ["Energy"], schemaVersion: 2, allowedSubViews: ["cars"])
+        XCTAssertEqual(UserAccessControl.allowedSubViews(policy: preUpgradeEnergyCarsOnly), [SpaceMigration.subviewCars])
+        XCTAssertEqual(UserAccessControl.allowedSpaces(policy: preUpgradeEnergyCarsOnly), [SpaceMigration.spaceCars])
     }
 
     func testHouseControlProtocolPayloadsAndDeltaMerge() throws {

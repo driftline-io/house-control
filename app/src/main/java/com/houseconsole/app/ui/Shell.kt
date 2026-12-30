@@ -87,6 +87,7 @@ enum class Tab(
     Security("Security", "shield-home", "Security"),
     Weather("Weather", "weather-partly-cloudy", "Weather"),
     Energy("Energy", "lightning-bolt", "Energy"),
+    Cars("Vehicles", "car", "Vehicles"),
     Devices("Manage", "home-automation", "Manage");
     val icon: ImageVector get() = MdiIcons.of(mdi)
 }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Canonical 7-Space navigation & sub-view RBAC migration shared with Android `:core-ha`
+/// Canonical 8-Space navigation & sub-view RBAC migration shared with Android `:core-ha`
 /// and `shared-contracts/fixtures/core_contracts.json`.
 public enum SpaceMigration {
     public static let spaceHome = "Overview"
@@ -9,6 +9,7 @@ public enum SpaceMigration {
     public static let spaceSecurity = "Security"
     public static let spaceWeather = "Weather"
     public static let spaceEnergy = "Energy"
+    public static let spaceCars = "Cars"
     public static let spaceManage = "Devices"
 
     public static let canonicalSpaces: [String] = [
@@ -18,6 +19,7 @@ public enum SpaceMigration {
         spaceSecurity,
         spaceWeather,
         spaceEnergy,
+        spaceCars,
         spaceManage,
     ]
 
@@ -44,7 +46,8 @@ public enum SpaceMigration {
         spaceFamily: [subviewFamily, subviewCalendar],
         spaceSecurity: [subviewSecurity, subviewHomeToday, subviewNetwork],
         spaceWeather: [subviewWeather],
-        spaceEnergy: [subviewEnergy, subviewCars],
+        spaceEnergy: [subviewEnergy],
+        spaceCars: [subviewCars],
         spaceManage: [subviewDevices, subviewMedia, subviewFlows],
     ]
 
@@ -65,8 +68,8 @@ public enum SpaceMigration {
         "climate": spaceRooms,
         "weather": spaceWeather,
         "energy": spaceEnergy,
-        "cars": spaceEnergy,
-        "vehicles": spaceEnergy,
+        "cars": spaceCars,
+        "vehicles": spaceCars,
         "devices": spaceManage,
         "appliances": spaceManage,
         "media": spaceManage,
@@ -81,7 +84,8 @@ public enum SpaceMigration {
         spaceFamily: [subviewFamily, subviewCalendar],
         spaceSecurity: [subviewSecurity, subviewHomeToday],
         spaceWeather: [subviewWeather],
-        spaceEnergy: [subviewEnergy, subviewCars],
+        spaceEnergy: [subviewEnergy],
+        spaceCars: [subviewCars],
         spaceManage: [subviewDevices, subviewMedia, subviewFlows],
     ]
 
@@ -175,6 +179,10 @@ public enum SpaceMigration {
                 cleanSubViews.contains(subviewWeather) {
                 effectiveValidSpaces.insert(spaceWeather)
             }
+            if allowedTabs.contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "energy" }) &&
+                cleanSubViews.contains(subviewCars) {
+                effectiveValidSpaces.insert(spaceCars)
+            }
             return cleanSubViews.filter { sv in
                 guard let owner = subViewsBySpace.first(where: { $0.value.contains(sv) })?.key else { return false }
                 return effectiveValidSpaces.contains(owner)
@@ -182,7 +190,7 @@ public enum SpaceMigration {
         }
 
         var out: Set<String> = []
-        let spaceTokens: Set<String> = ["family", "security", "energy", "devices", "weather", "areas"]
+        let spaceTokens: Set<String> = ["family", "security", "energy", "cars", "vehicles", "devices", "weather", "areas"]
         for raw in allowedTabs {
             let low = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             if schemaVersion >= 2, spaceTokens.contains(low), let space = migrateTabKey(low) {

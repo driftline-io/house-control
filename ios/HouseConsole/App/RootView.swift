@@ -330,18 +330,9 @@ struct RootView: View {
                             case .weather:
                                 WeatherTab()
                             case .energy:
-                                SpaceSubContainer(
-                                    options: [
-                                        (SpaceMigration.subviewEnergy, "Energy"),
-                                        (SpaceMigration.subviewCars, "Vehicles"),
-                                    ].filter { app.allowedSubViews.contains($0.0) },
-                                    selection: Binding(get: { app.energySubView }, set: { app.energySubView = $0 })
-                                ) { active in
-                                    switch active {
-                                    case SpaceMigration.subviewCars: CarsTab()
-                                    default: EnergyTab()
-                                    }
-                                }
+                                EnergyTab()
+                            case .cars:
+                                CarsTab()
                             case .devices:
                                 SpaceSubContainer(
                                     options: [

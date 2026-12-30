@@ -1,7 +1,7 @@
 package com.houseconsole.core.ha
 
 /**
- * Canonical 7-Space navigation & sub-view RBAC migration shared across Android, TV, and shared contracts.
+ * Canonical 8-Space navigation & sub-view RBAC migration shared across Android, TV, and shared contracts.
  *
  * Consolidates the legacy 15 flat tabs into 7 primary Spaces while preserving granular capability
  * isolation (`allowedSubViews`) so legacy single-purpose policies (e.g. `Lights` only, `Network` only,
@@ -14,6 +14,7 @@ object SpaceMigration {
     const val SPACE_SECURITY = "Security"
     const val SPACE_WEATHER = "Weather"
     const val SPACE_ENERGY = "Energy"
+    const val SPACE_CARS = "Cars"
     const val SPACE_MANAGE = "Devices"
 
     val CANONICAL_SPACES: List<String> = listOf(
@@ -23,6 +24,7 @@ object SpaceMigration {
         SPACE_SECURITY,
         SPACE_WEATHER,
         SPACE_ENERGY,
+        SPACE_CARS,
         SPACE_MANAGE,
     )
 
@@ -52,7 +54,8 @@ object SpaceMigration {
         SPACE_FAMILY to listOf(SUBVIEW_FAMILY, SUBVIEW_CALENDAR),
         SPACE_SECURITY to listOf(SUBVIEW_SECURITY, SUBVIEW_HOME_TODAY, SUBVIEW_NETWORK),
         SPACE_WEATHER to listOf(SUBVIEW_WEATHER),
-        SPACE_ENERGY to listOf(SUBVIEW_ENERGY, SUBVIEW_CARS),
+        SPACE_ENERGY to listOf(SUBVIEW_ENERGY),
+        SPACE_CARS to listOf(SUBVIEW_CARS),
         SPACE_MANAGE to listOf(SUBVIEW_DEVICES, SUBVIEW_MEDIA, SUBVIEW_FLOWS),
     )
 
@@ -73,8 +76,8 @@ object SpaceMigration {
         "climate" to SPACE_ROOMS,
         "weather" to SPACE_WEATHER,
         "energy" to SPACE_ENERGY,
-        "cars" to SPACE_ENERGY,
-        "vehicles" to SPACE_ENERGY,
+        "cars" to SPACE_CARS,
+        "vehicles" to SPACE_CARS,
         "devices" to SPACE_MANAGE,
         "appliances" to SPACE_MANAGE,
         "media" to SPACE_MANAGE,
@@ -90,7 +93,8 @@ object SpaceMigration {
         SPACE_FAMILY to setOf(SUBVIEW_FAMILY, SUBVIEW_CALENDAR),
         SPACE_SECURITY to setOf(SUBVIEW_SECURITY, SUBVIEW_HOME_TODAY), // Network stays opt-in!
         SPACE_WEATHER to setOf(SUBVIEW_WEATHER),
-        SPACE_ENERGY to setOf(SUBVIEW_ENERGY, SUBVIEW_CARS),
+        SPACE_ENERGY to setOf(SUBVIEW_ENERGY),
+        SPACE_CARS to setOf(SUBVIEW_CARS),
         SPACE_MANAGE to setOf(SUBVIEW_DEVICES, SUBVIEW_MEDIA, SUBVIEW_FLOWS),
     )
 
@@ -122,7 +126,7 @@ object SpaceMigration {
         "manage" to setOf(SUBVIEW_DEVICES, SUBVIEW_MEDIA, SUBVIEW_FLOWS),
     )
 
-    /** Maps any 15-tab key, 7-space key, or deep-link alias to a canonical 7-Space key, or `null` if unknown. */
+    /** Maps any 15-tab key, 8-space key, or deep-link alias to a canonical 8-Space key, or `null` if unknown. */
     fun migrateTabKey(raw: String?): String? {
         val clean = raw?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
         return SPACE_BY_LEGACY_KEY[clean]
@@ -198,6 +202,9 @@ object SpaceMigration {
                 if (allowedTabs.any { it.trim().equals("climate", ignoreCase = true) } && SUBVIEW_WEATHER in cleanSubViews) {
                     effectiveValidSpaces += SPACE_WEATHER
                 }
+                if (allowedTabs.any { it.trim().equals("energy", ignoreCase = true) } && SUBVIEW_CARS in cleanSubViews) {
+                    effectiveValidSpaces += SPACE_CARS
+                }
                 cleanSubViews.filterTo(LinkedHashSet()) { sv ->
                     val ownerSpace = SUBVIEWS_BY_SPACE.entries.firstOrNull { sv in it.value }?.key
                     ownerSpace != null && ownerSpace in effectiveValidSpaces
@@ -208,7 +215,7 @@ object SpaceMigration {
         val out = LinkedHashSet<String>()
         for (raw in allowedTabs) {
             val low = raw.trim().lowercase()
-            val mapped = if (schemaVersion >= 2 && low in setOf("family", "security", "energy", "devices", "weather", "areas")) {
+            val mapped = if (schemaVersion >= 2 && low in setOf("family", "security", "energy", "cars", "vehicles", "devices", "weather", "areas")) {
                 migrateTabKey(low)?.let { DEFAULT_SPACE_GRANT_SUBVIEWS[it] }.orEmpty()
             } else {
                 STRICT_LEGACY_SUBVIEWS[low].orEmpty()
@@ -218,7 +225,7 @@ object SpaceMigration {
         return out
     }
 
-    /** Migrates a persisted 15-tab device order list into a complete canonical 7-Space list. */
+    /** Migrates a persisted 15-tab device order list into a complete canonical 8-Space list. */
     fun migrateOrder(savedOrder: List<String>): List<String> {
         val out = LinkedHashSet<String>(CANONICAL_SPACES.size)
         savedOrder.forEach { raw -> migrateTabKey(raw)?.let(out::add) }
@@ -238,6 +245,7 @@ object SpaceMigration {
         if ("security" in low) out += SPACE_SECURITY
         if ("weather" in low) out += SPACE_WEATHER
         if ("energy" in low) out += SPACE_ENERGY
+        if ("cars" in low || "vehicles" in low) out += SPACE_CARS
         if ("devices" in low || "manage" in low) out += SPACE_MANAGE
         out.remove(SPACE_HOME) // Home/Overview cannot be user-hidden
         return out

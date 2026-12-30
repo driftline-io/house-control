@@ -58,59 +58,55 @@ internal fun WeatherSpaceHost(
 @Composable
 internal fun EnergySpaceHost(
     env: MainConsoleEnv,
-    allowedSubViews: Set<String>,
-    energySubView: String,
-    onSelectSubView: (String) -> Unit,
+) {
+    val entities = env.entities
+    Box(Modifier.fillMaxSize()) {
+        EnergyTab(
+            entities = entities,
+            online = env.online,
+            stats = { ids, a, b, period -> env.app.ha.statistics(ids, a, b, period) },
+            onOpenHistory = env.onOpenHistory,
+            onSaveEntityConfig = env.saveAndSyncEntityConfig,
+            onTurnOffEntity = { eid -> env.runHa("turn off $eid") { env.app.ha.callService(eid.substringBefore('.'), "turn_off", eid) } },
+            onRunAutopilotCalls = if (env.activeAccessPolicy == null && !env.forcedKidMode && !env.guestActive) ({ calls, overrides, label ->
+                env.recordUndo(label, calls.mapNotNull { entities[it.entityId] })
+                env.runHa(label) {
+                    env.app.ha.executeServiceCalls(calls)
+                    if (overrides.isNotEmpty()) {
+                        val replaceIds = overrides.map { it.entityId }.toSet()
+                        val merged = env.appConfig.entities.climateOverrides.filterNot { it.entityId in replaceIds } + overrides
+                        env.saveAndSyncEntityConfig(env.appConfig.entities.copy(climateOverrides = merged))
+                    }
+                }
+            }) else null,
+        )
+    }
+}
+
+@Composable
+internal fun CarsSpaceHost(
+    env: MainConsoleEnv,
     onOpenSettings: () -> Unit,
 ) {
     val entities = env.entities
     val appConfig = env.appConfig
-    val energyOptions = listOf("energy" to "Energy", "cars" to "Vehicles")
-        .filter { it.first in allowedSubViews }
-    val activeEnergySub = energySubView.takeIf { key -> energyOptions.any { it.first == key } }
-        ?: energyOptions.firstOrNull()?.first
-        ?: "energy"
-    Column(Modifier.fillMaxSize()) {
-        SpaceSubViewBar(energyOptions, activeEnergySub) { onSelectSubView(it) }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (activeEnergySub) {
-                "cars" -> CarsTab(
-                    config = appConfig,
-                    entities = entities,
-                    wide = env.wide,
-                    imageLoader = { p -> env.app.ha.proxyImage(p) },
-                    onService = { d, s, data -> env.runHa("$d.$s") { env.app.ha.service(d, s, data) } },
-                    onUpdateEv = { idx, updated ->
-                        val cur = appConfig.entities.resolvedEvs().toMutableList()
-                        if (idx in cur.indices) cur[idx] = updated else cur += updated
-                        env.saveAndSyncEntityConfig(appConfig.entities.withEvs(cur))
-                    },
-                    isAdmin = env.isHaAdmin,
-                    onUploadVehiclePhoto = { fileName, bytes -> env.app.ha.uploadImage(fileName, bytes, "image/jpeg") },
-                    onDeleteVehiclePhoto = { staleUrl -> env.scope.launch { env.app.ha.deleteUploadedImage(staleUrl) } },
-                    onOpenSettings = onOpenSettings,
-                )
-                else -> EnergyTab(
-                    entities = entities,
-                    online = env.online,
-                    stats = { ids, a, b, period -> env.app.ha.statistics(ids, a, b, period) },
-                    onOpenHistory = env.onOpenHistory,
-                    onSaveEntityConfig = env.saveAndSyncEntityConfig,
-                    onTurnOffEntity = { eid -> env.runHa("turn off $eid") { env.app.ha.callService(eid.substringBefore('.'), "turn_off", eid) } },
-                    onRunAutopilotCalls = if (env.activeAccessPolicy == null && !env.forcedKidMode && !env.guestActive) ({ calls, overrides, label ->
-                        env.recordUndo(label, calls.mapNotNull { entities[it.entityId] })
-                        env.runHa(label) {
-                            env.app.ha.executeServiceCalls(calls)
-                            if (overrides.isNotEmpty()) {
-                                val replaceIds = overrides.map { it.entityId }.toSet()
-                                val merged = env.appConfig.entities.climateOverrides.filterNot { it.entityId in replaceIds } + overrides
-                                env.saveAndSyncEntityConfig(env.appConfig.entities.copy(climateOverrides = merged))
-                            }
-                        }
-                    }) else null,
-                )
-            }
-        }
+    Box(Modifier.fillMaxSize()) {
+        CarsTab(
+            config = appConfig,
+            entities = entities,
+            wide = env.wide,
+            imageLoader = { p -> env.app.ha.proxyImage(p) },
+            onService = { d, s, data -> env.runHa("$d.$s") { env.app.ha.service(d, s, data) } },
+            onUpdateEv = { idx, updated ->
+                val cur = appConfig.entities.resolvedEvs().toMutableList()
+                if (idx in cur.indices) cur[idx] = updated else cur += updated
+                env.saveAndSyncEntityConfig(appConfig.entities.withEvs(cur))
+            },
+            isAdmin = env.isHaAdmin,
+            onUploadVehiclePhoto = { fileName, bytes -> env.app.ha.uploadImage(fileName, bytes, "image/jpeg") },
+            onDeleteVehiclePhoto = { staleUrl -> env.scope.launch { env.app.ha.deleteUploadedImage(staleUrl) } },
+            onOpenSettings = onOpenSettings,
+        )
     }
 }
 

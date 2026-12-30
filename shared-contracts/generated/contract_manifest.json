@@ -45,7 +45,7 @@
     "tv_sleep_timers",
     "wall_panels"
   ],
-  "coreContractsSha256": "2f6b6a4a978380375f22f7e7fbc657c82aa9d2e1910539509256670c2812bd32",
+  "coreContractsSha256": "c903fc7566b0dc911e2a6f8eb5d607c9697333175be07cf37955b0e7e30bf31c",
   "fadePresetsSeconds": [
     0,
     1,

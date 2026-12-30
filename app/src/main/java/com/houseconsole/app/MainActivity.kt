@@ -573,7 +573,6 @@ class MainActivity : ComponentActivity() {
         var roomsSubView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("rooms") }
         var familySubView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("family") }
         var securitySubView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("security") }
-        var energySubView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("energy") }
         var manageSubView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("devices") }
         var openSeniorChat by remember { mutableStateOf(false) }
         var openSeniorSchedule by remember { mutableStateOf(false) }
@@ -583,7 +582,6 @@ class MainActivity : ComponentActivity() {
                 "rooms", "lights", "covers", "climate" -> roomsSubView = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)!!
                 "family", "calendar" -> familySubView = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)!!
                 "security", "home_today", "network" -> securitySubView = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)!!
-                "energy", "cars" -> energySubView = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)!!
                 "devices", "media", "flows" -> manageSubView = com.houseconsole.core.ha.SpaceMigration.defaultSubViewForKey(rawKey)!!
             }
         }
@@ -2372,7 +2370,9 @@ class MainActivity : ComponentActivity() {
                     )
                     com.houseconsole.app.ui.Tab.Energy -> EnergySpaceHost(
                         env = env.copy(wide = wide),
-                        allowedSubViews = allowedSubViews, energySubView = energySubView, onSelectSubView = { energySubView = it },
+                    )
+                    com.houseconsole.app.ui.Tab.Cars -> CarsSpaceHost(
+                        env = env.copy(wide = wide),
                         onOpenSettings = { navigateTo(tab, newSettings = true) },
                     )
                     com.houseconsole.app.ui.Tab.Devices -> DevicesSpaceHost(

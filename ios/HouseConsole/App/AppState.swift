@@ -93,7 +93,6 @@ final class AppState {
     var roomsSubView: String = SpaceMigration.subviewRooms
     var familySubView: String = SpaceMigration.subviewFamily
     var securitySubView: String = SpaceMigration.subviewSecurity
-    var energySubView: String = SpaceMigration.subviewEnergy
     var manageSubView: String = SpaceMigration.subviewDevices
     var open3DHouse: Bool = false
     var showSettings: Bool = false
@@ -828,8 +827,6 @@ final class AppState {
                 familySubView = sub
             case SpaceMigration.subviewSecurity, SpaceMigration.subviewHomeToday, SpaceMigration.subviewNetwork:
                 securitySubView = sub
-            case SpaceMigration.subviewEnergy, SpaceMigration.subviewCars:
-                energySubView = sub
             case SpaceMigration.subviewDevices, SpaceMigration.subviewMedia, SpaceMigration.subviewFlows:
                 manageSubView = sub
             default:

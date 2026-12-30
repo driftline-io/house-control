@@ -376,6 +376,31 @@ class UserAccessControlTest {
             )
             assertEquals(setOf(Tab.Weather), UserAccessControl.allowedTabs(weatherOnly))
             assertEquals(setOf("weather"), UserAccessControl.allowedSubViews(weatherOnly))
+
+            val carsOnly = UserAccessPolicy(
+                userId = "u_cars",
+                enabled = true,
+                allowedTabs = listOf("Cars"),
+            )
+            assertEquals(setOf(Tab.Cars), UserAccessControl.allowedTabs(carsOnly))
+            assertEquals(setOf("cars"), UserAccessControl.allowedSubViews(carsOnly))
+
+            val energyOnly = UserAccessPolicy(
+                userId = "u_energy",
+                enabled = true,
+                allowedTabs = listOf("Energy"),
+            )
+            assertEquals(setOf(Tab.Energy), UserAccessControl.allowedTabs(energyOnly))
+            assertFalse(Tab.Cars in UserAccessControl.allowedTabs(energyOnly))
+
+            val preUpgradeEnergyBoth = UserAccessPolicy(
+                userId = "u_v2_en_both",
+                enabled = true,
+                allowedTabs = listOf("Energy"),
+                allowedSubViews = listOf("energy", "cars"),
+                schemaVersion = 2,
+            )
+            assertEquals(setOf(Tab.Energy, Tab.Cars), UserAccessControl.allowedTabs(preUpgradeEnergyBoth))
         } finally {
             Endpoints.setTestConfig(null)
         }

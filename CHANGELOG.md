@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.28.2] - 2026-12-30
+
+### Changed
+- **Dedicated Vehicles (`Cars`) Space** (`SpaceMigration.kt`, `SpaceMigration.swift`, `core_contracts.json`, `Shell.kt`, `MenuOrder.kt`, `MainSystemsSpaceHosts.kt`, `MainActivity.kt`, `Theme.swift`, `AppState.swift`, `RootView.swift`):
+  - Promoted Vehicles out of **Energy** into its own top-level 8-Space menu item (`Tab.Cars("Vehicles", "car", "Vehicles")` on Android using the generic `"car"` icon, `ConsoleTab.cars` `"car.fill"` on iOS) so non-EV and EV vehicles are independently reorderable, pinnable, and hideable without affecting Energy.
+  - Split `EnergySpaceHost` and `CarsSpaceHost` (`MainSystemsSpaceHosts.kt`, `MainActivity.kt`) and removed the `energySubView` pill wrapper on both Android and iOS (`RootView.swift`, `AppState.swift`).
+  - Added a pre-upgrade `schemaVersion = 2` RBAC compatibility bridge preserving `allowedTabs = ["Energy"]` policies whose `allowedSubViews` include `"cars"` in both Kotlin and Swift, updated `shared-contracts/fixtures/core_contracts.json` (`Cars -> expectedSpace: "Cars"`), and expanded unit coverage (`RoleAccessControlTest.kt`, `MenuOrderAndAmbientTest.kt`, `UserAccessControlTest.kt`, `HaSocketAndAuthTests.swift`).
+
+### Documentation & Release Builds
+- **Refreshed Screenshots & Walkthroughs (`docs/screenshots/`)**: Re-captured 12 synthetic *Oakridge House* light/dark stills (`mobile-energy*`, `mobile-cars*`, `tablet-energy*`, `tablet-cars*`, `tablet-climate*`, `tablet-floorplan*`) showing the clean single-view Energy screen, dedicated Vehicles screen, and 8-Space tablet rail; rebuilt smooth 24 fps `demo-tablet.{mp4,gif}` (`346 KB` MP4) and `demo-phone.{mp4,gif}` (`406 KB` MP4) and updated `README.md`.
+- **Signed Release APKs (`release.sh`, `versionCode 522864`)**: Published verified signed APKs & OTA manifests for Wall Tablet Kiosk (`house.apk`, `0.28.522864`, `82M`), Phone (`house-phone.apk`, `0.28.522864-phone`, `82M`), Google TV (`house-tv.apk`, `0.28.522864-tv`, `3.1M`), Wear OS (`house-wear.apk`, `0.28.522864-wear`, `3.9M`), and Kiosk Launcher (`house-launcher.apk`, `1.0.522864`, `68K`).
+
 ## [0.28.1] - 2026-12-30
 
 ### Added & Hardened
