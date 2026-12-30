@@ -137,7 +137,10 @@
       "timed_commands",
       "load_shedding",
       "comfort_profiles",
-      "event_ledger"
+      "event_ledger",
+      "alert_calls",
+      "qr_device_pairing",
+      "alert_latency_trace"
     ],
     "trackedSections": [
       "shared_config",
@@ -159,7 +162,8 @@
       "pv_health",
       "timed_commands",
       "load_shedding",
-      "comfort_profiles"
+      "comfort_profiles",
+      "alert_calls"
     ],
     "allowedPromiseDomains": [
       "light",

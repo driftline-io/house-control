@@ -66,11 +66,23 @@ class DoorbellCallActivity : ComponentActivity() {
         val cameraId = intent?.getStringExtra(EXTRA_CAMERA_ID).orEmpty()
         val cameraName = intent?.getStringExtra(EXTRA_CAMERA_NAME).orEmpty().ifBlank { "Doorbell" }
         val isTest = intent?.getBooleanExtra(EXTRA_IS_TEST, false) == true
+        val callId = intent?.getStringExtra(EXTRA_CALL_ID).orEmpty()
+        val alertPreset = intent?.getStringExtra(EXTRA_ALERT_PRESET).orEmpty().ifBlank { "doorbell" }
+        val alertTitle = intent?.getStringExtra(EXTRA_ALERT_TITLE).orEmpty().ifBlank { cameraName }
+        val alertBody = intent?.getStringExtra(EXTRA_ALERT_BODY).orEmpty()
+        val singleScreen = intent?.getBooleanExtra(EXTRA_SINGLE_SCREEN, false) == true
+        val audioOutput = intent?.getStringExtra(EXTRA_AUDIO_OUTPUT).orEmpty()
+            .ifBlank { AlertCallLatencyTracer.defaultAudioOutput(this) }
+        val traceEnabled = intent?.getBooleanExtra(EXTRA_TRACE, false) == true
 
-        if (cameraId.isBlank()) {
+        if (cameraId.isBlank() && callId.isBlank()) {
             DoorbellCallNotifier.cancelCall(this)
             finish()
             return
+        }
+        if (callId.isNotBlank() && traceEnabled) {
+            AlertCallLatencyTracer.mark(callId, "opened")
+            AlertCallLatencyTracer.mark(callId, "screen")
         }
 
         val app = applicationContext.house
@@ -119,6 +131,20 @@ class DoorbellCallActivity : ComponentActivity() {
 
             WcTheme(tokens = WcTokens.Dark, homeZone = homeZone) {
                 Box(Modifier.fillMaxSize().background(Color(0xFF0B0D11))) {
+                    if (singleScreen || cameraId.isBlank()) {
+                        AlertCallScreenUi(
+                            ha = app.ha,
+                            callId = callId,
+                            initialPreset = alertPreset,
+                            initialTitle = alertTitle,
+                            initialBody = alertBody,
+                            initialSingleScreen = singleScreen,
+                            initialAudioOutput = audioOutput,
+                            allowControls = allowControls,
+                            onRunAfterUnlock = { action -> runAfterKeyguardUnlock(action) },
+                            onClose = { hangUpAndFinish(callId) },
+                        )
+                    } else {
                     CameraSheet(
                         name = if (isTest) "$cameraName (Test)" else cameraName,
                         entityId = cameraId,
@@ -186,7 +212,7 @@ class DoorbellCallActivity : ComponentActivity() {
                                 }
                             }
                         }) else null,
-                        onClose = { hangUpAndFinish() },
+                        onClose = { hangUpAndFinish(callId) },
                     )
 
                     // #4 Optional 1-tap Door / Gate opener + Google Home talk-back fallback
@@ -268,6 +294,7 @@ class DoorbellCallActivity : ComponentActivity() {
                             }
                         }
                     }
+                    }
                 }
             }
         }
@@ -300,8 +327,15 @@ class DoorbellCallActivity : ComponentActivity() {
         }
     }
 
-    private fun hangUpAndFinish() {
+    private fun hangUpAndFinish(callId: String = "") {
         DoorbellCallNotifier.cancelCall(this)
+        if (callId.isNotBlank()) {
+            val app = applicationContext.house
+            val did = AlertCallLatencyTracer.deviceId(this)
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                runCatching { com.houseconsole.app.ha.HaAlertCallClient.hangupAlertCall(app.ha, callId, did) }
+            }
+        }
         finishAndRemoveTask()
     }
 
@@ -309,12 +343,26 @@ class DoorbellCallActivity : ComponentActivity() {
         private const val EXTRA_CAMERA_ID = "camera_id"
         private const val EXTRA_CAMERA_NAME = "camera_name"
         private const val EXTRA_IS_TEST = "is_test"
+        private const val EXTRA_CALL_ID = "call_id"
+        private const val EXTRA_ALERT_PRESET = "alert_preset"
+        private const val EXTRA_ALERT_TITLE = "alert_title"
+        private const val EXTRA_ALERT_BODY = "alert_body"
+        private const val EXTRA_SINGLE_SCREEN = "single_screen"
+        private const val EXTRA_AUDIO_OUTPUT = "audio_output"
+        private const val EXTRA_TRACE = "trace_enabled"
 
         fun createIntent(
             context: Context,
             cameraId: String,
             cameraName: String,
             isTest: Boolean = false,
+            callId: String = "",
+            preset: String = "doorbell",
+            title: String = cameraName,
+            body: String = "",
+            singleScreen: Boolean = false,
+            audioOutput: String = "",
+            traceEnabled: Boolean = false,
         ): Intent = Intent(context, DoorbellCallActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -323,6 +371,13 @@ class DoorbellCallActivity : ComponentActivity() {
             putExtra(EXTRA_CAMERA_ID, cameraId)
             putExtra(EXTRA_CAMERA_NAME, cameraName)
             putExtra(EXTRA_IS_TEST, isTest)
+            if (callId.isNotBlank()) putExtra(EXTRA_CALL_ID, callId)
+            putExtra(EXTRA_ALERT_PRESET, preset)
+            putExtra(EXTRA_ALERT_TITLE, title)
+            if (body.isNotBlank()) putExtra(EXTRA_ALERT_BODY, body)
+            putExtra(EXTRA_SINGLE_SCREEN, singleScreen)
+            if (audioOutput.isNotBlank()) putExtra(EXTRA_AUDIO_OUTPUT, audioOutput)
+            putExtra(EXTRA_TRACE, traceEnabled)
         }
     }
 }

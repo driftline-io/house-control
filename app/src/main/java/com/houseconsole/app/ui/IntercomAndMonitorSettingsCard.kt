@@ -210,5 +210,6 @@ fun IntercomAndMonitorSettingsCard(
                 )
             }
         }
+        AlertCallsPresetAndDiagnosticsCard()
     }
 }

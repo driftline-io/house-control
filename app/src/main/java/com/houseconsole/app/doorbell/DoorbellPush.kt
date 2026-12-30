@@ -89,10 +89,21 @@ object UnifiedPushContract {
         expectedSecret: String,
         validE2eKeys: List<String>,
         context: Context? = null,
-    ): Boolean {
-        if (expectedSecret.length < 16) return false
-        if (bytes.isEmpty() || bytes.size > MAX_PAYLOAD_BYTES) return false
-        val rawText = runCatching { String(bytes, Charsets.UTF_8) }.getOrNull()?.trim() ?: return false
+    ): Boolean = verifyAlertEnvelope(bytes, expectedSecret, validE2eKeys, context) != null
+
+    /**
+     * Decrypts, replay-checks, and authenticates any UnifiedPush alert envelope
+     * (`doorbell_ring`, `alert_call`, or `alert_cancelled`).
+     */
+    fun verifyAlertEnvelope(
+        bytes: ByteArray,
+        expectedSecret: String,
+        validE2eKeys: List<String>,
+        context: Context? = null,
+    ): com.houseconsole.core.ha.CoreAlertCallsAndPairing.UnifiedPushAlertEnvelope? {
+        if (expectedSecret.length < 16) return null
+        if (bytes.isEmpty() || bytes.size > MAX_PAYLOAD_BYTES) return null
+        val rawText = runCatching { String(bytes, Charsets.UTF_8) }.getOrNull()?.trim() ?: return null
         val activeKeys = validE2eKeys.filter { it.isNotBlank() }
         val text = if (activeKeys.isNotEmpty()) {
             // Once E2E push encryption is configured, refuse plaintext downgrades and replay refs.
@@ -104,20 +115,20 @@ object UnifiedPushContract {
                     break
                 }
             }
-            val (ref, plain) = decrypted ?: return false
-            if (ref.isBlank()) return false
+            val (ref, plain) = decrypted ?: return null
+            if (ref.isBlank()) return null
             synchronized(recentPushRefs) {
-                if (ref in recentPushRefs) return false
-                if (context != null && DoorbellPushPrefs.hasReplayRef(context, ref)) return false
+                if (ref in recentPushRefs) return null
+                if (context != null && DoorbellPushPrefs.hasReplayRef(context, ref)) return null
                 recentPushRefs[ref] = System.currentTimeMillis()
                 if (context != null) DoorbellPushPrefs.recordReplayRef(context, ref)
             }
             plain
         } else rawText
-        val obj: JsonObject = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return false
-        val type = (obj["type"] as? JsonPrimitive)?.content.orEmpty()
+        val obj: JsonObject = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return null
         val secret = (obj["secret"] as? JsonPrimitive)?.content.orEmpty()
-        return type == EVENT_TYPE_DOORBELL_RING && constantTimeEquals(secret, expectedSecret)
+        if (!constantTimeEquals(secret, expectedSecret)) return null
+        return com.houseconsole.core.ha.CoreAlertCallsAndPairing.parseUnifiedPushEnvelope(obj)
     }
 
     internal fun clearInMemoryReplayRefsForTest() {
@@ -385,20 +396,31 @@ class DoorbellPushReceiver : BroadcastReceiver() {
                     ?: intent.getStringExtra(UnifiedPushContract.EXTRA_MESSAGE)?.toByteArray(Charsets.UTF_8)
                     ?: return
                 val validKeys = com.houseconsole.app.core.TofuTlsManager.getValidPushKeys(app.secrets)
-                if (!UnifiedPushContract.verifyDoorbellPayload(bytes, snap.payloadSecret, validKeys, context = context)) return
+                val envelope = UnifiedPushContract.verifyAlertEnvelope(bytes, snap.payloadSecret, validKeys, context = context) ?: return
+
+                if (envelope.type == "alert_cancelled") {
+                    if (!envelope.broadcast) {
+                        DoorbellCallNotifier.cancelCall(context)
+                        if (envelope.state == com.houseconsole.core.ha.CoreAlertCallsAndPairing.AlertCallState.ANSWERED) {
+                            val notice = com.houseconsole.core.ha.CoreAlertCallsAndPairing.formatAnsweredElsewhereNotice(
+                                envelope.state,
+                                envelope.answeredByName,
+                            )
+                            DoorbellCallNotifier.showAnsweredElsewhereNotice(context, envelope.title, notice)
+                        }
+                    }
+                    return
+                }
+
+                if (envelope.callId.isNotBlank() && envelope.trace) {
+                    AlertCallLatencyTracer.mark(envelope.callId, "received")
+                }
 
                 val cfg = app.config.current
                 val entities = app.ha.entities.value
                 val guestActive = GuestModePrefs.load(context).active
                 val restricted = guestActive || app.ha.isRestrictedOrChildSession()
-                if (restricted || !cfg.entities.doorbellPopupEnabled) return
-                val isTablet = context.resources.configuration.smallestScreenWidthDp >= 600
-                if (!isTablet && !cfg.entities.doorbellPopupOnPhones) return
-
-                val liveCam = EntityResolver.doorbellCamera(cfg, entities)
-                val camId = liveCam?.id?.takeIf { it.isNotBlank() } ?: snap.cachedCameraId
-                val camName = liveCam?.name?.takeIf { it.isNotBlank() } ?: snap.cachedCameraName.ifBlank { "Doorbell" }
-                if (camId.isBlank()) return
+                if (restricted) return
 
                 val now = ZonedDateTime.now(app.ha.homeZone.value)
                 val playSound = DoorbellCallPolicy.shouldRingAudibly(
@@ -406,6 +428,33 @@ class DoorbellPushReceiver : BroadcastReceiver() {
                     now = now,
                     knockAtNight = app.kioskPrefs.ambient.value.knockAtNight,
                 )
+
+                if (envelope.type == "alert_call") {
+                    val camId = envelope.cameraId.ifBlank {
+                        if (envelope.preset == "doorbell") EntityResolver.doorbellCamera(cfg, entities)?.id ?: snap.cachedCameraId else ""
+                    }
+                    DoorbellCallNotifier.showIncomingAlertCall(
+                        context = context,
+                        callId = envelope.callId,
+                        preset = envelope.preset,
+                        title = envelope.title,
+                        body = envelope.body,
+                        cameraId = camId,
+                        singleScreen = envelope.singleScreen,
+                        playSound = playSound,
+                        traceEnabled = envelope.trace,
+                    )
+                    return
+                }
+
+                if (!cfg.entities.doorbellPopupEnabled) return
+                val isTablet = context.resources.configuration.smallestScreenWidthDp >= 600
+                if (!isTablet && !cfg.entities.doorbellPopupOnPhones) return
+
+                val liveCam = EntityResolver.doorbellCamera(cfg, entities)
+                val camId = liveCam?.id?.takeIf { it.isNotBlank() } ?: snap.cachedCameraId
+                val camName = liveCam?.name?.takeIf { it.isNotBlank() } ?: snap.cachedCameraName.ifBlank { "Doorbell" }
+                if (camId.isBlank()) return
 
                 DoorbellCallNotifier.showIncomingCall(
                     context = context,

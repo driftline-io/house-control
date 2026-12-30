@@ -869,14 +869,14 @@ fun ClimateSheet(
                 val te = entities[timer]
                 val finishes = te?.str("finishes_at")?.let { runCatching { java.time.ZonedDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
                 if (te?.state == "active" && finishes != null) {
-                    Section("HA AUTO-OFF TIMER")
+                    Section("HA AUTO-OFF TIMER ACTIVE")
                     val now = clockNow()
                     val left = ((finishes - now) / 1000).coerceAtLeast(0)
                     Row(Modifier.padding(horizontal = 24.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(t.sunken).border(1.dp, t.border, RoundedCornerShape(16.dp)).padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Turning off in ${if (left >= 3600) "${left / 3600}:%02d:%02d".format(left / 60 % 60, left % 60) else "%d:%02d".format(left / 60, left % 60)}", style = WcType.body.copy(fontSize = 18.sp), color = t.ink, modifier = Modifier.weight(1f))
                         Text("Cancel", style = WcType.body.copy(fontWeight = FontWeight.Medium), color = t.accent, maxLines = 1, softWrap = false, modifier = Modifier.clickable { act.cancelTimer(timer) }.padding(6.dp))
                     }
-                } else {
+                } else if (onStartOverride == null) {
                     Section("HA AUTO-OFF TIMER")
                     Picker("Turn off after…", ClimateRules.timerPresets.map { m -> "$m" to durationLabel(m) }, null) { act.startTimer(timer, it.toInt()) }
                 }
@@ -1720,6 +1720,10 @@ private fun QuickOverrideSection(
     chipRow(row1)
     Spacer(Modifier.height(8.dp))
     chipRow(row2)
+    Spacer(Modifier.height(8.dp))
+    Picker("Custom auto-off…", ClimateRules.timerPresets.map { m -> "$m" to durationLabel(m) }, null) {
+        onStartOverride(com.houseconsole.app.core.ClimateIntelligence.KIND_AUTO_OFF, it.toInt())
+    }
 }
 
 /** Native Tunet Bento card for Tariff- & Solar-Aware Peak Shift and Pre-Cool / Pre-Heat advice. */

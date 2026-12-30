@@ -192,7 +192,7 @@ if [ "$EDITION" = "both" ] || [ "$EDITION" = "kiosk" ]; then
     "app/build/outputs/apk/kiosk/release/app-kiosk-release.apk" \
     "house.apk" \
     "version.json" \
-    "0.27.$VC"
+    "0.28.$VC"
   if [ -f "launcher/build/outputs/apk/release/launcher-release.apk" ]; then
     cp "launcher/build/outputs/apk/release/launcher-release.apk" "$OUT_DIR/house-launcher.apk.tmp"
     mv "$OUT_DIR/house-launcher.apk.tmp" "$OUT_DIR/house-launcher.apk"
@@ -206,7 +206,7 @@ if [ "$EDITION" = "both" ] || [ "$EDITION" = "phone" ]; then
     "app/build/outputs/apk/phone/release/app-phone-release.apk" \
     "house-phone.apk" \
     "version-phone.json" \
-    "0.27.$VC-phone"
+    "0.28.$VC-phone"
 fi
 
 if [ "$EDITION" = "both" ] || [ "$EDITION" = "wear" ]; then
@@ -214,7 +214,7 @@ if [ "$EDITION" = "both" ] || [ "$EDITION" = "wear" ]; then
     "wear/build/outputs/apk/release/wear-release.apk" \
     "house-wear.apk" \
     "version-wear.json" \
-    "0.27.$VC-wear"
+    "0.28.$VC-wear"
 fi
 
 if [ "$EDITION" = "both" ] || [ "$EDITION" = "tv" ]; then
@@ -222,5 +222,5 @@ if [ "$EDITION" = "both" ] || [ "$EDITION" = "tv" ]; then
     "tv/build/outputs/apk/release/tv-release.apk" \
     "house-tv.apk" \
     "version-tv.json" \
-    "0.27.$VC-tv"
+    "0.28.$VC-tv"
 fi

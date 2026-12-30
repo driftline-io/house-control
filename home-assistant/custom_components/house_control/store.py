@@ -270,6 +270,9 @@ def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, A
             "comfort_profiles": list(data.get("comfort_profiles") or []),
             "active_comfort_profile": str(data.get("active_comfort_profile") or ""),
             "magic_passes": _safe_magic_pass_list(data),
+            "alert_calls": dict(data.get("alert_calls") or {"active": [], "recent": [], "updated_at_ms": 0, "trace_latency": False}),
+            "alert_diagnostics": dict(data.get("alert_diagnostics") or {"trace_latency": False, "recent_traces": []}),
+            "paired_devices": _safe_paired_devices_list(data),
         }
     non_admin_cfg = {
         k: v for k, v in raw_cfg.items()
@@ -303,6 +306,7 @@ def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, A
         "load_shedding": {"config": {"enabled": bool(((data.get("load_shedding") or {}).get("config") or {}).get("enabled"))}, "holds": dict(((data.get("load_shedding") or {}).get("holds")) or {}), "journal": []},
         "comfort_profiles": list(data.get("comfort_profiles") or []),
         "active_comfort_profile": str(data.get("active_comfort_profile") or ""),
+        "alert_calls": dict(data.get("alert_calls") or {"active": [], "recent": [], "updated_at_ms": 0, "trace_latency": False}),
     }
 
 
@@ -318,7 +322,7 @@ def sanitize_delta_for_user(delta: dict[str, Any], is_admin: bool) -> dict[str, 
         return out_admin
     allowed_changed = [
         k for k in (delta.get("changed") or [])
-        if k in ("batons", "appliance_claims", "shared_config", "energy_watch", "presence_state", "tv_rooms", "tv_sleep_timers", "surplus_arbiter", "pv_health", "timed_commands", "load_shedding", "comfort_profiles")
+        if k in ("batons", "appliance_claims", "shared_config", "energy_watch", "presence_state", "tv_rooms", "tv_sleep_timers", "surplus_arbiter", "pv_health", "timed_commands", "load_shedding", "comfort_profiles", "alert_calls")
     ]
     if not allowed_changed:
         return None
@@ -355,6 +359,8 @@ def sanitize_delta_for_user(delta: dict[str, Any], is_admin: bool) -> dict[str, 
         out["comfort_profiles"] = list(delta.get("comfort_profiles") or [])
         if "active_comfort_profile" in delta:
             out["active_comfort_profile"] = str(delta.get("active_comfort_profile") or "")
+    if "alert_calls" in delta:
+        out["alert_calls"] = dict(delta.get("alert_calls") or {"active": [], "recent": [], "updated_at_ms": 0, "trace_latency": False})
     if "shared_config" in delta:
         raw_cfg = delta.get("shared_config") or {}
         out["shared_config"] = {
@@ -397,7 +403,20 @@ def default_state() -> dict[str, Any]:
         "active_comfort_profile": "",
         "magic_passes": {},
         "magic_pass_secret_hex": "",
+        "alert_calls": {"active": [], "recent": [], "updated_at_ms": 0, "trace_latency": False},
+        "alert_diagnostics": {"trace_latency": False, "recent_traces": []},
+        "paired_devices": {},
+        "paired_devices_pending": {},
+        "revoked_device_ids": [],
     }
+
+
+def _safe_paired_devices_list(data: dict[str, Any]) -> list[dict[str, Any]]:
+    from .device_pairing import DevicePairingManager
+    raw = data.get("paired_devices") or {}
+    if not isinstance(raw, dict):
+        return []
+    return [DevicePairingManager.public_device(v) for v in raw.values() if isinstance(v, dict)]
 
 
 def _safe_magic_pass_list(data: dict[str, Any]) -> list[dict[str, Any]]:

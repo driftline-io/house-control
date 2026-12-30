@@ -83,6 +83,7 @@
                 <data android:host="room" />
                 <data android:host="console" />
                 <data android:host="house" />
+                <data android:host="pair" />
             </intent-filter>
             <!-- NFC room stickers encoded with housecontrol://room/<area_id> -->
             <intent-filter>

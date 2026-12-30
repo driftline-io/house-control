@@ -40,7 +40,7 @@ android {
         minSdk = 28
         targetSdk = 37
         versionCode = vc
-        versionName = "0.27.$vc"
+        versionName = "0.28.$vc"
         // Optional prefill defaults (blank in public builds; users configure URLs in Setup)
         buildConfigField("String", "DEFAULT_HA_LAN", quote(localProp("app.defaultHaLan")))
         buildConfigField("String", "DEFAULT_HA_REMOTE", quote(localProp("app.defaultHaRemote")))

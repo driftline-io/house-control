@@ -14,6 +14,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 
+from .alert_calls import AlertCallManager, is_safe_push_endpoint
 from .brain import (
     ALLOWED_PROMISE_DOMAINS,
     ALLOWED_THERMOSTAT_SWITCH_DOMAINS,
@@ -30,6 +31,7 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
 )
+from .device_pairing import DevicePairingManager
 from .energy_arbiter import evaluate_load_shedding, evaluate_surplus_arbiter
 from .ha_runtime import LightScheduleCoordinator
 from .ledger import EventLedger
@@ -38,11 +40,15 @@ from .repairs import async_sync_repairs
 from .store import HouseControlState
 from .tv_rooms import TvRoomManager
 from .websocket_api import (
+    AlertCallSnapshotView,
+    DevicePairingExchangeView,
     MagicPassActionView,
     MagicPassPortalView,
     SentinelGrafanaWebhookView,
+    _resolve_entity_area_id,
     async_register_websocket,
 )
+from .store import is_user_allowed
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -96,6 +102,35 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         get_state=lambda eid: (
             (lambda st: {"state": st.state, "attributes": dict(st.attributes)} if st else None)(hass.states.get(eid))
         ),
+    )
+    pairing_manager = DevicePairingManager(hass, state, _save, _notify)
+
+    async def _send_unified_push(device: dict[str, Any], envelope: dict[str, Any]) -> bool:
+        import json as _json
+        endpoint = str(device.get("push_endpoint") or "").strip()
+        secret = str(device.get("push_secret") or "").strip()
+        if not endpoint or len(secret) < 16 or not is_safe_push_endpoint(endpoint):
+            return False
+        payload = dict(envelope)
+        payload["secret"] = secret
+        try:
+            from homeassistant.helpers.aiohttp_client import async_get_clientsession
+            session = async_get_clientsession(hass)
+            async with session.post(endpoint, data=_json.dumps(payload), headers={"Content-Type": "application/json", "Priority": "max"}, timeout=5) as resp:
+                return 200 <= resp.status < 300
+        except Exception as err:
+            _LOGGER.warning("UnifiedPush alert send failed: %s", err)
+            return False
+
+    alert_manager = AlertCallManager(
+        hass=hass,
+        state=state,
+        notify=_notify,
+        save=_save,
+        ledger=ledger,
+        push_sender=_send_unified_push,
+        is_user_allowed_fn=is_user_allowed,
+        resolve_area_fn=_resolve_entity_area_id,
     )
 
     thermostat_cooldowns: dict[str, float] = {}
@@ -303,6 +338,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 await light_coord.execute_schedule(sched, phase)
             except Exception as err:
                 _LOGGER.warning("Light schedule %s (%s) execution failed: %s", sched.get("id"), phase, err)
+        try:
+            await pairing_manager.async_sweep_orphan_tokens(now_ms)
+        except Exception as err:
+            _LOGGER.warning("Pairing orphan token sweep failed: %s", err)
 
     async def _trigger_schedule(schedule_id: str, phase: str = "on", dry_run: bool = False) -> dict[str, Any]:
         target = next((s for s in (state.data.get("light_schedules") or []) if s.get("id") == schedule_id), None)
@@ -321,6 +360,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "lock": lock,
         "light_coord": light_coord,
         "tv_manager": tv_manager,
+        "alert_manager": alert_manager,
+        "pairing_manager": pairing_manager,
         "trigger_schedule": _trigger_schedule,
     }
     async_register_websocket(hass)
@@ -328,7 +369,31 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.http.register_view(SentinelGrafanaWebhookView())
         hass.http.register_view(MagicPassPortalView())
         hass.http.register_view(MagicPassActionView())
+        hass.http.register_view(DevicePairingExchangeView())
+        hass.http.register_view(AlertCallSnapshotView())
         hass.data["_house_control_http_registered"] = True
+
+    async def _svc_trigger_alert_call(call: Any) -> None:
+        data = dict(getattr(call, "data", {}) or {})
+        await alert_manager.async_start_call(
+            preset=str(data.get("preset") or "doorbell"),
+            title=data.get("title"),
+            body=data.get("body"),
+            camera_entity=str(data.get("camera_entity") or ""),
+            single_screen=data.get("single_screen"),
+            broadcast=data.get("broadcast"),
+            audio_output=data.get("audio_output"),
+            active_entity_ids=data.get("active_entity_ids"),
+            timeout_sec=int(data.get("timeout_sec") or 30),
+        )
+
+    async def _svc_cancel_alert_call(call: Any) -> None:
+        data = dict(getattr(call, "data", {}) or {})
+        await alert_manager.async_cancel_call(data.get("call_id"), data.get("preset"))
+
+    if hasattr(hass.services, "async_register"):
+        hass.services.async_register(DOMAIN, "trigger_alert_call", _svc_trigger_alert_call)
+        hass.services.async_register(DOMAIN, "cancel_alert_call", _svc_cancel_alert_call)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     async def _run_repairs_audit(_event: Any = None) -> None:
@@ -353,8 +418,13 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if not unload_ok:
         return False
     runtime = hass.data.pop(DOMAIN, None)
+    if runtime and runtime.get("alert_manager"):
+        runtime["alert_manager"].stop()
     if runtime and runtime.get("tv_manager"):
         runtime["tv_manager"].stop()
+    if hasattr(hass.services, "async_remove"):
+        hass.services.async_remove(DOMAIN, "trigger_alert_call")
+        hass.services.async_remove(DOMAIN, "cancel_alert_call")
     if runtime and runtime.get("light_coord"):
         runtime["light_coord"].stop()
     if runtime and runtime.get("unsub"):

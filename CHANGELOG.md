@@ -6,6 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.28.1] - 2026-12-30
+
+### Added & Hardened
+- **Coordinated Alert Calls, Parallel HLS Pre-Warming & Single-Screen Critical Alerts** (`alert_calls.py`, `services.yaml`, `CoreAlertCallsAndPairing.kt`, `AlertCallsAndPairing.swift`, `HaAlertCallClient.kt`, `AlertCallScreenUi.kt`, `DoorbellCallActivity.kt`, `DoorbellCallSupport.kt`, `DoorbellPush.kt`, `AlertCallsAndPairingUi.kt`):
+  - Warms Home Assistant camera HLS streams in parallel on alert start and fetches snapshots asynchronously without delaying ring delivery.
+  - Tracks atomic first-to-answer state (`ringing → answered | declined | missed | cancelled | ended`), cancelling other phones with `"Answered by <name>"`, supporting timeout escalation and broadcast hazard confirm mode.
+  - Adds `house_control.trigger_alert_call` / `cancel_alert_call` services and 6 native presets (*Doorbell*, *Gate Entry*, *Intrusion Alert*, *Water Leak*, *Fire / Gas Hazard*, *Delivery*) with single-screen Confirm/Decline, live active-entity chips, Speaker/Earpiece audio routing, and RBAC-enforced declared-action allowlists blocking system/shell domains.
+- **One-Time 10-Minute Admin QR Device Pairing & Token Revocation** (`device_pairing.py`, `POST /api/house_control/pair`, `QrDevicePairingAdminCard`, `QuickQrPairIntakeDialog`, `AndroidManifest.xml`, `MainActivity.kt`, `PartDInteractionsUi.kt`, `SetupWizardHelpers.kt`):
+  - Issues single-use 10-minute pairing QRs (`housecontrol://pair?url=...&code=...`) that exchange once (IP rate-limited) for a dedicated revocable Home Assistant long-lived access token, sweeps orphaned tokens after 10 minutes, and deletes the HA refresh token immediately on 1-tap device revoke.
+- **Opt-In Alert Latency & Doze Diagnostics** (`AlertCallLatencyTracer.kt`, `house_control/time`, `AlertCallsPresetAndDiagnosticsCard`, `SignOutScopeManifest.kt`, `IntercomAndMonitorSettingsCard.kt`):
+  - Anchors monotonic phone marks (`received → notified → opened → screen → loaded`) to HA's clock via an NTP-style midpoint sync alongside Doze, standby bucket, network transport, and `canUseFullScreenIntent` diagnostics.
+- **Contracts & Parity Sync**: Added `"alert_calls"` to `TRACKED_SECTIONS` and `"alert_calls"`, `"qr_device_pairing"`, `"alert_latency_trace"` to `capabilities` across HA Python, `:core-ha`, Swift 6 `HouseCore`, and `shared-contracts`.
+
+### Fixed & Polished
+- **Live Readability Preview (`TactileCraftPolishUi.kt`)**: Placed `"LIVE READABILITY PREVIEW"` on its own top line above a `FlowRow` of uniform single-line `"Night Dim"` and `"1.3× Text"` pills, adapted dark-preview pill contrast, keyed `previewDim` on `appConfig.dimScheduleEnabled`, and scaled `lineHeight` alongside `fontSize`.
+- **Unified Climate Auto-Off (`Climate.kt`)**: Removed the duplicate `"HA AUTO-OFF TIMER"` picker when `onStartOverride` is available, added a unified `"Custom auto-off…"` (`15m–120m`) picker inside `QUICK BOOST & AUTO-OFF`, and retained only an `"HA AUTO-OFF TIMER ACTIVE"` status/cancel banner if an external HA automation starts a legacy `timer.*`.
+- **Lint & SDK Hygiene (`AlertCallLatencyTracer.kt`, `AlertCallScreenUi.kt`)**: Removed redundant `SDK_INT >= P` guard (`minSdk = 28`) and unused trailing `Unit` (`:app:lintPhoneStoreDebug` reports `0` new issues, `7` baselined).
+
+### Documentation & Release Builds
+- **Refreshed Screenshots (`docs/screenshots/`)**: Re-captured synthetic *Oakridge House* `mobile-settings-appearance-light.png` and added `mobile-settings-intercom-light.png`.
+- **Signed Release APKs (`release.sh`, `versionCode 522794`)**: Aligned module release versions to `0.28.<vc>` (`app/tv/wear/release.sh`) and published signed APKs & OTA manifests for Wall Tablet Kiosk (`house.apk`, `0.28.522794`, `82M`), Phone (`house-phone.apk`, `0.28.522794-phone`, `82M`), Google TV (`house-tv.apk`, `0.28.522794-tv`, `3.1M`), Wear OS (`house-wear.apk`, `0.28.522794-wear`, `3.9M`), and Kiosk Launcher (`house-launcher.apk`, `1.0.522794`, `66K`).
+
 ## [0.28.0] - 2026-12-30
 
 ### Added & Hardened

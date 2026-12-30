@@ -157,6 +157,20 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_search_memory)
     websocket_api.async_register_command(hass, ws_while_you_were_out)
     websocket_api.async_register_command(hass, ws_run_energy_mpc)
+    websocket_api.async_register_command(hass, ws_alert_start)
+    websocket_api.async_register_command(hass, ws_alert_answer)
+    websocket_api.async_register_command(hass, ws_alert_decline)
+    websocket_api.async_register_command(hass, ws_alert_hangup)
+    websocket_api.async_register_command(hass, ws_alert_cancel)
+    websocket_api.async_register_command(hass, ws_alert_run_action)
+    websocket_api.async_register_command(hass, ws_alert_list)
+    websocket_api.async_register_command(hass, ws_alert_set_diagnostics)
+    websocket_api.async_register_command(hass, ws_time)
+    websocket_api.async_register_command(hass, ws_alert_report_timing)
+    websocket_api.async_register_command(hass, ws_pairing_create)
+    websocket_api.async_register_command(hass, ws_pairing_register_device)
+    websocket_api.async_register_command(hass, ws_pairing_list_devices)
+    websocket_api.async_register_command(hass, ws_pairing_revoke_device)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "house_control/ping"})
@@ -200,6 +214,9 @@ def ws_ping(
                 "load_shedding",
                 "comfort_profiles",
                 "event_ledger",
+                "alert_calls",
+                "qr_device_pairing",
+                "alert_latency_trace",
             ],
         },
     )
@@ -2121,3 +2138,485 @@ async def ws_run_energy_mpc(
     cfg = msg.get("config") if isinstance(msg.get("config"), dict) else {}
     res = await hass.async_add_executor_job(plan_energy_mpc_48step, cfg) if hasattr(hass, "async_add_executor_job") else plan_energy_mpc_48step(cfg)
     connection.send_result(msg["id"], res)
+
+
+def _display_name_for_conn(connection: websocket_api.ActiveConnection, fallback: str) -> str:
+    user = getattr(connection, "user", None)
+    name = getattr(user, "name", None) if user is not None else None
+    return str(name or fallback or "Member")[:64]
+
+
+def _refresh_token_id_for_conn(connection: websocket_api.ActiveConnection) -> str | None:
+    tok = getattr(connection, "refresh_token_id", None)
+    if tok:
+        return str(tok)
+    user_tok = getattr(getattr(connection, "user", None), "refresh_token_id", None)
+    return str(user_tok) if user_tok else None
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/alert_start",
+        vol.Optional("preset", default="doorbell"): str,
+        vol.Optional("title"): str,
+        vol.Optional("body"): str,
+        vol.Optional("camera_entity", default=""): str,
+        vol.Optional("single_screen"): bool,
+        vol.Optional("broadcast"): bool,
+        vol.Optional("audio_output"): str,
+        vol.Optional("target_device_ids"): list,
+        vol.Optional("escalation_device_ids"): list,
+        vol.Optional("timeout_sec", default=30): int,
+        vol.Optional("escalation_timeout_sec", default=25): int,
+        vol.Optional("active_entity_ids"): list,
+        vol.Optional("actions"): list,
+        vol.Optional("is_test", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_alert_start(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    mgr = runtime.get("alert_manager")
+    if mgr is None:
+        connection.send_error(msg["id"], "unavailable", "Alert manager unavailable")
+        return
+    call = await mgr.async_start_call(
+        preset=msg.get("preset", "doorbell"),
+        title=msg.get("title"),
+        body=msg.get("body"),
+        camera_entity=msg.get("camera_entity", ""),
+        single_screen=msg.get("single_screen"),
+        broadcast=msg.get("broadcast"),
+        audio_output=msg.get("audio_output"),
+        target_device_ids=msg.get("target_device_ids"),
+        escalation_device_ids=msg.get("escalation_device_ids"),
+        timeout_sec=int(msg.get("timeout_sec", 30)),
+        escalation_timeout_sec=int(msg.get("escalation_timeout_sec", 25)),
+        active_entity_ids=msg.get("active_entity_ids"),
+        actions=msg.get("actions"),
+        is_test=bool(msg.get("is_test", False)),
+    )
+    connection.send_result(msg["id"], {"call": call})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/alert_answer",
+        vol.Required("call_id"): str,
+        vol.Optional("device_id", default=""): str,
+    }
+)
+@websocket_api.async_response
+async def ws_alert_answer(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    mgr = runtime.get("alert_manager")
+    if mgr is None:
+        connection.send_error(msg["id"], "unavailable", "Alert manager unavailable")
+        return
+    did = str(msg.get("device_id") or _user_id(connection) or "device")[:80]
+    try:
+        call = await mgr.async_answer(str(msg["call_id"]), did, _display_name_for_conn(connection, did))
+    except ValueError as err:
+        connection.send_error(msg["id"], "call_error", str(err))
+        return
+    connection.send_result(msg["id"], {"call": call})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/alert_decline",
+        vol.Required("call_id"): str,
+        vol.Optional("device_id", default=""): str,
+    }
+)
+@websocket_api.async_response
+async def ws_alert_decline(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    mgr = runtime.get("alert_manager")
+    if mgr is None:
+        connection.send_error(msg["id"], "unavailable", "Alert manager unavailable")
+        return
+    did = str(msg.get("device_id") or _user_id(connection) or "device")[:80]
+    try:
+        call = await mgr.async_decline(str(msg["call_id"]), did, _display_name_for_conn(connection, did))
+    except ValueError as err:
+        connection.send_error(msg["id"], "call_error", str(err))
+        return
+    connection.send_result(msg["id"], {"call": call})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/alert_hangup",
+        vol.Required("call_id"): str,
+        vol.Optional("device_id", default=""): str,
+    }
+)
+@websocket_api.async_response
+async def ws_alert_hangup(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    mgr = runtime.get("alert_manager")
+    if mgr is None:
+        connection.send_error(msg["id"], "unavailable", "Alert manager unavailable")
+        return
+    did = str(msg.get("device_id") or _user_id(connection) or "device")[:80]
+    try:
+        call = await mgr.async_hangup(str(msg["call_id"]), did)
+    except ValueError as err:
+        connection.send_error(msg["id"], "call_error", str(err))
+        return
+    connection.send_result(msg["id"], {"call": call})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/alert_cancel",
+        vol.Optional("call_id"): str,
+        vol.Optional("preset"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_alert_cancel(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    mgr = runtime.get("alert_manager")
+    if mgr is None:
+        connection.send_error(msg["id"], "unavailable", "Alert manager unavailable")
+        return
+    count = await mgr.async_cancel_call(msg.get("call_id"), msg.get("preset"))
+    connection.send_result(msg["id"], {"cancelled": count})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/alert_run_action",
+        vol.Required("call_id"): str,
+        vol.Required("action_id"): str,
+        vol.Optional("device_id", default=""): str,
+        vol.Optional("code"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_alert_run_action(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    mgr = runtime.get("alert_manager")
+    if mgr is None:
+        connection.send_error(msg["id"], "unavailable", "Alert manager unavailable")
+        return
+    did = str(msg.get("device_id") or _user_id(connection) or "device")[:80]
+    try:
+        call = await mgr.async_run_action(
+            str(msg["call_id"]),
+            did,
+            str(msg["action_id"]),
+            _user_id(connection),
+            _is_admin(connection),
+            code=msg.get("code"),
+            answerer_name=_display_name_for_conn(connection, did),
+        )
+    except PermissionError as err:
+        connection.send_error(msg["id"], "unauthorized", str(err))
+        return
+    except ValueError as err:
+        connection.send_error(msg["id"], "call_error", str(err))
+        return
+    connection.send_result(msg["id"], {"call": call})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/alert_list",
+        vol.Optional("limit", default=20): int,
+    }
+)
+@callback
+def ws_alert_list(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    mgr = runtime.get("alert_manager")
+    calls = mgr.list_calls(int(msg.get("limit", 20))) if mgr else []
+    diag = runtime["state"].data.get("alert_diagnostics") or {"trace_latency": False, "recent_traces": []}
+    result: dict[str, Any] = {"calls": calls, "trace_latency": bool(diag.get("trace_latency", False))}
+    if _is_admin(connection):
+        result["recent_traces"] = list(diag.get("recent_traces") or [])
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/alert_set_diagnostics",
+        vol.Required("trace_latency"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_alert_set_diagnostics(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    mgr = runtime.get("alert_manager")
+    if mgr is None:
+        connection.send_error(msg["id"], "unavailable", "Alert manager unavailable")
+        return
+    diag = mgr.set_trace_enabled(bool(msg["trace_latency"]))
+    await runtime["save"]()
+    connection.send_result(msg["id"], diag)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "house_control/time"})
+@callback
+def ws_time(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    from .alert_calls import now_ms
+    connection.send_result(msg["id"], {"now": now_ms()})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/alert_report_timing",
+        vol.Required("call_id"): str,
+        vol.Required("report"): dict,
+        vol.Optional("device_id", default=""): str,
+    }
+)
+@websocket_api.async_response
+async def ws_alert_report_timing(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    mgr = runtime.get("alert_manager")
+    if mgr is None:
+        connection.send_error(msg["id"], "unavailable", "Alert manager unavailable")
+        return
+    did = str(msg.get("device_id") or _user_id(connection) or "device")[:80]
+    summary = mgr.record_latency_report(str(msg["call_id"]), did, dict(msg.get("report") or {}))
+    if summary is not None:
+        await runtime["save"]()
+    connection.send_result(msg["id"], {"summary": summary})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/pairing_create",
+        vol.Required("user_id"): str,
+        vol.Required("base_url"): str,
+    }
+)
+@callback
+def ws_pairing_create(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    pm = runtime.get("pairing_manager")
+    if pm is None:
+        connection.send_error(msg["id"], "unavailable", "Pairing manager unavailable")
+        return
+    try:
+        res = pm.create_code(str(msg["user_id"]), str(msg["base_url"]))
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    connection.send_result(msg["id"], res)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/pairing_register_device",
+        vol.Required("device_id"): str,
+        vol.Required("name"): str,
+        vol.Optional("platform", default="android"): str,
+        vol.Optional("push_endpoint", default=""): str,
+        vol.Optional("push_secret", default=""): str,
+    }
+)
+@websocket_api.async_response
+async def ws_pairing_register_device(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    pm = runtime.get("pairing_manager")
+    if pm is None:
+        connection.send_error(msg["id"], "unavailable", "Pairing manager unavailable")
+        return
+    try:
+        dev = await pm.async_register_device(
+            device_id=str(msg["device_id"]),
+            refresh_token_id=_refresh_token_id_for_conn(connection),
+            name=str(msg["name"]),
+            platform=str(msg.get("platform") or "android"),
+            user_id=_user_id(connection),
+            push_endpoint=str(msg.get("push_endpoint") or ""),
+            push_secret=str(msg.get("push_secret") or ""),
+        )
+    except PermissionError as err:
+        connection.send_error(msg["id"], "unauthorized", str(err))
+        return
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    connection.send_result(msg["id"], {"device": dev})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "house_control/pairing_list_devices"})
+@callback
+def ws_pairing_list_devices(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    pm = runtime.get("pairing_manager")
+    connection.send_result(msg["id"], {"devices": pm.list_devices() if pm else []})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/pairing_revoke_device",
+        vol.Required("device_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_pairing_revoke_device(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if not _is_admin(connection):
+        connection.send_error(msg["id"], "unauthorized", "Admin required")
+        return
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    pm = runtime.get("pairing_manager")
+    if pm is None:
+        connection.send_error(msg["id"], "unavailable", "Pairing manager unavailable")
+        return
+    removed = await pm.async_revoke_device(str(msg["device_id"]))
+    connection.send_result(msg["id"], {"revoked": removed})
+
+
+class DevicePairingExchangeView(HomeAssistantView):
+    """Unauthenticated single-use code exchange for 10-minute admin QR pairing."""
+
+    requires_auth = False
+    url = "/api/house_control/pair"
+    name = "api:house_control:device_pair"
+
+    async def post(self, request: Any) -> Any:
+        from aiohttp import web
+        hass = request.app["hass"]
+        runtime = hass.data.get(DOMAIN)
+        pm = runtime.get("pairing_manager") if runtime else None
+        if pm is None:
+            return web.json_response({"error": "Pairing unavailable"}, status=503)
+        try:
+            body = await request.json()
+        except Exception:
+            return web.json_response({"error": "Invalid JSON"}, status=400)
+        if not isinstance(body, dict):
+            return web.json_response({"error": "Invalid JSON"}, status=400)
+        code = str(body.get("code") or "")
+        name = str(body.get("name") or "House Control Device")
+        remote_ip = str(getattr(request, "remote", "") or "")
+        status, payload = await pm.async_exchange(code, name, remote_ip=remote_ip)
+        if status == "rate_limited":
+            return web.json_response({"error": "Too many pairing attempts"}, status=429)
+        if status != "ok" or payload is None:
+            return web.json_response({"error": "Invalid or expired pairing code"}, status=401)
+        return web.json_response(payload, status=200)
+
+
+class AlertCallSnapshotView(HomeAssistantView):
+    """Authenticated snapshot endpoint serving async camera stills for active alert calls."""
+
+    requires_auth = True
+    url = "/api/house_control/alert_image/{call_id}"
+    name = "api:house_control:alert_image"
+
+    async def get(self, request: Any, call_id: str) -> Any:
+        from aiohttp import web
+        hass = request.app["hass"]
+        runtime = hass.data.get(DOMAIN)
+        mgr = runtime.get("alert_manager") if runtime else None
+        if mgr is None:
+            return web.Response(status=503)
+        item = mgr.get_image(str(call_id).strip())
+        if item is None:
+            return web.Response(status=404)
+        content_type, data = item
+        return web.Response(body=data, content_type=content_type or "image/jpeg", headers={"Cache-Control": "no-store"})

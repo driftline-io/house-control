@@ -149,6 +149,7 @@ public enum HouseControlProtocol {
         "timed_commands",
         "load_shedding",
         "comfort_profiles",
+        "alert_calls",
     ]
     public static let expectedCapabilities: Set<String> = [
         "promises",
@@ -175,6 +176,9 @@ public enum HouseControlProtocol {
         "load_shedding",
         "comfort_profiles",
         "event_ledger",
+        "alert_calls",
+        "qr_device_pairing",
+        "alert_latency_trace",
     ]
 
     public struct BatonEntry: Codable, Equatable, Hashable, Sendable {

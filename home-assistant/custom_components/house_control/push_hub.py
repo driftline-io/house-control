@@ -28,6 +28,7 @@ TRACKED_SECTIONS = (
     "timed_commands",
     "load_shedding",
     "comfort_profiles",
+    "alert_calls",
 )
 
 

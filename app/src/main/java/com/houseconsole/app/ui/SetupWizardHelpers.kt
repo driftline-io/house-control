@@ -186,6 +186,17 @@ internal fun SetupAuthMethodFields(
             style = WcType.bodySm.copy(fontSize = 12.sp),
             color = t.inkMuted,
         )
+        var showPairIntake by remember { mutableStateOf(false) }
+        Spacer(Modifier.height(6.dp))
+        TextButton(onClick = { showPairIntake = true }) {
+            Text("Use 10-Min Pairing Link", color = t.accent, style = WcType.bodySm)
+        }
+        if (showPairIntake) {
+            QuickQrPairIntakeDialog(
+                onPaired = { showPairIntake = false },
+                onDismiss = { showPairIntake = false },
+            )
+        }
     } else {
         OutlinedTextField(
             value = oauthClientId,

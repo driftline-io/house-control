@@ -414,6 +414,11 @@ fun InviteToHomeLanDialog(
                     Text(activeSession.uri, style = WcType.bodySm.copy(fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = t.inkMuted)
                     Text("$pairStatus (${secondsLeft}s)", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
                 }
+                Spacer(Modifier.height(6.dp))
+                QrDevicePairingAdminCard(
+                    haAccounts = haAccounts,
+                    onCopyText = { _, link -> onCopyText(link) },
+                )
             }
         },
         confirmButton = {

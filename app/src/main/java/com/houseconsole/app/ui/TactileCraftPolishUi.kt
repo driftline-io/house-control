@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,44 +41,80 @@ import androidx.compose.ui.unit.sp
 import com.houseconsole.app.core.AppConfig
 
 /** #19 Interactive mini-preview combining night dim, 1.3x font scale, and nav contrast before saving. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WallReadabilityPreviewCard(appConfig: AppConfig) {
     val t = LocalWc.current
-    var previewDim by remember { mutableStateOf(appConfig.dimScheduleEnabled) }
+    var previewDim by remember(appConfig.dimScheduleEnabled) { mutableStateOf(appConfig.dimScheduleEnabled) }
     var previewLargeText by remember { mutableStateOf(false) }
     val scale = if (previewLargeText) 1.3f else 1.0f
+    val cardBg = if (previewDim) Color(0xFF0A0D12) else t.sunken
+    val cardBorder = if (previewDim) Color(0xFF263042) else t.border
+    val pillOffBg = if (previewDim) Color(0xFF1A202C) else t.surface
+    val pillOffBorder = if (previewDim) Color(0xFF334155) else t.border
+    val pillOffInk = if (previewDim) Color(0xFFE2E8F0) else t.ink
 
     Spacer(Modifier.height(12.dp))
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(if (previewDim) Color(0xFF0A0D12) else t.sunken)
-            .border(1.dp, t.border, RoundedCornerShape(16.dp))
+            .background(cardBg)
+            .border(1.dp, cardBorder, RoundedCornerShape(16.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("LIVE READABILITY PREVIEW", style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.2.sp), color = if (previewDim) Color(0xFF94A3B8) else t.inkMuted)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(
-                    Modifier.clip(RoundedCornerShape(50)).background(if (previewDim) t.accent else t.surface)
-                        .clickable { previewDim = !previewDim }.padding(horizontal = 9.dp, vertical = 4.dp),
-                ) { Text("Night Dim", style = WcType.label.copy(fontSize = 10.sp), color = if (previewDim) t.onAccent else t.ink) }
-                Box(
-                    Modifier.clip(RoundedCornerShape(50)).background(if (previewLargeText) t.accent else t.surface)
-                        .clickable { previewLargeText = !previewLargeText }.padding(horizontal = 9.dp, vertical = 4.dp),
-                ) { Text("1.3× Text", style = WcType.label.copy(fontSize = 10.sp), color = if (previewLargeText) t.onAccent else t.ink) }
+        Text(
+            "LIVE READABILITY PREVIEW",
+            style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 1.2.sp),
+            color = if (previewDim) Color(0xFF94A3B8) else t.inkMuted,
+            maxLines = 1,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (previewDim) t.accent else pillOffBg)
+                    .border(1.dp, if (previewDim) Color.Transparent else pillOffBorder, RoundedCornerShape(50))
+                    .clickable { previewDim = !previewDim }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    "Night Dim",
+                    style = WcType.label.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                    color = if (previewDim) t.onAccent else pillOffInk,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (previewLargeText) t.accent else pillOffBg)
+                    .border(1.dp, if (previewLargeText) Color.Transparent else pillOffBorder, RoundedCornerShape(50))
+                    .clickable { previewLargeText = !previewLargeText }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    "1.3× Text",
+                    style = WcType.label.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                    color = if (previewLargeText) t.onAccent else pillOffInk,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
         Text(
             "Living Room · 21.5°C",
-            style = WcType.headlineSm.copy(fontSize = (16f * scale).sp),
+            style = WcType.headlineSm.copy(fontSize = (16f * scale).sp, lineHeight = (22f * scale).sp),
             color = if (previewDim) Color(0xFFD1D5DB) else t.ink,
         )
         Text(
             "3 lights on · Front Door locked",
-            style = WcType.bodySm.copy(fontSize = (12f * scale).sp),
+            style = WcType.bodySm.copy(fontSize = (12f * scale).sp, lineHeight = (17f * scale).sp),
             color = if (previewDim) Color(0xFF9CA3AF) else t.inkMuted,
         )
     }

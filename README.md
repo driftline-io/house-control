@@ -89,6 +89,7 @@
 | **Tap-to-Enter Magic Pass** | Scoped HMAC-SHA256 guest passes (`hc1.<b64>.<sig>`) with QR &amp; NFC NDEF prep, mobile HTML portal with Wi-Fi card, strict domain/service/room allowlists blocking locks/alarms/cameras, clamped comfort/volume limits, expiry sweep, and 1-tap revocation. |
 | **Private House Memory &amp; 48-Step Energy MPC** | 100% local, zero-subscription causal `explain_entity` provenance chains, FTS5 *While You Were Out* memory search, Home Dossier &amp; drift notes, RC thermal 48-step Energy MPC planner with 14-day counterfactual replay, Snap-Your-Bill tariff parser, and *Weekly Solar Payback Receipt*. |
 | **Care Circle, Privacy Shield &amp; Safety Passport** | *Gentle Pulse* Dinner Bell, exact GF(256) 2-of-3 Household Heirloom Recovery, *Privacy Shield* (`0.0W Verified` camera cutoffs &amp; Silent Duress PIN), real iOS `SecTrust` SPKI TLS pinning, AES-256-GCM LAN peer intercom, and *Glasshouse Safety Passport* SHA-256 Merkle root. |
+| **Coordinated Alert Calls, 10-Min QR Pairing &amp; Latency Diagnostics** | 100% local / UnifiedPush full-screen alerts with parallel HLS pre-warming, atomic first-to-answer cancel (*"Answered by …"*), timeout escalation, broadcast hazard confirm, 6 native presets with Speaker/Earpiece &amp; async snapshots, 10-minute single-use admin QR pairing (revocable per-device HA tokens), and opt-in NTP-anchored Doze/latency tracing. |
 
 ## Every Screen in the House
 

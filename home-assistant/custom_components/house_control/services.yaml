@@ -1,0 +1,77 @@
+trigger_alert_call:
+  name: Trigger alert call
+  description: Start a coordinated full-screen alert call on paired House Control devices with optional camera stream pre-warming and escalation.
+  fields:
+    preset:
+      name: Preset
+      description: Alert preset (doorbell, gate, intrusion, water_leak, fire_gas, parcel).
+      default: doorbell
+      selector:
+        select:
+          options:
+            - doorbell
+            - gate
+            - intrusion
+            - water_leak
+            - fire_gas
+            - parcel
+    title:
+      name: Title
+      description: Optional custom call title.
+      selector:
+        text:
+    body:
+      name: Message
+      description: Optional alert message shown immediately before camera snapshots load.
+      selector:
+        text:
+    camera_entity:
+      name: Camera entity
+      description: Optional camera entity to pre-warm HLS and snapshot.
+      selector:
+        entity:
+          domain: camera
+    single_screen:
+      name: Single-screen confirm
+      description: Confirm or decline on one screen without opening an active call view.
+      selector:
+        boolean:
+    broadcast:
+      name: Broadcast to all phones
+      description: Keep alerting every device even after one person confirms.
+      selector:
+        boolean:
+    audio_output:
+      name: Audio output
+      description: Preferred audio route when answered (speaker or earpiece).
+      selector:
+        select:
+          options:
+            - speaker
+            - earpiece
+    active_entity_ids:
+      name: Active entities
+      description: Entities displayed as live chips if currently on/triggered.
+      selector:
+        entity:
+          multiple: true
+    timeout_sec:
+      name: Ring timeout (seconds)
+      default: 30
+      selector:
+        number:
+          min: 5
+          max: 120
+
+cancel_alert_call:
+  name: Cancel alert call
+  description: Stop active alert calls matching an optional call_id or preset.
+  fields:
+    call_id:
+      name: Call ID
+      selector:
+        text:
+    preset:
+      name: Preset
+      selector:
+        text:

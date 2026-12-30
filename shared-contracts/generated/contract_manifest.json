@@ -17,6 +17,8 @@
     "shell_command"
   ],
   "capabilities": [
+    "alert_calls",
+    "alert_latency_trace",
     "batons",
     "claims",
     "comfort_profiles",
@@ -32,6 +34,7 @@
     "presence_fusion",
     "promises",
     "pv_health",
+    "qr_device_pairing",
     "repairs_audit",
     "sentinel",
     "subscribe",
@@ -42,7 +45,7 @@
     "tv_sleep_timers",
     "wall_panels"
   ],
-  "coreContractsSha256": "11c3331da064f80996fe97f10efa996e31aba7e75d6b012204e99aaa56515289",
+  "coreContractsSha256": "2f6b6a4a978380375f22f7e7fbc657c82aa9d2e1910539509256670c2812bd32",
   "fadePresetsSeconds": [
     0,
     1,
@@ -53,6 +56,7 @@
   "minClientProtocol": "2.0.0",
   "protocolVersion": "2.1.0",
   "trackedSections": [
+    "alert_calls",
     "appliance_claims",
     "automation_respect",
     "batons",

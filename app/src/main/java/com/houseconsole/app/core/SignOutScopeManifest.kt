@@ -23,6 +23,7 @@ object SignOutScopeManifest {
     data class PrefsEntry(val name: String, val scope: Scope, val retainKeys: Set<String> = emptySet())
 
     val PREFS_TABLE: List<PrefsEntry> = listOf(
+        PrefsEntry("alert_call_prefs", Scope.SESSION_OR_HOUSEHOLD),
         PrefsEntry("app", Scope.DEVICE_UI, retainKeys = setOf("dark", "wall", "ambient")),
         PrefsEntry("app_config", Scope.DEVICE_UI, retainKeys = setOf("config_json")),
         PrefsEntry("assistant", Scope.SESSION_OR_HOUSEHOLD),

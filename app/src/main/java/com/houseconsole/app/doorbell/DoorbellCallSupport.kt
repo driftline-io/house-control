@@ -245,6 +245,83 @@ object DoorbellCallNotifier {
         context.getSystemService(NotificationManager::class.java)?.cancel(CALL_NOTIF_ID)
     }
 
+    fun showIncomingAlertCall(
+        context: Context,
+        callId: String,
+        preset: String,
+        title: String,
+        body: String,
+        cameraId: String = "",
+        singleScreen: Boolean = false,
+        playSound: Boolean = true,
+        isTest: Boolean = false,
+        traceEnabled: Boolean = false,
+    ) {
+        val now = System.currentTimeMillis()
+        if (!DoorbellCallPolicy.shouldFireCallNotification(now, lastFiredMs, isTest)) return
+        lastFiredMs = now
+        ensureChannels(context)
+        val callIntent = DoorbellCallActivity.createIntent(
+            context = context,
+            cameraId = cameraId,
+            cameraName = title,
+            isTest = isTest,
+            callId = callId,
+            preset = preset,
+            title = title,
+            body = body,
+            singleScreen = singleScreen,
+            audioOutput = AlertCallLatencyTracer.defaultAudioOutput(context),
+            traceEnabled = traceEnabled,
+        )
+        val fullScreenPi = PendingIntent.getActivity(
+            context,
+            103,
+            callIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val hangUpPi = PendingIntent.getBroadcast(
+            context,
+            104,
+            Intent(context, DoorbellCallActionReceiver::class.java).apply { action = ACTION_HANG_UP },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val builder = NotificationCompat.Builder(context, CALL_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setContentTitle(if (isTest) "Test: $title" else title)
+            .setContentText(body.ifBlank { "Tap to view details and respond" })
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setAutoCancel(true)
+            .setTimeoutAfter(60_000L)
+            .setContentIntent(fullScreenPi)
+            .setFullScreenIntent(fullScreenPi, true)
+            .addAction(0, if (singleScreen) "Confirm" else "Answer", fullScreenPi)
+            .addAction(0, if (singleScreen) "Decline" else "Hang up", hangUpPi)
+        if (!playSound) builder.setSilent(true)
+        context.getSystemService(NotificationManager::class.java)?.let { nm ->
+            runCatching { nm.notify(CALL_NOTIF_ID, builder.build()) }
+            if (callId.isNotBlank() && traceEnabled) AlertCallLatencyTracer.mark(callId, "notified")
+        }
+    }
+
+    fun showAnsweredElsewhereNotice(context: Context, title: String, notice: String) {
+        ensureChannels(context)
+        val notif = NotificationCompat.Builder(context, LISTENER_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setContentTitle(title.ifBlank { "Alert update" })
+            .setContentText(notice)
+            .setAutoCancel(true)
+            .setSilent(true)
+            .setTimeoutAfter(12_000L)
+            .build()
+        context.getSystemService(NotificationManager::class.java)?.let { nm ->
+            runCatching { nm.notify(CALL_NOTIF_ID + 10, notif) }
+        }
+    }
+
     fun buildListenerNotification(context: Context): Notification {
         ensureChannels(context)
         val openPi = PendingIntent.getActivity(

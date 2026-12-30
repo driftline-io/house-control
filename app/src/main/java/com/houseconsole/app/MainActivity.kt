@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
     /** Re-openable Setup Wizard (from Settings -> Connection & 3D Setup) */
     private val setupOpen = mutableStateOf(false)
     private val setupInitialStep = androidx.compose.runtime.mutableIntStateOf(0)
+    private val pendingPairLink = mutableStateOf<String?>(null)
     private val lastTouchMs = androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis())
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
@@ -193,6 +194,7 @@ class MainActivity : ComponentActivity() {
             "room" -> focus.value = uri.pathSegments.firstOrNull()
             "console" -> targetSection.value = uri.pathSegments.firstOrNull() ?: "overview"
             "house" -> if (house.config.current.hasHouseServer) open3d.value = true
+            "pair" -> pendingPairLink.value = uri.toString()
         }
     }
 
@@ -272,6 +274,14 @@ class MainActivity : ComponentActivity() {
         var dark by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(prefs.getBoolean("dark", false)) }
         androidx.compose.runtime.LaunchedEffect(dark) { prefs.edit { putBoolean("dark", dark) } }
         val homeZone by app.ha.homeZone.collectAsStateWithLifecycle()
+        val pairLink = pendingPairLink.value
+        if (!pairLink.isNullOrBlank()) {
+            com.houseconsole.app.ui.QuickQrPairIntakeDialog(
+                initialLink = pairLink,
+                onPaired = { pendingPairLink.value = null; setupOpen.value = false },
+                onDismiss = { pendingPairLink.value = null },
+            )
+        }
         val haUnitSystem by app.ha.unitSystem.collectAsStateWithLifecycle()
         val nowMs = com.houseconsole.app.ui.clockMinute()
         val hour = remember(nowMs, homeZone) { java.time.Instant.ofEpochMilli(nowMs).atZone(homeZone).hour }
