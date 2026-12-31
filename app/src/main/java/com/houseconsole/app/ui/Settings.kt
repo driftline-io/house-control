@@ -23,7 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -757,7 +757,7 @@ fun SettingsPage(
             }
         }
         if (showCatItem("ai", "home assistant brain dual mode sync promises thermostats") && configStore != null && !isRestrictedSession && !forcedKidMode) {
-            item(key = "ha_brain_mode") { HaBrainPreferenceCard(settingsCtx.house.ha.haBrainActive.collectAsState().value, appConfig, configStore) }
+            item(key = "ha_brain_mode") { HaBrainPreferenceCard(settingsCtx.house.ha.haBrainActive.collectAsStateWithLifecycle().value, appConfig, configStore) }
         }
         if (showCatItem("ai", "gemma on device ai local llm model voice intelligence") && gemmaManager != null && !isRestrictedSession && !forcedKidMode) {
             item { OnDeviceAiSettingsCard(gemmaManager, configStore) }
@@ -880,7 +880,7 @@ fun SettingsPage(
         }
         if (showCatItem("household", "wear watch companion os tile sync") && wearSync != null && !forcedKidMode) {
             item(key = "wear_companion") {
-                val wearState by wearSync.state.collectAsState()
+                val wearState by wearSync.state.collectAsStateWithLifecycle()
                 var watchSyncing by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { wearSync.refreshConnectedWatches() }
                 if (wearState.available || !com.houseconsole.app.BuildConfig.KIOSK_EDITION) {

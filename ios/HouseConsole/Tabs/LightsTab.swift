@@ -160,7 +160,7 @@ struct LightExpandSquareButton: View {
                 .overlay(shape.strokeBorder(t.border, lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .animation(.spring(response: 0.26, dampingFraction: 0.85), value: expanded)
+        .animation(HouseMotion.springTactile, value: expanded)
     }
 }
 
@@ -459,7 +459,7 @@ struct CompactLightRowView: View {
 
                 if hasTune {
                     LightPaletteCircleButton(active: tuneOpen, lampTint: tint, size: 34) {
-                        withAnimation(.spring(response: 0.26, dampingFraction: 0.85)) { tuneOpen.toggle() }
+                        withAnimation(HouseMotion.springTactile) { tuneOpen.toggle() }
                     }
                 }
                 LightPowerSquircleButton(isOn: entity.isOn, enabled: entity.available, size: 36, cornerRadius: 11) {
@@ -562,7 +562,7 @@ struct RoomLightsControlCard: View {
 
                     if canTune {
                         LightPaletteCircleButton(active: tuneOpen, lampTint: avgTint, size: 40) {
-                            withAnimation(.spring(response: 0.26, dampingFraction: 0.85)) { tuneOpen.toggle() }
+                            withAnimation(HouseMotion.springTactile) { tuneOpen.toggle() }
                         }
                     }
 
@@ -605,7 +605,7 @@ struct RoomLightsControlCard: View {
 
                     if !lights.isEmpty {
                         LightExpandSquareButton(expanded: expanded, size: 40, cornerRadius: 12) {
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) { expanded.toggle() }
+                            withAnimation(HouseMotion.springTactile) { expanded.toggle() }
                         }
                     }
                 }
@@ -717,7 +717,7 @@ struct RoomLightsSheet: View {
                             Spacer()
                             if canTune {
                                 LightPaletteCircleButton(active: tuneOpen, lampTint: avgTint, size: 40) {
-                                    withAnimation(.spring(response: 0.26, dampingFraction: 0.85)) { tuneOpen.toggle() }
+                                    withAnimation(HouseMotion.springTactile) { tuneOpen.toggle() }
                                 }
                             }
                             LightPowerSquircleButton(isOn: anyOn, enabled: anyAvail, size: 44, cornerRadius: 14) {
@@ -740,7 +740,7 @@ struct RoomLightsSheet: View {
                             }
                             if !lights.isEmpty {
                                 LightExpandSquareButton(expanded: expandedLights, size: 40, cornerRadius: 12) {
-                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) { expandedLights.toggle() }
+                                    withAnimation(HouseMotion.springTactile) { expandedLights.toggle() }
                                 }
                             }
                         }
@@ -911,7 +911,7 @@ struct LightsTab: View {
                             Spacer(minLength: 4)
                             if anyKelvin || anyColor {
                                 LightPaletteCircleButton(active: globalTuneOpen, lampTint: avgTint, size: 38) {
-                                    withAnimation(.spring(response: 0.26, dampingFraction: 0.85)) { globalTuneOpen.toggle() }
+                                    withAnimation(HouseMotion.springTactile) { globalTuneOpen.toggle() }
                                 }
                             }
                             Button {
@@ -962,7 +962,7 @@ struct LightsTab: View {
                             }
                             if !filteredRooms.isEmpty {
                                 LightExpandSquareButton(expanded: allExpanded, size: 40, cornerRadius: 12) {
-                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                    withAnimation(HouseMotion.springTactile) {
                                         if allExpanded {
                                             expandedRoomIds.removeAll()
                                         } else {
@@ -1627,7 +1627,7 @@ struct LightEntityCard: View {
 
                     if hasExtras {
                         LightPaletteCircleButton(active: expanded, lampTint: tint, size: 40) {
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) { expanded.toggle() }
+                            withAnimation(HouseMotion.springTactile) { expanded.toggle() }
                         }
                     }
 
@@ -1650,7 +1650,7 @@ struct LightEntityCard: View {
                         }
                         if hasExtras {
                             LightExpandSquareButton(expanded: expanded, size: 40, cornerRadius: 12) {
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) { expanded.toggle() }
+                                withAnimation(HouseMotion.springTactile) { expanded.toggle() }
                             }
                         }
                     }

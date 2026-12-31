@@ -56,4 +56,28 @@ final class Wave2TactileAndSpatialTests: XCTestCase {
         let stillWave = DominoLightWavePlanner.planDominoWave(originX: 0.1, originY: 0.5, rooms: nodes, isStill: true)
         XCTAssertTrue(stillWave.allSatisfy { $0.delayMs == 0 })
     }
+
+    func testRotaryBlindDeadboltPhysicsAndGeneratedContracts() {
+        XCTAssertEqual(GeneratedSharedContracts.manifest.protocolVersion, HouseControlProtocol.protocolVersion)
+        XCTAssertEqual(GeneratedSharedContracts.manifest.minClientProtocol, HouseControlProtocol.minClientProtocol)
+        XCTAssertEqual(GeneratedSharedContracts.manifest.trackedSections, HouseControlProtocol.trackedSections)
+        XCTAssertEqual(GeneratedSharedContracts.manifest.fadePresetsSeconds, [0, 1, 3, 10, 45])
+
+        XCTAssertEqual(RotaryDialPhysics.angleDegToValue(dx: 0, dy: 0, min: 16, max: 30, step: 0.5), nil)
+        XCTAssertNotNil(RotaryDialPhysics.angleDegToValue(dx: 0, dy: -80, min: 16, max: 30, step: 0.5))
+        XCTAssertTrue(RotaryDialPhysics.crossedDetent(prevVal: 20.0, nextVal: 20.5, step: 0.5))
+        XCTAssertEqual(RotaryDialPhysics.computeFlingTarget(currentVal: 20.0, angularVelocityDegPerSec: 500, min: 16, max: 30, step: 0.5), 21.0, accuracy: 0.001)
+        XCTAssertEqual(RotaryDialPhysics.computeFlingTarget(currentVal: 20.0, angularVelocityDegPerSec: -900, min: 16, max: 30, step: 0.5), 18.5, accuracy: 0.001)
+        XCTAssertLessThanOrEqual(abs(RotaryDialPhysics.rubberBandOvershootDeg(500)), 8.0)
+        XCTAssertTrue((0.88...1.12).contains(RotaryDialPhysics.pitchScaleForStep(delta: 0.5, velocityDegPerSec: 900)))
+
+        XCTAssertEqual(DirectBlindPullPhysics.verticalDragToPositionPct(startPct: 50, deltaYPx: -60, trackHeightPx: 120), 100)
+        XCTAssertTrue((-28.0...28.0).contains(DirectBlindPullPhysics.slatTiltAngleDeg(dragVelocityYPxPerSec: 1800, openFrac: 0.1)))
+
+        XCTAssertEqual(DeadboltThrowPhysics.throwProgress(dragPx: 82, trackWidthPx: 100, currentlyLocked: true), 0.82, accuracy: 0.001)
+        XCTAssertEqual(DeadboltThrowPhysics.applyMagneticResistance(0.82), 0.82, accuracy: 0.001)
+        XCTAssertTrue(DeadboltThrowPhysics.applyMagneticResistance(0.90) > 0.90)
+        XCTAssertTrue(DeadboltThrowPhysics.crossedMidDetent(prevProgress: 0.45, nextProgress: 0.55))
+        XCTAssertTrue(DeadboltThrowPhysics.didCompleteThrow(0.82))
+    }
 }

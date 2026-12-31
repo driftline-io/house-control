@@ -163,6 +163,7 @@ fun SpatialFloorplanView(
     onApplyHorizonHour: ((Double) -> Unit)? = null,
     onPaintRoomLights: ((areaId: String, lightIds: List<String>, turnOn: Boolean, brightnessPct: Int, kelvin: Int) -> Unit)? = null,
     onThrowAudio: ((srcEntityId: String, dstEntityId: String, dstAreaName: String) -> Unit)? = null,
+    highlightedAreaId: String? = null,
     onSelectArea: (String) -> Unit,
 ) {
     val t = LocalWc.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val homeZone = LocalHomeZone.current
@@ -193,8 +194,7 @@ fun SpatialFloorplanView(
     }
 
     LaunchedEffect(rewindMode, loadHistory) {
-        if (rewindMode && loadHistory != null && historyByEntity.isEmpty()) {
-            loadingHistory = true
+        if (rewindMode && loadHistory != null && historyByEntity.isEmpty()) { loadingHistory = true
             try {
                 val ids = areaOf.keys.filter { it.startsWith("light.") || it.startsWith("climate.") || it.startsWith("sensor.") || it.startsWith("binary_sensor.") }.take(80)
                 if (ids.isNotEmpty()) {
@@ -373,7 +373,7 @@ fun SpatialFloorplanView(
                                         onOpenArea = onSelectArea,
                                     )
                                 } else {
-                                    ArchitecturalFloorplanCanvas(floor, overlay, detectedAreaId, onSelectArea, interactionMode, paintBrush, entities, areaOf, onPaintRoomLights, onThrowAudio)
+                                    ArchitecturalFloorplanCanvas(floor, overlay, detectedAreaId, onSelectArea, interactionMode, paintBrush, entities, areaOf, onPaintRoomLights, onThrowAudio, highlightedAreaId)
                                 }
                             }
                         }
@@ -408,6 +408,7 @@ private fun ArchitecturalFloorplanCanvas(
     areaOf: Map<String, String> = emptyMap(),
     onPaintRoomLights: ((areaId: String, lightIds: List<String>, turnOn: Boolean, brightnessPct: Int, kelvin: Int) -> Unit)? = null,
     onThrowAudio: ((srcEntityId: String, dstEntityId: String, dstAreaName: String) -> Unit)? = null,
+    highlightedAreaId: String? = null,
 ) {
     val t = LocalWc.current
     val paperBg = if (t.dark) Color(0xFF0C121D) else Color(0xFFF6F3EC)
@@ -492,10 +493,9 @@ private fun ArchitecturalFloorplanCanvas(
                     drawRoomFurnitureCad(room.archetype, rect, cadStroke, if (t.dark) Color(0xFF1684C4).copy(alpha = 0.18f) else Color(0xFF1272AC).copy(alpha = 0.16f))
                 }
 
-                // Active location outline highlight
-                if (detectedAreaId == room.areaId) {
-                    drawRect(t.accent, topLeft = rect.topLeft, size = rect.size, style = Stroke(width = 2.5.dp.toPx()))
-                }
+                // Active location or spatial return anchor ring
+                if (detectedAreaId == room.areaId) drawRect(t.accent, topLeft = rect.topLeft, size = rect.size, style = Stroke(width = 2.5.dp.toPx()))
+                else if (highlightedAreaId == room.areaId) drawRect(t.accent, topLeft = rect.topLeft, size = rect.size, style = Stroke(width = 2.dp.toPx()))
             }
 
             // 3. Interior partition walls (2dp) + doorway gaps + swing arcs
@@ -512,8 +512,7 @@ private fun ArchitecturalFloorplanCanvas(
                 drawRect(partitionColor, topLeft = Offset(l, tp), size = Size(w, h), style = Stroke(width = partStroke))
 
                 // Doors: erase wall segment + draw door leaf + 90-degree swing arc
-                room.doors.forEach { door ->
-                    val doorLen = min(20.dp.toPx(), min(w, h) * 0.32f)
+                room.doors.forEach { door -> val doorLen = min(20.dp.toPx(), min(w, h) * 0.32f)
                     when (door.edge) {
                         FloorplanLayoutEngine.WallEdge.TOP -> {
                             val x0 = l + w * door.pos - doorLen / 2f

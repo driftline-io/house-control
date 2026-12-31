@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -52,6 +52,7 @@ internal fun AreasSpaceHost(
     onClearClimateError: (() -> Unit)? = null,
     positioningProfile: CalibrationProfile,
     detectedRoom: DetectedRoom?,
+    highlightedAreaId: String? = null,
 ) {
     val entities = env.entities
     val appConfig = env.appConfig
@@ -238,6 +239,7 @@ internal fun AreasSpaceHost(
                             env.runHa("Horizon · ${target.phaseLabel}") { env.app.ha.callService("light", "turn_on", litLights.map { it.id }, payload) }
                         }
                     },
+                    highlightedAreaId = highlightedAreaId,
                 ) { env.onNavigateToArea(it) }
             }
         }
@@ -374,7 +376,7 @@ internal fun SecuritySpaceHost(
                     onService = { d, s, data -> env.runHa("$d.$s") { env.app.ha.service(d, s, data) } },
                     historyLoader = { ids, a, b -> env.app.ha.history(ids, a, b, timeoutMs = 15_000L) },
                     onToggleRedactIds = { on -> env.app.config.update { it.copy(redactHardwareIds = on) } },
-                    wanProbeOk = if (env.app.kioskPrefs.wanMonitorEnabled.collectAsState().value && env.wanSnapshot.state != com.houseconsole.core.ha.CoreVoiceAndProviderPolicy.WanState.UNKNOWN) {
+                    wanProbeOk = if (env.app.kioskPrefs.wanMonitorEnabled.collectAsStateWithLifecycle().value && env.wanSnapshot.state != com.houseconsole.core.ha.CoreVoiceAndProviderPolicy.WanState.UNKNOWN) {
                         env.wanSnapshot.state == com.houseconsole.core.ha.CoreVoiceAndProviderPolicy.WanState.ONLINE
                     } else null,
                     haBrainState = if (env.isHaAdmin) env.haBrainState else null,

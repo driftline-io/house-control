@@ -111,6 +111,7 @@ fun AreasGrid(
     onApplyHorizonHour: ((Double) -> Unit)? = null,
     fusedPresence: com.houseconsole.core.ha.HouseControlLatterProtocol.PresenceStateSnapshot? = null,
     onPaintRoomLights: ((areaId: String, lightIds: List<String>, turnOn: Boolean, brightnessPct: Int, kelvin: Int) -> Unit)? = null,
+    highlightedAreaId: String? = null,
     onArea: (String) -> Unit,
 ) {
     val t = LocalWc.current
@@ -199,6 +200,7 @@ fun AreasGrid(
                     onApplyHorizonHour = onApplyHorizonHour,
                     onPaintRoomLights = onPaintRoomLights,
                     onThrowAudio = onThrowAudio,
+                    highlightedAreaId = highlightedAreaId,
                     onSelectArea = onArea,
                 )
             }
@@ -345,7 +347,9 @@ fun AreasGrid(
                             snap.roomSpeakerId != null &&
                             onThrowAudio != null
                         WcCard(
-                            Modifier.weight(1f).heightIn(min = 136.dp),
+                            Modifier.weight(1f).heightIn(min = 136.dp).then(
+                                if (highlightedAreaId == s.area.id) Modifier.border(2.dp, t.accent, RoundedCornerShape(24.dp)) else Modifier,
+                            ),
                             padding = 16.dp,
                             onClick = {
                                 if (canThrowAudio) {

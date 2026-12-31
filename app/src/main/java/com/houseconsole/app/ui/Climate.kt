@@ -52,7 +52,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.houseconsole.app.house
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -256,8 +256,8 @@ fun ClimateTab(
     val gridState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var sortMode by rememberTabSortMode("climate")
-    val localTouches by EntityRecencyStore.touches.collectAsState()
-    val historyTimes by EntityRecencyStore.historyTimes.collectAsState()
+    val localTouches by EntityRecencyStore.touches.collectAsStateWithLifecycle()
+    val historyTimes by EntityRecencyStore.historyTimes.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { EntityRecencyStore.flush() }
 
     val all = sortByMode(
@@ -321,7 +321,7 @@ fun ClimateTab(
         }
         item(key = "climate_profiles_window", span = FullLine) {
             val h = androidx.compose.ui.platform.LocalContext.current.house.ha
-            ClimateProfilesAndWindowSection(entities, h.areaOf.collectAsState().value, h.areas.collectAsState().value, canBulkControl = !h.isRestrictedOrChildSession()) { c, m, tc -> act.setMode(c.id, m); if (m != "off") act.setTemp(c.id, tc) }
+            ClimateProfilesAndWindowSection(entities, h.areaOf.collectAsStateWithLifecycle().value, h.areas.collectAsStateWithLifecycle().value, canBulkControl = !h.isRestrictedOrChildSession()) { c, m, tc -> act.setMode(c.id, m); if (m != "off") act.setTemp(c.id, tc) }
         }
         if (hasIntelRow) {
             item(key = "climate_intel_row", span = FullLine) {

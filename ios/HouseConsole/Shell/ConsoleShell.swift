@@ -597,7 +597,7 @@ struct ConsoleShell<Content: View>: View {
         }
         .frame(width: 88)
         .frame(maxHeight: .infinity)
-        .background(t.dockBg.ignoresSafeArea(edges: [.top, .bottom, .leading]))
+        .background(UnevenRoundedRectangle(topTrailingRadius: t.isDark ? 0 : 18, style: .continuous).fill(t.dockBg).ignoresSafeArea(edges: t.isDark ? [.top, .bottom, .leading] : [.bottom, .leading]))
     }
 
     private func railUtilityButton(_ symbol: String, accessibility: String, action: @escaping () -> Void) -> some View {

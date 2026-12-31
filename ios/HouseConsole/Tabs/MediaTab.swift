@@ -251,7 +251,7 @@ private struct MediaPlayerCard: View {
                     if !sources.isEmpty {
                         Button {
                             Haptics.selection()
-                            withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                            withAnimation(HouseMotion.springTactile) {
                                 showSources.toggle()
                             }
                         } label: {

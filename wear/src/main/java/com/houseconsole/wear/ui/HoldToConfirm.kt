@@ -80,6 +80,24 @@ object WearHaptics {
             vibrator(context)?.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
         }
     }
+
+    /** Subtle wrist detent for Digital Crown / rotary bezel step crossings. */
+    fun rotaryDetent(context: Context) {
+        runCatching {
+            val vib = vibrator(context) ?: return@runCatching
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                vib.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK)
+            ) {
+                vib.vibrate(
+                    VibrationEffect.startComposition()
+                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.35f)
+                        .compose(),
+                )
+            } else {
+                vib.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
+            }
+        }
+    }
 }
 
 /**
@@ -101,6 +119,7 @@ fun HoldToConfirmChip(
     val scope = rememberCoroutineScope()
     val progress = remember { Animatable(0f) }
     var holding by remember { mutableStateOf(false) }
+    val isStillHold = LocalWearMotionLevel.current == WearMotionLevel.STILL
 
     val shape = RoundedCornerShape(26.dp)
     Box(
@@ -136,7 +155,7 @@ fun HoldToConfirmChip(
                     waitForUpOrCancellation()
                     holding = false
                     animJob.cancel()
-                    scope.launch { progress.animateTo(0f, tween(160)) }
+                    scope.launch { if (isStillHold) progress.snapTo(0f) else progress.animateTo(0f, tween(160)) }
                 }
             },
         contentAlignment = Alignment.CenterStart,
@@ -210,6 +229,7 @@ fun HoldToConfirmCircle(
     val scope = rememberCoroutineScope()
     val progress = remember { Animatable(0f) }
     var holding by remember { mutableStateOf(false) }
+    val isStillHold = LocalWearMotionLevel.current == WearMotionLevel.STILL
 
     Column(
         modifier = modifier,
@@ -243,7 +263,7 @@ fun HoldToConfirmCircle(
                         waitForUpOrCancellation()
                         holding = false
                         animJob.cancel()
-                        scope.launch { progress.animateTo(0f, tween(160)) }
+                        scope.launch { if (isStillHold) progress.snapTo(0f) else progress.animateTo(0f, tween(160)) }
                     }
                 },
             contentAlignment = Alignment.Center,

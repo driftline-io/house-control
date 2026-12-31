@@ -568,7 +568,7 @@ struct EnergyTab: View {
                         Button {
                             if !consumer.children.isEmpty {
                                 Haptics.selection()
-                                withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
+                                withAnimation(HouseMotion.springTactile) {
                                     if expanded { expandedConsumerKeys.remove(consumer.key) }
                                     else { expandedConsumerKeys.insert(consumer.key) }
                                 }

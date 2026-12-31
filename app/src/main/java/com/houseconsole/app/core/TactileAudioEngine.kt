@@ -17,36 +17,45 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Tactile micro-acoustic & PRIMITIVE_TICK haptic feedback synthesizer.
- * Generates a subtle 2.0 ms damped impulse click (48 kHz, 16-bit mono, ~22% peak)
- * gated strictly behind opt-in user setting and `!quietHoursActive`.
+ * Tactile micro-acoustic & haptic primitive synthesizer.
+ * Pre-bakes 3 damped 2.0 ms PCM impulse buffers (`0.90x`, `1.00x`, `1.10x` pitch at 48 kHz mono).
+ * Opt-in micro-acoustics are decoupled from `MotionLevel.STILL` and strictly muted in Quiet Hours.
  */
 object TactileAudioEngine {
     private const val SAMPLE_RATE = 48_000
     private const val SAMPLE_COUNT = 96 // 2.0 ms at 48 kHz
+    private val PITCH_TIERS = doubleArrayOf(0.90, 1.00, 1.10)
 
-    @Volatile private var cachedPcm: ShortArray? = null
-    @Volatile private var cachedTrack: AudioTrack? = null
+    private val cachedPcms = arrayOfNulls<ShortArray>(PITCH_TIERS.size)
+    private val cachedTracks = arrayOfNulls<AudioTrack>(PITCH_TIERS.size)
 
-    private fun impulsePcm(): ShortArray {
-        cachedPcm?.let { return it }
+    internal fun tierIndexForPitch(pitchScale: Float): Int = when {
+        !pitchScale.isFinite() -> 1
+        pitchScale < 0.95f -> 0
+        pitchScale > 1.05f -> 2
+        else -> 1
+    }
+
+    private fun impulsePcm(tierIdx: Int): ShortArray {
+        cachedPcms[tierIdx]?.let { return it }
         return synchronized(this) {
-            cachedPcm?.let { return it }
+            cachedPcms[tierIdx]?.let { return it }
+            val freqHz = 2400.0 * PITCH_TIERS[tierIdx]
             ShortArray(SAMPLE_COUNT) { i ->
                 val t = i.toDouble() / SAMPLE_RATE.toDouble()
                 val env = exp(-t / 0.00045)
-                val wave = sin(2.0 * PI * 2400.0 * t) * env * 0.22
+                val wave = sin(2.0 * PI * freqHz * t) * env * 0.22
                 (wave * Short.MAX_VALUE).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-            }.also { cachedPcm = it }
+            }.also { cachedPcms[tierIdx] = it }
         }
     }
 
-    private fun getOrCreateTrack(): AudioTrack? {
-        cachedTrack?.let { if (it.state == AudioTrack.STATE_INITIALIZED) return it }
+    private fun getOrCreateTrack(tierIdx: Int): AudioTrack? {
+        cachedTracks[tierIdx]?.let { if (it.state == AudioTrack.STATE_INITIALIZED) return it }
         return synchronized(this) {
-            cachedTrack?.let { if (it.state == AudioTrack.STATE_INITIALIZED) return it }
+            cachedTracks[tierIdx]?.let { if (it.state == AudioTrack.STATE_INITIALIZED) return it }
             runCatching {
-                val pcm = impulsePcm()
+                val pcm = impulsePcm(tierIdx)
                 val attrs = AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -64,7 +73,7 @@ object TactileAudioEngine {
                     .build()
                 if (track.state == AudioTrack.STATE_INITIALIZED) {
                     track.write(pcm, 0, pcm.size)
-                    cachedTrack = track
+                    cachedTracks[tierIdx] = track
                     track
                 } else {
                     track.release()
@@ -74,10 +83,11 @@ object TactileAudioEngine {
         }
     }
 
-    fun playMicroClick(enabled: Boolean, quietHoursActive: Boolean) {
+    fun playMicroClick(enabled: Boolean, quietHoursActive: Boolean, pitchScale: Float = 1.0f) {
         if (!enabled || quietHoursActive) return
+        val tierIdx = tierIndexForPitch(pitchScale)
         runCatching {
-            val track = getOrCreateTrack() ?: return@runCatching
+            val track = getOrCreateTrack(tierIdx) ?: return@runCatching
             synchronized(this) {
                 if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
                     track.stop()
@@ -88,40 +98,80 @@ object TactileAudioEngine {
         }
     }
 
+    private fun vibratePrimitive(view: View?, primitiveId: Int, strength: Float): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || view == null) return false
+        return runCatching {
+            val ctx = view.context
+            val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                ctx.getSystemService(VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            if (vib != null && vib.hasVibrator() && vib.areAllPrimitivesSupported(primitiveId)) {
+                val fx = VibrationEffect.startComposition()
+                    .addPrimitive(primitiveId, strength)
+                    .compose()
+                vib.vibrate(fx)
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+    }
+
     fun performDetentFeedback(
         view: View?,
         haptic: HapticFeedback,
         audioEnabled: Boolean,
         quietHoursActive: Boolean,
-        isStill: Boolean,
+        @Suppress("UNUSED_PARAMETER") isStill: Boolean,
+        pitchScale: Float = 1.0f,
     ) {
-        val firedPrimitive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && view != null) {
-            runCatching {
-                val ctx = view.context
-                val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    ctx.getSystemService(VibratorManager::class.java)?.defaultVibrator
-                } else {
-                    @Suppress("DEPRECATION")
-                    ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                }
-                if (vib != null && vib.hasVibrator() && vib.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK)) {
-                    val fx = VibrationEffect.startComposition()
-                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.45f)
-                        .compose()
-                    vib.vibrate(fx)
-                    true
-                } else {
-                    false
-                }
-            }.getOrDefault(false)
+        val fired = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            vibratePrimitive(view, VibrationEffect.Composition.PRIMITIVE_TICK, 0.45f)
         } else {
             false
         }
-        if (!firedPrimitive) {
+        if (!fired) {
             runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
         }
-        if (!isStill) {
-            playMicroClick(audioEnabled, quietHoursActive)
+        playMicroClick(audioEnabled, quietHoursActive, pitchScale)
+    }
+
+    /** Soft midpoint resistance tick for the magnetic deadbolt throw (50% crossing). */
+    fun performDeadboltMidTick(
+        view: View?,
+        haptic: HapticFeedback,
+        audioEnabled: Boolean,
+        quietHoursActive: Boolean,
+    ) {
+        val fired = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            vibratePrimitive(view, VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.42f)
+        } else {
+            false
         }
+        if (!fired) {
+            runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+        }
+        playMicroClick(audioEnabled, quietHoursActive, pitchScale = 0.90f)
+    }
+
+    /** Firm latch-seat thud when the magnetic deadbolt crosses the 82% snap-commit catch zone. */
+    fun performDeadboltLatchThud(
+        view: View?,
+        haptic: HapticFeedback,
+        audioEnabled: Boolean,
+        quietHoursActive: Boolean,
+    ) {
+        val fired = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            vibratePrimitive(view, VibrationEffect.Composition.PRIMITIVE_THUD, 0.85f)
+        } else {
+            false
+        }
+        if (!fired) {
+            runCatching { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+        }
+        playMicroClick(audioEnabled, quietHoursActive, pitchScale = 1.10f)
     }
 }

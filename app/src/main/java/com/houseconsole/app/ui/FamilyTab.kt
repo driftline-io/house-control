@@ -42,7 +42,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -145,7 +145,7 @@ fun FamilyTab(
     val nowMs = clockMinute()
     val nowSec = nowMs / 1000.0
 
-    val trackerStatus by manager.trackerStatus.collectAsState()
+    val trackerStatus by manager.trackerStatus.collectAsStateWithLifecycle()
     val selfMemberId = remember(haUserId, haUserName, entities, trackerStatus.deviceSlug) {
         FamilyLocatorCore.resolveSelfMemberId(haUserId, haUserName, entities, trackerStatus.deviceSlug)
     }

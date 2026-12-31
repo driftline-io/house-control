@@ -30,7 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -293,9 +293,9 @@ internal fun shouldShowReceiptTray(
 @Composable
 fun OrderOutcomeHost(app: com.houseconsole.app.HouseApp) {
     val overlay = app.optimisticOverlay
-    val activeOutcomes by overlay.activeOutcomes.collectAsState()
-    val recentReceipts by overlay.recentReceipts.collectAsState()
-    val readOnlyReason by app.ha.protocolReadOnlyReason.collectAsState()
+    val activeOutcomes by overlay.activeOutcomes.collectAsStateWithLifecycle()
+    val recentReceipts by overlay.recentReceipts.collectAsStateWithLifecycle()
+    val readOnlyReason by app.ha.protocolReadOnlyReason.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var trayExpanded by remember { mutableStateOf(false) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -382,7 +382,7 @@ fun ClimateProfilesAndWindowSection(
     var feelPulse by remember { mutableStateOf(com.houseconsole.app.core.FeelPulseTracker.load(ctx)) }
     var profiles by remember { mutableStateOf(defaultComfortProfiles()) }
     val ha = ctx.house.ha
-    val brainActive by ha.haBrainActive.collectAsState()
+    val brainActive by ha.haBrainActive.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     androidx.compose.runtime.LaunchedEffect(brainActive) {
         if (!brainActive) return@LaunchedEffect

@@ -264,6 +264,22 @@ struct AmbientNowPlayingFullView: View {
 
 // MARK: - Touch-Origin Wake Bloom View
 
+private struct WakeBloomRingShape: Shape {
+    var progress: CGFloat
+    var center: CGPoint
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let radius = 18 + progress * 72
+        let box = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+        return Path(ellipseIn: box)
+    }
+}
+
 struct TouchOriginWakeBloomView: View {
     let origin: CGPoint?
     let onFinished: () -> Void
@@ -279,12 +295,9 @@ struct TouchOriginWakeBloomView: View {
                         .strokeBorder(Color(hex: 0x588DFF).opacity(0.28), lineWidth: 2)
                         .ignoresSafeArea()
                 } else {
-                    let radius = 18 + progress * 72
                     let alpha = Double(1 - progress) * 0.24
-                    Circle()
+                    WakeBloomRingShape(progress: progress, center: pt)
                         .stroke(Color(hex: 0x588DFF).opacity(alpha), lineWidth: 2)
-                        .frame(width: radius * 2, height: radius * 2)
-                        .position(pt)
                         .ignoresSafeArea()
                 }
             }

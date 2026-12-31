@@ -16,6 +16,8 @@ on:
       - "home-assistant/**"
       - "shared-contracts/**"
       - "tools/**"
+      - "pyproject.toml"
+      - "config/detekt/**"
       - ".gitleaks.toml"
       - "gradle/**"
       - "*.gradle.kts"
@@ -36,6 +38,8 @@ on:
       - "home-assistant/**"
       - "shared-contracts/**"
       - "tools/**"
+      - "pyproject.toml"
+      - "config/detekt/**"
       - ".gitleaks.toml"
       - "gradle/**"
       - "*.gradle.kts"
@@ -49,6 +53,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install optional Python linters (ruff, mypy)
+        run: python3 -m pip install --quiet ruff mypy
       - name: Run preflight verification suite
         run: python3 -B tools/preflight.py
 

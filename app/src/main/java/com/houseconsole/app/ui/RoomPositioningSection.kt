@@ -28,7 +28,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,12 +64,12 @@ fun RoomPositioningSection(
     val t = LocalWc.current
     val clipboard = LocalClipboardManager.current
 
-    val enabled by manager.enabled.collectAsState()
-    val autoMorph by manager.autoMorphRoom.collectAsState()
-    val detected by manager.detectedRoom.collectAsState()
-    val profile by manager.profile.collectAsState()
-    val calibrating by manager.calibrating.collectAsState()
-    val lastScan by manager.lastScan.collectAsState()
+    val enabled by manager.enabled.collectAsStateWithLifecycle()
+    val autoMorph by manager.autoMorphRoom.collectAsStateWithLifecycle()
+    val detected by manager.detectedRoom.collectAsStateWithLifecycle()
+    val profile by manager.profile.collectAsStateWithLifecycle()
+    val calibrating by manager.calibrating.collectAsStateWithLifecycle()
+    val lastScan by manager.lastScan.collectAsStateWithLifecycle()
 
     var hasPerm by remember { mutableStateOf(manager.hasPermissions()) }
     var roomNameInput by remember { mutableStateOf("") }

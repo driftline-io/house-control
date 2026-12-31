@@ -1,4 +1,5 @@
 import SwiftUI
+import HouseCore
 
 /// Explicit user-selectable motion tier matching Android `MotionLevel` (`Full`, `Reduced`, `Still`).
 enum MotionLevel: String, CaseIterable, Sendable {
@@ -25,10 +26,19 @@ private struct HouseMotionLevelKey: EnvironmentKey {
     static let defaultValue: MotionLevel = .full
 }
 
+private struct AmbientOpticsEnvironmentKey: EnvironmentKey {
+    static let defaultValue = AmbientOpticsEngine.SurfaceRimSpec()
+}
+
 extension EnvironmentValues {
     var houseMotionLevel: MotionLevel {
         get { self[HouseMotionLevelKey.self] }
         set { self[HouseMotionLevelKey.self] = newValue }
+    }
+
+    var ambientOptics: AmbientOpticsEngine.SurfaceRimSpec {
+        get { self[AmbientOpticsEnvironmentKey.self] }
+        set { self[AmbientOpticsEnvironmentKey.self] = newValue }
     }
 }
 
@@ -99,8 +109,8 @@ enum HouseMotion {
             return .opacity
         }
         return .asymmetric(
-            insertion: .opacity.combined(with: .move(edge: .trailing)),
-            removal: .opacity.combined(with: .scale(scale: 0.985))
+            insertion: .opacity.combined(with: .scale(scale: 0.94)),
+            removal: .opacity.combined(with: .scale(scale: 0.96))
         )
     }
 }

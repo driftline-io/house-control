@@ -27,7 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,7 +66,7 @@ fun AlertCallsPresetAndDiagnosticsCard() {
     val ctx = LocalContext.current
     val app = ctx.applicationContext as HouseApp
     val scope = rememberCoroutineScope()
-    val isAdmin by app.ha.isAdmin.collectAsState()
+    val isAdmin by app.ha.isAdmin.collectAsStateWithLifecycle()
     var audioDefault by remember { mutableStateOf(AlertCallLatencyTracer.defaultAudioOutput(ctx)) }
     var traceEnabled by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
@@ -230,7 +230,7 @@ fun QrDevicePairingAdminCard(
     val ctx = LocalContext.current
     val app = ctx.applicationContext as HouseApp
     val scope = rememberCoroutineScope()
-    val cfg by app.config.config.collectAsState()
+    val cfg by app.config.config.collectAsStateWithLifecycle()
     var selectedUserId by remember(haAccounts) { mutableStateOf(haAccounts.firstOrNull()?.id.orEmpty()) }
     var useLocalUrl by remember { mutableStateOf(cfg.haRemoteUrl.isBlank()) }
     var pairing by remember { mutableStateOf<HaAlertCallClient.PairingQrResponse?>(null) }

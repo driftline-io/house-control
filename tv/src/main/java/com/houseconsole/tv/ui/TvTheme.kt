@@ -8,6 +8,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -111,6 +112,12 @@ enum class TvMotionLevel(val prefKey: String, val label: String) {
 
 val LocalTvMotionLevel = compositionLocalOf { TvMotionLevel.FULL }
 val LocalTvReducedMotion = compositionLocalOf { false }
+/** Tracks recent D-pad travel direction (`-1`..`+1` on X/Y) for subtle 2 dp focus anticipation nudges. */
+class TvFocusDirectionState {
+    var x by mutableStateOf(0f)
+    var y by mutableStateOf(0f)
+}
+val LocalTvFocusDirection = compositionLocalOf { TvFocusDirectionState() }
 
 @Composable
 private fun rememberTvSystemReducedMotion(): Boolean {
@@ -223,10 +230,21 @@ fun TvFocusCard(
     val interactionSource = remember { MutableInteractionSource() }
     val motionLevel = LocalTvMotionLevel.current
     val isStill = motionLevel == TvMotionLevel.STILL
+    val focusDir = LocalTvFocusDirection.current
     val scale by animateFloatAsState(
         targetValue = if (focused && !isStill) 1.04f else 1f,
-        animationSpec = if (isStill) tween(0) else TvMotion.SpringFocus,
+        animationSpec = if (isStill) snap() else TvMotion.SpringFocus,
         label = "tv_card_scale",
+    )
+    val nudgeX by animateFloatAsState(
+        targetValue = if (focused && !isStill) focusDir.x * 2f else 0f,
+        animationSpec = if (isStill) snap() else TvMotion.SpringFocus,
+        label = "tv_card_nudge_x",
+    )
+    val nudgeY by animateFloatAsState(
+        targetValue = if (focused && !isStill) focusDir.y * 2f else 0f,
+        animationSpec = if (isStill) snap() else TvMotion.SpringFocus,
+        label = "tv_card_nudge_y",
     )
     val bgColor by animateColorAsState(
         targetValue = compositeTvSurfaceColor(focused, active, accent),
@@ -254,6 +272,8 @@ fun TvFocusCard(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
+                translationX = nudgeX.dp.toPx()
+                translationY = nudgeY.dp.toPx()
             }
             .tvFocusGlowHalo(focused, accent, shape)
             .clip(shape)
@@ -267,8 +287,16 @@ fun TvFocusCard(
                 val native = ev.nativeKeyEvent
                 if (native.action == KeyEvent.ACTION_DOWN) {
                     when (native.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_LEFT -> if (onDpadLeft?.invoke() == true) return@onPreviewKeyEvent true
-                        KeyEvent.KEYCODE_DPAD_RIGHT -> if (onDpadRight?.invoke() == true) return@onPreviewKeyEvent true
+                        KeyEvent.KEYCODE_DPAD_LEFT -> {
+                            focusDir.x = -1f; focusDir.y = 0f
+                            if (onDpadLeft?.invoke() == true) return@onPreviewKeyEvent true
+                        }
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            focusDir.x = 1f; focusDir.y = 0f
+                            if (onDpadRight?.invoke() == true) return@onPreviewKeyEvent true
+                        }
+                        KeyEvent.KEYCODE_DPAD_UP -> { focusDir.x = 0f; focusDir.y = -1f }
+                        KeyEvent.KEYCODE_DPAD_DOWN -> { focusDir.x = 0f; focusDir.y = 1f }
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                             onClick()
                             return@onPreviewKeyEvent true

@@ -34,6 +34,7 @@ jobs:
           python3 -B tools/check_secrets.py
           python3 -B tools/check_file_size.py
           python3 -B tools/check_media_hygiene.py
+          python3 -B tools/check_repo_bloat.py
           python3 -B tools/check_module_reachability.py
           python3 -B tools/check_motion_tokens.py
           python3 -B tools/generate_contracts.py --check
@@ -82,6 +83,13 @@ jobs:
       - name: Generate Xcode project
         working-directory: ios
         run: xcodegen generate
+      - name: Run SwiftLint (optional)
+        run: |
+          if command -v swiftlint >/dev/null 2>&1; then
+            swiftlint lint --config ios/.swiftlint.yml
+          else
+            echo "swiftlint not installed on runner; skipping."
+          fi
       - name: Run HouseConsole Unit Tests on iOS Simulator
         working-directory: ios
         run: |

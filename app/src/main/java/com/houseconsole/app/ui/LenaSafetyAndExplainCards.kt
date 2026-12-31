@@ -24,7 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,9 +49,9 @@ fun EmergencyRehearsalCard() {
     val t = LocalWc.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val app = remember(ctx) { runCatching { ctx.house }.getOrNull() }
-    val entitiesState = app?.ha?.entities?.collectAsState()
-    val notifyState = app?.ha?.notifyServices?.collectAsState()
-    val report by LenaSafetiesRuntime.rehearsalReport.collectAsState()
+    val entitiesState = app?.ha?.entities?.collectAsStateWithLifecycle()
+    val notifyState = app?.ha?.notifyServices?.collectAsStateWithLifecycle()
+    val report by LenaSafetiesRuntime.rehearsalReport.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var running by remember { mutableStateOf(false) }
 
@@ -102,8 +102,8 @@ fun EmergencyRehearsalCard() {
 @Composable
 fun KeptQuietAndRespectCard() {
     val t = LocalWc.current
-    val entries by LenaSafetiesRuntime.keptQuietLog.collectAsState()
-    val respects by LenaSafetiesRuntime.respectWindows.collectAsState()
+    val entries by LenaSafetiesRuntime.keptQuietLog.collectAsStateWithLifecycle()
+    val respects by LenaSafetiesRuntime.respectWindows.collectAsStateWithLifecycle()
     if (entries.isEmpty() && respects.isEmpty()) return
 
     WcCard(padding = 16.dp) {

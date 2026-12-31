@@ -1,7 +1,7 @@
 package com.houseconsole.app
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.remember
 import com.houseconsole.app.core.ChoreographyEngine
 import com.houseconsole.app.core.ClimateIntelligence
@@ -88,7 +88,7 @@ internal fun ConsoleDeviceSheetsHost(
         val ringSoundOk = com.houseconsole.app.doorbell.DoorbellCallPolicy.shouldRingAudibly(
             config = appConfig,
             now = nowZoned,
-            knockAtNight = env.app.kioskPrefs.ambient.collectAsState().value.knockAtNight,
+            knockAtNight = env.app.kioskPrefs.ambient.collectAsStateWithLifecycle().value.knockAtNight,
         )
         CameraSheet(
             name = name,

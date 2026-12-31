@@ -1,0 +1,29 @@
+included:
+  - HouseConsole
+  - HouseWatch
+  - HouseWidgets
+  - Packages/HouseCore/Sources
+
+excluded:
+  - Packages/HouseCore/Tests
+  - .build
+  - build
+  - DerivedData
+  - Packages/HouseCore/Sources/HouseCore/GeneratedSharedContracts.swift
+
+disabled_rules:
+  - line_length
+  - file_length
+  - function_body_length
+  - type_body_length
+  - cyclomatic_complexity
+  - identifier_name
+  - trailing_comma
+  - nesting
+
+opt_in_rules:
+  - empty_count
+  - redundant_nil_coalescing
+
+analyzer_rules:
+  - unused_import

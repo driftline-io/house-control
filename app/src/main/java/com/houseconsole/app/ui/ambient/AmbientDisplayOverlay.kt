@@ -6,7 +6,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -50,6 +53,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -101,6 +105,7 @@ fun AmbientDisplayOverlay(
     approachLightsOn: Int = lightsOn,
     approachTempC: Double? = null,
     onApproachAction: ((String) -> Unit)? = null,
+    onWakeAt: ((Offset?) -> Unit)? = null,
 ) {
     val homeTimeZone = LocalHomeZone.current
     val nowMs = clockMinute()
@@ -247,11 +252,16 @@ fun AmbientDisplayOverlay(
             .minByOrNull { it.remainingSec(nowMs) }
     }
 
+    val isApproachBloom = approachTier == com.houseconsole.core.ha.CoreTactileAndSpatialPhysics.ApproachBloomEngine.ApproachTier.NEAR_BLOOM && !suppressPhotosAtNight
+    val approachLiftDp by animateFloatAsState(if (isApproachBloom) -18f else 0f, if (isStill) snap() else Motion.SpringSettle, label = "approach_clock_lift")
+    val approachDimVeilAlpha by animateFloatAsState(if (isApproachBloom) 0f else 0.18f, if (isStill) snap() else Motion.SpringSettle, label = "approach_dim_veil")
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(if (suppressPhotosAtNight) Color.Black else Color(0xFF04060A))
-            .clickable(remember { MutableInteractionSource() }, null, onClick = onWake),
+            .pointerInput(onWake, onWakeAt) {
+                detectTapGestures { offset -> if (onWakeAt != null) onWakeAt(offset) else onWake() }
+            },
     ) {
         val wide = maxWidth >= 840.dp
         val heroMetrics = remember(wide, maxHeight) {
@@ -261,7 +271,7 @@ fun AmbientDisplayOverlay(
 
         AnimatedContent(
             targetState = displayMode,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().graphicsLayer { translationY = approachLiftDp.dp.toPx() },
             transitionSpec = {
                 val nextZ = ++zCounter[0]
                 if (isStill) {
@@ -358,6 +368,10 @@ fun AmbientDisplayOverlay(
             }
         }
 
+        if (approachDimVeilAlpha > 0.005f) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = approachDimVeilAlpha)))
+        }
+
         if (!isPreview && settings.swallowWakeTouch && displayMode != "now_playing") {
             // Positioned above AnimatedContent and below mode switcher pills so wake touches never bleed through.
             Box(
@@ -366,9 +380,10 @@ fun AmbientDisplayOverlay(
                     .pointerInput(settings.swallowWakeTouch, isPreview) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            val tapOrigin = down.position
                             down.consume()
                             val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
-                            if (up != null) { up.consume(); onWake() }
+                            if (up != null) { up.consume(); if (onWakeAt != null) onWakeAt(tapOrigin) else onWake() }
                         }
                     },
             )

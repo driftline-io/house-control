@@ -33,7 +33,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -254,10 +254,10 @@ internal fun SentinelAndConnectivitySettingsCard(
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val app = ctx.house
     val scope = rememberCoroutineScope()
-    val haBrainActive by app.ha.haBrainActive.collectAsState()
-    val haBrainState by app.ha.haBrainState.collectAsState()
-    val wanEnabled by app.kioskPrefs.wanMonitorEnabled.collectAsState()
-    val sentinelAudio by app.kioskPrefs.sentinelAudioAlerts.collectAsState()
+    val haBrainActive by app.ha.haBrainActive.collectAsStateWithLifecycle()
+    val haBrainState by app.ha.haBrainState.collectAsStateWithLifecycle()
+    val wanEnabled by app.kioskPrefs.wanMonitorEnabled.collectAsStateWithLifecycle()
+    val sentinelAudio by app.kioskPrefs.sentinelAudioAlerts.collectAsStateWithLifecycle()
     var mintedToken by remember { mutableStateOf<String?>(null) }
     var statusNote by remember { mutableStateOf<String?>(null) }
 

@@ -20,7 +20,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,7 +76,7 @@ fun PresenceFusionCard(
 ) {
     val t = LocalWc.current
     val scope = rememberCoroutineScope()
-    val brainState by (ha?.haBrainState?.collectAsState() ?: remember { mutableStateOf(null) })
+    val brainState by (ha?.haBrainState?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) })
     val presenceState = brainState?.presenceState
 
     var selectedAreaId by remember(areas) { mutableStateOf(areas.firstOrNull()?.area?.id.orEmpty()) }

@@ -38,7 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -411,8 +411,8 @@ fun FlowsTab(
             1 -> {
                 item(key = "flows_light_schedules", span = FullLine) {
                     val appCtx = androidx.compose.ui.platform.LocalContext.current
-                    val appCfg by appCtx.house.config.config.collectAsState()
-                    val schedLogs by appCtx.house.assistant.lightScheduleRuntime.logs.collectAsState()
+                    val appCfg by appCtx.house.config.config.collectAsStateWithLifecycle()
+                    val schedLogs by appCtx.house.assistant.lightScheduleRuntime.logs.collectAsStateWithLifecycle()
                     val scope = rememberCoroutineScope()
                     val curEntities = entities
                     val curAreas = areas

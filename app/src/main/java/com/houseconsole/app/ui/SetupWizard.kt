@@ -36,7 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -96,7 +96,7 @@ fun SetupWizardScreen(
         mutableStateOf(signedIn || initialConfig.haLocalUrl.isNotBlank() || initialConfig.haRemoteUrl.isNotBlank())
     }
     val mdns = remember(ctx) { com.houseconsole.app.ha.HaMdnsDiscovery(ctx) }
-    val discoveredServers by mdns.servers.collectAsState()
+    val discoveredServers by mdns.servers.collectAsStateWithLifecycle()
     androidx.compose.runtime.DisposableEffect(step) {
         if (step == 0) mdns.start() else mdns.stop()
         onDispose { mdns.stop() }

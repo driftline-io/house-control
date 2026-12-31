@@ -23,7 +23,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,7 +61,7 @@ fun FirstWeekChecklistCard(
     val ctx = LocalContext.current
     val ha = remember(ctx) { (ctx.applicationContext as? com.houseconsole.app.HouseApp)?.ha }
     val isAdminFlow = remember(ha) { ha?.isAdmin ?: MutableStateFlow(false) }
-    val isAdminRaw by isAdminFlow.collectAsState()
+    val isAdminRaw by isAdminFlow.collectAsStateWithLifecycle()
     val isAdmin = isAdminOverride ?: (isAdminRaw && ha?.isRestrictedOrChildSession() != true)
     var dismissed by remember { mutableStateOf(FirstWeekChecklistEngine.isDismissed(ctx)) }
     var doneIds by remember(isAdmin) { mutableStateOf(FirstWeekChecklistEngine.completedIds(ctx, isAdmin)) }

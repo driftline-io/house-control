@@ -29,7 +29,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,13 +63,13 @@ fun OnDeviceAiSettingsCard(
 ) {
     val t = LocalWc.current
     val scope = rememberCoroutineScope()
-    val settings by manager.settings.collectAsState()
-    val appConfigState = configStore?.config?.collectAsState()
+    val settings by manager.settings.collectAsStateWithLifecycle()
+    val appConfigState = configStore?.config?.collectAsStateWithLifecycle()
     val voiceCfg = appConfigState?.value?.entities?.voiceSatellite ?: VoiceSatelliteConfig()
-    val dlState by manager.downloadState.collectAsState()
-    val engState by manager.engineState.collectAsState()
-    val downloadedIds by manager.downloadedIds.collectAsState()
-    val partialBytes by manager.partialBytes.collectAsState()
+    val dlState by manager.downloadState.collectAsStateWithLifecycle()
+    val engState by manager.engineState.collectAsStateWithLifecycle()
+    val downloadedIds by manager.downloadedIds.collectAsStateWithLifecycle()
+    val partialBytes by manager.partialBytes.collectAsStateWithLifecycle()
     val deviceRamGb = remember { manager.deviceRamGb() }
     var testResult by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
@@ -138,7 +138,7 @@ fun OnDeviceAiSettingsCard(
                         cur.copy(entities = cur.entities.copy(voiceSatellite = updater(cur.entities.voiceSatellite)))
                     }
                 }
-                val wfTelemetry by ProviderWaterfallRouter.telemetry.collectAsState()
+                val wfTelemetry by ProviderWaterfallRouter.telemetry.collectAsStateWithLifecycle()
                 Text("AI & TTS WATERFALL · 8S FOLLOW-UP", style = WcType.label.copy(fontSize = 10.sp, letterSpacing = 0.9.sp), color = t.inkMuted)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(

@@ -5,6 +5,8 @@ import HouseCore
 
 struct WcCard<Content: View>: View {
     @Environment(\.wcTokens) private var t
+    @Environment(\.ambientOptics) private var optics
+    @Environment(\.houseMotionLevel) private var motionLevel
 
     let padding: CGFloat
     let cornerRadius: CGFloat
@@ -39,10 +41,27 @@ struct WcCard<Content: View>: View {
             }
         )
         .overlay(
-            shape.strokeBorder(
-                activeTint?.opacity(t.isDark ? 0.34 : 0.28) ?? t.border,
-                lineWidth: 1
-            )
+            ZStack {
+                shape.strokeBorder(
+                    activeTint?.opacity(t.isDark ? 0.34 : 0.28) ?? t.border,
+                    lineWidth: 1
+                )
+                if optics.alpha > 0.005 {
+                    let rad = optics.lightAngleDeg * .pi / 180.0
+                    let dx = cos(rad) * 0.5
+                    let dy = sin(rad) * 0.5
+                    let rim = Color(hex: optics.tintRgbHex).opacity(optics.alpha)
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [rim, .clear, rim.opacity(0.25)],
+                            startPoint: UnitPoint(x: 0.5 + dx, y: 0.5 + dy),
+                            endPoint: UnitPoint(x: 0.5 - dx, y: 0.5 - dy)
+                        ),
+                        lineWidth: 1.25
+                    )
+                    .animation(motionLevel == .still ? nil : HouseMotion.springSettle, value: optics.lightAngleDeg)
+                }
+            }
         )
         .shadow(
             color: t.isDark ? Color.clear : Color.black.opacity(0.045),

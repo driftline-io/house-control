@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -118,6 +119,10 @@ fun WeightedRotaryDial(
     val safeVal = if (value.isFinite()) value.coerceIn(lo, hi) else lo
     val safeStep = if (step.isFinite() && step > 0.0) step else 0.5
     var liveDragVal by remember { mutableStateOf<Double?>(null) }
+    var lastDragAngleDeg by remember { mutableStateOf<Double?>(null) }
+    var lastDragTimeMs by remember { mutableStateOf(0L) }
+    var angularVelDegPerSec by remember { mutableFloatStateOf(0f) }
+    var rubberBandDeg by remember { mutableFloatStateOf(0f) }
     val displayVal = (liveDragVal ?: safeVal).coerceIn(lo, hi)
     val targetFrac = if (span > 1e-6) ((displayVal - lo) / span).toFloat().coerceIn(0f, 1f) else 0f
     val frac by animateFloatAsState(
@@ -125,19 +130,32 @@ fun WeightedRotaryDial(
         animationSpec = if (isStill || liveDragVal != null) snap() else Motion.SpringSettle,
         label = "weighted_dial_frac",
     )
+    val animRubberDeg by animateFloatAsState(
+        targetValue = if (isStill) 0f else rubberBandDeg,
+        animationSpec = if (isStill || liveDragVal != null) snap() else Motion.SpringSettle,
+        label = "weighted_dial_rubber",
+    )
     val d = if (small) 230.dp else 280.dp
 
     fun applyPointer(px: Float, py: Float, w: Int, h: Int): Double? {
-        val next = CoreTactileAndSpatialPhysics.RotaryDialPhysics.angleDegToValue(
-            dx = px - w / 2f,
-            dy = py - h / 2f,
-            min = lo,
-            max = hi,
-            step = safeStep,
-        ) ?: return null
+        val dx = px - w / 2f; val dy = py - h / 2f
+        val nowMs = android.os.SystemClock.uptimeMillis()
+        val ang = (Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())) + 360.0) % 360.0
+        val prevA = lastDragAngleDeg
+        if (prevA != null && lastDragTimeMs > 0L) {
+            var da = ang - prevA
+            if (da > 180.0) da -= 360.0 else if (da < -180.0) da += 360.0
+            angularVelDegPerSec = (da / ((nowMs - lastDragTimeMs).coerceAtLeast(8L) / 1000.0)).toFloat()
+        }
+        lastDragAngleDeg = ang; lastDragTimeMs = nowMs
+        val next = CoreTactileAndSpatialPhysics.RotaryDialPhysics.angleDegToValue(dx, dy, lo, hi, safeStep) ?: return null
         val prev = liveDragVal ?: safeVal
+        rubberBandDeg = if (!isStill && ((next <= lo && angularVelDegPerSec < 0f) || (next >= hi && angularVelDegPerSec > 0f))) {
+            CoreTactileAndSpatialPhysics.RotaryDialPhysics.rubberBandOvershootDeg(angularVelDegPerSec * 0.03f)
+        } else 0f
         if (CoreTactileAndSpatialPhysics.RotaryDialPhysics.crossedDetent(prev, next, safeStep)) {
-            TactileAudioEngine.performDetentFeedback(view, haptic, tactile.microAcoustics, tactile.quietHoursActive, isStill)
+            val pitch = CoreTactileAndSpatialPhysics.RotaryDialPhysics.pitchScaleForStep(next - prev, angularVelDegPerSec.toDouble())
+            TactileAudioEngine.performDetentFeedback(view, haptic, tactile.microAcoustics, tactile.quietHoursActive, isStill, pitch)
         }
         return next
     }
@@ -155,13 +173,20 @@ fun WeightedRotaryDial(
                 .pointerInput(lo, hi, safeStep, safeVal) {
                     detectDragGestures(
                         onDragStart = { offset ->
+                            lastDragAngleDeg = null; lastDragTimeMs = 0L; angularVelDegPerSec = 0f
                             applyPointer(offset.x, offset.y, size.width, size.height)?.let { liveDragVal = it }
                         },
                         onDragEnd = {
-                            liveDragVal?.let { onSet(it) }
-                            liveDragVal = null
+                            val cur = liveDragVal
+                            val vel = angularVelDegPerSec.toDouble()
+                            liveDragVal = null; lastDragAngleDeg = null; lastDragTimeMs = 0L
+                            angularVelDegPerSec = 0f; rubberBandDeg = 0f
+                            if (cur != null) {
+                                val target = if (isStill) cur else CoreTactileAndSpatialPhysics.RotaryDialPhysics.computeFlingTarget(cur, vel, lo, hi, safeStep)
+                                onSet(target)
+                            }
                         },
-                        onDragCancel = { liveDragVal = null },
+                        onDragCancel = { liveDragVal = null; lastDragAngleDeg = null; angularVelDegPerSec = 0f; rubberBandDeg = 0f },
                         onDrag = { change, _ ->
                             change.consume()
                             applyPointer(change.position.x, change.position.y, size.width, size.height)?.let { liveDragVal = it }
@@ -173,7 +198,7 @@ fun WeightedRotaryDial(
             val c = Offset(size.width / 2, size.height / 2)
             // Knurled outer detent ticks
             for (i in 0..40) {
-                val a = Math.toRadians(135.0 + 270.0 * i / 40)
+                val a = Math.toRadians(135.0 + animRubberDeg + 270.0 * i / 40)
                 val r0 = r + 24f
                 val r1 = r + (if (i % 5 == 0) 44f else 35f)
                 val tickLit = i / 40f <= frac
@@ -188,9 +213,9 @@ fun WeightedRotaryDial(
             val arcSize = Size(2 * r, 2 * r)
             val arcTopLeft = Offset(c.x - r, c.y - r)
             val trackW = if (small) 26f else 36f
-            drawArc(t.sunken, 135f, 270f, false, arcTopLeft, arcSize, style = Stroke(trackW, cap = StrokeCap.Round))
-            drawArc(color, 135f, 270f * frac, false, arcTopLeft, arcSize, style = Stroke(trackW, cap = StrokeCap.Round))
-            val a = Math.toRadians(135.0 + 270.0 * frac)
+            drawArc(t.sunken, 135f + animRubberDeg, 270f, false, arcTopLeft, arcSize, style = Stroke(trackW, cap = StrokeCap.Round))
+            drawArc(color, 135f + animRubberDeg, 270f * frac, false, arcTopLeft, arcSize, style = Stroke(trackW, cap = StrokeCap.Round))
+            val a = Math.toRadians(135.0 + animRubberDeg + 270.0 * frac)
             val k = Offset(c.x + r * cos(a).toFloat(), c.y + r * sin(a).toFloat())
             val activeRing = liveDragVal != null
             drawCircle(color.copy(alpha = if (activeRing) 0.28f else 0.12f), if (activeRing) 42f else 34f, k)
@@ -252,6 +277,8 @@ fun DirectPullSlattedBlind(
     var dragPct by remember(entity.id) { mutableStateOf<Int?>(null) }
     var dragStartPct by remember(entity.id) { mutableIntStateOf(reportedPct) }
     var dragAccumY by remember(entity.id) { mutableFloatStateOf(0f) }
+    var dragVelY by remember(entity.id) { mutableFloatStateOf(0f) }
+    var lastBlindDragMs by remember(entity.id) { mutableStateOf(0L) }
     var trackHeightPx by remember { mutableFloatStateOf(240f) }
     val consumeWhileDragging = remember {
         object : NestedScrollConnection {
@@ -270,6 +297,11 @@ fun DirectPullSlattedBlind(
         targetValue = effectivePct / 100f,
         animationSpec = if (isStill || dragPct != null) snap() else Motion.SpringSettle,
         label = "blind_slats_open",
+    )
+    val slatTiltDeg by animateFloatAsState(
+        targetValue = if (isStill) 0f else CoreTactileAndSpatialPhysics.DirectBlindPullPhysics.slatTiltAngleDeg(dragVelY, smoothOpenFrac),
+        animationSpec = if (isStill || dragPct != null) snap() else Motion.SpringSettle,
+        label = "blind_slat_tilt",
     )
 
     Column(modifier.fillMaxWidth().nestedScroll(consumeWhileDragging), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -292,21 +324,22 @@ fun DirectPullSlattedBlind(
                     if (!entity.available) return@pointerInput
                     detectVerticalDragGestures(
                         onDragStart = {
-                            dragStartPct = effectivePct
-                            dragAccumY = 0f
-                            dragPct = effectivePct
+                            dragStartPct = effectivePct; dragAccumY = 0f; dragVelY = 0f; lastBlindDragMs = 0L; dragPct = effectivePct
                         },
                         onDragEnd = {
                             val commit = dragPct
-                            dragPct = null
+                            dragPct = null; dragVelY = 0f; lastBlindDragMs = 0L
                             if (commit != null) {
                                 CoverMotionTracker.estimator.start(entity.id, dragStartPct, commit)
                                 onCommitPosition(commit)
                             }
                         },
-                        onDragCancel = { dragPct = null },
+                        onDragCancel = { dragPct = null; dragVelY = 0f; lastBlindDragMs = 0L },
                         onVerticalDrag = { change, dragAmount ->
                             change.consume()
+                            val nowMs = android.os.SystemClock.uptimeMillis()
+                            if (lastBlindDragMs > 0L) dragVelY = dragAmount / ((nowMs - lastBlindDragMs).coerceAtLeast(8L) / 1000f)
+                            lastBlindDragMs = nowMs
                             dragAccumY += dragAmount
                             val next = CoreTactileAndSpatialPhysics.DirectBlindPullPhysics.verticalDragToPositionPct(
                                 startPct = dragStartPct,
@@ -330,18 +363,20 @@ fun DirectPullSlattedBlind(
                 val slatH = 7.dp.toPx()
                 var y = valanceH + 4.dp.toPx()
                 while (y + slatH <= dropBottom) {
-                    drawRoundRect(
-                        color = if (t.dark) Color(0xFF475569) else Color(0xFFE9E2D7),
-                        topLeft = Offset(8.dp.toPx(), y),
-                        size = Size(size.width - 16.dp.toPx(), slatH),
-                        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
-                    )
-                    drawLine(
-                        color = if (t.dark) Color(0xFF64748B) else Color(0xFFC5BAA9),
-                        start = Offset(10.dp.toPx(), y + slatH),
-                        end = Offset(size.width - 10.dp.toPx(), y + slatH),
-                        strokeWidth = 1.dp.toPx(),
-                    )
+                    rotate(degrees = slatTiltDeg * 0.25f, pivot = Offset(size.width / 2f, y + slatH / 2f)) {
+                        drawRoundRect(
+                            color = if (t.dark) Color(0xFF475569) else Color(0xFFE9E2D7),
+                            topLeft = Offset(8.dp.toPx(), y),
+                            size = Size(size.width - 16.dp.toPx(), slatH),
+                            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                        )
+                        drawLine(
+                            color = if (t.dark) Color(0xFF64748B) else Color(0xFFC5BAA9),
+                            start = Offset(10.dp.toPx(), y + slatH),
+                            end = Offset(size.width - 10.dp.toPx(), y + slatH),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                    }
                     y += slatPitch
                 }
                 // Weighted bottom rail bar + pull handle
@@ -394,13 +429,16 @@ fun MagneticDeadboltThrowControl(
     val locked = lock.state == "locked" && !unverified
     val tint = if (unverified) t.alert else if (locked) t.battery else WcTokens.Amber
     var dragPx by remember(lock.id, locked) { mutableFloatStateOf(0f) }
+    var committedInDrag by remember(lock.id, locked) { mutableStateOf(false) }
+    var prevResisted by remember(lock.id, locked) { mutableFloatStateOf(0f) }
     var trackWidthPx by remember { mutableFloatStateOf(160f) }
     val thumbSizeDp = 34.dp
     val thumbSizePx = with(density) { thumbSizeDp.toPx() }
-    val maxTravelPx = (trackWidthPx - thumbSizePx - with(density) { 4.dp.toPx() }).coerceAtLeast(1f)
-    val progress = CoreTactileAndSpatialPhysics.DeadboltThrowPhysics.throwProgress(dragPx, maxTravelPx, locked)
+    val maxTravelPx = (trackWidthPx - thumbSizePx - with(density) { 8.dp.toPx() }).coerceAtLeast(1f)
+    val rawProgress = CoreTactileAndSpatialPhysics.DeadboltThrowPhysics.throwProgress(dragPx, maxTravelPx, locked)
+    val resistedProgress = CoreTactileAndSpatialPhysics.DeadboltThrowPhysics.applyMagneticResistance(rawProgress)
     val baseFrac = if (locked) 0f else 1f
-    val targetFrac = (if (locked) progress else 1f - progress).coerceIn(0f, 1f)
+    val targetFrac = (if (locked) resistedProgress else 1f - resistedProgress).coerceIn(0f, 1f)
     val animFrac by animateFloatAsState(
         targetValue = if (dragPx != 0f) targetFrac else baseFrac,
         animationSpec = if (isStill || dragPx != 0f) snap() else Motion.SpringSettle,
@@ -428,20 +466,24 @@ fun MagneticDeadboltThrowControl(
                 .pointerInput(lock.id, locked, unverified, maxTravelPx) {
                     if (unverified) return@pointerInput
                     detectHorizontalDragGestures(
-                        onDragEnd = {
-                            val done = CoreTactileAndSpatialPhysics.DeadboltThrowPhysics.didCompleteThrow(
-                                CoreTactileAndSpatialPhysics.DeadboltThrowPhysics.throwProgress(dragPx, maxTravelPx, locked),
-                            )
-                            dragPx = 0f
-                            if (done) {
-                                TactileAudioEngine.performDetentFeedback(view, haptic, tactile.microAcoustics, tactile.quietHoursActive, isStill)
-                                onToggleLock(lock)
-                            }
-                        },
-                        onDragCancel = { dragPx = 0f },
+                        onDragEnd = { dragPx = 0f; prevResisted = 0f; committedInDrag = false },
+                        onDragCancel = { dragPx = 0f; prevResisted = 0f; committedInDrag = false },
                         onHorizontalDrag = { change, amount ->
                             change.consume()
+                            if (committedInDrag) return@detectHorizontalDragGestures
                             dragPx += amount
+                            val nextRaw = CoreTactileAndSpatialPhysics.DeadboltThrowPhysics.throwProgress(dragPx, maxTravelPx, locked)
+                            val nextRes = CoreTactileAndSpatialPhysics.DeadboltThrowPhysics.applyMagneticResistance(nextRaw)
+                            if (CoreTactileAndSpatialPhysics.DeadboltThrowPhysics.crossedMidDetent(prevResisted, nextRes)) {
+                                TactileAudioEngine.performDeadboltMidTick(view, haptic, tactile.microAcoustics, tactile.quietHoursActive)
+                            }
+                            prevResisted = nextRes
+                            if (CoreTactileAndSpatialPhysics.DeadboltThrowPhysics.didCompleteThrow(nextRes)) {
+                                committedInDrag = true
+                                dragPx = 0f; prevResisted = 0f
+                                TactileAudioEngine.performDeadboltLatchThud(view, haptic, tactile.microAcoustics, tactile.quietHoursActive)
+                                onToggleLock(lock)
+                            }
                         },
                     )
                 }

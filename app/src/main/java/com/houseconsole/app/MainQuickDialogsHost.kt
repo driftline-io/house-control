@@ -1,7 +1,7 @@
 package com.houseconsole.app
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.launch
 import com.houseconsole.app.assistant.FeedItem
@@ -89,7 +89,7 @@ internal fun ConsoleQuickDialogsHost(
     if (openSearch) {
         val unlockedOps = env.activeAccessPolicy == null && !env.forcedKidMode && !env.guestActive
         val voiceCfg = appConfig.entities.voiceSatellite
-        val detectedRoomAreaId = env.app.positioning.detectedRoom.collectAsState().value?.areaId
+        val detectedRoomAreaId = env.app.positioning.detectedRoom.collectAsStateWithLifecycle().value?.areaId
         QuickSearchDialog(
             areas = env.summaries,
             entities = entities,

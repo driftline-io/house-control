@@ -113,7 +113,7 @@ struct WatchHomeView: View {
                         .listRowBackground(Color.clear)
                     } else {
                         Button {
-                            WKInterfaceDevice.current().play(.click)
+                            WatchMotion.click()
                             model.callService(
                                 domain: "lock",
                                 service: "lock",
@@ -242,7 +242,7 @@ struct WatchHomeView: View {
                 Section("Quick Scenes") {
                     if !model.allLitLightIds.isEmpty {
                         Button {
-                            WKInterfaceDevice.current().play(.success)
+                            WatchMotion.confirm()
                             model.callService(
                                 domain: "light",
                                 service: "turn_off",
@@ -256,7 +256,7 @@ struct WatchHomeView: View {
                     }
                     ForEach(model.scenes.prefix(5)) { scene in
                         Button {
-                            WKInterfaceDevice.current().play(.click)
+                            WatchMotion.click()
                             model.callService(
                                 domain: "scene",
                                 service: "turn_on",

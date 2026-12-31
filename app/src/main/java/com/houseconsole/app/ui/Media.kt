@@ -41,7 +41,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -279,8 +279,8 @@ fun MediaTab(
     var showThrowRing by remember { mutableStateOf(false) }
     var activeTvRoom by remember { mutableStateOf<com.houseconsole.core.ha.CoreTvAndMediaControl.TvRoomSpec?>(null) }
     var showTvConfigDialog by remember { mutableStateOf(false) }
-    val ytMedia by com.houseconsole.app.kiosk.KioskMediaMonitorService.mediaState.collectAsState()
-    val ytControls by com.houseconsole.app.kiosk.KioskMediaMonitorService.transportControls.collectAsState()
+    val ytMedia by com.houseconsole.app.kiosk.KioskMediaMonitorService.mediaState.collectAsStateWithLifecycle()
+    val ytControls by com.houseconsole.app.kiosk.KioskMediaMonitorService.transportControls.collectAsStateWithLifecycle()
     val sorted = remember(devices, entities) {
         devices.sortedWith(
             compareByDescending<MediaDevice> { entities[it.id]?.state == "playing" }

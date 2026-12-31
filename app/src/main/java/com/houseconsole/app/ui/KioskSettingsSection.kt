@@ -30,7 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,10 +72,10 @@ fun KioskSettingsSection(
     val activity = remember(context) { context.findActivity() }
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    val enabled by prefs.enabled.collectAsState()
-    val keepScreenOn by prefs.keepScreenOn.collectAsState()
-    val pinApp by prefs.pinApp.collectAsState()
-    val screenHealth by prefs.screenHealth.collectAsState()
+    val enabled by prefs.enabled.collectAsStateWithLifecycle()
+    val keepScreenOn by prefs.keepScreenOn.collectAsStateWithLifecycle()
+    val pinApp by prefs.pinApp.collectAsStateWithLifecycle()
+    val screenHealth by prefs.screenHealth.collectAsStateWithLifecycle()
     var status by remember { mutableStateOf(KioskLockManager.status(context)) }
     var feedback by remember { mutableStateOf<String?>(null) }
     var hasAdminPin by remember { mutableStateOf(prefs.hasAdminPin()) }

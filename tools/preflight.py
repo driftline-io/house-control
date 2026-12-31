@@ -53,6 +53,19 @@ def check_python_compile_and_ruff() -> None:
         if res.returncode != 0:
             raise RuntimeError("ruff check failed")
 
+    mypy = shutil.which("mypy")
+    if mypy:
+        cmd = [
+            mypy,
+            "--config-file",
+            "pyproject.toml",
+            "home-assistant/custom_components/house_control",
+            "tools",
+        ]
+        res = subprocess.run(cmd, cwd=ROOT)
+        if res.returncode != 0:
+            raise RuntimeError("mypy check failed")
+
 
 def run_step(label: str, cmd: list[str]) -> None:
     print(f"\n==> {label}")
@@ -70,6 +83,7 @@ def main() -> int:
         run_step("Polyglot file-size gate", [py, "-B", "tools/check_file_size.py"])
         run_step("Secret scan", [py, "-B", "tools/check_secrets.py"])
         run_step("Media hygiene", [py, "-B", "tools/check_media_hygiene.py"])
+        run_step("Repo bloat check", [py, "-B", "tools/check_repo_bloat.py"])
         run_step("Motion token check", [py, "-B", "tools/check_motion_tokens.py"])
         run_step("Contract manifest check", [py, "-B", "tools/generate_contracts.py", "--check"])
         run_step("Contract parity verification", [py, "-B", "tools/verify_contracts.py"])

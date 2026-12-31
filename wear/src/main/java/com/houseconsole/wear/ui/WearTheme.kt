@@ -1,7 +1,21 @@
 package com.houseconsole.wear.ui
 
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.wear.compose.material.Colors
 import androidx.wear.compose.material.MaterialTheme
 
@@ -22,6 +36,54 @@ object WearColors {
     val Violet = Color(0xFF9387F7)       // Soft violet: grid export, voice assist, scenes
 }
 
+/** Shared Wear OS motion tokens matching Android `Motion.kt`, TV `TvMotion`, and iOS `HouseMotion`. */
+object WearMotion {
+    val EaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+    val SpringTactile = spring<Float>(dampingRatio = 0.85f, stiffness = 580f)
+    val SpringFocus = spring<Float>(dampingRatio = 0.76f, stiffness = 420f)
+    val SpringSettle = spring<Float>(dampingRatio = 0.90f, stiffness = 240f)
+}
+
+enum class WearMotionLevel(val prefKey: String, val label: String) {
+    FULL("full", "Full"),
+    REDUCED("reduced", "Reduced"),
+    STILL("still", "Still");
+
+    companion object {
+        fun resolve(prefRaw: String, osReduced: Boolean): WearMotionLevel = when (prefRaw.trim().lowercase()) {
+            "still", "off" -> STILL
+            "reduced" -> REDUCED
+            else -> if (osReduced) REDUCED else FULL
+        }
+    }
+}
+
+val LocalWearMotionLevel = compositionLocalOf { WearMotionLevel.FULL }
+val LocalWearReducedMotion = compositionLocalOf { false }
+
+@Composable
+private fun rememberWearSystemReducedMotion(): Boolean {
+    val ctx = LocalContext.current
+    fun readScale(): Boolean = runCatching {
+        Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) <= 0.1f
+    }.getOrDefault(false)
+    var reduced by remember(ctx) { mutableStateOf(readScale()) }
+    DisposableEffect(ctx) {
+        val obs = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { reduced = readScale() }
+        }
+        runCatching {
+            ctx.contentResolver.registerContentObserver(
+                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),
+                false,
+                obs,
+            )
+        }
+        onDispose { runCatching { ctx.contentResolver.unregisterContentObserver(obs) } }
+    }
+    return reduced
+}
+
 private val wearPalette = Colors(
     primary = WearColors.Accent,
     primaryVariant = Color(0xFF3E6EDB),
@@ -39,9 +101,16 @@ private val wearPalette = Colors(
 )
 
 @Composable
-fun WearHouseTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colors = wearPalette,
-        content = content,
-    )
+fun WearHouseTheme(motionPref: String = "full", content: @Composable () -> Unit) {
+    val osReduced = rememberWearSystemReducedMotion()
+    val motionLevel = WearMotionLevel.resolve(motionPref, osReduced)
+    CompositionLocalProvider(
+        LocalWearMotionLevel provides motionLevel,
+        LocalWearReducedMotion provides (motionLevel != WearMotionLevel.FULL),
+    ) {
+        MaterialTheme(
+            colors = wearPalette,
+            content = content,
+        )
+    }
 }

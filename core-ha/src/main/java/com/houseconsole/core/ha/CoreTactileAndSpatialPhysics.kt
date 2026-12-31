@@ -49,6 +49,45 @@ object CoreTactileAndSpatialPhysics {
             if (!prevVal.isFinite() || !nextVal.isFinite() || !step.isFinite() || step <= 0.0) return false
             return round(prevVal / step) != round(nextVal / step)
         }
+
+        fun computeFlingTarget(
+            currentVal: Double,
+            angularVelocityDegPerSec: Double,
+            min: Double,
+            max: Double,
+            step: Double,
+        ): Double {
+            val lo = minOf(min, max)
+            val hi = maxOf(min, max)
+            val safeCur = if (currentVal.isFinite()) currentVal.coerceIn(lo, hi) else lo
+            if (!angularVelocityDegPerSec.isFinite() || !step.isFinite() || step <= 0.0) return safeCur
+            val absVel = kotlin.math.abs(angularVelocityDegPerSec)
+            val detents = when {
+                absVel < 180.0 -> 0
+                absVel < 420.0 -> 1
+                absVel < 760.0 -> 2
+                else -> 3
+            }
+            if (detents == 0) return safeCur
+            val dir = if (angularVelocityDegPerSec > 0.0) 1.0 else -1.0
+            val target = safeCur + dir * detents * step
+            val quantized = lo + round((target - lo) / step) * step
+            return quantized.coerceIn(lo, hi)
+        }
+
+        fun rubberBandOvershootDeg(overshootDeg: Float): Float {
+            if (!overshootDeg.isFinite() || overshootDeg == 0f) return 0f
+            val sign = if (overshootDeg > 0f) 1f else -1f
+            val mag = kotlin.math.abs(overshootDeg)
+            return sign * (8f * (1f - kotlin.math.exp(-mag / 24f))).coerceIn(0f, 8f)
+        }
+
+        fun pitchScaleForStep(delta: Double, velocityDegPerSec: Double): Float {
+            val dirBias = if (delta.isFinite() && delta > 0.0) 0.04f else if (delta.isFinite() && delta < 0.0) -0.04f else 0f
+            val velBias = if (velocityDegPerSec.isFinite()) ((kotlin.math.abs(velocityDegPerSec) / 900.0) * 0.08).toFloat() else 0f
+            val signedVel = if (delta < 0.0) -velBias else velBias
+            return (1f + dirBias + signedVel).coerceIn(0.88f, 1.12f)
+        }
     }
 
     /** Subtle sun-azimuth + room-Kelvin surface rim highlight spec (whisper-subtle, static in STILL). */
@@ -249,6 +288,13 @@ object CoreTactileAndSpatialPhysics {
             val deltaPct = (-deltaYPx / safeTrack) * 100f
             return (startPct.coerceIn(0, 100) + deltaPct).roundToInt().coerceIn(0, 100)
         }
+
+        fun slatTiltAngleDeg(dragVelocityYPxPerSec: Float, openFrac: Float): Float {
+            if (!dragVelocityYPxPerSec.isFinite() || !openFrac.isFinite()) return 0f
+            val closedWeight = (1f - openFrac.coerceIn(0f, 1f)).coerceIn(0.15f, 1f)
+            val norm = (dragVelocityYPxPerSec / 1400f).coerceIn(-1f, 1f)
+            return (norm * 28f * closedWeight).coerceIn(-28f, 28f)
+        }
     }
 
     /** Magnetic deadbolt throw physics: swipe right to unlock (when locked), swipe left to lock (when unlocked). */
@@ -261,6 +307,27 @@ object CoreTactileAndSpatialPhysics {
             if (!dragPx.isFinite() || !trackWidthPx.isFinite() || trackWidthPx <= 1f) return 0f
             val directional = if (currentlyLocked) dragPx else -dragPx
             return (directional / trackWidthPx).coerceIn(0f, 1f)
+        }
+
+        fun applyMagneticResistance(rawProgress: Float): Float {
+            if (!rawProgress.isFinite()) return 0f
+            val p = rawProgress.coerceIn(0f, 1f)
+            return when {
+                p < 0.72f -> p * 0.96f
+                p < 0.82f -> {
+                    val catchT = (p - 0.72f) / 0.10f
+                    0.6912f + catchT * 0.1288f
+                }
+                else -> {
+                    val snapT = ((p - 0.82f) / 0.18f).coerceIn(0f, 1f)
+                    (0.82f + (1f - (1f - snapT) * (1f - snapT)) * 0.18f).coerceIn(0f, 1f)
+                }
+            }
+        }
+
+        fun crossedMidDetent(prevProgress: Float, nextProgress: Float, mid: Float = 0.50f): Boolean {
+            if (!prevProgress.isFinite() || !nextProgress.isFinite()) return false
+            return (prevProgress < mid && nextProgress >= mid) || (prevProgress > mid && nextProgress <= mid)
         }
 
         fun didCompleteThrow(progress: Float, threshold: Float = 0.82f): Boolean =

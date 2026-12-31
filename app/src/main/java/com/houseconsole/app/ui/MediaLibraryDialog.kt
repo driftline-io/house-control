@@ -45,7 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -101,12 +101,12 @@ fun MediaLibraryDialog(
     val scope = rememberCoroutineScope()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val app = remember(ctx) { ctx.applicationContext as com.houseconsole.app.HouseApp }
-    val appCfg by app.config.config.collectAsState()
-    val maConnected by app.musicAssistant.connected.collectAsState()
-    val maLibrary by app.musicAssistant.library.collectAsState()
-    val maParty by app.musicAssistant.party.collectAsState()
-    val maError by app.musicAssistant.lastError.collectAsState()
-    val isHaAdmin by app.ha.isAdmin.collectAsState()
+    val appCfg by app.config.config.collectAsStateWithLifecycle()
+    val maConnected by app.musicAssistant.connected.collectAsStateWithLifecycle()
+    val maLibrary by app.musicAssistant.library.collectAsStateWithLifecycle()
+    val maParty by app.musicAssistant.party.collectAsStateWithLifecycle()
+    val maError by app.musicAssistant.lastError.collectAsStateWithLifecycle()
+    val isHaAdmin by app.ha.isAdmin.collectAsStateWithLifecycle()
     val canEditMa = isHaAdmin && !app.ha.isRestrictedOrChildSession()
     var showMaConfig by remember { mutableStateOf(false) }
     var showPartyOverlay by remember { mutableStateOf(false) }

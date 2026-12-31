@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -92,9 +92,9 @@ class DoorbellCallActivity : ComponentActivity() {
         val googleHomeIntent = DoorbellCallNotifier.googleHomeLaunchIntent(packageManager)
 
         setContent {
-            val entities by app.ha.entities.collectAsState()
-            val appConfig by app.config.config.collectAsState()
-            val homeZone by app.ha.homeZone.collectAsState()
+            val entities by app.ha.entities.collectAsStateWithLifecycle()
+            val appConfig by app.config.config.collectAsStateWithLifecycle()
+            val homeZone by app.ha.homeZone.collectAsStateWithLifecycle()
             val scope = rememberCoroutineScope()
 
             val guestState = remember { GuestModePrefs.load(this@DoorbellCallActivity) }
@@ -122,7 +122,7 @@ class DoorbellCallActivity : ComponentActivity() {
                 }
             }
             val nowZoned = ZonedDateTime.now(homeZone)
-            val ambientCfg by app.kioskPrefs.ambient.collectAsState()
+            val ambientCfg by app.kioskPrefs.ambient.collectAsStateWithLifecycle()
             val ringSoundOk = DoorbellCallPolicy.shouldRingAudibly(
                 config = appConfig,
                 now = nowZoned,

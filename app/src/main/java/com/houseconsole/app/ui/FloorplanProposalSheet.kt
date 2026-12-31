@@ -22,7 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,9 +50,9 @@ fun FloorplanProposalReviewBar(
 ) {
     val t = LocalWc.current
     val ha = LocalContext.current.house.ha
-    val isAdmin by ha.isAdmin.collectAsState()
+    val isAdmin by ha.isAdmin.collectAsStateWithLifecycle()
     if (!isAdmin || ha.isRestrictedOrChildSession()) return
-    val rev by FloorplanProposalEngine.revision.collectAsState()
+    val rev by FloorplanProposalEngine.revision.collectAsStateWithLifecycle()
     var proposal by remember(filesDir, rev) { mutableStateOf(FloorplanProposalEngine.loadProposal(filesDir)) }
     var open by remember { mutableStateOf(false) }
     val p = proposal ?: return
@@ -137,8 +137,8 @@ fun TlsPinHost(
     allowUnauthenticatedPin: Boolean,
     isHaAdmin: Boolean,
 ) {
-    val pendingCert by app.tlsManager.pendingReview.collectAsState()
-    val pins by app.tlsManager.pinStore.pins.collectAsState()
+    val pendingCert by app.tlsManager.pendingReview.collectAsStateWithLifecycle()
+    val pins by app.tlsManager.pinStore.pins.collectAsStateWithLifecycle()
     val cert = pendingCert ?: return
     val canPin = allowUnauthenticatedPin || isHaAdmin
     if (!canPin) {

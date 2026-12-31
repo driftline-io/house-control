@@ -86,7 +86,7 @@ struct OverviewTab: View {
                         }
                         .buttonStyle(.plain)
                         Button {
-                            withAnimation(.spring(response: 0.25)) { editMode = false }
+                            withAnimation(HouseMotion.springTactile) { editMode = false }
                         } label: {
                             Text("Done")
                                 .font(WcFont.bodySmSemi)
@@ -199,7 +199,7 @@ struct OverviewTab: View {
                             if editMode {
                                 app.showCustomizeOverview = true
                             } else {
-                                withAnimation(.spring(response: 0.25)) { editMode = true }
+                                withAnimation(HouseMotion.springTactile) { editMode = true }
                             }
                         } label: {
                             HStack(spacing: 6) {
@@ -426,7 +426,7 @@ struct OverviewTab: View {
                 if !app.forcedKidMode {
                     Button {
                         Haptics.light()
-                        withAnimation(.spring(response: 0.25)) {
+                        withAnimation(HouseMotion.springTactile) {
                             editMode.toggle()
                         }
                     } label: {

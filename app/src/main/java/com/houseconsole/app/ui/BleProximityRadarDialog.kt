@@ -27,7 +27,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +65,7 @@ fun BleProximityRadarDialog(
     val redactIds = LocalRedactHardwareIds.current
 
     val manager = remember(ctx) { BleProximityManager(ctx) }
-    val state by manager.state.collectAsState()
+    val state by manager.state.collectAsStateWithLifecycle()
     var queryFilter by remember(initialTargetName) { mutableStateOf(initialTargetName) }
 
     val permLauncher = rememberLauncherForActivityResult(

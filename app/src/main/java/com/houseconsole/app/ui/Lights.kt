@@ -48,7 +48,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -1277,8 +1277,8 @@ fun CohesiveLightsTab(
     }
     var selectedFilter by remember { mutableStateOf("all") } // "all", "on", or floor name
     var sortMode by rememberTabSortMode("lights")
-    val localTouches by EntityRecencyStore.touches.collectAsState()
-    val historyTimes by EntityRecencyStore.historyTimes.collectAsState()
+    val localTouches by EntityRecencyStore.touches.collectAsStateWithLifecycle()
+    val historyTimes by EntityRecencyStore.historyTimes.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { EntityRecencyStore.flush() }
     val expandedRooms = remember { mutableStateMapOf<String, Boolean>() }
     var globalTuneOpen by remember { mutableStateOf(false) }

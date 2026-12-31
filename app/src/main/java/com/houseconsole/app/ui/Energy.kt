@@ -59,7 +59,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -237,7 +237,7 @@ fun EnergyTab(
 ) {
     val ctx = LocalContext.current
     val homeZone = LocalHomeZone.current
-    val appConfig by ctx.house.config.config.collectAsState()
+    val appConfig by ctx.house.config.config.collectAsStateWithLifecycle()
     val x = EnergyNow(entities)
     val watchState = remember(entities, appConfig.entities, homeZone, clockMinute()) {
         com.houseconsole.app.core.EnergyWatchDetector.evaluateAll(appConfig, entities, homeZone)
@@ -730,7 +730,7 @@ fun EnergyTab(
         // 6. Auto-Run Energy Scheduler ("Run when power is free or solar surplus")
         item {
             val app = ctx.house
-            val jobEvals by app.assistant.energyJobEvals.collectAsState()
+            val jobEvals by app.assistant.energyJobEvals.collectAsStateWithLifecycle()
             EnergyAutoRunCard(
                 entities = entities,
                 evals = jobEvals,
@@ -769,7 +769,7 @@ fun EnergyTab(
         if (watchState.spotSlots.isNotEmpty() || watchState.goodMoment != null || watchState.batteryArbitrage != null) {
             item(span = FullLine) { DynamicSpotPricingCard(watchState = watchState, currencySymbol = appConfig.entities.tariff.currencySymbol) }
         }
-        item(key = "energy_arbiter_pv_shed", span = FullLine) { EnergyArbiterPvAndShedSection(entities, x.importKw, x.exportKw, x.batteryKw?.times(1000.0), x.solarKw?.times(1000.0), ctx.house.ha.isAdmin.collectAsState().value, ctx.house.ha) }
+        item(key = "energy_arbiter_pv_shed", span = FullLine) { EnergyArbiterPvAndShedSection(entities, x.importKw, x.exportKw, x.batteryKw?.times(1000.0), x.solarKw?.times(1000.0), ctx.house.ha.isAdmin.collectAsStateWithLifecycle().value, ctx.house.ha) }
         x.vehicles.forEachIndexed { idx, ev -> item(key = "ev_summary_$idx") { EvSummaryCard(ev) } }
     }
 }

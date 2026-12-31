@@ -36,7 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -250,11 +250,11 @@ fun RoomFixtureRoleAndMusicSyncCard(
     val ctx = LocalContext.current
     val app = remember { ctx.house }
     val scope = rememberCoroutineScope()
-    val cfg by app.config.config.collectAsState()
-    val discovered by app.wled.discovered.collectAsState()
-    val scanning by app.wled.scanning.collectAsState()
-    val syncIp by app.wled.musicSyncTargetIp.collectAsState()
-    val dsp by app.wled.lastDspFrame.collectAsState()
+    val cfg by app.config.config.collectAsStateWithLifecycle()
+    val discovered by app.wled.discovered.collectAsStateWithLifecycle()
+    val scanning by app.wled.scanning.collectAsStateWithLifecycle()
+    val syncIp by app.wled.musicSyncTargetIp.collectAsStateWithLifecycle()
+    val dsp by app.wled.lastDspFrame.collectAsStateWithLifecycle()
     var expanded by remember { mutableStateOf(false) }
     var advancedNetOpen by remember { mutableStateOf(false) }
     var manualIp by remember { mutableStateOf("") }

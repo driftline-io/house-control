@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -135,9 +135,9 @@ internal fun DevicesSpaceHost(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (activeManageSub) {
                 "media" -> {
-                    val detRoom by env.app.positioning.detectedRoom.collectAsState()
-                    val brainState by env.app.ha.haBrainState.collectAsState()
-                    val maParty by env.app.musicAssistant.party.collectAsState()
+                    val detRoom by env.app.positioning.detectedRoom.collectAsStateWithLifecycle()
+                    val brainState by env.app.ha.haBrainState.collectAsStateWithLifecycle()
+                    val maParty by env.app.musicAssistant.party.collectAsStateWithLifecycle()
                     var showPartyOverlay by remember { mutableStateOf(false) }
                     val scope = androidx.compose.runtime.rememberCoroutineScope()
                     val effectiveTvRooms = com.houseconsole.app.core.HaTvRoomClient.effectiveTvRooms(env.appConfig, env.app.ha)
@@ -149,7 +149,7 @@ internal fun DevicesSpaceHost(
                         media,
                         { p -> env.app.ha.proxyImage(p) },
                         onOpen = env.onOpenMedia,
-                        kioskEnabled = env.app.kioskPrefs.enabled.collectAsState().value,
+                        kioskEnabled = env.app.kioskPrefs.enabled.collectAsStateWithLifecycle().value,
                         onLaunchYouTubeMusic = onLaunchYouTubeMusic,
                         areaOf = areaOf,
                         currentRoomAreaId = detRoom?.areaId,

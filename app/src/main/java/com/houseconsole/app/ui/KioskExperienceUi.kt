@@ -37,7 +37,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -390,7 +390,7 @@ fun AmbientSettingsCard(
 ) {
     val t = LocalWc.current
     val ctx = LocalContext.current
-    val ambient by prefs.ambient.collectAsState()
+    val ambient by prefs.ambient.collectAsStateWithLifecycle()
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -655,7 +655,7 @@ fun AmbientSettingsCard(
             }
         }
         val houseApp = ctx.applicationContext as? com.houseconsole.app.HouseApp
-        val liveEntities = houseApp?.ha?.entities?.collectAsState()?.value ?: emptyMap()
+        val liveEntities = houseApp?.ha?.entities?.collectAsStateWithLifecycle()?.value ?: emptyMap()
         WallPanelIntelligenceSection(
             ambient = ambient,
             entities = liveEntities,
@@ -678,10 +678,10 @@ fun KioskCurvesAndExperienceCards(
 ) {
     val t = LocalWc.current
     val ctx = LocalContext.current
-    val brightnessCurve by prefs.brightnessCurve.collectAsState()
-    val volumeCurve by prefs.volumeCurve.collectAsState()
-    val gestures by prefs.gestures.collectAsState()
-    val presence by prefs.presence.collectAsState()
+    val brightnessCurve by prefs.brightnessCurve.collectAsStateWithLifecycle()
+    val volumeCurve by prefs.volumeCurve.collectAsStateWithLifecycle()
+    val gestures by prefs.gestures.collectAsStateWithLifecycle()
+    val presence by prefs.presence.collectAsStateWithLifecycle()
 
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) prefs.setGestures(gestures.copy(clapEnabled = true))

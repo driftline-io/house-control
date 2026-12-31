@@ -46,8 +46,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,45 +75,49 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 class MainActivity : ComponentActivity() {
+    private val coordinator: MainConsoleCoordinator by lazy {
+        ViewModelProvider(this)[MainConsoleCoordinator::class.java]
+    }
     /** A room asked for by a deep link (housecontrol://room/<area id>) */
-    private val focus = mutableStateOf<String?>(null)
+    private val focus get() = coordinator.focus
     /** A console section asked for by a deep link (housecontrol://console/<section>) */
-    private val targetSection = mutableStateOf<String?>(null)
-    private val open3d = mutableStateOf(false)
-    private val in3dMode = mutableStateOf(false)
+    private val targetSection get() = coordinator.targetSection
+    private val open3d get() = coordinator.open3d
+    private val in3dMode get() = coordinator.in3dMode
     /** The wall tablet's mode: the screen kept on, the system bars hidden (remembered on this device) */
-    private val wallMode = mutableStateOf(false)
+    private val wallMode get() = coordinator.wallMode
     /** Wall tablet night ambient clock display preference & active state */
-    private val ambientMode = mutableStateOf(true)
-    private val ambientActive = mutableStateOf(false)
+    private val ambientMode get() = coordinator.ambientMode
+    private val ambientActive get() = coordinator.ambientActive
     /** True while previewing Ambient from Settings — suppresses camera motion/face auto-wake. */
-    private val ambientPreview = mutableStateOf(false)
-    @Volatile private var ambientEnteredAtMs: Long = 0L
-    @Volatile private var wakeSwallowUntilMs: Long = 0L; private val wakeBloomOrigin = mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
+    private val ambientPreview get() = coordinator.ambientPreview
+    private var ambientEnteredAtMs: Long
+        get() = coordinator.ambientEnteredAtMs
+        set(value) { coordinator.ambientEnteredAtMs = value }
+    private var wakeSwallowUntilMs: Long
+        get() = coordinator.wakeSwallowUntilMs
+        set(value) { coordinator.wakeSwallowUntilMs = value }
+    private val wakeBloomOrigin get() = coordinator.wakeBloomOrigin
     /** The console's Settings view shown (from the cog), and its settings on this device */
-    private val settingsOpen = mutableStateOf(false)
+    private val settingsOpen get() = coordinator.settingsOpen
     /** Active sub-category inside Settings ("hub" = top-level category picker). */
-    private val settingsCategory = mutableStateOf("hub")
+    private val settingsCategory get() = coordinator.settingsCategory
     /** Scrolls Settings directly to Ambient & Screen Saver when opened from Android's Screen Saver gear. */
-    private val focusAmbientSettings = mutableStateOf(false)
+    private val focusAmbientSettings get() = coordinator.focusAmbientSettings
     /** Re-openable Setup Wizard (from Settings -> Connection & 3D Setup) */
-    private val setupOpen = mutableStateOf(false)
-    private val setupInitialStep = androidx.compose.runtime.mutableIntStateOf(0)
-    private val pendingPairLink = mutableStateOf<String?>(null)
-    private val lastTouchMs = androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis())
+    private val setupOpen get() = coordinator.setupOpen
+    private val setupInitialStep get() = coordinator.setupInitialStep
+    private val pendingPairLink get() = coordinator.pendingPairLink
+    private val lastTouchMs get() = coordinator.lastTouchMs
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
-        if (ev != null && !ambientActive.value && System.currentTimeMillis() < wakeSwallowUntilMs) { wakeBloomOrigin.value = androidx.compose.ui.geometry.Offset(ev.x, ev.y); return true }
-        lastTouchMs.longValue = System.currentTimeMillis()
+        if (ev != null && coordinator.handleWakeTouchOrSwallow(ev.x, ev.y)) return true
+        if (ev == null) coordinator.recordTouch()
         return super.dispatchTouchEvent(ev)
     }
-    private val consoleSettings = mutableStateOf(com.houseconsole.app.ui.ConsoleSettings())
+    private val consoleSettings get() = coordinator.consoleSettings
     private fun saveSettings(s: com.houseconsole.app.ui.ConsoleSettings) {
-        consoleSettings.value = s
-        getSharedPreferences("app", MODE_PRIVATE).edit {
-            putString("theme", s.theme); putBoolean("rightNow", s.rightNow); putLong("resetAt", s.resetAt)
-            putStringSet("hidden", s.hidden); putStringSet("liveOverviewCameraIds", s.liveOverviewCameraIds)
-        }
+        coordinator.saveConsoleSettings(getSharedPreferences("app", MODE_PRIVATE), s)
     }
 
     private fun setWallMode(on: Boolean) {
@@ -134,17 +138,7 @@ class MainActivity : ComponentActivity() {
         handle(intent)
         com.houseconsole.app.kiosk.KioskLockManager.applyWindowFlags(this, house.kioskPrefs.isEnabled())
         if (getSharedPreferences("app", MODE_PRIVATE).getBoolean("wall", false)) window.decorView.post { setWallMode(true) }
-        ambientMode.value = getSharedPreferences("app", MODE_PRIVATE).getBoolean("ambient", true)
-        lastTouchMs.longValue = System.currentTimeMillis()
-        getSharedPreferences("app", MODE_PRIVATE).let { p ->
-            consoleSettings.value = com.houseconsole.app.ui.ConsoleSettings(
-                theme = p.getString("theme", "auto") ?: "auto",
-                rightNow = p.getBoolean("rightNow", true),
-                resetAt = p.getLong("resetAt", 0),
-                hidden = p.getStringSet("hidden", emptySet())?.toSet() ?: emptySet(),
-                liveOverviewCameraIds = p.getStringSet("liveOverviewCameraIds", emptySet())?.toSet() ?: emptySet(),
-            )
-        }
+        coordinator.hydrateIfNeeded(getSharedPreferences("app", MODE_PRIVATE))
         setContent { Root() }
     }
 
@@ -214,65 +208,15 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Root() {
         val app = house
-        val appConfig by app.config.config.collectAsState()
-        val signedIn by app.auth.signedIn.collectAsState()
-        val error by app.auth.error.collectAsState()
-        val haLink by app.ha.link.collectAsState()
-        val isHaAdmin by app.ha.isAdmin.collectAsState()
-        val remoteShared by app.ha.remoteSharedConfig.collectAsState()
-        val remoteChecked by app.ha.remoteConfigChecked.collectAsState()
-        // Single household config per Home Assistant install (admin-only Lovelace storage): all users auto-read; admins auto-seed once if HA has none yet.
-        androidx.compose.runtime.LaunchedEffect(remoteShared, remoteChecked, isHaAdmin, haLink) {
-            if (remoteShared != null) {
-                app.config.applySharedConfig(remoteShared!!, force = !isHaAdmin && remoteShared!!.updatedAt != app.config.current.lastSyncedConfigAt)
-            } else if (remoteChecked &&
-                haLink == HaSocket.Link.Online &&
-                isHaAdmin &&
-                app.config.current.activeHomeId == "primary" &&
-                app.config.current.lastSyncedConfigAt == 0L &&
-                app.config.current.entities.hasAnyEntityMapping()
-            ) {
-                runCatching {
-                    val shared = app.config.current.toSharedHomeConfig()
-                    app.ha.saveSharedConfig(shared)
-                    app.config.markConfigSynced(shared.updatedAt)
-                }
-            }
-        }
-        // Zero-config entity onboarding: on first online admin launch with empty device mappings,
-        // automatically scan HA states and populate matching solar/battery/EV/weather/doorbell entities once.
-        androidx.compose.runtime.LaunchedEffect(haLink, isHaAdmin, remoteChecked) {
-            if (haLink != HaSocket.Link.Online || !isHaAdmin || !remoteChecked) return@LaunchedEffect
-            val prefs = getSharedPreferences("app", MODE_PRIVATE)
-            if (prefs.getBoolean("auto_detect_entities_v1", false)) return@LaunchedEffect
-            val curEntities = app.ha.entities.value
-            if (curEntities.isEmpty()) return@LaunchedEffect
-            prefs.edit { putBoolean("auto_detect_entities_v1", true) }
-            val detected = com.houseconsole.app.core.EntityAutoDetector.detect(app.config.current.entities, curEntities)
-            if (detected.filledCount > 0) {
-                app.config.update { cur -> cur.copy(entities = detected.config) }
-                runCatching {
-                    val shared = app.config.current.toSharedHomeConfig()
-                    app.ha.saveSharedConfig(shared)
-                    app.config.markConfigSynced(shared.updatedAt)
-                }
-            }
-        }
-        // Only observe sun.sun elevation at Root() so unrelated sensor ticks never recompose the entire activity tree
-        val elev by androidx.compose.runtime.produceState<Double?>(
-            initialValue = null,
-            key1 = app.ha,
-        ) {
-            app.ha.entities.collect { map ->
-                val next = map["sun.sun"]?.double("elevation")
-                if (value != next) value = next
-            }
-        }
-        // the console's theme by the sun (theme.js: dark below -2°, light above 2°, between them as it was), dimmed late at night
-        // (as last shown, kept on this device: a dark flash at every launch until the sun's position came in otherwise)
+        val appConfig by app.config.config.collectAsStateWithLifecycle()
+        val signedIn by app.auth.signedIn.collectAsStateWithLifecycle()
+        val error by app.auth.error.collectAsStateWithLifecycle()
+        val haLink by app.ha.link.collectAsStateWithLifecycle()
+        val isHaAdmin by app.ha.isAdmin.collectAsStateWithLifecycle()
+        val remoteShared by app.ha.remoteSharedConfig.collectAsStateWithLifecycle()
+        val remoteChecked by app.ha.remoteConfigChecked.collectAsStateWithLifecycle()
         val prefs = remember { getSharedPreferences("app", MODE_PRIVATE) }
-        var dark by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(prefs.getBoolean("dark", false)) }
-        androidx.compose.runtime.LaunchedEffect(dark) { prefs.edit { putBoolean("dark", dark) } }
+        MainRootSyncEffects(app, prefs, haLink, isHaAdmin, remoteShared, remoteChecked)
         val homeZone by app.ha.homeZone.collectAsStateWithLifecycle()
         val pairLink = pendingPairLink.value
         if (!pairLink.isNullOrBlank()) {
@@ -285,23 +229,7 @@ class MainActivity : ComponentActivity() {
         val haUnitSystem by app.ha.unitSystem.collectAsStateWithLifecycle()
         val nowMs = com.houseconsole.app.ui.clockMinute()
         val hour = remember(nowMs, homeZone) { java.time.Instant.ofEpochMilli(nowMs).atZone(homeZone).hour }
-        val scheduledDark = remember(hour, appConfig) {
-            com.houseconsole.app.core.ThemeSchedulePolicy.scheduledDark(hour, appConfig)
-        }
-        androidx.compose.runtime.LaunchedEffect(elev, scheduledDark, consoleSettings.value.theme) {
-            when (consoleSettings.value.theme) {
-                "light" -> dark = false
-                "dark" -> dark = true
-                else -> {
-                    scheduledDark?.let { dark = it } ?: run {
-                        val e = elev
-                        if (e != null) {
-                            if (e < -2) dark = true else if (e > 2) dark = false
-                        }
-                    }
-                }
-            }
-        }
+        val dark = rememberRootDarkTheme(app, prefs, consoleSettings.value.theme, hour, appConfig)
         val unitPrefs = remember(appConfig.unitSystemPref, appConfig.clockFormatPref, appConfig.englishVariant, haUnitSystem) {
             com.houseconsole.app.core.ResolvedUnitPrefs.resolve(appConfig, haUnitSystem)
         }
@@ -341,8 +269,8 @@ class MainActivity : ComponentActivity() {
                 if (needsSetup) {
                     com.houseconsole.app.ui.TlsPinHost(app, allowUnauthenticatedPin = true, isHaAdmin = false)
                     var reauthedInWizard by remember(setupOpen.value) { mutableStateOf(false) }
-                    val wizardEntities by app.ha.entities.collectAsState()
-                    val wizardAreas by app.ha.areas.collectAsState()
+                    val wizardEntities by app.ha.entities.collectAsStateWithLifecycle()
+                    val wizardAreas by app.ha.areas.collectAsStateWithLifecycle()
                     com.houseconsole.app.ui.SetupWizardScreen(
                         initialConfig = appConfig,
                         signedIn = signedIn,
@@ -393,7 +321,7 @@ class MainActivity : ComponentActivity() {
                                 ),
                             )
                         },
-                        initialLocationEnabled = app.familyLocator.trackerStatus.collectAsState().value.enabled,
+                        initialLocationEnabled = app.familyLocator.trackerStatus.collectAsStateWithLifecycle().value.enabled,
                         onSetLocationTracking = { enabled ->
                             if (enabled || app.familyLocator.trackerStatus.value.enabled) app.familyLocator.setLocalTrackingEnabled(enabled)
                         },
@@ -567,7 +495,7 @@ class MainActivity : ComponentActivity() {
         if (!canUse3d && full3d) full3d = false
         if (open3d.value) { if (canUse3d) full3d = true; open3d.value = false }
         androidx.compose.runtime.SideEffect { in3dMode.value = full3d }
-        val navController = remember { com.houseconsole.app.core.ConsoleNavController() }
+        val navController = coordinator.navController
         var openArea by navController.openAreaState
         val allowedSubViews = remember(activeAccessPolicy) { com.houseconsole.app.core.UserAccessControl.allowedSubViews(activeAccessPolicy) }
         var roomsSubView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("rooms") }
@@ -762,15 +690,15 @@ class MainActivity : ComponentActivity() {
         val isTabletMode = winWidthDp >= 840.dp && winHeightDp >= 600.dp
         val senderName = remember(isTabletMode) { com.houseconsole.app.ui.IntercomDeviceIdentity.senderName(this@MainActivity, isTabletMode) }
         val assistant = app.assistant
-        val nowFeed by assistant.feed.collectAsState()
-        val oneButton by assistant.oneButton.collectAsState()
-        val dayPlan by assistant.plan.collectAsState()
-        val executedSteps by assistant.executedSteps.collectAsState()
-        val brainStatus by assistant.brain.collectAsState()
-        val brainLogs by assistant.logs.collectAsState()
-        val rhythms by assistant.rhythm.collectAsState()
-        val weeklyDigest by assistant.digest.collectAsState()
-        val healthReport by assistant.healthReport.collectAsState()
+        val nowFeed by assistant.feed.collectAsStateWithLifecycle()
+        val oneButton by assistant.oneButton.collectAsStateWithLifecycle()
+        val dayPlan by assistant.plan.collectAsStateWithLifecycle()
+        val executedSteps by assistant.executedSteps.collectAsStateWithLifecycle()
+        val brainStatus by assistant.brain.collectAsStateWithLifecycle()
+        val brainLogs by assistant.logs.collectAsStateWithLifecycle()
+        val rhythms by assistant.rhythm.collectAsStateWithLifecycle()
+        val weeklyDigest by assistant.digest.collectAsStateWithLifecycle()
+        val healthReport by assistant.healthReport.collectAsStateWithLifecycle()
         val vacationActive by assistant.vacationActive.collectAsStateWithLifecycle()
         val vacationHistory by assistant.vacationHistory.collectAsStateWithLifecycle()
         val vacationHistoryRefreshing by assistant.vacationHistoryRefreshing.collectAsStateWithLifecycle()
@@ -1636,7 +1564,7 @@ class MainActivity : ComponentActivity() {
         val kioskActiveForAmbient by app.kioskPrefs.enabled.collectAsStateWithLifecycle()
         val screenHealthActive by app.kioskPrefs.screenHealth.collectAsStateWithLifecycle()
         val wallPanelState = com.houseconsole.app.kiosk.rememberWallPanelLiveState(
-            ambientCfg, app.kioskPrefs.presence.collectAsState().value, entities,
+            ambientCfg, app.kioskPrefs.presence.collectAsStateWithLifecycle().value, entities,
             app.tabletSensors, app.ha, haBrainState, app.kioskPrefs, homeZone,
         ) { System.currentTimeMillis() - lastTouchMs.longValue }
         androidx.compose.runtime.LaunchedEffect(
@@ -1717,6 +1645,8 @@ class MainActivity : ComponentActivity() {
         }
         fun navigateTo(newTab: com.houseconsole.app.ui.Tab, newArea: String? = null, newSettings: Boolean = false) {
             userNavigated()
+            if (newArea != null) coordinator.clearReturnedAreaHighlight()
+            else if (openArea != null && newTab == com.houseconsole.app.ui.Tab.Areas && !newSettings) coordinator.lastReturnedAreaId.value = openArea
             navController.navigateTo(
                 currentTab = tab,
                 currentSettingsOpen = settingsOpen.value,
@@ -1742,6 +1672,8 @@ class MainActivity : ComponentActivity() {
         }
         fun navigateBack() {
             userNavigated()
+            val closingArea = openArea
+            if (closingArea != null) coordinator.lastReturnedAreaId.value = closingArea
             navController.navigateBack(
                 currentSettingsOpen = settingsOpen.value,
                 currentSettingsCategory = settingsCategory.value,
@@ -1753,6 +1685,12 @@ class MainActivity : ComponentActivity() {
                 settingsCategory.value = "hub"
                 tab = nextTab
                 settingsOpen.value = nextSettings
+            }
+        }
+        androidx.compose.runtime.LaunchedEffect(coordinator.lastReturnedAreaId.value) {
+            if (coordinator.lastReturnedAreaId.value != null) {
+                kotlinx.coroutines.delay(1_400L)
+                coordinator.clearReturnedAreaHighlight()
             }
         }
         androidx.activity.compose.BackHandler(
@@ -2150,16 +2088,29 @@ class MainActivity : ComponentActivity() {
                 if (!ambientActive.value && !full3d) {
                 androidx.compose.animation.AnimatedContent(shownKey, Modifier.fillMaxSize(), transitionSpec = {
                     if (isStill) return@AnimatedContent androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                    val isRoomTransition = targetState.startsWith("area:") || initialState.startsWith("area:")
                     val leaveMs = com.houseconsole.app.ui.Motion.LEAVE_MS
                     val enterMs = if (reduced) com.houseconsole.app.ui.Motion.MICRO_MS else com.houseconsole.app.ui.Motion.BASE_MS
                     val enter = if (reduced) {
                         androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(enterMs))
+                    } else if (isRoomTransition) {
+                        val enteringRoom = targetState.startsWith("area:")
+                        androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(enterMs, easing = com.houseconsole.app.ui.Motion.EaseSheet)) +
+                            androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(enterMs, easing = com.houseconsole.app.ui.Motion.EaseSheet), initialScale = if (enteringRoom) 0.94f else 1.04f)
                     } else {
                         androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(enterMs, delayMillis = 40, easing = com.houseconsole.app.ui.Motion.EaseOut)) +
                             androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(enterMs, delayMillis = 40, easing = com.houseconsole.app.ui.Motion.EaseOut), initialScale = 0.992f)
                     }
-                    val exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(leaveMs, easing = com.houseconsole.app.ui.Motion.EaseIn)) +
-                        if (reduced) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(leaveMs, easing = com.houseconsole.app.ui.Motion.EaseIn), targetScale = 0.99f)
+                    val exit = if (reduced) {
+                        androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(leaveMs, easing = com.houseconsole.app.ui.Motion.EaseIn))
+                    } else if (isRoomTransition) {
+                        val enteringRoom = targetState.startsWith("area:")
+                        androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(leaveMs, easing = com.houseconsole.app.ui.Motion.EaseSheet)) +
+                            androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(leaveMs, easing = com.houseconsole.app.ui.Motion.EaseSheet), targetScale = if (enteringRoom) 1.03f else 0.96f)
+                    } else {
+                        androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(leaveMs, easing = com.houseconsole.app.ui.Motion.EaseIn)) +
+                            androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(leaveMs, easing = com.houseconsole.app.ui.Motion.EaseIn), targetScale = 0.99f)
+                    }
                     enter togetherWith exit
                 }, label = "view") { shown ->
                 val shownEpoch = remember(shown) { epochs[0]++; com.houseconsole.app.ui.ViewEpoch(epochs[0], System.currentTimeMillis()) }
@@ -2294,6 +2245,7 @@ class MainActivity : ComponentActivity() {
                         allowedSubViews = allowedSubViews, roomsSubView = roomsSubView, onSelectSubView = { roomsSubView = it },
                         covers = covers, climate = climate, climateError = climateError, onClearClimateError = { climateError = null },
                         positioningProfile = positioningProfile, detectedRoom = detectedRoom,
+                        highlightedAreaId = coordinator.lastReturnedAreaId.value,
                     )
                     com.houseconsole.app.ui.Tab.Family -> FamilySpaceHost(
                         env = env.copy(wide = wide),
@@ -2732,7 +2684,8 @@ class MainActivity : ComponentActivity() {
             ambientActive = ambientActive.value, ambientPreview = ambientPreview.value, ambientCfg = ambientCfg,
             kioskActiveForAmbient = kioskActiveForAmbient, screenHealthActive = screenHealthActive,
             wallPanelState = wallPanelState, sharedTimers = sharedTimers, sunriseProgress = sunriseProgress,
-            onWakeFromAmbient = { lastTouchMs.longValue = System.currentTimeMillis(); if (ambientCfg.swallowWakeTouch) wakeSwallowUntilMs = System.currentTimeMillis() + 350L; ambientPreview.value = false; ambientActive.value = false },
+            onWakeFromAmbient = { coordinator.wakeFromAmbient(ambientCfg.swallowWakeTouch) },
+            onWakeAtFromAmbient = { origin -> if (origin != null) coordinator.wakeBloomOrigin.value = origin; coordinator.wakeFromAmbient(ambientCfg.swallowWakeTouch) },
             onOpenTimersFromAmbient = { ambientPreview.value = false; ambientActive.value = false; openTimers = true },
             ringingTimer = ringingTimer, ringingAlarm = ringingAlarm, localAlarms = localAlarms,
             onStopAlarmRingtone = { com.houseconsole.app.core.LocalAlarmScheduler.stopActiveRingtone(this@MainActivity) },
@@ -2772,11 +2725,9 @@ class MainActivity : ComponentActivity() {
         override fun openHa() = openHomeAssistant("config/dashboard")
         override fun wallMode(on: Boolean) = setWallMode(on)
         override fun ambientMode(on: Boolean) {
-            ambientMode.value = on
-            getSharedPreferences("app", MODE_PRIVATE).edit { putBoolean("ambient", on) }
+            coordinator.saveAmbientMode(getSharedPreferences("app", MODE_PRIVATE), on)
             val curAmb = house.kioskPrefs.ambient.value
             if (curAmb.enabled != on) house.kioskPrefs.setAmbient(curAmb.copy(enabled = on))
-            if (!on) { ambientPreview.value = false; ambientActive.value = false }
         }
         override fun previewAmbient() { ambientEnteredAtMs = System.currentTimeMillis(); ambientPreview.value = true; ambientActive.value = true }
         override fun openSetup(initialStep: Int) {

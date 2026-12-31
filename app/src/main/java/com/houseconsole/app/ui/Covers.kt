@@ -21,7 +21,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,8 +58,8 @@ fun CoversTab(
     val gridState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var sortMode by rememberTabSortMode("covers")
-    val localTouches by EntityRecencyStore.touches.collectAsState()
-    val historyTimes by EntityRecencyStore.historyTimes.collectAsState()
+    val localTouches by EntityRecencyStore.touches.collectAsStateWithLifecycle()
+    val historyTimes by EntityRecencyStore.historyTimes.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { EntityRecencyStore.flush() }
 
     val covers = rememberDelayedOrder(

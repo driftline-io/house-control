@@ -26,7 +26,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -166,8 +166,8 @@ fun DevicesTab(
     val gridState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var sortMode by rememberTabSortMode("devices")
-    val localTouches by EntityRecencyStore.touches.collectAsState()
-    val historyTimes by EntityRecencyStore.historyTimes.collectAsState()
+    val localTouches by EntityRecencyStore.touches.collectAsStateWithLifecycle()
+    val historyTimes by EntityRecencyStore.historyTimes.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { EntityRecencyStore.flush() }
 
     fun ent(id: String) = id.takeIf { it.isNotBlank() }?.let { entities[it] }

@@ -33,7 +33,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,9 +86,9 @@ fun AlertOwnershipRow(
     val brainActiveFlow = remember(ha) { ha?.haBrainActive ?: MutableStateFlow(false) }
     val brainStateFlow = remember(ha) { ha?.haBrainState ?: MutableStateFlow<HouseControlProtocol.StateSnapshot?>(null) }
     val currentUserFlow = remember(ha) { ha?.currentUser ?: MutableStateFlow<com.houseconsole.app.ha.HaSocket.HaUser?>(null) }
-    val brainActive by brainActiveFlow.collectAsState()
-    val brainState by brainStateFlow.collectAsState()
-    val currentUser by currentUserFlow.collectAsState()
+    val brainActive by brainActiveFlow.collectAsStateWithLifecycle()
+    val brainState by brainStateFlow.collectAsStateWithLifecycle()
+    val currentUser by currentUserFlow.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var localClaim by remember(alertKey) { mutableStateOf<AlertOwnershipPolicy.AlertClaim?>(null) }
     val syncedClaim = remember(brainState, alertKey) {
@@ -174,7 +174,7 @@ fun BedtimeQuietCheckDialog(
     val scope = rememberCoroutineScope()
     val prefs = remember(ctx) { ctx.getSharedPreferences("overview_layout", Context.MODE_PRIVATE) }
     val cfgFlow = remember(app) { app?.config?.config ?: MutableStateFlow(com.houseconsole.app.core.AppConfig()) }
-    val cfg by cfgFlow.collectAsState()
+    val cfg by cfgFlow.collectAsStateWithLifecycle()
     var status by remember { mutableStateOf<String?>(null) }
 
     val plan = remember(areas, entities, areaOf, cfg.entities.tvRooms) {
@@ -335,8 +335,8 @@ fun MeasuredProofAndUtilityCard(
     val ha = house?.ha
     val brainActiveFlow = remember(ha) { ha?.haBrainActive ?: MutableStateFlow(false) }
     val receiptsFlow = remember(house) { house?.optimisticOverlay?.recentReceipts ?: MutableStateFlow(emptyList<CommandReceipt>()) }
-    val brainActive by brainActiveFlow.collectAsState()
-    val receipts by receiptsFlow.collectAsState()
+    val brainActive by brainActiveFlow.collectAsStateWithLifecycle()
+    val receipts by receiptsFlow.collectAsStateWithLifecycle()
     var ledgerScorecard by remember(ha, brainActive, isAdmin) { mutableStateOf<ReliabilityScorecardEngine.Scorecard?>(null) }
     LaunchedEffect(ha, brainActive, isAdmin) {
         if (ha == null || !brainActive || !isAdmin) {

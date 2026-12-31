@@ -21,6 +21,19 @@ struct RootView: View {
             systemScheme: systemScheme,
             increasedContrast: colorSchemeContrast == .increased
         )
+        let sunEnt = app.haState.entities["sun.sun"]
+        let litKelvins = app.haState.entities.values.compactMap { e -> Int? in
+            (e.domain == "light" && e.isOn) ? e.int("color_temp_kelvin") : nil
+        }
+        let avgKelvin: Int? = litKelvins.isEmpty ? nil : (litKelvins.reduce(0, +) / litKelvins.count)
+        let ambientOptics = AmbientOpticsEngine.computeSurfaceRimTint(
+            sunElevationDeg: sunEnt?.double("elevation") ?? 18.0,
+            sunAzimuthDeg: sunEnt?.double("azimuth") ?? 315.0,
+            avgRoomKelvin: avgKelvin,
+            isDark: tokens.isDark,
+            enabled: true,
+            isStill: motionLevel == .still
+        )
 
         Group {
             if !app.config.setupComplete || !app.config.hasHaUrl || app.showSetupWizard {
@@ -79,6 +92,7 @@ struct RootView: View {
         }
         .environment(\.wcTokens, tokens)
         .environment(\.houseMotionLevel, motionLevel)
+        .environment(\.ambientOptics, ambientOptics)
         .preferredColorScheme(app.themeMode == .auto ? nil : tokens.colorScheme)
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = app.keepScreenAwake
@@ -355,7 +369,11 @@ struct RootView: View {
                     }
                 }
                 .animation(
-                    motionLevel == .still ? nil : HouseMotion.easeOut(duration: reduceMotion ? HouseMotion.micro : HouseMotion.base),
+                    motionLevel == .still
+                        ? nil
+                        : (app.focusedAreaId != nil
+                            ? HouseMotion.easeSheet(duration: reduceMotion ? HouseMotion.micro : HouseMotion.base)
+                            : HouseMotion.easeOut(duration: reduceMotion ? HouseMotion.micro : HouseMotion.base)),
                     value: app.focusedAreaId ?? "tab:\(app.activeTab.rawValue)"
                 )
             }

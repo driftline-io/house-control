@@ -18,7 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -191,7 +191,7 @@ fun MotionAndScheduleSection(appConfig: AppConfig, configStore: AppConfigStore) 
     }
     val hubCtx = androidx.compose.ui.platform.LocalContext.current
     val hubHa = (hubCtx.applicationContext as com.houseconsole.app.HouseApp).ha
-    val hubIsAdmin by hubHa.isAdmin.collectAsState()
+    val hubIsAdmin by hubHa.isAdmin.collectAsStateWithLifecycle()
     if (hubIsAdmin && !hubHa.isRestrictedOrChildSession()) {
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -241,7 +241,7 @@ fun SecurityTlsAndPushKeyChips(
 ) {
     if (!isAdmin) return
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val pins by app.tlsManager.pinStore.pins.collectAsState()
+    val pins by app.tlsManager.pinStore.pins.collectAsStateWithLifecycle()
     var statusMsg by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     var inspectPins by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var diagCount by androidx.compose.runtime.remember {
@@ -482,8 +482,8 @@ fun HaBrainPreferenceCard(
 fun TroubleshootAndManualChips(appConfig: AppConfig, entities: Map<String, com.houseconsole.app.ha.Entity>) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val app = remember(ctx) { ctx.applicationContext as? com.houseconsole.app.HouseApp } ?: return
-    val link by app.ha.link.collectAsState()
-    val currentUser by app.ha.currentUser.collectAsState()
+    val link by app.ha.link.collectAsStateWithLifecycle()
+    val currentUser by app.ha.currentUser.collectAsStateWithLifecycle()
     var showTroubleshoot by remember { mutableStateOf(false) }
     var showManual by remember { mutableStateOf(false) }
     Spacer(Modifier.height(10.dp))

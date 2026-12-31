@@ -32,7 +32,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -362,7 +362,7 @@ fun EnergyArbiterPvAndShedSection(
     var stateVersion by remember { mutableStateOf<Long?>(null) }
     var syncError by remember { mutableStateOf<String?>(null) }
 
-    val brainActive by ha.haBrainActive.collectAsState()
+    val brainActive by ha.haBrainActive.collectAsStateWithLifecycle()
     LaunchedEffect(brainActive) {
         if (!brainActive) return@LaunchedEffect
         val raw = runCatching { ha.call(com.houseconsole.core.ha.HouseControlProtocol.CMD_GET_STATE) }.getOrNull() as? kotlinx.serialization.json.JsonObject ?: return@LaunchedEffect
@@ -399,7 +399,7 @@ fun EnergyArbiterPvAndShedSection(
         if (shedRes.second.second.isNotEmpty()) journal = (journal + shedRes.second.second).takeLast(20)
     }
     val pvHealth = remember(dailyRatios, pvResetDate) { CoreEnergyArbiterAndPvHealth.evaluatePvHealth(dailyRatios, pvResetDate) }
-    val appCfg by (ctx.applicationContext as com.houseconsole.app.HouseApp).config.config.collectAsState()
+    val appCfg by (ctx.applicationContext as com.houseconsole.app.HouseApp).config.config.collectAsStateWithLifecycle()
     val isTuning = appCfg.densityMode == com.houseconsole.app.core.AppConfig.DENSITY_TUNING
     var recorderBillSamples by remember { mutableStateOf<List<MeasuredBillImpactEngine.DailyMeterSample>>(emptyList()) }
     LaunchedEffect(isTuning, appCfg.entities, brainActive) {

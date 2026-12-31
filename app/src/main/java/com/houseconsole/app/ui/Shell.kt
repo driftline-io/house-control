@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -65,6 +68,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -128,14 +132,18 @@ fun ConsoleShell(
         }
         val wide = maxWidth >= 600.dp && maxHeight >= 520.dp
         if (wide && !adaptiveBarOnly) {
+            val hasStatusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() > 0.dp
+            val railShape = if (!t.dark && hasStatusBar) RoundedCornerShape(topEnd = 18.dp) else RectangleShape
             Row(Modifier.fillMaxSize()) {
                 Box(
                     Modifier
                         .zIndex(1f)
                         .width(98.dp)
                         .fillMaxHeight()
+                        .then(if (!t.dark) Modifier.statusBarsPadding() else Modifier)
+                        .clip(railShape)
                         .background(t.dockBg)
-                        .statusBarsPadding()
+                        .then(if (t.dark) Modifier.statusBarsPadding() else Modifier)
                         .navigationBarsPadding(),
                 ) {
                     Column(

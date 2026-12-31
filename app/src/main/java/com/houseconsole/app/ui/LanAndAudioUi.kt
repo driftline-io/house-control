@@ -23,7 +23,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +52,7 @@ fun TabletAudioEndpointCard(
     onToggle: (Boolean) -> Unit,
 ) {
     val t = LocalWc.current
-    val state by endpoint.state.collectAsState()
+    val state by endpoint.state.collectAsStateWithLifecycle()
     @Suppress("DEPRECATION")
     val clip = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
@@ -139,7 +139,7 @@ fun LanPeerDiscoveryCard(
     onToggle: (Boolean) -> Unit,
 ) {
     val t = LocalWc.current
-    val peers by manager.peers.collectAsState()
+    val peers by manager.peers.collectAsStateWithLifecycle()
 
     WcCard(padding = 18.dp) {
         Text(

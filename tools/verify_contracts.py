@@ -15,9 +15,12 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCHEMA_PATH = ROOT / "shared-contracts" / "schema.json"
 FIXTURE_PATH = ROOT / "shared-contracts" / "fixtures" / "core_contracts.json"
 CONST_PY = ROOT / "home-assistant" / "custom_components" / "house_control" / "const.py"
+GEN_PY = ROOT / "home-assistant" / "custom_components" / "house_control" / "_generated_contracts.py"
 WS_PY = ROOT / "home-assistant" / "custom_components" / "house_control" / "websocket_api.py"
 KT_PROTO = ROOT / "core-ha" / "src" / "main" / "java" / "com" / "houseconsole" / "core" / "ha" / "HouseControlProtocol.kt"
+GEN_KT = ROOT / "core-ha" / "src" / "main" / "java" / "com" / "houseconsole" / "core" / "ha" / "GeneratedSharedContracts.kt"
 SWIFT_PROTO = ROOT / "ios" / "Packages" / "HouseCore" / "Sources" / "HouseCore" / "HouseControlProtocol.swift"
+GEN_SWIFT = ROOT / "ios" / "Packages" / "HouseCore" / "Sources" / "HouseCore" / "GeneratedSharedContracts.swift"
 
 
 def _extract_const(path: pathlib.Path, pattern: str, label: str) -> str:
@@ -115,6 +118,38 @@ def main() -> int:
     if not manifest_ok:
         print(f"ERROR: {manifest_msg}", file=sys.stderr)
         return 1
+
+    # Explicitly cross-verify generated typed DTO/constant targets match fixture & manifest
+    manifest = json.loads((ROOT / "shared-contracts" / "generated" / "contract_manifest.json").read_text(encoding="utf-8"))
+    gen_checks = (
+        ("generated Python PROTOCOL_VERSION", _extract_const(GEN_PY, r'PROTOCOL_VERSION:\s*str\s*=\s*"([^"]+)"', "PROTOCOL_VERSION"), expected_pv),
+        ("generated Python MIN_CLIENT_PROTOCOL", _extract_const(GEN_PY, r'MIN_CLIENT_PROTOCOL:\s*str\s*=\s*"([^"]+)"', "MIN_CLIENT_PROTOCOL"), expected_min),
+        ("generated Python sha256", _extract_const(GEN_PY, r'CORE_CONTRACTS_SHA256:\s*str\s*=\s*"([^"]+)"', "CORE_CONTRACTS_SHA256"), manifest["coreContractsSha256"]),
+        ("generated Kotlin PROTOCOL_VERSION", _extract_const(GEN_KT, r'const val PROTOCOL_VERSION:\s*String\s*=\s*"([^"]+)"', "PROTOCOL_VERSION"), expected_pv),
+        ("generated Kotlin MIN_CLIENT_PROTOCOL", _extract_const(GEN_KT, r'const val MIN_CLIENT_PROTOCOL:\s*String\s*=\s*"([^"]+)"', "MIN_CLIENT_PROTOCOL"), expected_min),
+        ("generated Kotlin sha256", _extract_const(GEN_KT, r'const val CORE_CONTRACTS_SHA256:\s*String\s*=\s*"([^"]+)"', "CORE_CONTRACTS_SHA256"), manifest["coreContractsSha256"]),
+        ("generated Swift protocolVersion", _extract_const(GEN_SWIFT, r'public static let protocolVersion:\s*String\s*=\s*"([^"]+)"', "protocolVersion"), expected_pv),
+        ("generated Swift minClientProtocol", _extract_const(GEN_SWIFT, r'public static let minClientProtocol:\s*String\s*=\s*"([^"]+)"', "minClientProtocol"), expected_min),
+        ("generated Swift sha256", _extract_const(GEN_SWIFT, r'public static let coreContractsSha256:\s*String\s*=\s*"([^"]+)"', "coreContractsSha256"), manifest["coreContractsSha256"]),
+    )
+    for label, actual_val, want_val in gen_checks:
+        if actual_val != want_val:
+            print(f"ERROR: {label} mismatch: actual={actual_val} want={want_val}", file=sys.stderr)
+            return 1
+
+    gen_set_checks = (
+        ("generated Python CAPABILITIES", _extract_strings_in_block(GEN_PY, "CAPABILITIES: tuple[str, ...] = (", ")"), caps),
+        ("generated Python TRACKED_SECTIONS", _extract_strings_in_block(GEN_PY, "TRACKED_SECTIONS: frozenset[str] = frozenset({", "})"), secs),
+        ("generated Kotlin CAPABILITIES", _extract_strings_in_block(GEN_KT, "val CAPABILITIES: Set<String> = setOf(", ")"), caps),
+        ("generated Kotlin TRACKED_SECTIONS", _extract_strings_in_block(GEN_KT, "val TRACKED_SECTIONS: Set<String> = setOf(", ")"), secs),
+        ("generated Swift capabilities", _extract_strings_in_block(GEN_SWIFT, "public static let capabilities: Set<String> = [", "]"), caps),
+        ("generated Swift trackedSections", _extract_strings_in_block(GEN_SWIFT, "public static let trackedSections: Set<String> = [", "]"), secs),
+    )
+    for label, actual_set, want_set in gen_set_checks:
+        if actual_set != want_set:
+            print(f"ERROR: {label} mismatch. missing={sorted(want_set - actual_set)} extra={sorted(actual_set - want_set)}", file=sys.stderr)
+            return 1
+
     print(manifest_msg)
     return 0
 

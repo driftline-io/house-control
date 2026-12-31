@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import HouseCore
 @testable import HouseConsole
 
@@ -107,5 +108,41 @@ final class HouseConsoleTests: XCTestCase {
         _ = pins.savePin(hostPort: "192.168.1.10:8123", sha256Hex: "abcd")
         XCTAssertEqual(pins.verify(hostPort: "192.168.1.10:8123", presentedSha256: "ABCD"), .matched)
         XCTAssertFalse(HouseControlProtocol.checkProtocolCompatibility(serverVersion: "3.0.0", serverMinClient: "3.0.0").compatible)
+    }
+
+    @MainActor
+    func testTactileAtelierViewsAndGeneratedContractsParity() {
+        let m = GeneratedSharedContracts.manifest
+        XCTAssertEqual(m.protocolVersion, HouseControlProtocol.protocolVersion)
+        XCTAssertEqual(m.minClientProtocol, HouseControlProtocol.minClientProtocol)
+        XCTAssertEqual(m.coreContractsSha256.count, 64)
+        XCTAssertEqual(m.trackedSections, HouseControlProtocol.trackedSections)
+        XCTAssertTrue(m.capabilities.contains("alert_calls"))
+        XCTAssertTrue(m.blockedPromiseDomains.contains("shell_command"))
+
+        let dial = WeightedRotaryDialView(
+            value: 21.0,
+            min: 16.0,
+            max: 30.0,
+            step: 0.5,
+            color: .cyan,
+            label: "COOL TO",
+            now: 22.5,
+            formatValue: { String(format: "%.1f°", $0) },
+            onSet: { _ in }
+        )
+        let blind = DirectPullSlattedBlindView(reportedPct: 45, isAvailable: true, onCommitPosition: { _ in })
+        let deadbolt = MagneticDeadboltThrowView(name: "Front", isLocked: true, isAvailable: true, onToggleLock: {})
+        let card = WcCard(padding: 16) { Text("Optics") }
+            .environment(\.ambientOptics, AmbientOpticsEngine.computeSurfaceRimTint(
+                sunElevationDeg: 22, sunAzimuthDeg: 240, avgRoomKelvin: 3200,
+                isDark: true, enabled: true, isStill: false
+            ))
+        let bloom = TouchOriginWakeBloomView(origin: CGPoint(x: 120, y: 240), onFinished: {})
+        XCTAssertNotNil(dial.body)
+        XCTAssertNotNil(blind.body)
+        XCTAssertNotNil(deadbolt.body)
+        XCTAssertNotNil(card.body)
+        XCTAssertNotNil(bloom.body)
     }
 }

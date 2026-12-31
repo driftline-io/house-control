@@ -8,7 +8,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.service.dreams.DreamService
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.ComposeView
@@ -82,20 +82,20 @@ class HouseAmbientDreamService :
         val composeView = ComposeView(this).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
-                val rawEntities by app.ha.entities.collectAsState()
-                val hiddenIds by app.ha.hiddenIds.collectAsState()
-                val link by app.ha.link.collectAsState()
-                val policyReady by app.ha.policyReady.collectAsState()
-                val appConfig by app.config.config.collectAsState()
-                val homeZone by app.ha.homeZone.collectAsState()
-                val haUnitSystem by app.ha.unitSystem.collectAsState()
+                val rawEntities by app.ha.entities.collectAsStateWithLifecycle()
+                val hiddenIds by app.ha.hiddenIds.collectAsStateWithLifecycle()
+                val link by app.ha.link.collectAsStateWithLifecycle()
+                val policyReady by app.ha.policyReady.collectAsStateWithLifecycle()
+                val appConfig by app.config.config.collectAsStateWithLifecycle()
+                val homeZone by app.ha.homeZone.collectAsStateWithLifecycle()
+                val haUnitSystem by app.ha.unitSystem.collectAsStateWithLifecycle()
                 val unitPrefs = remember(appConfig.unitSystemPref, appConfig.clockFormatPref, appConfig.englishVariant, haUnitSystem) {
                     com.houseconsole.app.core.ResolvedUnitPrefs.resolve(appConfig, haUnitSystem)
                 }
                 val motionLevel = com.houseconsole.app.ui.MotionLevel.resolve(appConfig.motionLevel, com.houseconsole.app.ui.rememberReducedMotion())
                 val reducedMotion = motionLevel != com.houseconsole.app.ui.MotionLevel.FULL
-                val ambientCfg by app.kioskPrefs.ambient.collectAsState()
-                val screenHealth by app.kioskPrefs.screenHealth.collectAsState()
+                val ambientCfg by app.kioskPrefs.ambient.collectAsStateWithLifecycle()
+                val screenHealth by app.kioskPrefs.screenHealth.collectAsStateWithLifecycle()
                 val restricted = remember(rawEntities, policyReady) { app.ha.isRestrictedOrChildSession() }
 
                 val entities = remember(rawEntities, hiddenIds, policyReady) {

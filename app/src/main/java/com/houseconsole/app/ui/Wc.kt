@@ -1,6 +1,7 @@
 package com.houseconsole.app.ui
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -40,11 +41,16 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -329,16 +335,31 @@ fun WcCard(
 ) {
     val t = LocalWc.current
     val optics = LocalAmbientOptics.current
+    val isStill = LocalMotionLevel.current == MotionLevel.STILL
+    val animAngleDeg by animateFloatAsState(
+        targetValue = optics.lightAngleDeg,
+        animationSpec = if (isStill) snap() else Motion.SpringSettle,
+        label = "wc_card_rim_angle",
+    )
+    val effectiveAngleDeg = if (isStill) optics.lightAngleDeg else animAngleDeg
     val shape = RoundedCornerShape(24.dp)
     val rimModifier = if (optics.alpha > 0.005f) {
         val rimTint = Color(optics.tintRgbHex).copy(alpha = optics.alpha)
-        Modifier.border(
-            1.25.dp,
-            androidx.compose.ui.graphics.Brush.linearGradient(
+        val rad = Math.toRadians(effectiveAngleDeg.toDouble())
+        val dx = kotlin.math.cos(rad).toFloat()
+        val dy = kotlin.math.sin(rad).toFloat()
+        Modifier.drawWithContent {
+            drawContent()
+            val halfW = size.width * 0.5f; val halfH = size.height * 0.5f
+            val brush = Brush.linearGradient(
                 colors = listOf(rimTint, Color.Transparent, rimTint.copy(alpha = optics.alpha * 0.25f)),
-            ),
-            shape,
-        )
+                start = Offset(halfW + dx * halfW, halfH + dy * halfH),
+                end = Offset(halfW - dx * halfW, halfH - dy * halfH),
+            )
+            val strokePx = 1.25.dp.toPx()
+            val rPx = 24.dp.toPx()
+            drawRoundRect(brush, topLeft = Offset(strokePx / 2f, strokePx / 2f), size = androidx.compose.ui.geometry.Size(size.width - strokePx, size.height - strokePx), cornerRadius = CornerRadius(rPx, rPx), style = Stroke(width = strokePx))
+        }
     } else Modifier
     Column(
         (if (enter) Modifier.rise() else Modifier).then(modifier).fillMaxWidth()
