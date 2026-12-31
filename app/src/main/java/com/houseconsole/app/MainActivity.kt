@@ -1955,27 +1955,16 @@ class MainActivity : ComponentActivity() {
             com.houseconsole.app.ui.LocalMotionLevel provides motionLvl,
             com.houseconsole.app.ui.LocalReducedMotion provides reducedMotion,
         ) {
-        val activeClimatesBadge = remember(entities, appConfig) {
-            entities.values.count {
-                it.domain == "climate" && !com.houseconsole.app.core.EntityResolver.isEvEntity(appConfig, it.id) && it.available && it.state != "off"
-            }
-        }
+        val tabAttention = com.houseconsole.app.ui.rememberTabAttention(coordinator, appConfig, entities, areas, areaOf, weatherFacts, familyMessages, familySenderId, familyReadByThread, deviceId, isTabletMode, haBrainState, wanMonitorEnabled, wanSnapshot.state, guestState.active)
         com.houseconsole.app.ui.ConsoleShell(
-            activeShellTab,
-            { navigateTo(it) },
-            mapOf(com.houseconsole.app.ui.Tab.Areas to (summaries.sumOf { it.lightsOn } + summaries.sumOf { it.coversOpen } + activeClimatesBadge)),
-            tabOrder = navTabOrder,
-            hiddenTabs = effectiveHiddenTabs,
-            allowHideOverview = allowHideOverview,
-            onTimers = { openTimers = true },
-            activeTimerCount = activeTimerCount,
+            activeShellTab, { navigateTo(it) }, tabAttention.badgeCounts, criticalTabs = tabAttention.criticalTabs,
+            tabOrder = navTabOrder, hiddenTabs = effectiveHiddenTabs, allowHideOverview = allowHideOverview,
+            onTimers = { openTimers = true }, activeTimerCount = activeTimerCount,
             onIntercom = if (activeAccessPolicy == null && !forcedKidMode) ({ openIntercomDialog = true }) else null,
             onYouTubeMusic = if (kioskEnabled) ({ com.houseconsole.app.kiosk.KioskLockManager.launchYouTubeMusic(this@MainActivity) }) else null,
-            onBack = topBack,
-            onCustomizeMenu = if (!forcedKidMode) ({ openCustomizeMenu = true }) else null,
+            onBack = topBack, onCustomizeMenu = if (!forcedKidMode) ({ openCustomizeMenu = true }) else null,
             adaptiveBarOnly = effectiveUiMode != com.houseconsole.app.core.AppConfig.UI_MODE_STANDARD && (openArea != null || settingsOpen.value),
-            pixelShiftX = pixelShiftX,
-            pixelShiftY = pixelShiftY,
+            pixelShiftX = pixelShiftX, pixelShiftY = pixelShiftY,
             housePulse = housePulseSnapshot?.state,
         ) { wide ->
             Column(Modifier.fillMaxSize()) {
@@ -2239,7 +2228,13 @@ class MainActivity : ComponentActivity() {
                             onOpenMoodPainter = if (sm.lights > 0) ({ moodPainterAreaId = areaShown }) else null,
                         )
                     }
-                } else when (shownTab) {
+                } else {
+                    com.houseconsole.app.ui.TabAttentionBanner(
+                        items = tabAttention.byTab[shownTab].orEmpty(),
+                        onOpenTarget = { item -> item.targetSubView?.let { applySubViewForKey(it) }; item.targetAreaId?.let { navigateTo(com.houseconsole.app.ui.Tab.Areas, newArea = it) } },
+                        onDismiss = { coordinator.dismissAttention(it) },
+                    )
+                    when (shownTab) {
                     com.houseconsole.app.ui.Tab.Areas -> AreasSpaceHost(
                         env = env.copy(wide = wide),
                         allowedSubViews = allowedSubViews, roomsSubView = roomsSubView, onSelectSubView = { roomsSubView = it },
@@ -2342,6 +2337,7 @@ class MainActivity : ComponentActivity() {
                         onCaptureMoodReq = { captureMoodReq = it },
                         onManageMood = { manageMood = it },
                     )
+                    }
                 }
                 } } } }
                 com.houseconsole.app.ui.WanAndHaStatusBanner(link = link, hasEntities = entities.isNotEmpty(), wanSnapshot = wanSnapshot, wanMonitorEnabled = wanMonitorEnabled, onRetryHa = { app.ha.reconnect() }, modifier = Modifier.align(Alignment.TopCenter))

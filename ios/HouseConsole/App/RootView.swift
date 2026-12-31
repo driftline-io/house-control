@@ -292,7 +292,30 @@ struct RootView: View {
                             .id("area:\(areaId)")
                             .transition(HouseMotion.areaPushTransition(reduced: reduceMotion))
                     } else {
-                        Group {
+                        VStack(spacing: 0) {
+                            TabAttentionBannerView(
+                                items: app.tabAttentionByTab[app.activeTab] ?? [],
+                                onOpenTarget: { item in
+                                    if let sub = item.targetSubView {
+                                        switch sub {
+                                        case SpaceMigration.subviewRooms, SpaceMigration.subviewLights, SpaceMigration.subviewCovers, SpaceMigration.subviewClimate:
+                                            app.roomsSubView = sub
+                                        case SpaceMigration.subviewFamily, SpaceMigration.subviewCalendar:
+                                            app.familySubView = sub
+                                        case SpaceMigration.subviewSecurity, SpaceMigration.subviewHomeToday, SpaceMigration.subviewNetwork:
+                                            app.securitySubView = sub
+                                        case SpaceMigration.subviewDevices, SpaceMigration.subviewMedia, SpaceMigration.subviewFlows:
+                                            app.manageSubView = sub
+                                        default: break
+                                        }
+                                    }
+                                    if let aid = item.targetAreaId {
+                                        app.focusedAreaId = aid
+                                    }
+                                },
+                                onDismiss: { app.dismissAttention($0) }
+                            )
+                            Group {
                             switch app.activeTab {
                             case .overview:
                                 OverviewTab()
@@ -363,6 +386,7 @@ struct RootView: View {
                                     }
                                 }
                             }
+                        }
                         }
                         .id("tab:\(app.activeTab.rawValue)")
                         .transition(HouseMotion.tabTransition(reduced: reduceMotion))

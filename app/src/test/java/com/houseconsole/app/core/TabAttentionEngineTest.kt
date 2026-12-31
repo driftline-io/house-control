@@ -1,0 +1,166 @@
+package com.houseconsole.app.core
+
+import com.houseconsole.app.family.FamilyMessage
+import com.houseconsole.app.ha.Area
+import com.houseconsole.app.ha.Entity
+import com.houseconsole.app.ui.Tab
+import com.houseconsole.core.ha.CoreVoiceAndProviderPolicy
+import com.houseconsole.core.ha.EvGarageMeta
+import com.houseconsole.core.ha.HouseControlProtocol
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+class TabAttentionEngineTest {
+
+    private fun ent(id: String, state: String, attrs: kotlinx.serialization.json.JsonObject = buildJsonObject {}): Entity =
+        Entity(id = id, state = state, attrs = attrs, lastChanged = 0.0)
+
+    @Test
+    fun routineLightsBlindsAcMediaAndChargingProduceZeroDots() {
+        val cfg = AppConfig(
+            entities = EntityConfig(
+                evs = listOf(EvConfig(name = "Model Y", batteryLevel = "sensor.ev_bat", charging = "sensor.ev_chg")),
+                washerStatus = "sensor.washer_status",
+            ),
+        )
+        val entities = mapOf(
+            "light.kitchen" to ent("light.kitchen", "on", buildJsonObject { put("friendly_name", "Kitchen Light") }),
+            "cover.living_blind" to ent("cover.living_blind", "open", buildJsonObject { put("friendly_name", "Living Blind"); put("device_class", "blind") }),
+            "climate.living" to ent("climate.living", "cool", buildJsonObject { put("friendly_name", "Living AC"); put("current_temperature", 23.0) }),
+            "media_player.lounge" to ent("media_player.lounge", "playing", buildJsonObject { put("friendly_name", "Lounge Speaker") }),
+            "sensor.ev_bat" to ent("sensor.ev_bat", "45"),
+            "sensor.ev_chg" to ent("sensor.ev_chg", "charging"),
+            "sensor.washer_status" to ent("sensor.washer_status", "washing"),
+            "lock.front" to ent("lock.front", "locked", buildJsonObject { put("friendly_name", "Front Door") }),
+            "weather.home" to ent("weather.home", "partlycloudy"),
+        )
+        val summary = TabAttentionEngine.evaluate(
+            config = cfg,
+            entities = entities,
+            areas = listOf(Area("living", "Living Room", null)),
+            areaOf = mapOf("light.kitchen" to "living", "cover.living_blind" to "living", "climate.living" to "living"),
+        )
+        assertTrue("Expected zero attention items, got ${summary.byTab}", summary.byTab.isEmpty())
+        assertTrue(summary.badgeCounts.isEmpty())
+        assertTrue(summary.criticalTabs.isEmpty())
+    }
+
+    @Test
+    fun importantAndCriticalSignalsMapToRightTabsAndTargets() {
+        val today = LocalDate.of(2026, 12, 31)
+        val cfg = AppConfig(
+            entities = EntityConfig(
+                batterySoc = "sensor.bat_soc",
+                batteryPower = "sensor.bat_kw",
+                washerStatus = "sensor.washer_status",
+                evs = listOf(
+                    EvConfig(
+                        name = "Family Wagon",
+                        batteryLevel = "sensor.ev_bat",
+                        charging = "sensor.ev_chg",
+                        garage = EvGarageMeta(powertrain = "ev", regoDueDateIso = "2026-12-20"),
+                    ),
+                ),
+            ),
+        )
+        val entities = mapOf(
+            "sensor.bath_temp" to ent("sensor.bath_temp", "20.0", buildJsonObject { put("device_class", "temperature"); put("unit_of_measurement", "°C") }),
+            "sensor.bath_hum" to ent("sensor.bath_hum", "88.0", buildJsonObject { put("device_class", "humidity"); put("unit_of_measurement", "%") }),
+            "alarm_control_panel.home" to ent("alarm_control_panel.home", "triggered", buildJsonObject { put("friendly_name", "Home Alarm") }),
+            "binary_sensor.kitchen_leak" to ent("binary_sensor.kitchen_leak", "on", buildJsonObject { put("friendly_name", "Kitchen Leak"); put("device_class", "moisture") }),
+            "lock.side" to ent("lock.side", "unlocked", buildJsonObject { put("friendly_name", "Side Door") }),
+            "cover.garage" to ent("cover.garage", "open", buildJsonObject { put("friendly_name", "Garage Door"); put("device_class", "garage") }),
+            "weather.home" to ent("weather.home", "lightning-rainy"),
+            "sensor.bat_soc" to ent("sensor.bat_soc", "9"),
+            "sensor.bat_kw" to ent("sensor.bat_kw", "0.0"),
+            "sensor.ev_bat" to ent("sensor.ev_bat", "12"),
+            "sensor.ev_chg" to ent("sensor.ev_chg", "disconnected"),
+            "vacuum.main" to ent("vacuum.main", "error", buildJsonObject { put("friendly_name", "Vac") }),
+            "sensor.washer_status" to ent("sensor.washer_status", "finished"),
+        )
+        val brain = HouseControlProtocol.StateSnapshot(
+            sentinelIncidents = listOf(
+                HouseControlProtocol.SentinelIncidentSnapshot(id = "inc1", title = "NAS down", status = "firing", severity = "warning", acknowledged = false),
+            ),
+        )
+        val msgs = listOf(
+            FamilyMessage(
+                id = "m1",
+                senderPersonId = "person.alex",
+                senderName = "Alex",
+                senderDeviceId = "dev_other",
+                recipientPersonId = "family",
+                recipientName = "Family",
+                text = "Home in 10",
+                ts = 5_000L,
+            ),
+        )
+
+        val summary = TabAttentionEngine.evaluate(
+            config = cfg,
+            entities = entities,
+            areas = listOf(Area("bath", "Bathroom", null)),
+            areaOf = mapOf("sensor.bath_temp" to "bath", "sensor.bath_hum" to "bath"),
+            familyMessages = msgs,
+            familySenderId = "person.sam",
+            familyReadByThread = emptyMap(),
+            deviceId = "dev_me",
+            isTabletMode = false,
+            haBrainState = brain,
+            wanMonitorEnabled = true,
+            wanState = CoreVoiceAndProviderPolicy.WanState.OFFLINE,
+            todayEpochDay = today.toEpochDay(),
+        )
+
+        assertTrue(summary.byTab[Tab.Areas].orEmpty().any { it.targetSubView == "climate" && it.targetAreaId == "bath" })
+        assertTrue(summary.byTab[Tab.Family].orEmpty().any { it.stickyUntilResolved })
+        assertTrue(Tab.Security in summary.criticalTabs)
+        assertTrue(summary.byTab[Tab.Security].orEmpty().any { it.id == "alarm:alarm_control_panel.home" })
+        assertTrue(summary.byTab[Tab.Security].orEmpty().any { it.id == "hazard:binary_sensor.kitchen_leak" })
+        assertTrue(summary.byTab[Tab.Security].orEmpty().any { it.id == "lock_open:lock.side" })
+        assertTrue(summary.byTab[Tab.Security].orEmpty().any { it.id == "garage_open:cover.garage" })
+        assertTrue(summary.byTab[Tab.Security].orEmpty().any { it.id == "sentinel:inc1" && it.targetSubView == "network" })
+        assertTrue(summary.byTab[Tab.Security].orEmpty().any { it.id == "wan:offline" && it.targetSubView == "network" })
+        assertEquals(1, summary.badgeCounts[Tab.Weather])
+        assertTrue(Tab.Energy in summary.criticalTabs)
+        assertTrue(summary.byTab[Tab.Cars].orEmpty().any { it.id.contains("rego") })
+        assertTrue(summary.byTab[Tab.Cars].orEmpty().any { it.id.startsWith("car_low:") })
+        assertEquals(2, summary.badgeCounts[Tab.Devices])
+    }
+
+    @Test
+    fun dismissesNonStickyItemsAndKeepsStickyCriticalAlerts() {
+        val entities = mapOf(
+            "alarm_control_panel.home" to ent("alarm_control_panel.home", "triggered", buildJsonObject { put("friendly_name", "Alarm") }),
+            "lock.side" to ent("lock.side", "unlocked", buildJsonObject { put("friendly_name", "Side Door") }),
+        )
+        val dismissed = setOf("alarm:alarm_control_panel.home", "lock_open:lock.side")
+        val summary = TabAttentionEngine.evaluate(
+            config = AppConfig(),
+            entities = entities,
+            areas = emptyList(),
+            areaOf = emptyMap(),
+            dismissedIds = dismissed,
+        )
+        val secIds = summary.byTab[Tab.Security].orEmpty().map { it.id }
+        assertTrue("Sticky alarm must remain visible", "alarm:alarm_control_panel.home" in secIds)
+        assertFalse("Dismissed non-sticky lock should be hidden", "lock_open:lock.side" in secIds)
+        assertTrue("alarm:alarm_control_panel.home" in summary.activeIds)
+        assertTrue("lock_open:lock.side" in summary.activeIds)
+
+        // Once resolved, activeIds drops lock_open so pruning clears dismissal and lets it re-alert later.
+        val resolved = TabAttentionEngine.evaluate(
+            config = AppConfig(),
+            entities = mapOf("lock.side" to ent("lock.side", "locked")),
+            areas = emptyList(),
+            areaOf = emptyMap(),
+            dismissedIds = dismissed,
+        )
+        assertTrue(dismissed.intersect(resolved.activeIds).isEmpty())
+    }
+}

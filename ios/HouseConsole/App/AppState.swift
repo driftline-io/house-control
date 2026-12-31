@@ -64,9 +64,17 @@ final class AppState {
     var houseClimates: [Entity] = []
     var houseCovers: [Entity] = []
     var tabBadges: [ConsoleTab: Int] = [:]
+    var tabAttentionByTab: [ConsoleTab: [TabAttentionItem]] = [:]
+    var criticalTabs: Set<ConsoleTab> = []
+    var dismissedAttentionIds: Set<String> = []
     var mouldRisks: [ClimateIntelligence.RoomMouldRisk] = []
     var mouldDismissRevision: Int = 0
     var tariffClimateAdvice: ClimateIntelligence.TariffClimateAdvice? = nil
+
+    func dismissAttention(_ id: String) {
+        dismissedAttentionIds.insert(id)
+        rebuildDerivedCaches()
+    }
 
     var visibleMouldRisks: [ClimateIntelligence.RoomMouldRisk] {
         _ = mouldDismissRevision
@@ -644,38 +652,27 @@ final class AppState {
         )
         if tariffClimateAdvice != nextTariffAdvice { tariffClimateAdvice = nextTariffAdvice }
 
-        var badges: [ConsoleTab: Int] = [:]
-        let openCovers = covers.filter { $0.state == "open" || $0.state == "opening" }.count
-        let activeClimates = climates.filter { $0.available && $0.state != "off" }.count
-        let roomsBadge = nextLightsOn + openCovers + activeClimates
-        if roomsBadge > 0 { badges[.areas] = roomsBadge }
-
-        let evList = VehicleDiscovery.discover(config: config, entities: visible, haDefaultIsF: haState.homeUnitSystem.isFahrenheit)
-        let evAttention = evList.filter { $0.isCharging || $0.motionState == .driving }.count
-        if evAttention > 0 { badges[.energy] = evAttention }
-
-        let unreadFamily = totalUnreadFamilyMessages
-        if unreadFamily > 0 { badges[.family] = unreadFamily }
-
         let netSnap = NetworkDiscovery.discover(entities: visible)
-        let offlineNet = netSnap.nodes.filter { !$0.online }.count + (netSnap.internetOk == false ? 1 : 0)
-        let openPerimeter = SecurityClassifier.selectPerimeterSensors(
-            entities: visible,
-            labelsOf: haState.labelsOf,
-            config: config
-        ).sensors.filter { $0.isOn || $0.state == "open" || $0.state == "opening" }.count
-        let securityAttention = unlockedLocks + openPerimeter + offlineNet
-        if securityAttention > 0 { badges[.security] = securityAttention }
-
-        let playingMedia = MediaHelpers.discoverMediaDevices(
-            config: config,
-            entities: visible,
-            deviceOf: haState.deviceOf
-        ).filter { visible[$0.id]?.state == "playing" }.count
-        let activeCoffee = config.entities.coffeeSwitch.nilIfBlank.flatMap { entities[$0]?.isOn } == true ? 1 : 0
-        let activeManage = activeVacuums + activeCoffee + playingMedia + DomainHelpers.activeApplianceCycles(config: config, entities: entities).count
-        if activeManage > 0 { badges[.devices] = activeManage }
-
+        let energySnap = EnergySnapshot.from(config: config, entities: visible)
+        let evList = VehicleDiscovery.discover(config: config, entities: visible, haDefaultIsF: haState.homeUnitSystem.isFahrenheit)
+        let stormOut = LifeEventModesEngine.activeModes(config: config, nowMs: Int64(Date().timeIntervalSince1970 * 1000)).contains { $0.kind == LifeEventModesEngine.kindStormOutage }
+        let attn = TabAttentionEngine.evaluate(
+            config: config, entities: visible, mouldRisks: nextMould, unreadFamilyMessages: totalUnreadFamilyMessages,
+            haBrainState: haState.haBrainState, internetOk: netSnap.internetOk, vehicles: evList,
+            homeBatterySoc: energySnap.soc, homeBatteryPowerKw: energySnap.batteryKw,
+            stormOutageActive: stormOut, dismissedIds: dismissedAttentionIds
+        )
+        let prunedDismissed = dismissedAttentionIds.intersection(attn.activeIds)
+        if prunedDismissed != dismissedAttentionIds { dismissedAttentionIds = prunedDismissed }
+        var badges: [ConsoleTab: Int] = [:]
+        var byTab: [ConsoleTab: [TabAttentionItem]] = [:]
+        var crit: Set<ConsoleTab> = []
+        for tab in ConsoleTab.allCases {
+            if let items = attn.byTabKey[tab.rawValue], !items.isEmpty { byTab[tab] = items; badges[tab] = items.count }
+            if attn.criticalTabKeys.contains(tab.rawValue) { crit.insert(tab) }
+        }
+        if tabAttentionByTab != byTab { tabAttentionByTab = byTab }
+        if criticalTabs != crit { criticalTabs = crit }
         if tabBadges != badges { tabBadges = badges }
 
         // Auto-open live doorbell video call when a doorbell chime/ring sensor fires

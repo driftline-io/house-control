@@ -107,6 +107,7 @@ fun ConsoleShell(
     tab: Tab?,
     onTab: (Tab) -> Unit,
     badges: Map<Tab, Int> = emptyMap(),
+    criticalTabs: Set<Tab> = emptySet(),
     tabOrder: List<Tab> = Tab.entries,
     hiddenTabs: Set<Tab> = emptySet(),
     allowHideOverview: Boolean = false,
@@ -160,7 +161,7 @@ fun ConsoleShell(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            orderedTabs.forEach { RailTab(it, it == tab, badges[it] ?: 0) { onTab(it) } }
+                            orderedTabs.forEach { RailTab(it, it == tab, badges[it] ?: 0, isCritical = it in criticalTabs) { onTab(it) } }
                             if (onTimers != null) {
                                 Box(Modifier.padding(vertical = 2.dp).width(44.dp).height(1.dp).background(t.dockInkMuted.copy(alpha = 0.24f)))
                                 Column(
@@ -298,6 +299,7 @@ fun ConsoleShell(
                                     label = tb.shortLabel,
                                     active = active,
                                     badge = badge,
+                                    isCritical = tb in criticalTabs,
                                     modifier = Modifier.weight(1f),
                                     onClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -306,12 +308,13 @@ fun ConsoleShell(
                                 )
                             }
                             if (overflowTabs.isNotEmpty() || onTimers != null || onCustomizeMenu != null || onYouTubeMusic != null || onHomeAssistant != null) {
-                                val overflowBadgeSum = overflowTabs.sumOf { badges[it] ?: 0 } + (if (activeTimerCount > 0) activeTimerCount else 0)
+                                val overflowBadgeSum = overflowTabs.sumOf { badges[it] ?: 0 }
                                 PhoneDockItem(
                                     icon = Icons.Filled.MoreHoriz,
                                     label = "More",
                                     active = activeInOverflow || moreOpen,
                                     badge = overflowBadgeSum,
+                                    isCritical = overflowTabs.any { it in criticalTabs },
                                     modifier = Modifier.weight(1f),
                                     onClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -359,6 +362,7 @@ private fun PhoneDockItem(
     label: String,
     active: Boolean,
     badge: Int,
+    isCritical: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -386,7 +390,12 @@ private fun PhoneDockItem(
         Box(Modifier.height(19.dp), contentAlignment = Alignment.Center) {
             Icon(icon, label, tint = fgTint, modifier = Modifier.size(19.dp))
             if (badge > 0) {
-                Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(if (active) t.accent else WcTokens.Amber))
+                val dotColor = when {
+                    isCritical -> t.alert
+                    active -> t.accent
+                    else -> WcTokens.Amber
+                }
+                Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(dotColor))
             }
         }
         Text(
@@ -405,7 +414,7 @@ private fun PhoneDockItem(
 }
 
 @Composable
-private fun RailTab(tab: Tab, active: Boolean, badge: Int, onClick: () -> Unit) {
+private fun RailTab(tab: Tab, active: Boolean, badge: Int, isCritical: Boolean = false, onClick: () -> Unit) {
     val t = LocalWc.current
     val isStill = LocalMotionLevel.current == MotionLevel.STILL
     val pillBg by androidx.compose.animation.animateColorAsState(
@@ -429,7 +438,14 @@ private fun RailTab(tab: Tab, active: Boolean, badge: Int, onClick: () -> Unit) 
     ) {
         Box(Modifier.height(21.dp), contentAlignment = Alignment.Center) {
             Icon(tab.icon, tab.label, tint = fgTint, modifier = Modifier.size(21.dp))
-            if (badge > 0) Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(if (active) t.dockBg else t.accent))
+            if (badge > 0) {
+                val dotColor = when {
+                    isCritical -> t.alert
+                    active -> t.dockBg
+                    else -> WcTokens.Amber
+                }
+                Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(dotColor))
+            }
         }
         Spacer(Modifier.height(1.dp))
         Text(

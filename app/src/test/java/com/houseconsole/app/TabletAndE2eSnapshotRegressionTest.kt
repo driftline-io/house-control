@@ -17,6 +17,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.houseconsole.app.core.AppConfig
+import com.houseconsole.app.core.TabAttentionItem
+import com.houseconsole.app.core.TabAttentionSeverity
 import com.houseconsole.app.core.TactileAudioEngine
 import com.houseconsole.app.ha.Entity
 import com.houseconsole.app.ui.ConsoleSettings
@@ -28,6 +30,7 @@ import com.houseconsole.app.ui.LocalWc
 import com.houseconsole.app.ui.MagneticDeadboltThrowControl
 import com.houseconsole.app.ui.MotionLevel
 import com.houseconsole.app.ui.Tab
+import com.houseconsole.app.ui.TabAttentionBanner
 import com.houseconsole.app.ui.TabSortMode
 import com.houseconsole.app.ui.TabSortPill
 import com.houseconsole.app.ui.WallReadabilityPreviewCard
@@ -175,6 +178,27 @@ class TabletAndE2eSnapshotRegressionTest {
         }
         assertTrue(out.any { it.contains("Home") })
         assertTrue(out.any { it.contains("Oakridge House") })
+    }
+
+    @Test
+    fun tabletTabAttentionBannerRendersViewAndDismiss() {
+        val items = listOf(
+            TabAttentionItem(
+                id = "mould:bath",
+                tab = Tab.Areas,
+                title = "High mould risk · Bathroom",
+                detail = "Humidity 88% near dew point.",
+                severity = TabAttentionSeverity.IMPORTANT,
+                targetSubView = "climate",
+                targetAreaId = "bath",
+            ),
+        )
+        val out = renderAndCollect(dark = false, fontScale = 1.0f, motionLevel = MotionLevel.STILL) {
+            TabAttentionBanner(items = items, onOpenTarget = {}, onDismiss = {})
+        }
+        assertTrue(out.any { it.contains("High mould risk") })
+        assertTrue(out.any { it.contains("View") })
+        assertTrue(out.any { it.contains("Got it") })
     }
 
     @Test

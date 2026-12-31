@@ -80,4 +80,40 @@ final class Wave2TactileAndSpatialTests: XCTestCase {
         XCTAssertTrue(DeadboltThrowPhysics.crossedMidDetent(prevProgress: 0.45, nextProgress: 0.55))
         XCTAssertTrue(DeadboltThrowPhysics.didCompleteThrow(0.82))
     }
+
+    func testTabAttentionEngineExcludesNoiseAndFlagsImportantItems() {
+        let noisy = TabAttentionEngine.evaluate(
+            config: AppConfig(),
+            entities: [
+                "light.living": Entity(id: "light.living", state: "on"),
+                "cover.blind": Entity(id: "cover.blind", state: "open", attrs: ["device_class": .string("blind")]),
+                "climate.ac": Entity(id: "climate.ac", state: "cool"),
+                "weather.home": Entity(id: "weather.home", state: "sunny"),
+            ]
+        )
+        XCTAssertTrue(noisy.byTabKey.isEmpty)
+        XCTAssertTrue(noisy.badgeCountsByKey.isEmpty)
+
+        let alerts = TabAttentionEngine.evaluate(
+            config: AppConfig(entities: EntityConfig(washerStatus: "sensor.washer")),
+            entities: [
+                "alarm_control_panel.home": Entity(id: "alarm_control_panel.home", state: "triggered"),
+                "lock.front": Entity(id: "lock.front", state: "unlocked"),
+                "weather.home": Entity(id: "weather.home", state: "lightning-rainy"),
+                "sensor.washer": Entity(id: "sensor.washer", state: "finished"),
+            ],
+            unreadFamilyMessages: 2,
+            homeBatterySoc: 8.0,
+            homeBatteryPowerKw: 0.0,
+            dismissedIds: ["alarm:alarm_control_panel.home", "lock_open:lock.front"]
+        )
+        XCTAssertTrue(alerts.criticalTabKeys.contains("Security"))
+        XCTAssertTrue(alerts.criticalTabKeys.contains("Energy"))
+        XCTAssertEqual(alerts.badgeCountsByKey["Family"], 1)
+        XCTAssertEqual(alerts.badgeCountsByKey["Weather"], 1)
+        XCTAssertEqual(alerts.badgeCountsByKey["Devices"], 1)
+        let secIds = alerts.byTabKey["Security", default: []].map(\.id)
+        XCTAssertTrue(secIds.contains("alarm:alarm_control_panel.home"))
+        XCTAssertFalse(secIds.contains("lock_open:lock.front"))
+    }
 }

@@ -3,7 +3,7 @@
 # Files not listed here must stay <= 600 lines.
 # Existing large files may shrink freely, never grow beyond their pinned count.
   2766 ios/Packages/HouseCore/Sources/HouseCore/HaSocket.swift
-  2761 app/src/main/java/com/houseconsole/app/MainActivity.kt
+  2757 app/src/main/java/com/houseconsole/app/MainActivity.kt
   2307 ios/Packages/HouseCore/Sources/HouseCore/AppConfig.swift
   2050 app/src/main/java/com/houseconsole/app/ha/HaSocket.kt
   1865 app/src/main/java/com/houseconsole/app/ui/Calendar.kt
@@ -20,7 +20,7 @@
   1583 wear/src/main/java/com/houseconsole/wear/ui/WearApp.kt
   1571 app/src/main/java/com/houseconsole/app/ui/Settings.kt
   1486 ios/HouseConsole/Tabs/SettingsView.swift
-  1395 ios/HouseConsole/App/AppState.swift
+  1392 ios/HouseConsole/App/AppState.swift
   1377 app/src/main/java/com/houseconsole/app/ui/AssistantUi.kt
   1375 app/src/main/java/com/houseconsole/app/family/FamilyLocatorCore.kt
   1359 ios/HouseConsole/Tabs/SecurityTab.swift
@@ -46,7 +46,7 @@
   1005 ios/HouseConsole/Shell/AmbientModeView.swift
    945 app/src/main/java/com/houseconsole/app/core/ClimateIntelligence.kt
    927 ios/HouseConsole/Tabs/ClimateTab.swift
-   895 ios/HouseConsole/Shell/ConsoleShell.swift
+   888 ios/HouseConsole/Shell/ConsoleShell.swift
    885 app/src/main/java/com/houseconsole/app/ui/Media.kt
    871 ios/HouseConsole/Tabs/EnergyTab.swift
    866 ios/HouseConsole/Setup/SetupWizardView.swift

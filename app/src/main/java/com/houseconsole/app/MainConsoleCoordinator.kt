@@ -43,6 +43,7 @@ class MainConsoleCoordinator : ViewModel() {
     val lastTouchMs = mutableLongStateOf(System.currentTimeMillis())
     val consoleSettings = mutableStateOf(ConsoleSettings())
     val navController = ConsoleNavController()
+    val dismissedAttentionIds = mutableStateOf<Set<String>>(emptySet())
 
     private var prefsLoaded = false
 
@@ -126,5 +127,15 @@ class MainConsoleCoordinator : ViewModel() {
         if (swallowWakeTouch) wakeSwallowUntilMs = nowMs + 350L
         ambientPreview.value = false
         ambientActive.value = false
+    }
+
+    fun dismissAttention(id: String) {
+        if (id.isNotBlank()) dismissedAttentionIds.value = dismissedAttentionIds.value + id
+    }
+
+    fun pruneDismissedAttention(activeIds: Set<String>) {
+        val cur = dismissedAttentionIds.value
+        val pruned = cur.intersect(activeIds)
+        if (pruned != cur) dismissedAttentionIds.value = pruned
     }
 }

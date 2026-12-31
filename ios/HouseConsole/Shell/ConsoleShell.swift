@@ -372,7 +372,8 @@ struct ConsoleShell<Content: View>: View {
                         symbol: tab.symbolName,
                         label: tab.shortLabel,
                         active: active,
-                        badge: badges[tab] ?? 0
+                        badge: badges[tab] ?? 0,
+                        critical: app.criticalTabs.contains(tab)
                     ) {
                         Haptics.selection()
                         app.focusedAreaId = nil
@@ -383,7 +384,8 @@ struct ConsoleShell<Content: View>: View {
                     symbol: "ellipsis",
                     label: "More",
                     active: activeInOverflow || moreSheetOpen,
-                    badge: 0
+                    badge: overflowTabs.reduce(0) { $0 + (badges[$1] ?? 0) },
+                    critical: overflowTabs.contains { app.criticalTabs.contains($0) }
                 ) {
                     Haptics.light()
                     moreSheetOpen = true
@@ -421,13 +423,7 @@ struct ConsoleShell<Content: View>: View {
         )
     }
 
-    private func phoneDockButton(
-        symbol: String,
-        label: String,
-        active: Bool,
-        badge: Int,
-        action: @escaping () -> Void
-    ) -> some View {
+    private func phoneDockButton(symbol: String, label: String, active: Bool, badge: Int, critical: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             ZStack(alignment: .topTrailing) {
                 VStack(spacing: 1) {
@@ -448,10 +444,7 @@ struct ConsoleShell<Content: View>: View {
                 .animation(HouseMotion.springColor, value: active)
 
                 if badge > 0 {
-                    Circle()
-                        .fill(active ? t.accent : t.amber)
-                        .frame(width: 7, height: 7)
-                        .offset(x: -6, y: 4)
+                    Circle().fill(critical ? t.alert : (active ? t.accent : t.amber)).frame(width: 7, height: 7).offset(x: -6, y: 4)
                 }
             }
         }
