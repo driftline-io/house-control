@@ -33,6 +33,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import androidx.core.graphics.toColorInt
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Keeps active WebRTC camera WebViews warm for a short grace period after being closed or
@@ -42,10 +47,43 @@ import androidx.core.graphics.toColorInt
  * (~5–10 requests/min across all cameras) and makes reopening/toggling fullscreen instantaneous.
  */
 object CameraStreamPool {
+    private const val PLAYER_URL = "https://camera.local/player.html"
     private const val WARM_GRACE_MS = 25_000L
     private const val MAX_WARM_ENTRIES = 2
+    private const val DEBUG_LOG_MAX_BYTES = 32_768L
+    private const val DEBUG_LOG_KEEP_BYTES = 16_384
+    private val debugLogLock = Any()
+    @Volatile private var webContentsDebugEnabled = false
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val streams = LinkedHashMap<String, PooledStream>()
+
+    private fun debugTrace(appCtx: Context, msg: String) {
+        if (!com.houseconsole.app.BuildConfig.DEBUG) return
+        android.util.Log.d("CameraWebRTC", msg)
+        runCatching {
+            synchronized(debugLogLock) {
+                val f = File(appCtx.filesDir, "camera_webrtc_debug.log")
+                if (f.exists() && f.length() > DEBUG_LOG_MAX_BYTES) {
+                    val bytes = f.readBytes()
+                    val tail = if (bytes.size > DEBUG_LOG_KEEP_BYTES) bytes.copyOfRange(bytes.size - DEBUG_LOG_KEEP_BYTES, bytes.size) else bytes
+                    f.writeBytes(tail)
+                }
+                val ts = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
+                f.appendText("$ts $msg\n")
+            }
+        }
+    }
+
+    private fun summarizeCfg(cfgJson: String): String {
+        val hasDc = cfgJson.contains("\"dataChannel\"")
+        val iceCount = Regex("\"urls\"").findAll(cfgJson).count()
+        return "len=${cfgJson.length} hasDc=$hasDc iceServers=$iceCount"
+    }
+
+    private fun summarizeSdp(sdp: String): String {
+        val mLines = sdp.lineSequence().map { it.trim() }.filter { it.startsWith("m=") }.joinToString(",") { it.substringBefore(' ') }
+        return "len=${sdp.length} m=[$mLines]"
+    }
 
     class PooledStream(
         val poolKey: String,
@@ -88,12 +126,16 @@ object CameraStreamPool {
                 existing.webView.resumeTimers()
                 if (existing.loadedHtml) existing.webView.evaluateJavascript("window.resumePlay && window.resumePlay();", null)
             }
-            if (com.houseconsole.app.BuildConfig.DEBUG) android.util.Log.d("CameraWebRTC", "pool HIT ($key, live=${existing.live.value}, attached=${existing.attachedCount})")
+            if (com.houseconsole.app.BuildConfig.DEBUG) debugTrace(existing.appContext, "pool HIT ($key, live=${existing.live.value}, attached=${existing.attachedCount})")
             return existing
         }
         if (existing != null) destroyEntry(key)
 
         val appCtx = context.applicationContext
+        if (com.houseconsole.app.BuildConfig.DEBUG && !webContentsDebugEnabled) {
+            webContentsDebugEnabled = true
+            runCatching { WebView.setWebContentsDebuggingEnabled(true) }
+        }
         val ctxWrapper = MutableContextWrapper(context)
         val streamScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         lateinit var entry: PooledStream
@@ -112,7 +154,9 @@ object CameraStreamPool {
             webViewClient = object : android.webkit.WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return true
-                    val allowed = uri.toString() == "about:blank" || (uri.scheme == "https" && uri.host == "localhost")
+                    val allowed = uri.toString() == "about:blank" ||
+                        (uri.scheme == "https" && uri.host == "camera.local" && uri.path == "/player.html") ||
+                        (uri.scheme == "https" && uri.host == "localhost")
                     return !allowed
                 }
 
@@ -120,16 +164,23 @@ object CameraStreamPool {
                     view: WebView?,
                     request: android.webkit.WebResourceRequest?,
                 ): android.webkit.WebResourceResponse? {
-                    val uri = request?.url ?: return android.webkit.WebResourceResponse("text/plain", "utf-8", null)
-                    val s = uri.toString()
-                    val allowed = s == "about:blank" || (uri.scheme == "https" && uri.host == "localhost")
-                    return if (allowed) null else android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), null)
+                    val uri = request?.url ?: return android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                    if (uri.scheme == "https" && uri.host == "camera.local" && uri.path == "/player.html") {
+                        return android.webkit.WebResourceResponse("text/html", "utf-8", WEBRTC_PLAYER_HTML.byteInputStream())
+                    }
+                    val allowed = uri.toString() == "about:blank" || (uri.scheme == "https" && uri.host == "localhost")
+                    return if (allowed) null else android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    debugTrace(appCtx, "[$key] pageFinished url=${url.orEmpty()}")
                 }
             }
             webChromeClient = object : WebChromeClient() {
                 override fun onPermissionRequest(request: PermissionRequest?) {
                     if (request == null) return
-                    val originOk = request.origin?.scheme == "https" && request.origin?.host == "localhost"
+                    val originOk = request.origin?.scheme == "https" && (request.origin?.host == "camera.local" || request.origin?.host == "localhost")
                     val wantAudio = request.resources?.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE) == true
                     val hasMic = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                     if (twoWayAudio && originOk && wantAudio && hasMic) {
@@ -142,8 +193,9 @@ object CameraStreamPool {
                 override fun onConsoleMessage(cm: ConsoleMessage): Boolean {
                     if (cm.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
                         android.util.Log.w("CameraWebRTC", "[$key] ${cm.message()} (${cm.lineNumber()})")
+                        debugTrace(appCtx, "[$key] CONSOLE_ERR ${cm.message()} (${cm.lineNumber()})")
                     } else if (com.houseconsole.app.BuildConfig.DEBUG) {
-                        android.util.Log.d("CameraWebRTC", "[$key] ${cm.message()} (${cm.lineNumber()})")
+                        debugTrace(appCtx, "[$key] ${cm.message()} (${cm.lineNumber()})")
                     }
                     return true
                 }
@@ -167,18 +219,25 @@ object CameraStreamPool {
                     if (startDelayMs > 0L) delay(startDelayMs)
                     if (entry.disposed) return@launch
                     val cfg = runCatching { ha.cameraWebRtcClientConfig(entityId) }.getOrElse { err ->
-                        if (!entry.disposed) { entry.live.value = false; entry.error.value = err.message ?: "config_failed" }
+                        val msg = err.message ?: "config_failed"
+                        debugTrace(appCtx, "[$key] onStart cfg_err=$msg")
+                        if (!entry.disposed) { entry.live.value = false; entry.error.value = msg }
                         return@launch
                     }
+                    debugTrace(appCtx, "[$key] onStart cfg(${summarizeCfg(cfg)})")
                     if (!entry.disposed) wv.evaluateJavascript("window.initPeer($cfg, ${if (twoWayAudio) "true" else "false"});", null)
                 }
             },
             onOffer = { sdp ->
                 streamScope.launch {
                     if (entry.disposed) return@launch
+                    debugTrace(appCtx, "[$key] onOffer(${summarizeSdp(sdp)})")
                     runCatching {
                         val id = ha.startWebRtcOffer(entityId, sdp) { ev ->
                             if (entry.disposed) return@startWebRtcOffer
+                            val evType = ev["type"]?.toString()?.trim('"').orEmpty()
+                            val ansLen = if (evType == "answer") ev["answer"]?.toString()?.length ?: 0 else -1
+                            debugTrace(appCtx, "[$key] onHaEvent type=$evType${if (ansLen >= 0) " ansLen=$ansLen" else ""}")
                             val evJson = ev.toString()
                             wv.post { if (!entry.disposed) wv.evaluateJavascript("window.onHaEvent($evJson);", null) }
                         }
@@ -186,6 +245,7 @@ object CameraStreamPool {
                     }.onFailure { err ->
                         val msg = err.message ?: "offer_failed"
                         android.util.Log.w("CameraWebRTC", "offer failed ($key): $msg")
+                        debugTrace(appCtx, "[$key] offer_failed=$msg")
                         if (!entry.disposed) {
                             if (twoWayAudio) entry.twoWayReady.value = false
                             entry.live.value = false
@@ -200,6 +260,7 @@ object CameraStreamPool {
                 }
             },
             onStreamLive = {
+                debugTrace(appCtx, "[$key] onStreamLive")
                 if (!entry.disposed) {
                     wv.post {
                         if (!entry.disposed) {
@@ -211,6 +272,7 @@ object CameraStreamPool {
             },
             onStreamError = { msg ->
                 android.util.Log.w("CameraWebRTC", "JS error ($key): $msg")
+                debugTrace(appCtx, "[$key] onStreamError=$msg")
                 if (!entry.disposed) {
                     wv.post {
                         if (!entry.disposed) {
@@ -231,7 +293,7 @@ object CameraStreamPool {
         )
         wv.addJavascriptInterface(bridge, "HaBridge")
         streams[key] = entry
-        if (com.houseconsole.app.BuildConfig.DEBUG) android.util.Log.d("CameraWebRTC", "pool MISS ($key, startDelay=${startDelayMs}ms, 2way=$twoWayAudio)")
+        debugTrace(appCtx, "pool MISS ($key, startDelay=${startDelayMs}ms, 2way=$twoWayAudio)")
         return entry
     }
 
@@ -245,8 +307,10 @@ object CameraStreamPool {
         }
         if (!stream.loadedHtml) {
             stream.loadedHtml = true
-            stream.webView.loadDataWithBaseURL("https://localhost/", WEBRTC_PLAYER_HTML, "text/html", "utf-8", null)
+            debugTrace(stream.appContext, "[${stream.poolKey}] ensureAttachedAndLoaded loadUrl")
+            stream.webView.loadUrl(PLAYER_URL)
         } else {
+            debugTrace(stream.appContext, "[${stream.poolKey}] ensureAttachedAndLoaded resumePlay")
             runCatching { stream.webView.evaluateJavascript("window.resumePlay && window.resumePlay();", null) }
         }
     }

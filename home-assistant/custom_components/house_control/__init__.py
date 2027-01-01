@@ -85,8 +85,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             except Exception as err:
                 _LOGGER.warning("EventLedger append failed: %s", err)
 
-        if hasattr(hass, "async_add_executor_job") and hasattr(hass, "async_create_task"):
-            hass.async_create_task(hass.async_add_executor_job(_append_ledger))
+        if hasattr(hass, "async_add_executor_job"):
+            hass.async_add_executor_job(_append_ledger)
         else:
             _append_ledger()
         hass.bus.async_fire(

@@ -8,6 +8,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +50,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,10 +65,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -238,6 +247,129 @@ fun rememberLyricsLookup(
     return result
 }
 
+internal data class KaraokeLineSpan(val left: Float, val right: Float, val top: Float, val bottom: Float)
+
+internal data class KaraokeLineClip(
+    val lineIndex: Int,
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val isFullLine: Boolean,
+)
+
+/** Scroll offset placing an item's midpoint at the LazyColumn viewport center when padded by halfViewport. */
+internal fun computeLyricCenterScrollOffset(itemHeightPx: Int?, fallbackItemHeightPx: Int): Int =
+    ((itemHeightPx ?: fallbackItemHeightPx).coerceAtLeast(0)) / 2
+
+/** Signed pixel delta to scroll a visible item so its vertical midpoint matches the viewport midpoint. */
+internal fun computeVisibleItemCenterDeltaPx(
+    itemOffset: Int,
+    itemSize: Int,
+    viewportStartOffset: Int,
+    viewportEndOffset: Int,
+): Int {
+    val viewportCenter = (viewportStartOffset + viewportEndOffset) / 2
+    val itemCenter = itemOffset + itemSize / 2
+    return itemCenter - viewportCenter
+}
+
+/** Computes per-line clip rectangles sweeping continuously across wrapped lines proportional to glyph width. */
+internal fun computeKaraokeLineSweeps(
+    spans: List<KaraokeLineSpan>,
+    progress: Float,
+    containerWidth: Float,
+    containerHeight: Float,
+): List<KaraokeLineClip> {
+    val p = progress.coerceIn(0f, 1f)
+    if (spans.isEmpty() || p <= 0f) return emptyList()
+    val widths = spans.map { (it.right - it.left).coerceAtLeast(0f) }
+    val totalWidth = widths.sum()
+    if (totalWidth <= 0f) {
+        return if (p >= 1f) listOf(KaraokeLineClip(0, 0f, 0f, containerWidth, containerHeight, true)) else emptyList()
+    }
+    val targetPx = totalWidth * p
+    var acc = 0f
+    val out = mutableListOf<KaraokeLineClip>()
+    for ((idx, span) in spans.withIndex()) {
+        val w = widths[idx]
+        val clipTop = if (idx == 0) 0f else span.top
+        val clipBottom = if (idx == spans.lastIndex) containerHeight else span.bottom
+        if (p >= 0.999f || targetPx >= acc + w - 0.5f) {
+            out += KaraokeLineClip(idx, 0f, clipTop, containerWidth, clipBottom, isFullLine = true)
+        } else if (targetPx > acc) {
+            val right = (span.left + (targetPx - acc)).coerceIn(0f, containerWidth)
+            out += KaraokeLineClip(idx, 0f, clipTop, right, clipBottom, isFullLine = false)
+        }
+        acc += w
+    }
+    return out
+}
+
+@Composable
+private fun KaraokeLyricText(
+    text: String,
+    style: TextStyle,
+    unsungColor: Color,
+    sungColor: Color,
+    glowColor: Color,
+    progress: Float,
+    modifier: Modifier = Modifier,
+) {
+    var textLayout by remember(text, style) { mutableStateOf<TextLayoutResult?>(null) }
+    Box(modifier.fillMaxWidth()) {
+        Text(
+            text = text,
+            modifier = Modifier.fillMaxWidth(),
+            style = style,
+            color = unsungColor,
+            textAlign = TextAlign.Center,
+            softWrap = true,
+            maxLines = Int.MAX_VALUE,
+            overflow = TextOverflow.Visible,
+            onTextLayout = { textLayout = it },
+        )
+        Text(
+            text = text,
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawWithContent {
+                    val layout = textLayout
+                    if (layout == null) {
+                        if (progress >= 0.999f) {
+                            drawContent()
+                        } else if (progress > 0f) {
+                            clipRect(right = size.width * progress.coerceIn(0f, 1f)) {
+                                this@drawWithContent.drawContent()
+                            }
+                        }
+                    } else {
+                        val spans = (0 until layout.lineCount).map { lineIdx ->
+                            KaraokeLineSpan(
+                                left = layout.getLineLeft(lineIdx),
+                                right = layout.getLineRight(lineIdx),
+                                top = layout.getLineTop(lineIdx),
+                                bottom = layout.getLineBottom(lineIdx),
+                            )
+                        }
+                        val clips = computeKaraokeLineSweeps(spans, progress, size.width, size.height)
+                        for (c in clips) {
+                            clipRect(left = c.left, top = c.top, right = c.right, bottom = c.bottom) {
+                                this@drawWithContent.drawContent()
+                            }
+                        }
+                    }
+                },
+            style = style.copy(shadow = Shadow(color = glowColor, blurRadius = 14f)),
+            color = sungColor,
+            textAlign = TextAlign.Center,
+            softWrap = true,
+            maxLines = Int.MAX_VALUE,
+            overflow = TextOverflow.Visible,
+        )
+    }
+}
+
 @Composable
 fun LyricsPanel(
     entity: Entity?,
@@ -249,8 +381,12 @@ fun LyricsPanel(
     preloaded: LyricsResult? = null,
 ) {
     val t = LocalWc.current
-    val fg = if (lightOnDark) Color.White else t.ink
-    val fgMuted = if (lightOnDark) Color.White.copy(alpha = 0.56f) else t.inkMuted
+    val fgMuted = if (lightOnDark) Color.White.copy(alpha = 0.72f) else t.inkMuted
+    val lyricStyle = WcType.headlineSm.copy(
+        fontSize = if (lightOnDark) 21.sp else 18.sp,
+        fontWeight = FontWeight.SemiBold,
+        lineHeight = if (lightOnDark) 28.sp else 24.sp,
+    )
     var fetched by remember(title, artist) { mutableStateOf<LyricsResult?>(null) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -267,7 +403,7 @@ fun LyricsPanel(
         if (result?.synced.isNullOrEmpty() || entity?.state != "playing" || isStillLyrics) return@LaunchedEffect
         while (true) {
             nowMs = System.currentTimeMillis()
-            delay(100)
+            delay(50)
         }
     }
 
@@ -279,8 +415,8 @@ fun LyricsPanel(
             .drawWithCache {
                 val fadeBrush = Brush.verticalGradient(
                     0f to Color.Transparent,
-                    0.18f to Color.Black,
-                    0.82f to Color.Black,
+                    0.20f to Color.Black,
+                    0.80f to Color.Black,
                     1f to Color.Transparent,
                 )
                 onDrawWithContent {
@@ -292,8 +428,9 @@ fun LyricsPanel(
 
     BoxWithConstraints(modifier.then(edgeFadeModifier), contentAlignment = Alignment.Center) {
         val density = LocalDensity.current
-        val halfViewportPx = with(density) { (maxHeight / 2f).roundToPx() }
-        val centerPad = (maxHeight / 2f - 28.dp).coerceAtLeast(16.dp)
+        val halfViewportDp = maxHeight / 2f
+        val halfViewportPx = with(density) { halfViewportDp.roundToPx() }
+        val fallbackItemHeightPx = with(density) { (if (lightOnDark) 34.dp else 28.dp).roundToPx() }
 
         if (result.synced.isNotEmpty()) {
             val lines = result.synced
@@ -301,16 +438,36 @@ fun LyricsPanel(
                 derivedStateOf { LrcParser.activeIndex(lines, liveMediaPositionMs(entity, nowMs)) }
             }
             val listState = rememberLazyListState()
+            val itemHeightsPx = remember(lines) { mutableStateMapOf<Int, Int>() }
+            val activeMeasuredHeightPx = itemHeightsPx[activeIdx]
 
             LaunchedEffect(title, artist) {
-                listState.scrollToItem(0)
+                listState.scrollToItem(0, 0)
             }
-            LaunchedEffect(activeIdx, halfViewportPx, isStillLyrics) {
+            LaunchedEffect(activeIdx, halfViewportPx, activeMeasuredHeightPx, isStillLyrics) {
+                if (activeIdx < 0) {
+                    runCatching { listState.scrollToItem(0, 0) }
+                    return@LaunchedEffect
+                }
                 if (activeIdx in lines.indices) {
-                    val estCenterOffset = -(halfViewportPx - with(density) { 26.dp.roundToPx() }).coerceAtLeast(0)
                     runCatching {
-                        if (isStillLyrics) listState.scrollToItem(index = activeIdx, scrollOffset = estCenterOffset)
-                        else listState.animateScrollToItem(index = activeIdx, scrollOffset = estCenterOffset)
+                        val visibleInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeIdx }
+                        if (visibleInfo != null) {
+                            val delta = computeVisibleItemCenterDeltaPx(
+                                visibleInfo.offset,
+                                visibleInfo.size,
+                                listState.layoutInfo.viewportStartOffset,
+                                listState.layoutInfo.viewportEndOffset,
+                            )
+                            if (kotlin.math.abs(delta) > 2) {
+                                if (isStillLyrics) listState.scrollBy(delta.toFloat())
+                                else listState.animateScrollBy(delta.toFloat(), tween(durationMillis = 560, easing = Motion.EaseOut))
+                            }
+                        } else {
+                            val offset = computeLyricCenterScrollOffset(activeMeasuredHeightPx, fallbackItemHeightPx)
+                            if (isStillLyrics) listState.scrollToItem(index = activeIdx, scrollOffset = offset)
+                            else listState.animateScrollToItem(index = activeIdx, scrollOffset = offset)
+                        }
                     }
                 }
             }
@@ -318,51 +475,36 @@ fun LyricsPanel(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = centerPad, bottom = centerPad, start = 12.dp, end = 12.dp),
+                contentPadding = PaddingValues(top = halfViewportDp, bottom = halfViewportDp, start = 16.dp, end = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 itemsIndexed(lines, key = { idx, line -> "${idx}_${line.timeMs}" }) { i, line ->
                     val dist = kotlin.math.abs(i - activeIdx)
                     val active = i == activeIdx
                     val targetScale = when (dist) {
                         0 -> 1.0f
-                        1 -> 0.89f
-                        2 -> 0.82f
-                        else -> 0.78f
+                        1 -> 0.88f
+                        2 -> 0.80f
+                        else -> 0.76f
                     }
                     val targetAlpha = when {
                         active -> 1.0f
-                        i == activeIdx + 1 -> 0.60f
+                        i == activeIdx + 1 -> 0.62f
                         i == activeIdx - 1 -> 0.36f
-                        dist == 2 -> 0.28f
-                        else -> 0.18f
+                        dist == 2 -> 0.26f
+                        else -> 0.14f
                     }
-                    val targetLiftDp = when {
-                        active -> 0f
-                        i < activeIdx -> -4f
-                        else -> 4f
-                    }
-                    val isStillLyrics = LocalMotionLevel.current == MotionLevel.STILL
+                    val itemStill = LocalMotionLevel.current == MotionLevel.STILL
                     val scale by animateFloatAsState(
                         targetValue = targetScale,
-                        animationSpec = tween(if (isStillLyrics) 0 else 480, easing = Motion.EaseOut),
+                        animationSpec = tween(if (itemStill) 0 else 480, easing = Motion.EaseOut),
                         label = "lyric_scale_$i",
                     )
                     val alpha by animateFloatAsState(
                         targetValue = targetAlpha,
-                        animationSpec = tween(if (isStillLyrics) 0 else 440, easing = Motion.EaseOut),
+                        animationSpec = tween(if (itemStill) 0 else 440, easing = Motion.EaseOut),
                         label = "lyric_alpha_$i",
-                    )
-                    val liftDp by animateFloatAsState(
-                        targetValue = targetLiftDp,
-                        animationSpec = tween(if (isStillLyrics) 0 else 520, easing = Motion.EaseOut),
-                        label = "lyric_lift_$i",
-                    )
-                    val lineColor by animateColorAsState(
-                        targetValue = if (active) fg else fgMuted,
-                        animationSpec = tween(if (isStillLyrics) 0 else 400, easing = Motion.EaseOut),
-                        label = "lyric_color_$i",
                     )
                     val lineProgress = if (active) {
                         val nextMs = lines.getOrNull(i + 1)?.timeMs ?: (line.timeMs + 4_000L)
@@ -370,44 +512,37 @@ fun LyricsPanel(
                         ((liveMediaPositionMs(entity, nowMs) - line.timeMs).toFloat() / span).coerceIn(0f, 1f)
                     } else 0f
 
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .onSizeChanged { if (it.height > 0) itemHeightsPx[i] = it.height }
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
                                 this.alpha = alpha
-                                translationY = liftDp.dp.toPx()
                             },
                     ) {
-                        Text(
-                            line.text,
-                            style = WcType.headlineSm.copy(
-                                fontSize = if (lightOnDark) 21.sp else 18.sp,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                lineHeight = if (lightOnDark) 28.sp else 24.sp,
-                            ),
-                            color = lineColor,
-                            textAlign = TextAlign.Center,
-                        )
-                        if (active && entity?.state == "playing") {
-                            Spacer(Modifier.height(5.dp))
-                            Box(
-                                Modifier
-                                    .width(72.dp)
-                                    .height(2.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(fg.copy(alpha = 0.14f)),
-                            ) {
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth(lineProgress.coerceAtLeast(0.06f))
-                                        .height(2.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(accentColor.copy(alpha = 0.85f)),
-                                )
-                            }
+                        if (active) {
+                            KaraokeLyricText(
+                                text = line.text,
+                                style = lyricStyle,
+                                unsungColor = if (lightOnDark) Color.White.copy(alpha = 0.30f) else t.ink.copy(alpha = 0.28f),
+                                sungColor = if (lightOnDark) lerp(Color.White, accentColor, 0.14f) else lerp(t.ink, accentColor, 0.20f),
+                                glowColor = accentColor.copy(alpha = if (lightOnDark) 0.55f else 0.28f),
+                                progress = if (itemStill) 1f else lineProgress,
+                            )
+                        } else {
+                            Text(
+                                line.text,
+                                modifier = Modifier.fillMaxWidth(),
+                                style = lyricStyle,
+                                color = fgMuted,
+                                textAlign = TextAlign.Center,
+                                softWrap = true,
+                                maxLines = Int.MAX_VALUE,
+                                overflow = TextOverflow.Visible,
+                            )
                         }
                     }
                 }

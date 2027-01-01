@@ -840,10 +840,8 @@ class HaSocket(
         enforceCameraAllowed(entityId)
         val now = System.currentTimeMillis()
         webrtcClientConfigCache[entityId]?.let { (ts, cached) -> if (now - ts < 300_000L) return cached }
-        val result = runCatching {
-            call("camera/webrtc/get_client_config", buildJsonObject { put("entity_id", entityId) }).toString()
-        }.getOrDefault("{}")
-        if (result != "{}") webrtcClientConfigCache[entityId] = now to result
+        val result = call("camera/webrtc/get_client_config", buildJsonObject { put("entity_id", entityId) }).toString()
+        if (result.isNotBlank() && result != "{}") webrtcClientConfigCache[entityId] = now to result
         return result
     }
 

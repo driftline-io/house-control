@@ -384,7 +384,7 @@ final class CameraStreamPool {
             ev.track.onunmute = () => { v.play().catch(() => {}); };
             if (typeof v.requestVideoFrameCallback === 'function') v.requestVideoFrameCallback(() => markLive());
           }
-          applyDesiredMute(); v.srcObject = remoteStream; v.play().catch(() => {});
+          applyDesiredMute(); if (v.srcObject !== remoteStream) v.srcObject = remoteStream; v.play().catch(() => {});
         };
         pc.onicecandidate = (ev) => {
           if (!ev.candidate) return;
@@ -397,14 +397,12 @@ final class CameraStreamPool {
           else if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') post({ type: 'error', message: 'ice:' + pc.iceConnectionState });
         };
         pc.onconnectionstatechange = () => { if (pc && (pc.connectionState === 'failed' || pc.connectionState === 'closed')) post({ type: 'error', message: 'conn:' + pc.connectionState }); };
-        const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
-        if (pc.iceGatheringState !== 'complete') {
-          await new Promise((resolve) => {
-            const done = () => { clearTimeout(tm); resolve(); }; const tm = setTimeout(done, 1500);
-            pc.addEventListener('icegatheringstatechange', () => { if (pc && pc.iceGatheringState === 'complete') done(); });
-          });
+        const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true }); await pc.setLocalDescription(offer);
+        let extraCands = '';
+        while (localQueue.length) {
+          try { const parsed = JSON.parse(localQueue.shift()); if (parsed && parsed.candidate) extraCands += 'a=' + parsed.candidate + '\r\n'; } catch (_) {}
         }
-        const finalSdp = (pc.localDescription && pc.localDescription.sdp) || offer.sdp;
+        const finalSdp = (offer.sdp || '') + extraCands;
         lastOfferSdp = finalSdp; post({ type: 'offer', sdp: finalSdp });
       } catch (e) { post({ type: 'error', message: String(e && e.message || e) }); }
     };

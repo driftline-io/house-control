@@ -253,9 +253,9 @@ data class AmbientSettings(
     /** Swallow the first touch that wakes a sleeping ambient screen (prevents stray clicks). */
     val swallowWakeTouch: Boolean = true,
     /** Keep the kiosk display awake while music is actively playing. */
-    val stayAwakeOnMusic: Boolean = true,
+    val stayAwakeOnMusic: Boolean = false,
     /** Automatically wake from ambient sleep when music playback starts. */
-    val wakeOnMusicStart: Boolean = true,
+    val wakeOnMusicStart: Boolean = false,
 ) {
     /** Active mode restricted to enabled modes, or null if all screensaver modes are disabled. */
     fun effectiveMode(): String? = when {

@@ -150,6 +150,20 @@ object CoreWallPanelPolicy {
         return band
     }
 
+    /** Auto-Ambient is allowed on any tablet/kiosk display whenever enabled with at least one mode. */
+    fun shouldAllowAutoAmbient(
+        isAmbientCapableDisplay: Boolean,
+        ambientEnabled: Boolean,
+        hasAnyAmbientMode: Boolean,
+    ): Boolean = isAmbientCapableDisplay && ambientEnabled && hasAnyAmbientMode
+
+    /** Keeps dashboard awake on music only when explicitly opted in and Auto Now Playing is off. */
+    fun shouldStayAwakeForMusic(
+        stayAwakeOnMusic: Boolean,
+        autoNowPlaying: Boolean,
+        anyMusicPlaying: Boolean,
+    ): Boolean = stayAwakeOnMusic && !autoNowPlaying && anyMusicPlaying
+
     /**
      * Evaluates what idle action a panel should take:
      * - Never moves the user off a `leaveAlone` view (Security, Camera Wall, Settings, Setup).

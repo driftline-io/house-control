@@ -18,19 +18,20 @@ class CameraWebRtcHtmlTest {
     fun webrtcPlayerHtmlAvoidsVideoSuspensionAndHandlesCandidatesAndSdp() {
         val html = WEBRTC_PLAYER_HTML
         assertFalse("video must not start with opacity:0", "opacity:0" in html)
-        assertTrue("CSP must permit stun/turn schemes", "connect-src https://localhost stun: turn: turns:;" in html)
+        assertTrue("CSP must permit camera.local and stun/turn schemes", "connect-src https://camera.local https://localhost stun: turn: turns:;" in html)
 
         val onTrackIdx = html.indexOf("pc.ontrack =")
-        val srcObjIdx = html.indexOf("v.srcObject = remoteStream;")
+        val srcObjIdx = html.indexOf("if (v.srcObject !== remoteStream) v.srcObject = remoteStream;")
         assertTrue("ontrack handler missing", onTrackIdx >= 0)
-        assertTrue("v.srcObject must be bound only inside ontrack", srcObjIdx > onTrackIdx)
+        assertTrue("v.srcObject must be guarded and bound only inside ontrack", srcObjIdx > onTrackIdx)
         assertTrue("null sdpMid/sdpMLineIndex candidate fallback missing", "sdpMid: '0'" in html)
         assertTrue("fixSdpAnswer must be applied before setRemoteDescription", "fixSdpAnswer(lastOfferSdp, ev.answer)" in html)
 
+        val dcIdx = html.indexOf("pc.createDataChannel(res.dataChannel)")
         val audioIdx = html.indexOf("pc.addTransceiver('audio'")
         val videoIdx = html.indexOf("pc.addTransceiver('video'")
-        val dcIdx = html.indexOf("pc.createDataChannel(res.dataChannel)")
-        assertTrue(audioIdx in 0 until videoIdx && dcIdx > videoIdx)
+        assertTrue("dataChannel must follow audio+video transceivers for Nest SDM", audioIdx in 0 until videoIdx && dcIdx > videoIdx)
+        assertTrue("createOffer must request audio and video", "offerToReceiveAudio: true, offerToReceiveVideo: true" in html)
         assertTrue("pc.oniceconnectionstatechange" in html)
         assertTrue("connect_timeout" in html)
     }

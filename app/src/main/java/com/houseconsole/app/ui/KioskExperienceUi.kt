@@ -608,9 +608,9 @@ fun AmbientSettingsCard(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Stay awake while music plays", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
-                Text("Also wakes automatically when playback starts", style = WcType.label, color = t.inkMuted)
+                Text("Keeps dashboard on while music plays (turns off Auto Now Playing)", style = WcType.label, color = t.inkMuted)
             }
-            Switch(checked = ambient.stayAwakeOnMusic, onCheckedChange = { prefs.setAmbient(ambient.copy(stayAwakeOnMusic = it, wakeOnMusicStart = it)) })
+            Switch(checked = ambient.stayAwakeOnMusic, onCheckedChange = { on -> prefs.setAmbient(ambient.copy(stayAwakeOnMusic = on, wakeOnMusicStart = on, autoNowPlaying = if (on) false else ambient.autoNowPlaying)) })
         }
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -618,7 +618,7 @@ fun AmbientSettingsCard(
                 Text("Auto full-screen Now Playing", style = WcType.bodySm.copy(fontWeight = FontWeight.Medium), color = t.ink)
                 Text("Take over idle screen with album art & controls while music plays", style = WcType.bodySm.copy(fontSize = 11.5.sp), color = t.inkMuted)
             }
-            Switch(checked = ambient.autoNowPlaying, onCheckedChange = { prefs.setAmbient(ambient.copy(autoNowPlaying = it)) })
+            Switch(checked = ambient.autoNowPlaying, onCheckedChange = { on -> prefs.setAmbient(ambient.copy(autoNowPlaying = on, stayAwakeOnMusic = if (on) false else ambient.stayAwakeOnMusic, wakeOnMusicStart = if (on) false else ambient.wakeOnMusicStart)) })
         }
         if (ambient.autoNowPlaying) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

@@ -3,9 +3,9 @@
 # Files not listed here must stay <= 600 lines.
 # Existing large files may shrink freely, never grow beyond their pinned count.
   2766 ios/Packages/HouseCore/Sources/HouseCore/HaSocket.swift
-  2757 app/src/main/java/com/houseconsole/app/MainActivity.kt
+  2735 app/src/main/java/com/houseconsole/app/MainActivity.kt
   2307 ios/Packages/HouseCore/Sources/HouseCore/AppConfig.swift
-  2050 app/src/main/java/com/houseconsole/app/ha/HaSocket.kt
+  2048 app/src/main/java/com/houseconsole/app/ha/HaSocket.kt
   1865 app/src/main/java/com/houseconsole/app/ui/Calendar.kt
   1810 app/src/main/java/com/houseconsole/app/assistant/AssistantEngine.kt
   1756 app/src/main/java/com/houseconsole/app/ui/OverviewCards.kt
@@ -66,8 +66,8 @@
    712 ios/Packages/HouseCore/Sources/HouseCore/NetworkEngine.swift
    706 home-assistant/custom_components/house_control/presence.py
    694 ios/HouseConsole/Tabs/CarsTab.swift
-   693 ios/HouseConsole/Media/CameraStreamPool.swift
    692 ios/Packages/HouseCore/Sources/HouseCore/HouseControlProtocol.swift
+   691 ios/HouseConsole/Media/CameraStreamPool.swift
    660 ios/Packages/HouseCore/Sources/HouseCore/PowerBreakdown.swift
    654 ios/Packages/HouseCore/Sources/HouseCore/EntityResolver.swift
    653 ios/Packages/HouseCore/Sources/HouseCore/WidgetSnapshot.swift

@@ -128,7 +128,7 @@ internal val WEBRTC_PLAYER_HTML = """
 <!doctype html>
 <html>
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src mediastream: blob:; connect-src https://localhost stun: turn: turns:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src mediastream: blob: data:; connect-src https://camera.local https://localhost stun: turn: turns:;">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <style>
   html, body { margin:0; padding:0; width:100%; height:100%; background:#0B0F17; overflow:hidden; }
@@ -138,7 +138,7 @@ internal val WEBRTC_PLAYER_HTML = """
 <body>
 <video id="v" autoplay playsinline muted></video>
 <script>
-let pc = null, sessionId = null, remoteReady = false, localStream = null, wantedTwoWay = false, connectTimer = null, isReady = false, lastOfferSdp = '';
+let pc = null, sessionId = null, remoteReady = false, localStream = null, wantedTwoWay = false, connectTimer = null, isReady = false, lastOfferSdp = '', started = false;
 const localQueue = [], remoteQueue = [];
 const remoteStream = new MediaStream();
 const v = document.getElementById('v');
@@ -202,6 +202,48 @@ window.initPeer = async (res, enableTwoWay) => {
       ? res.configuration
       : { iceServers: [{ urls: 'stun:stun.home-assistant.io:3478' }, { urls: 'stun:stun.l.google.com:19302' }] };
     pc = new RTCPeerConnection(cfg);
+    pc.ontrack = (ev) => {
+      console.log('ontrack', ev.track && ev.track.kind, 'streams=', ev.streams ? ev.streams.length : 0);
+      if (ev.track && !remoteStream.getTracks().some((t) => t.id === ev.track.id)) {
+        remoteStream.addTrack(ev.track);
+      }
+      if (ev.track && ev.track.kind === 'video') {
+        ev.track.onunmute = () => { v.play().catch(() => {}); };
+        if (typeof v.requestVideoFrameCallback === 'function') {
+          v.requestVideoFrameCallback(() => markLive());
+        }
+      }
+      if (v.srcObject !== remoteStream) v.srcObject = remoteStream;
+      v.play().catch((e) => console.log('play err', e));
+    };
+    pc.onicecandidate = (ev) => {
+      if (!ev.candidate) return;
+      const c = JSON.stringify(ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate);
+      if (sessionId) HaBridge.sendCandidate(sessionId, c);
+      else localQueue.push(c);
+    };
+    pc.oniceconnectionstatechange = () => {
+      if (!pc) return;
+      const st = pc.iceConnectionState;
+      console.log('iceState', st);
+      if (st === 'connected' || st === 'completed') {
+        v.play().catch(() => {});
+      } else if (st === 'failed' || st === 'closed') {
+        try { HaBridge.onError('ice:' + st); } catch (e) {}
+      }
+    };
+    pc.onicegatheringstatechange = () => {
+      if (pc) console.log('iceGather', pc.iceGatheringState);
+    };
+    pc.onconnectionstatechange = () => {
+      console.log('connState', pc && pc.connectionState);
+      if (pc && (pc.connectionState === 'failed' || pc.connectionState === 'closed')) {
+        try { HaBridge.onError('conn:' + pc.connectionState); } catch (e) {}
+      }
+    };
+    pc.onsignalingstatechange = () => {
+      if (pc) console.log('sigState', pc.signalingState);
+    };
     clearConnectTimer();
     connectTimer = setTimeout(() => { if (!isReady) { try { HaBridge.onError('connect_timeout'); } catch (_) {} } }, 18000);
     let addedMic = false;
@@ -227,54 +269,18 @@ window.initPeer = async (res, enableTwoWay) => {
     }
     pc.addTransceiver('video', { direction: 'recvonly' });
     if (res && res.dataChannel) { pc.createDataChannel(res.dataChannel); }
-    pc.ontrack = (ev) => {
-      console.log('ontrack', ev.track && ev.track.kind, 'streams=', ev.streams ? ev.streams.length : 0);
-      if (ev.track && !remoteStream.getTracks().some((t) => t.id === ev.track.id)) {
-        remoteStream.addTrack(ev.track);
-      }
-      if (ev.track && ev.track.kind === 'video') {
-        ev.track.onunmute = () => { v.play().catch(() => {}); };
-        if (typeof v.requestVideoFrameCallback === 'function') {
-          v.requestVideoFrameCallback(() => markLive());
-        }
-      }
-      v.srcObject = remoteStream;
-      v.play().catch((e) => console.log('play err', e));
-    };
-    pc.onicecandidate = (ev) => {
-      if (!ev.candidate) return;
-      const c = JSON.stringify(ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate);
-      if (sessionId) HaBridge.sendCandidate(sessionId, c);
-      else localQueue.push(c);
-    };
-    pc.oniceconnectionstatechange = () => {
-      if (!pc) return;
-      const st = pc.iceConnectionState;
-      if (st === 'connected' || st === 'completed') {
-        v.play().catch(() => {});
-      } else if (st === 'failed' || st === 'closed') {
-        try { HaBridge.onError('ice:' + st); } catch (e) {}
-      }
-    };
-    pc.onconnectionstatechange = () => {
-      console.log('connState', pc && pc.connectionState);
-      if (pc && (pc.connectionState === 'failed' || pc.connectionState === 'closed')) {
-        try { HaBridge.onError('conn:' + pc.connectionState); } catch (e) {}
-      }
-    };
-    const offer = await pc.createOffer();
+    const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
     await pc.setLocalDescription(offer);
-    if (pc.iceGatheringState !== 'complete') {
-      await new Promise((resolve) => {
-        const done = () => { clearTimeout(tm); resolve(); };
-        const tm = setTimeout(done, 1500);
-        pc.addEventListener('icegatheringstatechange', () => {
-          if (pc && pc.iceGatheringState === 'complete') done();
-        });
-      });
+    let extraCands = '';
+    while (localQueue.length) {
+      try {
+        const parsed = JSON.parse(localQueue.shift());
+        if (parsed && parsed.candidate) extraCands += 'a=' + parsed.candidate + '\r\n';
+      } catch (_) {}
     }
-    const finalSdp = (pc.localDescription && pc.localDescription.sdp) || offer.sdp;
+    const finalSdp = (offer.sdp || '') + extraCands;
     lastOfferSdp = finalSdp;
+    console.log('sendOffer len=', finalSdp.length);
     HaBridge.sendOffer(finalSdp);
   } catch (e) {
     console.log('initPeer err', e && e.message);
@@ -285,12 +291,19 @@ window.initPeer = async (res, enableTwoWay) => {
 window.onHaEvent = async (ev) => {
   try {
     if (!pc || !ev) return;
+    console.log('haEvent', ev.type);
     if (ev.type === 'session' && ev.session_id) {
       sessionId = ev.session_id;
       while (localQueue.length) HaBridge.sendCandidate(sessionId, localQueue.shift());
     } else if (ev.type === 'answer' && ev.answer) {
       const fixedSdp = fixSdpAnswer(lastOfferSdp, ev.answer);
-      await pc.setRemoteDescription({ type: 'answer', sdp: fixedSdp });
+      try {
+        await pc.setRemoteDescription({ type: 'answer', sdp: fixedSdp });
+        console.log('setRemoteDescription ok');
+      } catch (srdErr) {
+        console.log('setRemoteDescription err', srdErr && srdErr.message);
+        throw srdErr;
+      }
       remoteReady = true;
       if (wantedTwoWay && localStream) {
         const audioSection = (fixedSdp.split('m=audio')[1] || '').split('m=')[0] || '';
@@ -317,7 +330,7 @@ window.onHaEvent = async (ev) => {
   }
 };
 
-HaBridge.start();
+if (!started) { started = true; HaBridge.start(); }
 </script>
 </body>
 </html>

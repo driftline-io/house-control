@@ -115,4 +115,66 @@ class CoreWallPanelPolicyTest {
         val snap = HouseControlProtocol.applyDelta(HouseControlProtocol.StateSnapshot(), delta)
         assertEquals("night", snap.wallPanels["hallway"]?.mode)
     }
+
+    @Test
+    fun autoAmbientAllowedAndStayAwakeMusicRespectsAutoNowPlaying() {
+        assertTrue(
+            CoreWallPanelPolicy.shouldAllowAutoAmbient(
+                isAmbientCapableDisplay = true,
+                ambientEnabled = true,
+                hasAnyAmbientMode = true,
+            ),
+        )
+        assertFalse(
+            CoreWallPanelPolicy.shouldAllowAutoAmbient(
+                isAmbientCapableDisplay = false,
+                ambientEnabled = true,
+                hasAnyAmbientMode = true,
+            ),
+        )
+        assertFalse(
+            CoreWallPanelPolicy.shouldAllowAutoAmbient(
+                isAmbientCapableDisplay = true,
+                ambientEnabled = false,
+                hasAnyAmbientMode = true,
+            ),
+        )
+        assertFalse(
+            CoreWallPanelPolicy.shouldAllowAutoAmbient(
+                isAmbientCapableDisplay = true,
+                ambientEnabled = true,
+                hasAnyAmbientMode = false,
+            ),
+        )
+
+        // Legacy contradictory defaults (stayAwakeOnMusic=true AND autoNowPlaying=true) must not block Ambient
+        assertFalse(
+            CoreWallPanelPolicy.shouldStayAwakeForMusic(
+                stayAwakeOnMusic = true,
+                autoNowPlaying = true,
+                anyMusicPlaying = true,
+            ),
+        )
+        assertTrue(
+            CoreWallPanelPolicy.shouldStayAwakeForMusic(
+                stayAwakeOnMusic = true,
+                autoNowPlaying = false,
+                anyMusicPlaying = true,
+            ),
+        )
+        assertFalse(
+            CoreWallPanelPolicy.shouldStayAwakeForMusic(
+                stayAwakeOnMusic = true,
+                autoNowPlaying = false,
+                anyMusicPlaying = false,
+            ),
+        )
+        assertFalse(
+            CoreWallPanelPolicy.shouldStayAwakeForMusic(
+                stayAwakeOnMusic = false,
+                autoNowPlaying = false,
+                anyMusicPlaying = true,
+            ),
+        )
+    }
 }

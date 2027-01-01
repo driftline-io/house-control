@@ -1527,12 +1527,13 @@ class MainActivity : ComponentActivity() {
         androidx.compose.runtime.LaunchedEffect(appConfig.musicAssistantEnabled, appConfig.musicAssistantUrl, appConfig.partyJukeboxEnabled) {
             app.musicAssistant.connectIfEnabled(appConfig.musicAssistantEnabled, appConfig.musicAssistantUrl, appConfig.partyJukeboxEnabled)
         }
-        androidx.compose.runtime.LaunchedEffect(anyMusicPlaying, ambientCfg.wakeOnMusicStart) {
-            if (anyMusicPlaying && !prevMusicPlaying && ambientCfg.wakeOnMusicStart && ambientActive.value && !ambientPreview.value) {
+        androidx.compose.runtime.LaunchedEffect(anyMusicPlaying, ambientCfg.wakeOnMusicStart, ambientCfg.autoNowPlaying) {
+            if (anyMusicPlaying && !prevMusicPlaying && ambientCfg.wakeOnMusicStart && !ambientCfg.autoNowPlaying && ambientActive.value && !ambientPreview.value) {
                 lastTouchMs.longValue = System.currentTimeMillis(); ambientActive.value = false
             }
             prevMusicPlaying = anyMusicPlaying
         }
+        androidx.compose.runtime.LaunchedEffect(ambientCfg.enabled) { if (ambientMode.value != ambientCfg.enabled) ambientMode.value = ambientCfg.enabled }
         androidx.compose.runtime.LaunchedEffect(entities) {
             redrawWatchdog.markDataReloaded(ambientActive.value)
         }
@@ -1700,52 +1701,29 @@ class MainActivity : ComponentActivity() {
         // Wall-panel idle & return-home monitor: respects Leave-Alone views, view dwell, lux/night exits & Ambient
         var lastViewChangedMs by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
         androidx.compose.runtime.LaunchedEffect(tab, openArea, settingsOpen.value) { lastViewChangedMs = System.currentTimeMillis() }
-        androidx.compose.runtime.LaunchedEffect(
-            ambientMode.value, ambientCfg.enabled, ambientCfg.enabledModes, ambientCfg.autoNowPlaying,
-            ambientCfg.idleTimeoutSec, ambientCfg.idleReturnHomeMin, ambientCfg.leaveAloneOnSensitiveViews,
-            isTabletMode, full3d, openCamera, kioskActiveForAmbient, screenHealthActive, wallMode.value,
-        ) {
-            fun clearForHomeReturn() {
-                tab = com.houseconsole.app.ui.Tab.Overview; openArea = null; settingsOpen.value = false; openClimate = null
-                openCover = null; openCameraWall = false; openVacuum = null; openMedia = null; openAlarm = false
-                openSearch = false; openHistory = null; openCustomizeOverview = false; openCustomizeMenu = false
-                openDoorbellSettings = false; openAssistant = false; openBrainLog = false; openRhythm = false
-                openAdmin = false; openDigest = false; openHealth = false; openTimers = false
-                openMediaLibrary = false; openPromiseDialog = false; openVacationSchedule = false; navStack.clear()
-            }
-            var prevPanelMode = wallPanelState.mode
-            while (true) {
-                kotlinx.coroutines.delay(5_000L)
-                val now = System.currentTimeMillis()
-                val curMode = wallPanelState.mode
-                val wasNight = prevPanelMode == com.houseconsole.core.ha.CoreWallPanelPolicy.MODE_NIGHT
-                prevPanelMode = curMode
-                val hasAnyAmbient = ambientCfg.enabled && (ambientCfg.enabledModes.isNotEmpty() || ambientCfg.autoNowPlaying)
-                val ambientAllowedNow = isTabletMode && ambientMode.value && hasAnyAmbient &&
-                    (wallMode.value || kioskActiveForAmbient || curMode == com.houseconsole.core.ha.CoreWallPanelPolicy.MODE_NIGHT)
-                val leaveAlone = full3d || openCamera != null || guestState.active || setupOpen.value || (ambientCfg.stayAwakeOnMusic && anyMusicPlaying) ||
-                    (ambientCfg.leaveAloneOnSensitiveViews && (tab == com.houseconsole.app.ui.Tab.Security || openCameraWall || settingsOpen.value || openAdmin || openAlarm))
-                when (com.houseconsole.core.ha.CoreWallPanelPolicy.evaluateIdleAction(
-                    panelMode = curMode, wasNightMode = wasNight,
-                    inAutoAmbient = ambientActive.value && !ambientPreview.value,
-                    ambientAllowedNow = ambientAllowedNow, isHomeTab = tab == com.houseconsole.app.ui.Tab.Overview && openArea == null,
-                    onLeaveAloneScreen = leaveAlone, untouchedMs = now - lastTouchMs.longValue, viewAgeMs = now - lastViewChangedMs,
-                    ambientTimeoutMs = if (ambientCfg.idleTimeoutSec > 0) ambientCfg.idleTimeoutSec * 1_000L else 0L,
-                    returnHomeTimeoutMs = if (ambientCfg.idleReturnHomeMin > 0) ambientCfg.idleReturnHomeMin * 60_000L else 0L,
-                )) {
-                    com.houseconsole.core.ha.CoreWallPanelPolicy.IdleAction.ENTER_AMBIENT -> {
-                        clearForHomeReturn(); ambientPreview.value = false; ambientActive.value = true
-                    }
-                    com.houseconsole.core.ha.CoreWallPanelPolicy.IdleAction.RETURN_HOME_EXIT_NIGHT -> {
-                        ambientPreview.value = false; ambientActive.value = false; clearForHomeReturn(); lastTouchMs.longValue = now
-                    }
-                    com.houseconsole.core.ha.CoreWallPanelPolicy.IdleAction.RETURN_HOME_IDLE -> {
-                        clearForHomeReturn(); lastTouchMs.longValue = now
-                    }
-                    com.houseconsole.core.ha.CoreWallPanelPolicy.IdleAction.NONE -> Unit
-                }
-            }
+        fun clearForHomeReturn() {
+            tab = com.houseconsole.app.ui.Tab.Overview; openArea = null; settingsOpen.value = false; openClimate = null
+            openCover = null; openCameraWall = false; openVacuum = null; openMedia = null; openAlarm = false
+            openSearch = false; openHistory = null; openCustomizeOverview = false; openCustomizeMenu = false
+            openDoorbellSettings = false; openAssistant = false; openBrainLog = false; openRhythm = false
+            openAdmin = false; openDigest = false; openHealth = false; openTimers = false
+            openMediaLibrary = false; openPromiseDialog = false; openVacationSchedule = false; navStack.clear()
         }
+        val isAmbientCapableDisplay = BuildConfig.KIOSK_EDITION || isTabletMode || androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600
+        com.houseconsole.app.kiosk.WallPanelIdleMonitor(
+            ambientCfg = ambientCfg, wallPanelState = wallPanelState, anyMusicPlaying = anyMusicPlaying,
+            isAmbientCapableDisplay = isAmbientCapableDisplay, guestActive = guestState.active, full3d = full3d,
+            openCamera = openCamera != null, openCameraWall = openCameraWall, settingsOpen = settingsOpen.value,
+            setupOpen = setupOpen.value, openAdmin = openAdmin, openAlarm = openAlarm,
+            isHomeTab = tab == com.houseconsole.app.ui.Tab.Overview && openArea == null,
+            isSecurityTab = tab == com.houseconsole.app.ui.Tab.Security,
+            inAutoAmbient = ambientActive.value && !ambientPreview.value,
+            getUntouchedMs = { System.currentTimeMillis() - lastTouchMs.longValue },
+            getViewAgeMs = { System.currentTimeMillis() - lastViewChangedMs },
+            onEnterAmbient = { now -> clearForHomeReturn(); ambientEnteredAtMs = now; ambientPreview.value = false; ambientActive.value = true },
+            onReturnHomeExitNight = { now -> ambientPreview.value = false; ambientActive.value = false; clearForHomeReturn(); lastTouchMs.longValue = now },
+            onReturnHomeIdle = { now -> clearForHomeReturn(); lastTouchMs.longValue = now },
+        )
 
         // Auto-switch to the detected room's Area when positioning and auto-morphing are enabled.
         // If the user explicitly navigates elsewhere, pause auto-switching until the device has been idle for >= 60 s.

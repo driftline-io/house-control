@@ -90,6 +90,95 @@ internal fun rememberWallPanelLiveState(
     return wallPanelState
 }
 
+@Composable
+internal fun WallPanelIdleMonitor(
+    ambientCfg: AmbientSettings,
+    wallPanelState: WallPanelLiveState,
+    anyMusicPlaying: Boolean,
+    isAmbientCapableDisplay: Boolean,
+    guestActive: Boolean,
+    full3d: Boolean,
+    openCamera: Boolean,
+    openCameraWall: Boolean,
+    settingsOpen: Boolean,
+    setupOpen: Boolean,
+    openAdmin: Boolean,
+    openAlarm: Boolean,
+    isHomeTab: Boolean,
+    isSecurityTab: Boolean,
+    inAutoAmbient: Boolean,
+    getUntouchedMs: () -> Long,
+    getViewAgeMs: () -> Long,
+    onEnterAmbient: (nowMs: Long) -> Unit,
+    onReturnHomeExitNight: (nowMs: Long) -> Unit,
+    onReturnHomeIdle: (nowMs: Long) -> Unit,
+) {
+    val latestAmbientCfg by rememberUpdatedState(ambientCfg)
+    val latestWallPanelState by rememberUpdatedState(wallPanelState)
+    val latestAnyMusicPlaying by rememberUpdatedState(anyMusicPlaying)
+    val latestIsAmbientCapable by rememberUpdatedState(isAmbientCapableDisplay)
+    val latestGuestActive by rememberUpdatedState(guestActive)
+    val latestFull3d by rememberUpdatedState(full3d)
+    val latestOpenCamera by rememberUpdatedState(openCamera)
+    val latestOpenCameraWall by rememberUpdatedState(openCameraWall)
+    val latestSettingsOpen by rememberUpdatedState(settingsOpen)
+    val latestSetupOpen by rememberUpdatedState(setupOpen)
+    val latestOpenAdmin by rememberUpdatedState(openAdmin)
+    val latestOpenAlarm by rememberUpdatedState(openAlarm)
+    val latestIsHomeTab by rememberUpdatedState(isHomeTab)
+    val latestIsSecurityTab by rememberUpdatedState(isSecurityTab)
+    val latestInAutoAmbient by rememberUpdatedState(inAutoAmbient)
+    val latestGetUntouchedMs by rememberUpdatedState(getUntouchedMs)
+    val latestGetViewAgeMs by rememberUpdatedState(getViewAgeMs)
+    val latestOnEnterAmbient by rememberUpdatedState(onEnterAmbient)
+    val latestOnReturnHomeExitNight by rememberUpdatedState(onReturnHomeExitNight)
+    val latestOnReturnHomeIdle by rememberUpdatedState(onReturnHomeIdle)
+
+    LaunchedEffect(Unit) {
+        var prevPanelMode = latestWallPanelState.mode
+        while (true) {
+            delay(5_000L)
+            val now = System.currentTimeMillis()
+            val cfgNow = latestAmbientCfg
+            val curMode = latestWallPanelState.mode
+            val wasNight = prevPanelMode == CoreWallPanelPolicy.MODE_NIGHT
+            prevPanelMode = curMode
+            val hasAnyAmbient = cfgNow.enabled && (cfgNow.enabledModes.isNotEmpty() || cfgNow.autoNowPlaying)
+            val ambientAllowedNow = CoreWallPanelPolicy.shouldAllowAutoAmbient(
+                isAmbientCapableDisplay = latestIsAmbientCapable,
+                ambientEnabled = cfgNow.enabled,
+                hasAnyAmbientMode = hasAnyAmbient,
+            )
+            val stayAwakeMusic = CoreWallPanelPolicy.shouldStayAwakeForMusic(
+                stayAwakeOnMusic = cfgNow.stayAwakeOnMusic,
+                autoNowPlaying = cfgNow.autoNowPlaying,
+                anyMusicPlaying = latestAnyMusicPlaying,
+            )
+            val leaveAlone = latestFull3d || latestOpenCamera || latestGuestActive || latestSetupOpen || stayAwakeMusic ||
+                (cfgNow.leaveAloneOnSensitiveViews && (latestIsSecurityTab || latestOpenCameraWall || latestSettingsOpen || latestOpenAdmin || latestOpenAlarm))
+            when (
+                CoreWallPanelPolicy.evaluateIdleAction(
+                    panelMode = curMode,
+                    wasNightMode = wasNight,
+                    inAutoAmbient = latestInAutoAmbient,
+                    ambientAllowedNow = ambientAllowedNow,
+                    isHomeTab = latestIsHomeTab,
+                    onLeaveAloneScreen = leaveAlone,
+                    untouchedMs = latestGetUntouchedMs(),
+                    viewAgeMs = latestGetViewAgeMs(),
+                    ambientTimeoutMs = if (cfgNow.idleTimeoutSec > 0) cfgNow.idleTimeoutSec * 1_000L else 0L,
+                    returnHomeTimeoutMs = if (cfgNow.idleReturnHomeMin > 0) cfgNow.idleReturnHomeMin * 60_000L else 0L,
+                )
+            ) {
+                CoreWallPanelPolicy.IdleAction.ENTER_AMBIENT -> latestOnEnterAmbient(now)
+                CoreWallPanelPolicy.IdleAction.RETURN_HOME_EXIT_NIGHT -> latestOnReturnHomeExitNight(now)
+                CoreWallPanelPolicy.IdleAction.RETURN_HOME_IDLE -> latestOnReturnHomeIdle(now)
+                CoreWallPanelPolicy.IdleAction.NONE -> Unit
+            }
+        }
+    }
+}
+
 internal object WallPanelRuntime {
     @Volatile
     var isPanelNightNow: Boolean = false

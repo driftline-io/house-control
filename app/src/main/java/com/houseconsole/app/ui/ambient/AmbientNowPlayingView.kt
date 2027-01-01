@@ -31,9 +31,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -287,12 +289,23 @@ internal fun AmbientNowPlayingView(
 
         if (wide && showLyricsPanel) {
             Row(
-                Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 48.dp),
+                Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
+                    .padding(start = 44.dp, end = 44.dp, top = 24.dp, bottom = (bottomReserveDp * 0.65f).coerceAtLeast(32.dp)),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(42.dp),
             ) {
                 NowPlayingCore(player, title, artist, artwork, accentColor, 240.dp, hasLyrics, lyricsOn, { lyricsOn = !lyricsOn }, onMediaAction, Modifier.weight(0.95f))
-                LyricsPanel(player, title, artist, lightOnDark = true, accentColor = accentColor, modifier = Modifier.weight(1.15f).height(390.dp), preloaded = lyricsResult)
+                LyricsPanel(
+                    player,
+                    title,
+                    artist,
+                    lightOnDark = true,
+                    accentColor = accentColor,
+                    modifier = Modifier.weight(1.15f).fillMaxHeight(0.76f).heightIn(min = 320.dp, max = 520.dp),
+                    preloaded = lyricsResult,
+                )
             }
         } else {
             Column(
@@ -302,7 +315,7 @@ internal fun AmbientNowPlayingView(
             ) {
                 NowPlayingCore(player, title, artist, artwork, accentColor, if (compactLandscape) 128.dp else if (wide) 244.dp else 184.dp, hasLyrics, lyricsOn, { lyricsOn = !lyricsOn }, onMediaAction, Modifier.fillMaxWidth())
                 if (showLyricsPanel && !compactLandscape) {
-                    LyricsPanel(player, title, artist, lightOnDark = true, accentColor = accentColor, modifier = Modifier.fillMaxWidth().height(180.dp), preloaded = lyricsResult)
+                    LyricsPanel(player, title, artist, lightOnDark = true, accentColor = accentColor, modifier = Modifier.fillMaxWidth().height(210.dp), preloaded = lyricsResult)
                 }
             }
         }
