@@ -380,6 +380,7 @@ def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, A
             "alert_calls": dict(data.get("alert_calls") or {"active": [], "recent": [], "updated_at_ms": 0, "trace_latency": False}),
             "alert_diagnostics": dict(data.get("alert_diagnostics") or {"trace_latency": False, "recent_traces": []}),
             "paired_devices": _safe_paired_devices_list(data),
+            "attention_dismissals": dict(data.get("attention_dismissals") or {}),
         }
     non_admin_cfg = {
         k: v for k, v in raw_cfg.items()
@@ -414,6 +415,7 @@ def sanitize_state_for_user(data: dict[str, Any], is_admin: bool) -> dict[str, A
         "comfort_profiles": list(data.get("comfort_profiles") or []),
         "active_comfort_profile": str(data.get("active_comfort_profile") or ""),
         "alert_calls": _sanitize_alert_calls_for_non_admin(data.get("alert_calls")),
+        "attention_dismissals": dict(data.get("attention_dismissals") or {}),
     }
 
 
@@ -430,7 +432,7 @@ def sanitize_delta_for_user(delta: dict[str, Any], is_admin: bool) -> dict[str, 
     allowed_changed = [
         k for k in (delta.get("changed") or [])
         if k in (
-            "batons", "appliance_claims", "shared_config", "energy_watch", "presence_state",
+            "batons", "appliance_claims", "attention_dismissals", "shared_config", "energy_watch", "presence_state",
             "tv_rooms", "tv_sleep_timers", "surplus_arbiter", "pv_health", "timed_commands",
             "load_shedding", "comfort_profiles", "alert_calls",
         )
@@ -444,7 +446,7 @@ def sanitize_delta_for_user(delta: dict[str, Any], is_admin: bool) -> dict[str, 
         "claims_updated_at_ms": int(delta.get("claims_updated_at_ms", 0)),
         "changed": allowed_changed,
     }
-    for key in ("batons", "appliance_claims", "energy_watch", "tv_sleep_timers", "timed_commands"):
+    for key in ("batons", "appliance_claims", "attention_dismissals", "energy_watch", "tv_sleep_timers", "timed_commands"):
         if key in delta:
             out[key] = dict(delta[key] or {})
     if "presence_state" in delta:

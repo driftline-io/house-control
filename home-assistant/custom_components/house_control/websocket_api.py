@@ -53,6 +53,7 @@ from .ws_core import (  # noqa: F401
     ws_clear_rescue,
     ws_configure_sentinel,
     ws_delete_promise,
+    ws_dismiss_attention,
     ws_export_backup,
     ws_override_light_schedule,
     ws_record_kept_quiet,
@@ -118,6 +119,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_subscribe,
         ws_update_config,
         ws_ack_baton,
+        ws_dismiss_attention,
         ws_claim_appliance,
         ws_add_promise,
         ws_delete_promise,
@@ -231,6 +233,7 @@ def ws_ping(
                 "alert_latency_trace",
                 "home_dossier",
                 "floorplan_meta",
+                "attention_dismissals",
             ],
         },
     )

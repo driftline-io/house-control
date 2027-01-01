@@ -184,6 +184,35 @@ async def _run_script() -> None:
         )
         assert guest.messages[-1]["success"] is True and guest.messages[-1]["result"]["baton"]["status"] == "snoozed", guest.messages[-1]
 
+        # 6b. Household attention dismissal persists & pushes delta to admin and non-admin, and supports undismiss
+        await ws_api.ws_dismiss_attention(
+            hass,
+            guest,
+            {
+                "id": 93,
+                "type": "house_control/dismiss_attention",
+                "attention_id": "appliance_done:washer",
+                "entity_changed_ms": 1_700_000_123_000,
+            },
+        )
+        assert guest.messages[-1]["success"] is True, guest.messages[-1]
+        assert "appliance_done:washer" in state.data["attention_dismissals"]
+        admin_delta = [m for m in admin.messages if m.get("type") == "event" and "attention_dismissals" in (m.get("event") or {}).get("changed", [])]
+        assert admin_delta, "Expected attention_dismissals push delta to admin subscriber"
+        non_admin_delta = store_mod.sanitize_delta_for_user(admin_delta[-1]["event"], False)
+        assert non_admin_delta is not None and "appliance_done:washer" in non_admin_delta.get("attention_dismissals", {})
+        await ws_api.ws_dismiss_attention(
+            hass,
+            admin,
+            {
+                "id": 94,
+                "type": "house_control/dismiss_attention",
+                "attention_id": "appliance_done:washer",
+                "undismiss": True,
+            },
+        )
+        assert admin.messages[-1]["success"] is True and "appliance_done:washer" not in state.data["attention_dismissals"]
+
         # 7. Timed command arm + non-admin cover/switch restriction + admin cancel
         await ws_api.ws_arm_timed_command(
             hass, guest, {"id": 10, "type": "house_control/arm_timed_command", "command": {"entity_id": "cover.garage", "duration_sec": 60, "action_service": "open_cover", "revert_service": "close_cover"}}

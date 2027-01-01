@@ -278,4 +278,52 @@ class TabAttentionEngineTest {
         assertEquals("lock.mycar_lock", VehicleDiscovery.resolveDoorLockEntity(unmappedEv, cableEntities)?.id)
         assertTrue(TabAttentionEngine.evaluate(AppConfig(entities = EntityConfig(evs = listOf(unmappedEv))), cableEntities, emptyList(), emptyMap()).byTab[Tab.Cars].orEmpty().none { it.id.startsWith("car_unlock:") })
     }
+
+    @Test
+    fun householdDismissalHidesApplianceAlertAcrossDevicesAndReappearsOnNewCycle() {
+        val cfg = AppConfig(entities = EntityConfig(washerStatus = "sensor.washer", dishwasherStatus = "sensor.dishwasher"))
+        val entitiesCycle1 = mapOf(
+            "sensor.washer" to Entity("sensor.washer", "finished", buildJsonObject {}, lastChanged = 1_000.0),
+            "sensor.dishwasher" to Entity("sensor.dishwasher", "finished", buildJsonObject {}, lastChanged = 1_100.0),
+        )
+        val brain = HouseControlProtocol.StateSnapshot(
+            version = 7L,
+            attentionDismissals = mapOf(
+                "appliance_done:washer" to com.houseconsole.core.ha.CoreAttentionDismissalSync.AttentionDismissalEntry(
+                    id = "appliance_done:washer",
+                    dismissedAtMs = 1_005_000L,
+                    dismissedBy = "Alex",
+                    entityChangedMs = 1_000_000L,
+                ),
+            ),
+        )
+        val summary = TabAttentionEngine.evaluate(
+            config = cfg,
+            entities = entitiesCycle1,
+            areas = emptyList(),
+            areaOf = emptyMap(),
+            haBrainState = brain,
+            dismissedIds = emptySet(),
+            nowMs = 1_010_000L,
+        )
+        val deviceIds = summary.byTab[Tab.Devices].orEmpty().map { it.id }
+        assertFalse("appliance_done:washer" in deviceIds)
+        assertTrue("appliance_done:dishwasher" in deviceIds)
+
+        // New wash cycle after dismissal automatically brings back the washer banner
+        val entitiesCycle2 = mapOf(
+            "sensor.washer" to Entity("sensor.washer", "finished", buildJsonObject {}, lastChanged = 2_000.0),
+            "sensor.dishwasher" to Entity("sensor.dishwasher", "finished", buildJsonObject {}, lastChanged = 1_100.0),
+        )
+        val nextSummary = TabAttentionEngine.evaluate(
+            config = cfg,
+            entities = entitiesCycle2,
+            areas = emptyList(),
+            areaOf = emptyMap(),
+            haBrainState = brain,
+            dismissedIds = emptySet(),
+            nowMs = 2_010_000L,
+        )
+        assertTrue("appliance_done:washer" in nextSummary.byTab[Tab.Devices].orEmpty().map { it.id })
+    }
 }

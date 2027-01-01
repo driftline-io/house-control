@@ -141,6 +141,33 @@ final class Wave2TactileAndSpatialTests: XCTestCase {
         let secIds = alerts.byTabKey["Security", default: []].map(\.id)
         XCTAssertTrue(secIds.contains("alarm:alarm_control_panel.home"))
         XCTAssertFalse(secIds.contains("lock_open:lock.front"))
+
+        // Household-synced dismissal hides finished washer across devices and reappears on a new cycle
+        let brain = HouseControlProtocol.StateSnapshot(
+            version: 3,
+            attentionDismissals: [
+                "appliance_done:washer": AttentionDismissalSync.Entry(
+                    id: "appliance_done:washer",
+                    dismissedAtMs: 1_005_000,
+                    dismissedBy: "Alex",
+                    entityChangedMs: 1_000_000
+                )
+            ]
+        )
+        let syncedHidden = TabAttentionEngine.evaluate(
+            config: AppConfig(entities: EntityConfig(washerStatus: "sensor.washer")),
+            entities: ["sensor.washer": Entity(id: "sensor.washer", state: "finished", lastChanged: 1_000.0)],
+            haBrainState: brain,
+            nowMs: 1_010_000
+        )
+        XCTAssertTrue(syncedHidden.byTabKey["Devices", default: []].isEmpty)
+        let syncedNewCycle = TabAttentionEngine.evaluate(
+            config: AppConfig(entities: EntityConfig(washerStatus: "sensor.washer")),
+            entities: ["sensor.washer": Entity(id: "sensor.washer", state: "finished", lastChanged: 2_000.0)],
+            haBrainState: brain,
+            nowMs: 2_010_000
+        )
+        XCTAssertEqual(syncedNewCycle.byTabKey["Devices", default: []].first?.id, "appliance_done:washer")
     }
 
     func testAsleepVehicleStaleLockDoesNotAlertAndIgnoresChargeCableLock() {

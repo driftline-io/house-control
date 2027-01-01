@@ -80,7 +80,7 @@ def default_state() -> dict[str, Any]:
         "alert_calls": {"active": [], "recent": [], "updated_at_ms": 0, "trace_latency": False},
         "alert_diagnostics": {"trace_latency": False, "recent_traces": []},
         "paired_devices": {}, "paired_devices_pending": {},
-        "revoked_device_ids": [], "home_dossier": {}, "floorplan_meta": {},
+        "revoked_device_ids": [], "home_dossier": {}, "floorplan_meta": {}, "attention_dismissals": {},
     }
 
 

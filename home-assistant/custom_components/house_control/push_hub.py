@@ -31,6 +31,7 @@ TRACKED_SECTIONS = (
     "alert_calls",
     "home_dossier",
     "floorplan_meta",
+    "attention_dismissals",
 )
 
 

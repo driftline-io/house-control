@@ -2212,7 +2212,7 @@ class MainActivity : ComponentActivity() {
                         items = tabAttention.byTab[shownTab].orEmpty(),
                         currentSubView = when (shownTab) { com.houseconsole.app.ui.Tab.Areas -> roomsSubView; com.houseconsole.app.ui.Tab.Family -> familySubView; com.houseconsole.app.ui.Tab.Security -> securitySubView; com.houseconsole.app.ui.Tab.Devices -> manageSubView; else -> null },
                         onOpenTarget = { item -> com.houseconsole.app.ui.dispatchTabAttentionOpen(item, coordinator, ::applySubViewForKey) { dest, aid -> navigateTo(dest, newArea = aid) } },
-                        onDismiss = { coordinator.dismissAttention(it) },
+                        onDismiss = { com.houseconsole.app.ui.dispatchTabAttentionDismiss(it, tabAttention.byTab[shownTab].orEmpty(), coordinator, app.ha, useHaBrain, familySenderName, guestState.active, scope) },
                     )
                     when (shownTab) {
                     com.houseconsole.app.ui.Tab.Areas -> AreasSpaceHost(

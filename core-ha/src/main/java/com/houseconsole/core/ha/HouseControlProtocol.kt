@@ -64,7 +64,7 @@ object HouseControlProtocol {
         "kept_quiet", "automation_respect", "wall_panels", "sentinel_incidents",
         "presence_state", "tv_rooms", "tv_sleep_timers", "surplus_arbiter",
         "pv_health", "timed_commands", "load_shedding", "comfort_profiles",
-        "alert_calls", "home_dossier", "floorplan_meta",
+        "alert_calls", "home_dossier", "floorplan_meta", "attention_dismissals",
     )
 
     val EXPECTED_CAPABILITIES = setOf(
@@ -72,7 +72,7 @@ object HouseControlProtocol {
         "subscribe", "light_schedules", "energy_watch", "emergency_safeties",
         "kept_quiet", "wall_panels", "sentinel", "surplus_arbiter",
         "pv_health", "timed_commands", "load_shedding", "comfort_profiles", "event_ledger",
-        "home_dossier", "floorplan_meta",
+        "home_dossier", "floorplan_meta", "attention_dismissals",
     ) + HouseControlLatterProtocol.LATTER_CAPABILITIES + CoreTvAndMediaControl.TV_CAPABILITIES + CoreAlertCallsAndPairing.ALERT_CAPABILITIES
 
     @Serializable
@@ -143,6 +143,7 @@ object HouseControlProtocol {
         val tvRooms: CoreTvAndMediaControl.TvRoomsState? = null,
         val tvSleepTimers: Map<String, CoreTvAndMediaControl.TvSleepTimerState>? = null,
         val alertCalls: CoreAlertCallsAndPairing.AlertCallsStateSnapshot? = null,
+        val attentionDismissals: Map<String, CoreAttentionDismissalSync.AttentionDismissalEntry>? = null,
     )
 
     @Serializable
@@ -158,6 +159,7 @@ object HouseControlProtocol {
         val tvRooms: CoreTvAndMediaControl.TvRoomsState = CoreTvAndMediaControl.TvRoomsState(),
         val tvSleepTimers: Map<String, CoreTvAndMediaControl.TvSleepTimerState> = emptyMap(),
         val alertCalls: CoreAlertCallsAndPairing.AlertCallsStateSnapshot = CoreAlertCallsAndPairing.AlertCallsStateSnapshot(),
+        val attentionDismissals: Map<String, CoreAttentionDismissalSync.AttentionDismissalEntry> = emptyMap(),
         val promiseCount: Int = 0, val thermostatCount: Int = 0, val lightScheduleCount: Int = 0, val rescueCount: Int = 0,
     )
 
@@ -359,9 +361,10 @@ object HouseControlProtocol {
         val tvR = (obj["tv_rooms"] as? JsonObject)?.let(CoreTvAndMediaControl::parseTvRoomsState)
         val tvTimers = (obj["tv_sleep_timers"] as? JsonObject)?.let(CoreTvAndMediaControl::parseTvSleepTimers)
         val alerts = (obj["alert_calls"] as? JsonObject)?.let(CoreAlertCallsAndPairing::parseAlertCallsState)
+        val attnDismissals = (obj["attention_dismissals"] as? JsonObject)?.let(CoreAttentionDismissalSync::parseMap)
         return DeltaEvent(
             version, updatedAtMs, batonsUpdatedAtMs, claimsUpdatedAtMs, changed,
-            batons, claims, panels, incidents, sConf, pState, tvR, tvTimers, alerts,
+            batons, claims, panels, incidents, sConf, pState, tvR, tvTimers, alerts, attnDismissals,
         )
     }
 
@@ -381,6 +384,7 @@ object HouseControlProtocol {
             tvRooms = CoreTvAndMediaControl.parseTvRoomsState(stateObj["tv_rooms"] as? JsonObject),
             tvSleepTimers = CoreTvAndMediaControl.parseTvSleepTimers(stateObj["tv_sleep_timers"] as? JsonObject),
             alertCalls = CoreAlertCallsAndPairing.parseAlertCallsState(stateObj["alert_calls"] as? JsonObject),
+            attentionDismissals = CoreAttentionDismissalSync.parseMap(stateObj["attention_dismissals"] as? JsonObject),
             promiseCount = (stateObj["promises"] as? JsonArray)?.size ?: 0,
             thermostatCount = (stateObj["thermostats"] as? JsonArray)?.size ?: 0,
             lightScheduleCount = (stateObj["light_schedules"] as? JsonArray)?.size ?: 0,
@@ -428,6 +432,7 @@ object HouseControlProtocol {
             tvRooms = delta.tvRooms ?: current.tvRooms,
             tvSleepTimers = delta.tvSleepTimers ?: current.tvSleepTimers,
             alertCalls = delta.alertCalls ?: current.alertCalls,
+            attentionDismissals = delta.attentionDismissals ?: current.attentionDismissals,
         )
 
     private fun parseSentinelList(arr: JsonArray): List<SentinelIncidentSnapshot> = arr.mapNotNull { el ->

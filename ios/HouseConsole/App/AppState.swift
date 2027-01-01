@@ -71,10 +71,7 @@ final class AppState {
     var mouldDismissRevision: Int = 0
     var tariffClimateAdvice: ClimateIntelligence.TariffClimateAdvice? = nil
 
-    func dismissAttention(_ id: String) {
-        dismissedAttentionIds.insert(id)
-        rebuildDerivedCaches()
-    }
+    func dismissAttention(_ id: String) { dismissAttentionAndSync(id) }
 
     var visibleMouldRisks: [ClimateIntelligence.RoomMouldRisk] {
         _ = mouldDismissRevision

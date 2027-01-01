@@ -7,6 +7,7 @@ import com.houseconsole.app.ha.Entity
 import com.houseconsole.app.ui.Tab
 import com.houseconsole.app.ui.WeatherFacts
 import com.houseconsole.app.ui.rainWarning
+import com.houseconsole.core.ha.CoreAttentionDismissalSync
 import com.houseconsole.core.ha.CoreVehicleGarageAndReminders
 import com.houseconsole.core.ha.CoreVoiceAndProviderPolicy
 import com.houseconsole.core.ha.HouseControlProtocol
@@ -26,6 +27,7 @@ data class TabAttentionItem(
     val stickyUntilResolved: Boolean = false,
     val targetChatPeerId: String? = null,
     val targetMessageId: String? = null,
+    val occurredAtMs: Long = 0L,
 )
 
 data class TabAttentionSummary(
@@ -44,6 +46,8 @@ object TabAttentionEngine {
     private val SEVERE_WEATHER = setOf("lightning", "lightning-rainy", "pouring", "hail", "exceptional")
     private val HAZARD_CLASSES = setOf("smoke", "gas", "carbon_monoxide", "moisture", "water_leak")
     private val APPLIANCE_DONE_STATES = setOf("finished", "complete", "completed", "done", "ready_to_unload")
+    private fun entityChangedMs(e: Entity?): Long =
+        e?.lastChanged?.takeIf { it > 0.0 }?.let { (it * 1000.0).toLong() } ?: 0L
 
     fun evaluate(
         config: AppConfig,
@@ -156,6 +160,7 @@ object TabAttentionEngine {
                         detail = "Review Locks & Cams to lock up.",
                         severity = TabAttentionSeverity.IMPORTANT,
                         targetSubView = "security",
+                        occurredAtMs = entityChangedMs(e),
                     )
                 }
                 e.domain == "cover" && e.available && EntityResolver.isGarageOrGateCover(e) && e.state.equals("open", true) -> {
@@ -166,6 +171,7 @@ object TabAttentionEngine {
                         detail = "Tap to view Locks & Cams.",
                         severity = TabAttentionSeverity.IMPORTANT,
                         targetSubView = "security",
+                        occurredAtMs = entityChangedMs(e),
                     )
                 }
             }
@@ -180,6 +186,7 @@ object TabAttentionEngine {
                     detail = inc.summary.ifBlank { "Review Network tab for details." },
                     severity = if (inc.severity.equals("critical", true)) TabAttentionSeverity.CRITICAL else TabAttentionSeverity.IMPORTANT,
                     targetSubView = "network",
+                    occurredAtMs = inc.updatedAtMs,
                 )
             }
         if (wanMonitorEnabled && wanState == CoreVoiceAndProviderPolicy.WanState.OFFLINE) {
@@ -265,9 +272,11 @@ object TabAttentionEngine {
                     title = "$vName is unlocked",
                     detail = "Check Vehicles to lock it.",
                     severity = TabAttentionSeverity.IMPORTANT,
+                    occurredAtMs = entityChangedMs(lockEnt),
                 )
             }
-            val batPct = ev.batteryLevel.takeIf { it.isNotBlank() }?.let { entities[it]?.state?.toDoubleOrNull() }
+            val batEnt = ev.batteryLevel.takeIf { it.isNotBlank() }?.let { entities[it] }
+            val batPct = batEnt?.state?.toDoubleOrNull()
             val chgState = ev.charging.takeIf { it.isNotBlank() }?.let { entities[it]?.state?.lowercase() }
             if (batPct != null && batPct.isFinite() && batPct <= 15.0 && chgState != "charging") {
                 raw += TabAttentionItem(
@@ -276,6 +285,7 @@ object TabAttentionEngine {
                     title = "$vName low (${batPct.roundToInt()}%)",
                     detail = "Plug in or refuel soon.",
                     severity = TabAttentionSeverity.IMPORTANT,
+                    occurredAtMs = entityChangedMs(batEnt),
                 )
             }
         }
@@ -289,6 +299,7 @@ object TabAttentionEngine {
                 detail = "Vacuum reported an error.",
                 severity = TabAttentionSeverity.IMPORTANT,
                 targetSubView = "devices",
+                occurredAtMs = entityChangedMs(v),
             )
         }
         val ec = config.entities
@@ -298,7 +309,8 @@ object TabAttentionEngine {
             "dishwasher" to ("Dishwasher" to ec.dishwasherStatus),
         ).forEach { (kind, pair) ->
             val (label, eid) = pair
-            val st = eid.takeIf { it.isNotBlank() }?.let { entities[it]?.state?.trim()?.lowercase() }
+            val apEnt = eid.takeIf { it.isNotBlank() }?.let { entities[it] }
+            val st = apEnt?.state?.trim()?.lowercase()
             if (st != null && st in APPLIANCE_DONE_STATES) {
                 raw += TabAttentionItem(
                     id = "appliance_done:$kind",
@@ -307,12 +319,23 @@ object TabAttentionEngine {
                     detail = "Ready to unload.",
                     severity = TabAttentionSeverity.IMPORTANT,
                     targetSubView = "devices",
+                    occurredAtMs = entityChangedMs(apEnt),
                 )
             }
         }
 
+        val householdDismissals = haBrainState?.attentionDismissals.orEmpty()
         val activeIds = raw.mapTo(linkedSetOf()) { it.id }
-        val visible = raw.filter { it.stickyUntilResolved || it.id !in dismissedIds }
+        val visible = raw.filter {
+            !CoreAttentionDismissalSync.isDismissed(
+                id = it.id,
+                occurredAtMs = it.occurredAtMs,
+                stickyUntilResolved = it.stickyUntilResolved,
+                localDismissedIds = dismissedIds,
+                householdDismissals = householdDismissals,
+                nowMs = nowMs,
+            )
+        }
         val byTab = visible.groupBy { it.tab }
         val badgeCounts = byTab.mapValues { it.value.size }
         val criticalTabs = byTab.filterValues { list -> list.any { it.severity == TabAttentionSeverity.CRITICAL } }.keys

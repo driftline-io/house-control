@@ -16,6 +16,7 @@ public struct TabAttentionItem: Equatable, Identifiable, Sendable {
     public let stickyUntilResolved: Bool
     public let targetChatPeerId: String?
     public let targetMessageId: String?
+    public let occurredAtMs: Int64
 
     public init(
         id: String,
@@ -27,7 +28,8 @@ public struct TabAttentionItem: Equatable, Identifiable, Sendable {
         targetAreaId: String? = nil,
         stickyUntilResolved: Bool = false,
         targetChatPeerId: String? = nil,
-        targetMessageId: String? = nil
+        targetMessageId: String? = nil,
+        occurredAtMs: Int64 = 0
     ) {
         self.id = id
         self.tabKey = tabKey
@@ -39,6 +41,7 @@ public struct TabAttentionItem: Equatable, Identifiable, Sendable {
         self.stickyUntilResolved = stickyUntilResolved
         self.targetChatPeerId = targetChatPeerId
         self.targetMessageId = targetMessageId
+        self.occurredAtMs = occurredAtMs
     }
 }
 
@@ -83,7 +86,8 @@ public enum TabAttentionEngine {
         stormOutageActive: Bool = false,
         dismissedIds: Set<String> = [],
         guestActive: Bool = false,
-        today: Date = Date()
+        today: Date = Date(),
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
     ) -> TabAttentionSummary {
         var raw: [TabAttentionItem] = []
 
@@ -167,7 +171,8 @@ public enum TabAttentionEngine {
                     title: "\(e.name) unlocked",
                     detail: "Review Locks & Cams to lock up.",
                     severity: .important,
-                    targetSubView: "security"
+                    targetSubView: "security",
+                    occurredAtMs: entityChangedMs(e)
                 ))
             } else if e.domain == "cover" && e.available && isGarageOrGate(e) && lowState == "open" {
                 raw.append(TabAttentionItem(
@@ -176,7 +181,8 @@ public enum TabAttentionEngine {
                     title: "\(e.name) is open",
                     detail: "Tap to view Locks & Cams.",
                     severity: .important,
-                    targetSubView: "security"
+                    targetSubView: "security",
+                    occurredAtMs: entityChangedMs(e)
                 ))
             }
         }
@@ -188,7 +194,8 @@ public enum TabAttentionEngine {
                     title: inc.title.isEmpty ? "Network Sentinel alert" : inc.title,
                     detail: inc.summary.isEmpty ? "Review Network tab for details." : inc.summary,
                     severity: inc.severity.lowercased() == "critical" ? .critical : .important,
-                    targetSubView: "network"
+                    targetSubView: "network",
+                    occurredAtMs: inc.updatedAtMs
                 ))
             }
         }
@@ -256,16 +263,19 @@ public enum TabAttentionEngine {
                     tabKey: "Cars",
                     title: "\(v.name) is unlocked",
                     detail: "Check Vehicles to lock it.",
-                    severity: .important
+                    severity: .important,
+                    occurredAtMs: entityChangedMs(lk)
                 ))
             }
             if let pct = v.batteryPct, pct <= 15, !v.isCharging {
+                let batEnt = v.config.batteryLevel.isEmpty ? nil : entities[v.config.batteryLevel]
                 raw.append(TabAttentionItem(
                     id: "car_low:\(v.id)",
                     tabKey: "Cars",
                     title: "\(v.name) low (\(pct)%)",
                     detail: "Plug in or refuel soon.",
-                    severity: .important
+                    severity: .important,
+                    occurredAtMs: entityChangedMs(batEnt)
                 ))
             }
         }
@@ -278,7 +288,8 @@ public enum TabAttentionEngine {
                 title: "\(v.name) needs attention",
                 detail: "Vacuum reported an error.",
                 severity: .important,
-                targetSubView: "devices"
+                targetSubView: "devices",
+                occurredAtMs: entityChangedMs(v)
             ))
         }
         let ec = config.entities
@@ -288,21 +299,32 @@ public enum TabAttentionEngine {
             ("dishwasher", "Dishwasher", ec.dishwasherStatus),
         ]
         for (kind, label, eid) in appliances where !eid.isEmpty {
-            if let st = entities[eid]?.state.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-               applianceDoneStates.contains(st) {
+            if let apEnt = entities[eid],
+               applianceDoneStates.contains(apEnt.state.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) {
                 raw.append(TabAttentionItem(
                     id: "appliance_done:\(kind)",
                     tabKey: "Devices",
                     title: "\(label) finished",
                     detail: "Ready to unload.",
                     severity: .important,
-                    targetSubView: "devices"
+                    targetSubView: "devices",
+                    occurredAtMs: entityChangedMs(apEnt)
                 ))
             }
         }
 
+        let householdDismissals = haBrainState?.attentionDismissals ?? [:]
         let activeIds = Set(raw.map(\.id))
-        let visible = raw.filter { $0.stickyUntilResolved || !dismissedIds.contains($0.id) }
+        let visible = raw.filter {
+            !AttentionDismissalSync.isDismissed(
+                id: $0.id,
+                occurredAtMs: $0.occurredAtMs,
+                stickyUntilResolved: $0.stickyUntilResolved,
+                localDismissedIds: dismissedIds,
+                householdDismissals: householdDismissals,
+                nowMs: nowMs
+            )
+        }
         var byTab: [String: [TabAttentionItem]] = [:]
         var criticalKeys: Set<String> = []
         for item in visible {
@@ -316,6 +338,11 @@ public enum TabAttentionEngine {
             criticalTabKeys: criticalKeys,
             activeIds: activeIds
         )
+    }
+
+    private static func entityChangedMs(_ e: Entity?) -> Int64 {
+        guard let lc = e?.lastChanged, lc > 0 else { return 0 }
+        return Int64(lc * 1000.0)
     }
 
     private static func isGarageOrGate(_ e: Entity) -> Bool {

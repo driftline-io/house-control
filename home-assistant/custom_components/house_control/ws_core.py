@@ -444,3 +444,89 @@ async def ws_rehearse_emergency(hass: HomeAssistant, connection: websocket_api.A
         valve_ms = int((time.monotonic() - started) * 1000) + 1200
     report = evaluate_rehearsal(max(0, min(64, int(msg.get("room_speaker_count", 0)))), max(0, min(64, int(msg.get("phone_target_count", 0)))), valves[:16], valve_ms)
     connection.send_result(msg["id"], {"rehearsal": report})
+
+
+MAX_ATTENTION_DISMISSALS_COUNT = 128
+ATTENTION_DISMISSAL_RETENTION_MS = 7 * 86_400_000
+
+
+def mutate_attention_dismissal(
+    state_obj: Any,
+    attention_id: str,
+    actor: str,
+    entity_changed_ms: int = 0,
+    undismiss: bool = False,
+    now_ms: int | None = None,
+) -> dict[str, Any] | None:
+    """Persist or clear a household-wide tab attention dismissal with retention & cap."""
+    aid = str(attention_id or "").strip()[:160]
+    if not aid:
+        raise ValueError("attention_id is required")
+    ts = now_ms if now_ms is not None else int(time.time() * 1000)
+    dismissals = {
+        k: v
+        for k, v in (state_obj.data.get("attention_dismissals") or {}).items()
+        if isinstance(v, dict) and (ts - int(v.get("dismissed_at_ms", 0) or 0)) <= ATTENTION_DISMISSAL_RETENTION_MS
+    }
+    if undismiss:
+        dismissals.pop(aid, None)
+        state_obj.data["attention_dismissals"] = dismissals
+        state_obj._bump(ts)
+        return None
+    if aid not in dismissals and len(dismissals) >= MAX_ATTENTION_DISMISSALS_COUNT:
+        oldest_key = min(
+            dismissals.keys(),
+            key=lambda k: int((dismissals[k] or {}).get("dismissed_at_ms", 0) or 0),
+        )
+        dismissals.pop(oldest_key, None)
+    entry = {
+        "id": aid,
+        "dismissed_at_ms": ts,
+        "dismissed_by": str(actor or "").strip()[:80],
+        "entity_changed_ms": max(0, int(entity_changed_ms or 0)),
+    }
+    dismissals[aid] = entry
+    state_obj.data["attention_dismissals"] = dismissals
+    state_obj._bump(ts)
+    return entry
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "house_control/dismiss_attention",
+        vol.Required("attention_id"): str,
+        vol.Optional("actor", default=""): str,
+        vol.Optional("entity_changed_ms", default=0): int,
+        vol.Optional("undismiss", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_dismiss_attention(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    runtime = _get_runtime(hass, connection, msg["id"])
+    if runtime is None:
+        return
+    allowed, reason = is_user_allowed(runtime["state"].data, _user_id(connection), _is_admin(connection))
+    if not allowed:
+        connection.send_error(msg["id"], "unauthorized", reason)
+        return
+    aid = msg["attention_id"].strip()[:160]
+    if not aid:
+        connection.send_error(msg["id"], "invalid_format", "attention_id is required")
+        return
+    actor = _actor_name(connection)
+    async with state_transaction(runtime, changed=["attention_dismissals"]) as _tx:
+        entry = mutate_attention_dismissal(
+            runtime["state"],
+            aid,
+            actor,
+            entity_changed_ms=int(msg.get("entity_changed_ms", 0) or 0),
+            undismiss=bool(msg.get("undismiss", False)),
+        )
+    connection.send_result(
+        msg["id"],
+        {"dismissal": entry, "version": runtime["state"].data["version"]},
+    )

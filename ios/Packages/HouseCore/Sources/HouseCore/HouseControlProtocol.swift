@@ -147,38 +147,15 @@ public enum HouseControlProtocol {
         "surplus_arbiter",
         "pv_health",
         "timed_commands",
-        "load_shedding", "comfort_profiles", "alert_calls", "home_dossier", "floorplan_meta",
+        "load_shedding", "comfort_profiles", "alert_calls", "home_dossier", "floorplan_meta", "attention_dismissals",
     ]
     public static let expectedCapabilities: Set<String> = [
-        "promises",
-        "thermostats",
-        "batons",
-        "claims",
-        "subscribe",
-        "light_schedules",
-        "energy_watch",
-        "emergency_safeties",
-        "kept_quiet",
-        "wall_panels",
-        "sentinel",
-        "portable_backup",
-        "presence_fusion",
-        "repairs_audit",
-        "lux_calibration",
-        "tv_rooms",
-        "tv_sleep_timers",
-        "mood_sync",
-        "surplus_arbiter",
-        "pv_health",
-        "timed_commands",
-        "load_shedding",
-        "comfort_profiles",
-        "event_ledger",
-        "alert_calls",
-        "qr_device_pairing",
-        "alert_latency_trace",
-        "home_dossier",
-        "floorplan_meta",
+        "promises", "thermostats", "batons", "claims", "subscribe", "light_schedules",
+        "energy_watch", "emergency_safeties", "kept_quiet", "wall_panels", "sentinel",
+        "portable_backup", "presence_fusion", "repairs_audit", "lux_calibration", "tv_rooms",
+        "tv_sleep_timers", "mood_sync", "surplus_arbiter", "pv_health", "timed_commands",
+        "load_shedding", "comfort_profiles", "event_ledger", "alert_calls", "qr_device_pairing",
+        "alert_latency_trace", "home_dossier", "floorplan_meta", "attention_dismissals",
     ]
 
     public struct BatonEntry: Codable, Equatable, Hashable, Sendable {
@@ -342,11 +319,12 @@ public enum HouseControlProtocol {
         public var sentinelConfigured: Bool?
         public var presenceState: PresenceStateSnapshot?
         public var alertCalls: AlertCallsAndPairing.AlertCallsStateSnapshot?
+        public var attentionDismissals: [String: AttentionDismissalSync.Entry]?
 
-        public init(version: Int64 = 0, updatedAtMs: Int64 = 0, batonsUpdatedAtMs: Int64? = nil, claimsUpdatedAtMs: Int64? = nil, changed: [String] = [], batons: [String: BatonEntry]? = nil, applianceClaims: [String: ApplianceClaimEntry]? = nil, sentinelIncidents: [SentinelIncidentSnapshot]? = nil, sentinelConfigured: Bool? = nil, presenceState: PresenceStateSnapshot? = nil, alertCalls: AlertCallsAndPairing.AlertCallsStateSnapshot? = nil) {
+        public init(version: Int64 = 0, updatedAtMs: Int64 = 0, batonsUpdatedAtMs: Int64? = nil, claimsUpdatedAtMs: Int64? = nil, changed: [String] = [], batons: [String: BatonEntry]? = nil, applianceClaims: [String: ApplianceClaimEntry]? = nil, sentinelIncidents: [SentinelIncidentSnapshot]? = nil, sentinelConfigured: Bool? = nil, presenceState: PresenceStateSnapshot? = nil, alertCalls: AlertCallsAndPairing.AlertCallsStateSnapshot? = nil, attentionDismissals: [String: AttentionDismissalSync.Entry]? = nil) {
             self.version = version; self.updatedAtMs = updatedAtMs; self.batonsUpdatedAtMs = batonsUpdatedAtMs; self.claimsUpdatedAtMs = claimsUpdatedAtMs
             self.changed = changed; self.batons = batons; self.applianceClaims = applianceClaims; self.sentinelIncidents = sentinelIncidents
-            self.sentinelConfigured = sentinelConfigured; self.presenceState = presenceState; self.alertCalls = alertCalls
+            self.sentinelConfigured = sentinelConfigured; self.presenceState = presenceState; self.alertCalls = alertCalls; self.attentionDismissals = attentionDismissals
         }
     }
 
@@ -361,15 +339,16 @@ public enum HouseControlProtocol {
         public var sentinelConfigured: Bool
         public var presenceState: PresenceStateSnapshot
         public var alertCalls: AlertCallsAndPairing.AlertCallsStateSnapshot
+        public var attentionDismissals: [String: AttentionDismissalSync.Entry]
         public var promiseCount: Int
         public var thermostatCount: Int
         public var lightScheduleCount: Int
         public var rescueCount: Int
 
-        public init(version: Int64 = 0, updatedAtMs: Int64 = 0, batonsUpdatedAtMs: Int64? = nil, claimsUpdatedAtMs: Int64? = nil, batons: [String: BatonEntry] = [:], applianceClaims: [String: ApplianceClaimEntry] = [:], sentinelIncidents: [SentinelIncidentSnapshot] = [], sentinelConfigured: Bool = false, presenceState: PresenceStateSnapshot = PresenceStateSnapshot(), alertCalls: AlertCallsAndPairing.AlertCallsStateSnapshot = AlertCallsAndPairing.AlertCallsStateSnapshot(), promiseCount: Int = 0, thermostatCount: Int = 0, lightScheduleCount: Int = 0, rescueCount: Int = 0) {
+        public init(version: Int64 = 0, updatedAtMs: Int64 = 0, batonsUpdatedAtMs: Int64? = nil, claimsUpdatedAtMs: Int64? = nil, batons: [String: BatonEntry] = [:], applianceClaims: [String: ApplianceClaimEntry] = [:], sentinelIncidents: [SentinelIncidentSnapshot] = [], sentinelConfigured: Bool = false, presenceState: PresenceStateSnapshot = PresenceStateSnapshot(), alertCalls: AlertCallsAndPairing.AlertCallsStateSnapshot = AlertCallsAndPairing.AlertCallsStateSnapshot(), attentionDismissals: [String: AttentionDismissalSync.Entry] = [:], promiseCount: Int = 0, thermostatCount: Int = 0, lightScheduleCount: Int = 0, rescueCount: Int = 0) {
             self.version = version; self.updatedAtMs = updatedAtMs; self.batonsUpdatedAtMs = batonsUpdatedAtMs; self.claimsUpdatedAtMs = claimsUpdatedAtMs
             self.batons = batons; self.applianceClaims = applianceClaims; self.sentinelIncidents = sentinelIncidents; self.sentinelConfigured = sentinelConfigured
-            self.presenceState = presenceState; self.alertCalls = alertCalls
+            self.presenceState = presenceState; self.alertCalls = alertCalls; self.attentionDismissals = attentionDismissals
             self.promiseCount = promiseCount; self.thermostatCount = thermostatCount; self.lightScheduleCount = lightScheduleCount; self.rescueCount = rescueCount
         }
     }
@@ -469,7 +448,8 @@ public enum HouseControlProtocol {
         let sentinelCfg = obj.bool("sentinel_configured")
         let pState = obj.obj("presence_state").map(parsePresenceState)
         let alerts = obj.obj("alert_calls").map(AlertCallsAndPairing.parseAlertCallsState)
-        return DeltaEvent(version: version, updatedAtMs: updatedAtMs, batonsUpdatedAtMs: batonsUpdatedAtMs, claimsUpdatedAtMs: claimsUpdatedAtMs, changed: changed, batons: batons, applianceClaims: claims, sentinelIncidents: incidents, sentinelConfigured: sentinelCfg, presenceState: pState, alertCalls: alerts)
+        let attnDismissals = obj.obj("attention_dismissals").map(AttentionDismissalSync.parseMap)
+        return DeltaEvent(version: version, updatedAtMs: updatedAtMs, batonsUpdatedAtMs: batonsUpdatedAtMs, claimsUpdatedAtMs: claimsUpdatedAtMs, changed: changed, batons: batons, applianceClaims: claims, sentinelIncidents: incidents, sentinelConfigured: sentinelCfg, presenceState: pState, alertCalls: alerts, attentionDismissals: attnDismissals)
     }
 
     public static func parseStateSnapshot(_ obj: JSONObject) -> StateSnapshot {
@@ -485,6 +465,7 @@ public enum HouseControlProtocol {
             sentinelConfigured: st.bool("sentinel_configured") ?? false,
             presenceState: st.obj("presence_state").map(parsePresenceState) ?? PresenceStateSnapshot(),
             alertCalls: AlertCallsAndPairing.parseAlertCallsState(st.obj("alert_calls")),
+            attentionDismissals: AttentionDismissalSync.parseMap(st.obj("attention_dismissals")),
             promiseCount: st.arr("promises")?.count ?? 0,
             thermostatCount: st.arr("thermostats")?.count ?? 0,
             lightScheduleCount: st.arr("light_schedules")?.count ?? 0,
@@ -521,6 +502,7 @@ public enum HouseControlProtocol {
             sentinelConfigured: delta.sentinelConfigured ?? current.sentinelConfigured,
             presenceState: delta.presenceState ?? current.presenceState,
             alertCalls: delta.alertCalls ?? current.alertCalls,
+            attentionDismissals: delta.attentionDismissals ?? current.attentionDismissals,
             promiseCount: current.promiseCount,
             thermostatCount: current.thermostatCount,
             lightScheduleCount: current.lightScheduleCount,

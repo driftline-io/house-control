@@ -36,7 +36,7 @@ public struct SharedContractManifest: Equatable, Sendable {
 }
 
 public enum GeneratedSharedContracts: Sendable {
-    public static let coreContractsSha256: String = "0697b4a47264f2f79a0dc4454ac874a7b929e21606e0de07c2906e8b88bcbc4c"
+    public static let coreContractsSha256: String = "9eda83ea363d65263f490a5e00d19c4de7d76bd9dca391a0bad2bec7a4255e6e"
     public static let protocolVersion: String = "2.1.0"
     public static let minClientProtocol: String = "2.0.0"
     public static let fadePresetsSeconds: [Int] = [0, 1, 3, 10, 45]
@@ -60,6 +60,7 @@ public enum GeneratedSharedContracts: Sendable {
     public static let capabilities: Set<String> = [
         "alert_calls",
         "alert_latency_trace",
+        "attention_dismissals",
         "batons",
         "claims",
         "comfort_profiles",
@@ -91,6 +92,7 @@ public enum GeneratedSharedContracts: Sendable {
     public static let trackedSections: Set<String> = [
         "alert_calls",
         "appliance_claims",
+        "attention_dismissals",
         "automation_respect",
         "batons",
         "comfort_profiles",

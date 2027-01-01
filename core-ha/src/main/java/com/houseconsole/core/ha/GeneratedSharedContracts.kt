@@ -14,7 +14,7 @@ data class SharedContractManifest(
 )
 
 object GeneratedSharedContracts {
-    const val CORE_CONTRACTS_SHA256: String = "0697b4a47264f2f79a0dc4454ac874a7b929e21606e0de07c2906e8b88bcbc4c"
+    const val CORE_CONTRACTS_SHA256: String = "9eda83ea363d65263f490a5e00d19c4de7d76bd9dca391a0bad2bec7a4255e6e"
     const val PROTOCOL_VERSION: String = "2.1.0"
     const val MIN_CLIENT_PROTOCOL: String = "2.0.0"
     val FADE_PRESETS_SECONDS: List<Int> = listOf(0, 1, 3, 10, 45)
@@ -38,6 +38,7 @@ object GeneratedSharedContracts {
     val CAPABILITIES: Set<String> = setOf(
         "alert_calls",
         "alert_latency_trace",
+        "attention_dismissals",
         "batons",
         "claims",
         "comfort_profiles",
@@ -69,6 +70,7 @@ object GeneratedSharedContracts {
     val TRACKED_SECTIONS: Set<String> = setOf(
         "alert_calls",
         "appliance_claims",
+        "attention_dismissals",
         "automation_respect",
         "batons",
         "comfort_profiles",

@@ -41,8 +41,10 @@ import com.houseconsole.app.core.TabAttentionSummary
 import com.houseconsole.app.family.FamilyMessage
 import com.houseconsole.app.ha.Area
 import com.houseconsole.app.ha.Entity
+import com.houseconsole.core.ha.CoreAttentionDismissalSync
 import com.houseconsole.core.ha.CoreVoiceAndProviderPolicy
 import com.houseconsole.core.ha.HouseControlProtocol
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun rememberTabAttention(
@@ -109,6 +111,30 @@ internal fun dispatchTabAttentionOpen(
             navigateTo(Tab.Family, null)
         }
         else -> navigateTo(item.tab, null)
+    }
+}
+
+internal fun dispatchTabAttentionDismiss(
+    id: String,
+    visibleItems: List<TabAttentionItem>,
+    coordinator: MainConsoleCoordinator,
+    ha: com.houseconsole.app.ha.HaSocket,
+    useHaBrain: Boolean,
+    actorName: String,
+    guestActive: Boolean,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    val item = visibleItems.firstOrNull { it.id == id }
+    coordinator.dismissAttention(id)
+    if (useHaBrain && !guestActive && CoreAttentionDismissalSync.isHouseholdSyncable(id)) {
+        val payload = CoreAttentionDismissalSync.dismissAttentionPayload(
+            attentionId = id,
+            actor = actorName,
+            entityChangedMs = item?.occurredAtMs ?: 0L,
+        )
+        scope.launch {
+            ha.callHaBrain(CoreAttentionDismissalSync.CMD_DISMISS_ATTENTION, payload)
+        }
     }
 }
 

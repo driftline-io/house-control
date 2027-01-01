@@ -17,7 +17,7 @@ class ContractManifest:
     tv_capabilities: tuple[str, ...]
 
 
-CORE_CONTRACTS_SHA256: str = "0697b4a47264f2f79a0dc4454ac874a7b929e21606e0de07c2906e8b88bcbc4c"
+CORE_CONTRACTS_SHA256: str = "9eda83ea363d65263f490a5e00d19c4de7d76bd9dca391a0bad2bec7a4255e6e"
 PROTOCOL_VERSION: str = "2.1.0"
 MIN_CLIENT_PROTOCOL: str = "2.0.0"
 FADE_PRESETS_SECONDS: tuple[int, ...] = (0, 1, 3, 10, 45)
@@ -41,6 +41,7 @@ BLOCKED_PROMISE_DOMAINS: frozenset[str] = frozenset({
 CAPABILITIES: tuple[str, ...] = (
     "alert_calls",
     "alert_latency_trace",
+    "attention_dismissals",
     "batons",
     "claims",
     "comfort_profiles",
@@ -72,6 +73,7 @@ CAPABILITIES: tuple[str, ...] = (
 TRACKED_SECTIONS: frozenset[str] = frozenset({
     "alert_calls",
     "appliance_claims",
+    "attention_dismissals",
     "automation_respect",
     "batons",
     "comfort_profiles",

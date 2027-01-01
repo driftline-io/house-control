@@ -19,6 +19,7 @@
   "capabilities": [
     "alert_calls",
     "alert_latency_trace",
+    "attention_dismissals",
     "batons",
     "claims",
     "comfort_profiles",
@@ -47,7 +48,7 @@
     "tv_sleep_timers",
     "wall_panels"
   ],
-  "coreContractsSha256": "0697b4a47264f2f79a0dc4454ac874a7b929e21606e0de07c2906e8b88bcbc4c",
+  "coreContractsSha256": "9eda83ea363d65263f490a5e00d19c4de7d76bd9dca391a0bad2bec7a4255e6e",
   "fadePresetsSeconds": [
     0,
     1,
@@ -60,6 +61,7 @@
   "trackedSections": [
     "alert_calls",
     "appliance_claims",
+    "attention_dismissals",
     "automation_respect",
     "batons",
     "comfort_profiles",

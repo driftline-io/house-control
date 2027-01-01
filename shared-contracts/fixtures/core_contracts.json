@@ -142,7 +142,8 @@
       "qr_device_pairing",
       "alert_latency_trace",
       "home_dossier",
-      "floorplan_meta"
+      "floorplan_meta",
+      "attention_dismissals"
     ],
     "trackedSections": [
       "shared_config",
@@ -167,7 +168,8 @@
       "comfort_profiles",
       "alert_calls",
       "home_dossier",
-      "floorplan_meta"
+      "floorplan_meta",
+      "attention_dismissals"
     ],
     "allowedPromiseDomains": [
       "light",
