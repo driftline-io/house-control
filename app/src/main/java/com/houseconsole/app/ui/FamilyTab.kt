@@ -127,7 +127,7 @@ fun FamilyTab(
     thisDeviceId: String = "",
     isTabletMode: Boolean = wide,
     senderPersonId: String = FamilyMessaging.HOME_ID,
-    initialChatPeerId: String? = null,
+    initialChatPeerId: String? = null, initialChatMessageId: String? = null, initialChatNonce: Long = 0L,
     onInitialChatHandled: () -> Unit = {},
     lastReadByThread: Map<String, Long> = emptyMap(),
     onMarkThreadRead: (String, Long) -> Unit = { _, _ -> },
@@ -224,7 +224,7 @@ fun FamilyTab(
     var showAddTag by remember { mutableStateOf(false) }
     var showPauseDialog by remember { mutableStateOf(false) }
     var bleRadarTargetName by remember { mutableStateOf<String?>(null) }
-    var activeChatPeerId by remember { mutableStateOf<String?>(null) }
+    var activeChatPeerId by remember { mutableStateOf<String?>(null) }; var focusChatMessageId by remember { mutableStateOf<String?>(null) }
 
     val effectiveSenderId = remember(senderPersonId, selfMemberId, isTabletMode) {
         if (senderPersonId.isNotBlank() && senderPersonId != FamilyMessaging.HOME_ID) senderPersonId
@@ -235,11 +235,10 @@ fun FamilyTab(
         FamilyMessaging.totalUnreadCount(messages, effectiveSenderId, lastReadByThread, thisDeviceId, isTabletMode)
     }
 
-    LaunchedEffect(initialChatPeerId) {
+    LaunchedEffect(initialChatPeerId, initialChatMessageId, initialChatNonce) {
         val target = initialChatPeerId?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
-        activeChatPeerId = target
-        panelTab = FamilyPanelTab.Messages
-        onInitialChatHandled()
+        activeChatPeerId = target; focusChatMessageId = initialChatMessageId
+        panelTab = FamilyPanelTab.Messages; showDrivingReport = false; onInitialChatHandled()
     }
 
     fun openChatWith(peerId: String) {
@@ -825,8 +824,8 @@ fun FamilyTab(
                             isTabletMode = isTabletMode,
                             roadEtas = roadEtas,
                             lastReadByThread = lastReadByThread,
-                            activePeerId = activeChatPeerId,
-                            onSelectPeer = { activeChatPeerId = it },
+                            activePeerId = activeChatPeerId, onSelectPeer = { activeChatPeerId = it },
+                            focusMessageId = focusChatMessageId, onFocusMessageConsumed = { focusChatMessageId = null },
                             onMarkThreadRead = onMarkThreadRead,
                             onRefresh = onRefreshMessages,
                             onSendMessage = onSendMessage,

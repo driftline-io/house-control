@@ -875,7 +875,7 @@ class MainActivity : ComponentActivity() {
         val familyMessages by app.ha.familyMessages.collectAsStateWithLifecycle()
         val notifyServices by app.ha.notifyServices.collectAsStateWithLifecycle()
         var familyReadByThread by remember { mutableStateOf(com.houseconsole.app.ui.FamilyChatReadStore.loadAll(this@MainActivity)) }
-        var pendingFamilyChatPeerId by remember { mutableStateOf<String?>(null) }
+        val pendingFamilyChat = coordinator.pendingFamilyChat.value
         var incomingFamilyMessage by remember { mutableStateOf<com.houseconsole.app.family.FamilyMessage?>(null) }
         val familySessionStartMs = remember { System.currentTimeMillis() }
         fun activateLifeEventMode(kind: String, areaId: String, durationMinutes: Int) {
@@ -2231,7 +2231,8 @@ class MainActivity : ComponentActivity() {
                 } else {
                     com.houseconsole.app.ui.TabAttentionBanner(
                         items = tabAttention.byTab[shownTab].orEmpty(),
-                        onOpenTarget = { item -> item.targetSubView?.let { applySubViewForKey(it) }; item.targetAreaId?.let { navigateTo(com.houseconsole.app.ui.Tab.Areas, newArea = it) } },
+                        currentSubView = when (shownTab) { com.houseconsole.app.ui.Tab.Areas -> roomsSubView; com.houseconsole.app.ui.Tab.Family -> familySubView; com.houseconsole.app.ui.Tab.Security -> securitySubView; com.houseconsole.app.ui.Tab.Devices -> manageSubView; else -> null },
+                        onOpenTarget = { item -> com.houseconsole.app.ui.dispatchTabAttentionOpen(item, coordinator, ::applySubViewForKey) { dest, aid -> navigateTo(dest, newArea = aid) } },
                         onDismiss = { coordinator.dismissAttention(it) },
                     )
                     when (shownTab) {
@@ -2247,7 +2248,7 @@ class MainActivity : ComponentActivity() {
                         allowedSubViews = allowedSubViews, familySubView = familySubView, onSelectSubView = { familySubView = it },
                         canPauseOwnLocation = canPauseOwnLocation,
                         familyMessages = familyMessages, notifyServices = notifyServices,
-                        pendingFamilyChatPeerId = pendingFamilyChatPeerId, onClearPendingChatPeer = { pendingFamilyChatPeerId = null },
+                        pendingFamilyChat = pendingFamilyChat, onClearPendingChat = { coordinator.clearPendingFamilyChat() },
                         familyReadByThread = familyReadByThread,
                         onMarkReadByThread = { k, ts -> familyReadByThread = familyReadByThread + (k to maxOf(familyReadByThread[k] ?: 0L, ts)) },
                     )
@@ -2598,8 +2599,7 @@ class MainActivity : ComponentActivity() {
                 onOpenChat = { msg ->
                     val peer = com.houseconsole.app.family.FamilyMessaging.peerIdFor(msg, familySenderId)
                     incomingFamilyMessage = null
-                    pendingFamilyChatPeerId = peer
-                    navigateTo(com.houseconsole.app.ui.Tab.Family)
+                    coordinator.openFamilyChat(peer, msg.id); applySubViewForKey("family"); navigateTo(com.houseconsole.app.ui.Tab.Family)
                 },
                 onQuickReply = { msg, reply ->
                     val peer = com.houseconsole.app.family.FamilyMessaging.peerIdFor(msg, familySenderId)

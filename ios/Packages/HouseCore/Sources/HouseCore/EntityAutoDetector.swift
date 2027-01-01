@@ -107,9 +107,9 @@ public enum EntityAutoDetector {
         }
 
         func buildEvFromSlug(_ slug: String, existing: EvConfig) -> EvConfig {
-            func pickFor(_ domain: String, anyOf: [String]) -> String {
+            func pickFor(_ domain: String, anyOf: [String], exclude: [String] = []) -> String {
                 let pool = all.filter { $0.domain == domain && $0.id.lowercased().contains(slug) }
-                return pick(pool, anyOf: anyOf)
+                return pick(pool, anyOf: anyOf, exclude: exclude)
             }
             return EvConfig(
                 name: fill(existing.name) {
@@ -125,7 +125,7 @@ public enum EntityAutoDetector {
                 power: fill(existing.power) { pickFor("sensor", anyOf: ["power", "charger_power"]) },
                 cable: fill(existing.cable) { pickFor("binary_sensor", anyOf: ["plug", "cable", "charge_port"]) },
                 location: fill(existing.location) { pickFor("device_tracker", anyOf: ["location", "tracker", slug]) },
-                lock: fill(existing.lock) { pickFor("lock", anyOf: ["lock", "door", slug]) },
+                lock: fill(existing.lock) { pickFor("lock", anyOf: ["lock", "door", slug], exclude: ["charge_cable", "cable", "charge_port", "child", "glovebox", "speed_limit", "valet"]) },
                 insideTemp: fill(existing.insideTemp) { pickFor("sensor", anyOf: ["inside_temp", "interior_temp", "cabin_temp", "temperature"]) },
                 climate: fill(existing.climate) { pickFor("climate", anyOf: ["climate", "hvac", slug]) }
             )

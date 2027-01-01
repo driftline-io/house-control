@@ -10,6 +10,8 @@ import androidx.lifecycle.ViewModel
 import com.houseconsole.app.core.ConsoleNavController
 import com.houseconsole.app.ui.ConsoleSettings
 
+data class PendingFamilyChatNav(val peerId: String, val messageId: String? = null, val nonce: Long = 0L)
+
 /**
  * Activity-scoped state coordinator extracted from [MainActivity].
  * Survives configuration changes and centralizes navigation intents, room-return highlight state,
@@ -44,6 +46,8 @@ class MainConsoleCoordinator : ViewModel() {
     val consoleSettings = mutableStateOf(ConsoleSettings())
     val navController = ConsoleNavController()
     val dismissedAttentionIds = mutableStateOf<Set<String>>(emptySet())
+    val pendingFamilyChat = mutableStateOf<PendingFamilyChatNav?>(null)
+    private var familyChatNonce = 0L
 
     private var prefsLoaded = false
 
@@ -138,4 +142,13 @@ class MainConsoleCoordinator : ViewModel() {
         val pruned = cur.intersect(activeIds)
         if (pruned != cur) dismissedAttentionIds.value = pruned
     }
+
+    fun openFamilyChat(peerId: String, messageId: String? = null) {
+        if (peerId.isNotBlank()) {
+            familyChatNonce += 1L
+            pendingFamilyChat.value = PendingFamilyChatNav(peerId = peerId, messageId = messageId, nonce = familyChatNonce)
+        }
+    }
+
+    fun clearPendingFamilyChat() { pendingFamilyChat.value = null }
 }

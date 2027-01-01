@@ -111,7 +111,7 @@ final class AppState {
     var assistantInitialSection: String?
     var showIntercom: Bool = false
     var showFamilyMessages: Bool = false
-    var familyChatInitialPeerId: String?
+    var familyChatInitialPeerId: String?; var familyChatFocusMessageId: String?
     var showTimersAlarms: Bool = false
     var showAmbientMode: Bool = false
     var showLivingModesHub: Bool = false
@@ -443,9 +443,8 @@ final class AppState {
         )
     }
 
-    func openFamilyChat(peerId: String? = nil) {
-        familyChatInitialPeerId = peerId
-        showFamilyMessages = true
+    func openFamilyChat(peerId: String? = nil, focusMessageId: String? = nil) {
+        familyChatInitialPeerId = peerId; familyChatFocusMessageId = focusMessageId; showFamilyMessages = true
         Task { await refreshFamilyMessages() }
     }
 
@@ -460,10 +459,8 @@ final class AppState {
         let cur = familyReadByThread[threadKey] ?? 0
         guard ts > cur else { return }
         familyReadByThread[threadKey] = ts
-        if let data = try? JSONEncoder().encode(familyReadByThread),
-           let str = String(data: data, encoding: .utf8) {
-            defaults.set(str, forKey: Self.familyReadsKey)
-        }
+        if let data = try? JSONEncoder().encode(familyReadByThread), let str = String(data: data, encoding: .utf8) { defaults.set(str, forKey: Self.familyReadsKey) }
+        rebuildDerivedCaches()
     }
 
     @discardableResult
@@ -656,8 +653,10 @@ final class AppState {
         let energySnap = EnergySnapshot.from(config: config, entities: visible)
         let evList = VehicleDiscovery.discover(config: config, entities: visible, haDefaultIsF: haState.homeUnitSystem.isFahrenheit)
         let stormOut = LifeEventModesEngine.activeModes(config: config, nowMs: Int64(Date().timeIntervalSince1970 * 1000)).contains { $0.kind == LifeEventModesEngine.kindStormOutage }
+        let latestUnread = FamilyMessaging.latestUnreadMessage(in: familyMessages, selfId: familySenderId, lastReadByThread: familyReadByThread, thisDeviceId: intercomAudio.deviceId, isTabletMode: UIDevice.current.userInterfaceIdiom == .pad)
         let attn = TabAttentionEngine.evaluate(
             config: config, entities: visible, mouldRisks: nextMould, unreadFamilyMessages: totalUnreadFamilyMessages,
+            latestUnreadMessage: latestUnread, familySenderId: familySenderId,
             haBrainState: haState.haBrainState, internetOk: netSnap.internetOk, vehicles: evList,
             homeBatterySoc: energySnap.soc, homeBatteryPowerKw: energySnap.batteryKw,
             stormOutageActive: stormOut, dismissedIds: dismissedAttentionIds

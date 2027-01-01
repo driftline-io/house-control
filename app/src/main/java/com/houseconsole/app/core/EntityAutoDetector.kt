@@ -81,9 +81,9 @@ object EntityAutoDetector {
         }
 
         fun buildEvFromSlug(slug: String, existing: EvConfig): EvConfig {
-            fun pickFor(domain: String, anyOf: List<String>): String {
+            fun pickFor(domain: String, anyOf: List<String>, exclude: List<String> = emptyList()): String {
                 val pool = all.filter { it.domain == domain && slug in it.id.lowercase() }
-                return pick(pool, anyOf = anyOf)
+                return pick(pool, anyOf = anyOf, exclude = exclude)
             }
             return existing.copy(
                 prefix = fill(existing.prefix) { "${slug}_" },
@@ -94,7 +94,7 @@ object EntityAutoDetector {
                 power = fill(existing.power) { pickFor("sensor", listOf("power", "charger_power")) },
                 cable = fill(existing.cable) { pickFor("binary_sensor", listOf("plug", "cable", "charge_port")) },
                 location = fill(existing.location) { pickFor("device_tracker", listOf("location", "tracker", slug)) },
-                lock = fill(existing.lock) { pickFor("lock", listOf("lock", "door", slug)) },
+                lock = fill(existing.lock) { pickFor("lock", listOf("lock", "door", slug), exclude = listOf("charge_cable", "cable", "charge_port", "child", "glovebox", "speed_limit", "valet")) },
                 insideTemp = fill(existing.insideTemp) { pickFor("sensor", listOf("inside_temp", "interior_temp", "cabin_temp", "temperature")) },
                 climate = fill(existing.climate) { pickFor("climate", listOf("climate", "hvac", slug)) },
             )

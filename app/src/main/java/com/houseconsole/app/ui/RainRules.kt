@@ -38,7 +38,10 @@ fun solarThermalAdvice(
     w: WeatherFacts?,
     entities: Map<String, Entity>,
     unitPrefs: com.houseconsole.app.core.ResolvedUnitPrefs = com.houseconsole.app.core.ResolvedUnitPrefs.METRIC,
+    ensembleToday: com.houseconsole.core.ha.CoreReliabilityAndRules.WeatherDayConfidence? =
+        com.houseconsole.app.core.WeatherEnsembleClient.cachedConfidence().firstOrNull(),
 ): ThermalAdvice? {
+    val lowForecastConf = com.houseconsole.core.ha.CoreReliabilityAndRules.shouldSoftenAutomation(ensembleToday)
     val cfg = com.houseconsole.app.core.Endpoints.currentConfig()
     val x = EnergyNow(entities)
     val sunUp = entities["sun.sun"]?.state == "above_horizon"
@@ -91,13 +94,13 @@ fun solarThermalAdvice(
     val hotThreshold = cfg.entities.preCoolHotTempC.coerceIn(22.0, 45.0)
     val hotDay = (peakAhead != null && peakAhead >= hotThreshold) || (outTemp != null && outTemp >= hotThreshold)
     if (hotDay && hasFreeRenewable) {
-        val targetTempC = 21.0
+        val targetTempC = if (lowForecastConf) 22.0 else 21.0
         val targetDisp = com.houseconsole.app.core.HouseUnits.formatCanonicalTempC(targetTempC, unitPrefs, decimals = 0, includeUnit = false)
         val needsCool = acEntities.filter { (_, e) ->
             val spC = e.double("temperature")?.let { com.houseconsole.app.core.HouseUnits.entityTempToC(it, e, unitPrefs.haIsFahrenheit) }
             e.state != "cool" || (spC != null && spC > targetTempC + 0.5)
         }
-        val alreadyCool = avgIndoor != null && avgIndoor <= 21.5
+        val alreadyCool = avgIndoor != null && avgIndoor <= targetTempC + 0.5
         if (needsCool.isNotEmpty() && !alreadyCool) {
             val calls = needsCool.flatMap { (id, e) ->
                 val isF = com.houseconsole.app.core.HouseUnits.isEntityFahrenheit(e, unitPrefs.haIsFahrenheit)
@@ -128,11 +131,11 @@ fun solarThermalAdvice(
             return ThermalAdvice(
                 mode = "cool",
                 title = if (hasSolarSurplus) "Pre-cool to $targetDisp on free solar" else "Pre-cool to $targetDisp on solar & battery",
-                detail = if (hasSolarSurplus) {
+                detail = (if (hasSolarSurplus) {
                     "Solar $solarTxt · Battery $socPct%$peakNote. Run $names now to bank cool air and save battery after sunset."
                 } else {
                     "Battery $socPct% · Solar $solarTxt$peakNote. Plenty of stored renewable charge to cool $names now."
-                },
+                }) + if (lowForecastConf) " Forecast models disagree today, so using a gentler target." else "",
                 badge = if (hasSolarSurplus) "Free solar" else "Battery $socPct%",
                 icon = "snowflake",
                 actionable = true,
@@ -153,13 +156,13 @@ fun solarThermalAdvice(
     // Cold evening/night ahead -> Pre-heat to 22°C while solar is free or battery is reasonably full
     val coldAhead = (lowAhead != null && lowAhead <= 13.0) || (outTemp != null && outTemp <= 15.0)
     if (coldAhead && hasFreeRenewable) {
-        val targetTempC = 22.0
+        val targetTempC = if (lowForecastConf) 21.0 else 22.0
         val targetDisp = com.houseconsole.app.core.HouseUnits.formatCanonicalTempC(targetTempC, unitPrefs, decimals = 0, includeUnit = false)
         val needsHeat = acEntities.filter { (_, e) ->
             val spC = e.double("temperature")?.let { com.houseconsole.app.core.HouseUnits.entityTempToC(it, e, unitPrefs.haIsFahrenheit) }
             e.state != "heat" || (spC != null && spC < targetTempC - 0.5)
         }
-        val alreadyWarm = avgIndoor != null && avgIndoor >= 21.5
+        val alreadyWarm = avgIndoor != null && avgIndoor >= targetTempC - 0.5
         if (needsHeat.isNotEmpty() && !alreadyWarm) {
             val calls = needsHeat.flatMap { (id, e) ->
                 val isF = com.houseconsole.app.core.HouseUnits.isEntityFahrenheit(e, unitPrefs.haIsFahrenheit)
@@ -190,11 +193,11 @@ fun solarThermalAdvice(
             return ThermalAdvice(
                 mode = "heat",
                 title = if (hasSolarSurplus) "Pre-heat to $targetDisp on free solar" else "Pre-heat to $targetDisp on solar & battery",
-                detail = if (hasSolarSurplus) {
+                detail = (if (hasSolarSurplus) {
                     "Solar $solarTxt · Battery $socPct%$lowNote. Warm $names now on solar to save battery tonight."
                 } else {
                     "Battery $socPct% · Solar $solarTxt$lowNote. Plenty of stored renewable charge to warm $names now."
-                },
+                }) + if (lowForecastConf) " Forecast models disagree today, so using a gentler target." else "",
                 badge = if (hasSolarSurplus) "Free solar" else "Battery $socPct%",
                 icon = "fire",
                 actionable = true,

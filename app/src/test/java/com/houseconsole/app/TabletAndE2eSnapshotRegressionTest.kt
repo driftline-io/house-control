@@ -13,6 +13,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -29,6 +31,7 @@ import com.houseconsole.app.ui.LocalMotionLevel
 import com.houseconsole.app.ui.LocalWc
 import com.houseconsole.app.ui.MagneticDeadboltThrowControl
 import com.houseconsole.app.ui.MotionLevel
+import com.houseconsole.app.ui.PhoneMoreNavigationSheet
 import com.houseconsole.app.ui.Tab
 import com.houseconsole.app.ui.TabAttentionBanner
 import com.houseconsole.app.ui.TabSortMode
@@ -199,6 +202,68 @@ class TabletAndE2eSnapshotRegressionTest {
         assertTrue(out.any { it.contains("High mould risk") })
         assertTrue(out.any { it.contains("View") })
         assertTrue(out.any { it.contains("Got it") })
+    }
+
+    @Test
+    fun tabletTabAttentionBannerHidesNoopViewAndClicksFamilyChatView() {
+        var opened: TabAttentionItem? = null
+        val secLock = TabAttentionItem(
+            id = "lock_open:lock.side",
+            tab = Tab.Security,
+            title = "Side Door unlocked",
+            detail = "Review Locks & Cams to lock up.",
+            severity = TabAttentionSeverity.IMPORTANT,
+            targetSubView = "security",
+        )
+        val famUnread = TabAttentionItem(
+            id = "family:unread",
+            tab = Tab.Family,
+            title = "1 unread family message",
+            detail = "Alex: Home in 10",
+            severity = TabAttentionSeverity.IMPORTANT,
+            targetSubView = "family",
+            stickyUntilResolved = true,
+            targetChatPeerId = "family",
+            targetMessageId = "m1",
+        )
+        composeRule.setContent {
+            TabletHarness(dark = false, fontScale = 1.0f, motionLevel = MotionLevel.STILL) {
+                Column {
+                    TabAttentionBanner(items = listOf(secLock), currentSubView = "security", onOpenTarget = {}, onDismiss = {})
+                    TabAttentionBanner(items = listOf(famUnread), currentSubView = "family", onOpenTarget = { opened = it }, onDismiss = {})
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        // Only the family unread item should render a View button (the already-on-security item hides it).
+        composeRule.onNodeWithText("View").performClick()
+        assertEquals("family", opened?.targetChatPeerId)
+        assertEquals("m1", opened?.targetMessageId)
+    }
+
+    @Test
+    fun phoneMoreSheetRendersCleanNumericAndCriticalBadges() {
+        val out = renderAndCollect(dark = true, fontScale = 1.0f, motionLevel = MotionLevel.STILL) {
+            PhoneMoreNavigationSheet(
+                activeTab = Tab.Areas,
+                gridTabs = listOf(Tab.Devices, Tab.Cars, Tab.Security),
+                badges = mapOf(Tab.Devices to 1, Tab.Security to 12),
+                criticalTabs = setOf(Tab.Security),
+                activeTimerCount = 0,
+                onDismiss = {},
+                onSelectTab = {},
+                onCustomizeMenu = null,
+                onTimers = null,
+                onIntercom = null,
+                onYouTubeMusic = null,
+                onHomeAssistant = null,
+            )
+        }
+        assertTrue(out.any { it.contains("Manage") })
+        assertTrue(out.any { it.contains("Vehicles") })
+        assertTrue(out.any { it.contains("Security") })
+        assertTrue(out.any { it == "1" })
+        assertTrue(out.any { it == "9+" })
     }
 
     @Test

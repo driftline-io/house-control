@@ -182,6 +182,21 @@ public enum FamilyMessaging {
         }.count
     }
 
+    public static func latestUnreadMessage(
+        in messages: [FamilyMessage],
+        selfId: String,
+        lastReadByThread: [String: Int64],
+        thisDeviceId: String,
+        isTabletMode: Bool
+    ) -> FamilyMessage? {
+        messages
+            .filter { msg in
+                isAddressedToDevice(msg, selfId: selfId, thisDeviceId: thisDeviceId, isTabletMode: isTabletMode)
+                    && msg.ts > (lastReadByThread[msg.threadKey] ?? 0)
+            }
+            .max(by: { $0.ts < $1.ts })
+    }
+
     public static func mergeMessages(
         local: [FamilyMessage],
         remote: [FamilyMessage],

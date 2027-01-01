@@ -410,17 +410,19 @@ internal fun VehicleHeroCard(
             ) {
                 v.lockEntity?.let { lock ->
                     val isLocked = lock.state == "locked"
+                    val staleUnlocked = !isLocked && v.lockStateStale
                     val confirming = confirmAction == "unlock"
                     QuickCarActionPill(
-                        icon = if (isLocked) "lock" else "lock-open-variant",
+                        icon = if (isLocked || staleUnlocked) "lock" else "lock-open-variant",
                         label = when {
                             confirming -> "Tap to unlock"
                             isLocked -> "Locked"
+                            staleUnlocked -> "Lock (asleep)"
                             lock.available -> "Unlocked"
                             else -> "Lock"
                         },
-                        active = !isLocked && lock.available,
-                        accent = if (confirming) amber else if (!isLocked && lock.available) amber else t.accent,
+                        active = !isLocked && lock.available && !staleUnlocked,
+                        accent = if (confirming) amber else if (!isLocked && lock.available && !staleUnlocked) amber else t.accent,
                     ) {
                         if (isLocked) {
                             if (confirming) {

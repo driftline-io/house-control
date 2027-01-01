@@ -14,6 +14,8 @@ public struct TabAttentionItem: Equatable, Identifiable, Sendable {
     public let targetSubView: String?
     public let targetAreaId: String?
     public let stickyUntilResolved: Bool
+    public let targetChatPeerId: String?
+    public let targetMessageId: String?
 
     public init(
         id: String,
@@ -23,7 +25,9 @@ public struct TabAttentionItem: Equatable, Identifiable, Sendable {
         severity: TabAttentionSeverity,
         targetSubView: String? = nil,
         targetAreaId: String? = nil,
-        stickyUntilResolved: Bool = false
+        stickyUntilResolved: Bool = false,
+        targetChatPeerId: String? = nil,
+        targetMessageId: String? = nil
     ) {
         self.id = id
         self.tabKey = tabKey
@@ -33,6 +37,8 @@ public struct TabAttentionItem: Equatable, Identifiable, Sendable {
         self.targetSubView = targetSubView
         self.targetAreaId = targetAreaId
         self.stickyUntilResolved = stickyUntilResolved
+        self.targetChatPeerId = targetChatPeerId
+        self.targetMessageId = targetMessageId
     }
 }
 
@@ -67,6 +73,8 @@ public enum TabAttentionEngine {
         entities: [String: Entity],
         mouldRisks: [ClimateIntelligence.RoomMouldRisk] = [],
         unreadFamilyMessages: Int = 0,
+        latestUnreadMessage: FamilyMessage? = nil,
+        familySenderId: String = "",
         haBrainState: HouseControlProtocol.StateSnapshot? = nil,
         internetOk: Bool? = nil,
         vehicles: [VehicleSnapshot] = [],
@@ -94,14 +102,27 @@ public enum TabAttentionEngine {
 
         // 2. Family: unread messages (clears automatically when read).
         if !guestActive && unreadFamilyMessages > 0 {
+            let peerId = latestUnreadMessage.map { FamilyMessaging.peerId(for: $0, selfId: familySenderId) } ?? FamilyMessaging.familyGroupId
+            let detail: String = {
+                guard let latest = latestUnreadMessage else { return "Tap View to open Messages." }
+                let rawBody = latest.isVoiceNote
+                    ? FamilyMessaging.voiceNoteSummaryText(durationSec: latest.audioDurationSec)
+                    : latest.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let snippet = String(rawBody.replacingOccurrences(of: "\n", with: " ").prefix(68))
+                let trimmedSender = latest.senderName.trimmingCharacters(in: .whitespacesAndNewlines)
+                let from = trimmedSender.isEmpty ? "Family" : trimmedSender
+                return snippet.isEmpty ? "Tap View to open Messages." : "\(from): \(snippet)"
+            }()
             raw.append(TabAttentionItem(
                 id: "family:unread",
                 tabKey: "Family",
                 title: "\(unreadFamilyMessages) unread family message\(unreadFamilyMessages == 1 ? "" : "s")",
-                detail: "Tap to open Family & Chat.",
+                detail: detail,
                 severity: .important,
                 targetSubView: "family",
-                stickyUntilResolved: true
+                stickyUntilResolved: true,
+                targetChatPeerId: peerId,
+                targetMessageId: latestUnreadMessage?.id
             ))
         }
 
@@ -229,7 +250,7 @@ public enum TabAttentionEngine {
                     severity: .important
                 ))
             }
-            if let lk = v.lockEntity, lk.available, lk.state.lowercased() == "unlocked", v.atHome, v.motionState != .driving {
+            if let lk = v.lockEntity, lk.available, lk.state.lowercased() == "unlocked", v.atHome, v.motionState != .driving, !v.lockStateStale {
                 raw.append(TabAttentionItem(
                     id: "car_unlock:\(v.id)",
                     tabKey: "Cars",

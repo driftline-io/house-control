@@ -24,6 +24,8 @@ data class TabAttentionItem(
     val targetSubView: String? = null,
     val targetAreaId: String? = null,
     val stickyUntilResolved: Boolean = false,
+    val targetChatPeerId: String? = null,
+    val targetMessageId: String? = null,
 )
 
 data class TabAttentionSummary(
@@ -82,22 +84,29 @@ object TabAttentionEngine {
 
         // 2. Family: unread messages addressed to this device (clears automatically when read).
         if (!guestActive && familySenderId.isNotBlank()) {
-            val unread = FamilyMessaging.totalUnreadCount(
-                messages = familyMessages,
-                selfId = familySenderId,
-                lastReadByThread = familyReadByThread,
-                thisDeviceId = deviceId,
-                isTabletMode = isTabletMode,
-            )
-            if (unread > 0) {
+            val unreadMsgs = familyMessages
+                .filter { msg ->
+                    FamilyMessaging.isAddressedToDevice(msg, familySenderId, deviceId, isTabletMode) &&
+                        msg.ts > (familyReadByThread[msg.threadKey()] ?: 0L)
+                }
+                .sortedByDescending { it.ts }
+            if (unreadMsgs.isNotEmpty()) {
+                val latest = unreadMsgs.first()
+                val peerId = FamilyMessaging.peerIdFor(latest, familySenderId)
+                val rawBody = if (latest.isVoiceNote) FamilyMessaging.voiceNoteSummaryText(latest.audioDurationSec) else latest.text.trim()
+                val snippet = rawBody.replace('\n', ' ').take(68)
+                val from = latest.senderName.trim().ifBlank { "Family" }
+                val detail = if (snippet.isNotBlank()) "$from: $snippet" else "Tap View to open Messages."
                 raw += TabAttentionItem(
                     id = "family:unread",
                     tab = Tab.Family,
-                    title = "$unread unread family message${if (unread == 1) "" else "s"}",
-                    detail = "Tap to open Family & Chat.",
+                    title = "${unreadMsgs.size} unread family message${if (unreadMsgs.size == 1) "" else "s"}",
+                    detail = detail,
                     severity = TabAttentionSeverity.IMPORTANT,
                     targetSubView = "family",
                     stickyUntilResolved = true,
+                    targetChatPeerId = peerId,
+                    targetMessageId = latest.id,
                 )
             }
         }
@@ -245,10 +254,11 @@ object TabAttentionEngine {
                         severity = TabAttentionSeverity.IMPORTANT,
                     )
                 }
-            val lockEnt = ev.lock.takeIf { it.isNotBlank() }?.let { entities[it] }
+            val lockEnt = com.houseconsole.app.ui.VehicleDiscovery.resolveDoorLockEntity(ev, entities)
+            val lockStale = com.houseconsole.app.ui.VehicleDiscovery.isLockStateStaleWhileAsleep(ev, entities, lockEnt)
             val atHome = EntityResolver.isEvAtHome(ev, entities)
             val moving = (EntityResolver.evSpeedKmh(ev, entities) ?: 0.0) > 2.0
-            if (lockEnt != null && lockEnt.available && lockEnt.state.equals("unlocked", true) && !moving && atHome) {
+            if (lockEnt != null && lockEnt.available && lockEnt.state.equals("unlocked", true) && !moving && atHome && !lockStale) {
                 raw += TabAttentionItem(
                     id = "car_unlock:$key",
                     tab = Tab.Cars,

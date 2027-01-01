@@ -118,9 +118,89 @@ data class VehicleSnapshot(
     val garageDoor: Entity? = null,
     val isManualOnly: Boolean = false,
     val garageMeta: com.houseconsole.core.ha.EvGarageMeta? = null,
+    val lockStateStale: Boolean = false,
 )
 
 object VehicleDiscovery {
+    private val NON_DOOR_LOCK_TOKENS = listOf("charge_cable", "cable", "charge_port", "child", "glovebox", "speed_limit", "valet")
+
+    internal fun isSecondaryVehicleLockId(entityId: String): Boolean {
+        val slug = entityId.substringAfter('.').lowercase()
+        return NON_DOOR_LOCK_TOKENS.any { it in slug }
+    }
+
+    private fun statusSensorForPrefix(prefix: String, entities: Map<String, Entity>): Entity? {
+        if (prefix.isBlank()) return null
+        return entities.values.firstOrNull { e ->
+            if (e.domain != "binary_sensor") return@firstOrNull false
+            val slug = e.id.substringAfter('.').lowercase()
+            (slug.startsWith(prefix) || slug.contains("_$prefix")) && (slug.endsWith("_status") || slug.endsWith("_online"))
+        }
+    }
+
+    /** Resolves the vehicle's primary door lock entity while ignoring secondary locks (charge cable, child, etc.). */
+    internal fun resolveDoorLockEntity(ev: EvConfig, entities: Map<String, Entity>): Entity? {
+        ev.lock.takeIf { it.isNotBlank() && !isSecondaryVehicleLockId(it) }?.let { entities[it] }?.let { return it }
+        val prefix = inferPrefix(ev)
+        if (prefix.isNotBlank()) {
+            val candidates = entities.values.filter { e ->
+                if (e.domain != "lock" || isSecondaryVehicleLockId(e.id)) return@filter false
+                val slug = e.id.substringAfter('.').lowercase()
+                slug.startsWith(prefix) || slug.contains("_$prefix")
+            }
+            val exact = listOf("${prefix}lock", "${prefix}door_lock", "${prefix}doors")
+            exact.firstNotNullOfOrNull { want ->
+                candidates.firstOrNull { it.id.substringAfter('.').lowercase() == want }
+            }?.let { return it }
+            candidates.firstOrNull {
+                val slug = it.id.substringAfter('.').lowercase()
+                slug.endsWith("_lock") || slug.endsWith("_door_lock")
+            }?.let { return it }
+        }
+        return ev.lock.takeIf { it.isNotBlank() && !isSecondaryVehicleLockId(it) }?.let { entities[it] }
+    }
+
+    /** Returns true when the vehicle is parked, not charging, and its status/online sensor reports asleep (`off`). */
+    internal fun isVehicleAsleep(ev: EvConfig, entities: Map<String, Entity>): Boolean {
+        val prefix = inferPrefix(ev)
+        val speedKmh = EntityResolver.evSpeedKmh(ev, entities)
+        if (speedKmh != null && speedKmh > EntityResolver.EV_DRIVING_SPEED_KMH) return false
+        val shift = if (prefix.isNotBlank()) {
+            entities.values.firstOrNull { e ->
+                val slug = e.id.substringAfter('.').lowercase()
+                e.domain == "sensor" && e.available && (slug.startsWith(prefix) || slug.contains("_$prefix")) && slug.endsWith("_shift_state")
+            }?.state?.uppercase()
+        } else null
+        if (shift in setOf("D", "R", "DRIVE", "REVERSE")) return false
+        val chargingEnt = ev.charging.takeIf { it.isNotBlank() }?.let { entities[it] }
+            ?: if (prefix.isNotBlank()) {
+                entities.values.firstOrNull { e ->
+                    val slug = e.id.substringAfter('.').lowercase()
+                    (e.domain == "sensor" || e.domain == "binary_sensor") &&
+                        (slug.startsWith(prefix) || slug.contains("_$prefix")) &&
+                        (slug.endsWith("_charging") || slug.endsWith("_charging_state"))
+                }
+            } else null
+        val chargingLow = chargingEnt?.state?.lowercase().orEmpty()
+        val powerKw = ev.power.takeIf { it.isNotBlank() }?.let { entities[it]?.num() }
+        if (chargingLow == "charging" || chargingLow == "on" || (powerKw != null && powerKw > 0.2)) return false
+        val statusSensor = statusSensorForPrefix(prefix, entities)
+        return statusSensor != null && statusSensor.available && statusSensor.state.equals("off", true)
+    }
+
+    /** True when the car is asleep and the lock entity did not update after the car entered sleep (cached pre-sleep state). */
+    internal fun isLockStateStaleWhileAsleep(
+        ev: EvConfig,
+        entities: Map<String, Entity>,
+        lockEnt: Entity? = resolveDoorLockEntity(ev, entities),
+    ): Boolean {
+        if (!isVehicleAsleep(ev, entities)) return false
+        if (lockEnt == null || !lockEnt.available) return true
+        val statusSensor = statusSensorForPrefix(inferPrefix(ev), entities)
+        val livePostSleep = statusSensor != null && lockEnt.lastChanged > 0.0 && statusSensor.lastChanged > 0.0 &&
+            lockEnt.lastChanged > statusSensor.lastChanged + 5.0
+        return !livePostSleep
+    }
 
     /** Resolves configured EVs or auto-discovers vehicles from Home Assistant entities. */
     fun discover(config: AppConfig, entities: Map<String, Entity>): List<VehicleSnapshot> {
@@ -239,7 +319,7 @@ object VehicleDiscovery {
         val chargePortCover = find("cover", "_charge_port_door", "_charge_port")
         val chargeCableLock = find("lock", "_charge_cable_lock")
 
-        val lockEnt = byId(ev.lock) ?: find("lock", "_lock", "_door_lock")
+        val lockEnt = resolveDoorLockEntity(ev, entities)
         val sentrySwitch = find("switch", "_sentry_mode", "_sentry")
         val dashcamSensor = find("binary_sensor", "_dashcam")
         val statusSensor = find("binary_sensor", "_status", "_online")
@@ -325,6 +405,7 @@ object VehicleDiscovery {
         val coreAllUnknown = battPct == null && rangeKm == null && lockEnt?.available != true && insideTempEnt?.num() == null
         val asleep = !isDriving && !isCharging && (statusAsleep || (coreAllUnknown && matched.isNotEmpty()))
 
+        val lockStale = asleep && !(lockEnt != null && statusSensor != null && lockEnt.lastChanged > 0.0 && statusSensor.lastChanged > 0.0 && lockEnt.lastChanged > statusSensor.lastChanged + 5.0)
         val manualOnly = ev.garage?.manualOnly == true
         val normPowertrain = com.houseconsole.core.ha.CoreVehicleGarageAndReminders.normalizePowertrain(ev.garage?.powertrain)
         val hasElectricSensors = battEnt != null || chargingEnt != null || powerEnt != null || ev.batteryLevel.isNotBlank()
@@ -449,6 +530,7 @@ object VehicleDiscovery {
             garageDoor = garageEnt,
             isManualOnly = manualOnly,
             garageMeta = ev.garage,
+            lockStateStale = lockStale,
         )
     }
 }

@@ -351,10 +351,7 @@ fun WeatherTab(
     val rawPressure = pressureEnt?.state?.toDoubleOrNull() ?: fc?.double("pressure")
     val pressureUnitAttr = pressureEnt?.str("unit_of_measurement") ?: fc?.str("pressure_unit")
     val pressureHpa = rawPressure?.let { com.houseconsole.app.core.HouseUnits.pressureToHpa(it, pressureUnitAttr) }
-    val wApp = androidx.compose.ui.platform.LocalContext.current.house; val wCfg by wApp.config.config.collectAsStateWithLifecycle()
-    val wZone = entities["zone.home"] ?: entities.values.firstOrNull { it.domain == "zone" && it.double("latitude") != null }
     TabGrid(480.dp) {
-        item(key = "weather_ensemble_conf", span = FullLine) { com.houseconsole.app.core.WeatherEnsembleConfidenceCard(wCfg.weatherEnsembleEnabled, wZone?.double("latitude"), wZone?.double("longitude"), wApp.http, { en -> wApp.config.update { it.copy(weatherEnsembleEnabled = en) } }, canToggle = wApp.ha.isAdmin.collectAsStateWithLifecycle().value && !wApp.ha.isRestrictedOrChildSession()) }
         // 1. Atmospheric Sky Hero Card (compact horizontal on tablets, tall vertical on phones)
         item(span = FullLine) {
             WeatherHeroCard(

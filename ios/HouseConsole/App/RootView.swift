@@ -312,8 +312,22 @@ struct RootView: View {
                                     if let aid = item.targetAreaId {
                                         app.focusedAreaId = aid
                                     }
+                                    if let peer = item.targetChatPeerId {
+                                        app.activeTab = .family
+                                        app.familySubView = SpaceMigration.subviewFamily
+                                        app.openFamilyChat(peerId: peer, focusMessageId: item.targetMessageId)
+                                    }
                                 },
-                                onDismiss: { app.dismissAttention($0) }
+                                onDismiss: { app.dismissAttention($0) },
+                                currentSubView: {
+                                    switch app.activeTab {
+                                    case .areas: return app.roomsSubView
+                                    case .family: return app.familySubView
+                                    case .security: return app.securitySubView
+                                    case .devices: return app.manageSubView
+                                    default: return nil
+                                    }
+                                }()
                             )
                             Group {
                             switch app.activeTab {

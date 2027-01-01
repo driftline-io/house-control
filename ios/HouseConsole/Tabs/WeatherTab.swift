@@ -72,7 +72,6 @@ struct WeatherTab: View {
                     }
                     if !daily.isEmpty {
                         dailyForecastCard
-                        WeatherEnsembleConfidenceCardView(daily: daily)
                     }
                     atmosphericBentoGrid
                     if let (lat, lon) = EntityResolver.homeLatLon(entities: app.haState.entities) {

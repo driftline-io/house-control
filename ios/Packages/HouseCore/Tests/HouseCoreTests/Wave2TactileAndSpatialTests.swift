@@ -94,6 +94,25 @@ final class Wave2TactileAndSpatialTests: XCTestCase {
         XCTAssertTrue(noisy.byTabKey.isEmpty)
         XCTAssertTrue(noisy.badgeCountsByKey.isEmpty)
 
+        let unreadMsg = FamilyMessage(
+            id: "m_new",
+            ts: 9_000,
+            senderPersonId: "person.alex",
+            senderName: "Alex",
+            senderDeviceId: "dev_other",
+            recipientPersonId: "person.sam",
+            recipientName: "Sam",
+            text: "Pick up milk please"
+        )
+        let latest = FamilyMessaging.latestUnreadMessage(
+            in: [unreadMsg],
+            selfId: "person.sam",
+            lastReadByThread: [:],
+            thisDeviceId: "dev_me",
+            isTabletMode: false
+        )
+        XCTAssertEqual(latest?.id, "m_new")
+
         let alerts = TabAttentionEngine.evaluate(
             config: AppConfig(entities: EntityConfig(washerStatus: "sensor.washer")),
             entities: [
@@ -103,6 +122,8 @@ final class Wave2TactileAndSpatialTests: XCTestCase {
                 "sensor.washer": Entity(id: "sensor.washer", state: "finished"),
             ],
             unreadFamilyMessages: 2,
+            latestUnreadMessage: latest,
+            familySenderId: "person.sam",
             homeBatterySoc: 8.0,
             homeBatteryPowerKw: 0.0,
             dismissedIds: ["alarm:alarm_control_panel.home", "lock_open:lock.front"]
@@ -110,10 +131,40 @@ final class Wave2TactileAndSpatialTests: XCTestCase {
         XCTAssertTrue(alerts.criticalTabKeys.contains("Security"))
         XCTAssertTrue(alerts.criticalTabKeys.contains("Energy"))
         XCTAssertEqual(alerts.badgeCountsByKey["Family"], 1)
+        let famItem = alerts.byTabKey["Family", default: []].first
+        XCTAssertEqual(famItem?.targetChatPeerId, "person.alex")
+        XCTAssertEqual(famItem?.targetMessageId, "m_new")
+        XCTAssertTrue(famItem?.detail.contains("Alex") == true)
+        XCTAssertTrue(famItem?.detail.contains("Pick up milk please") == true)
         XCTAssertEqual(alerts.badgeCountsByKey["Weather"], 1)
         XCTAssertEqual(alerts.badgeCountsByKey["Devices"], 1)
         let secIds = alerts.byTabKey["Security", default: []].map(\.id)
         XCTAssertTrue(secIds.contains("alarm:alarm_control_panel.home"))
         XCTAssertFalse(secIds.contains("lock_open:lock.front"))
+    }
+
+    func testAsleepVehicleStaleLockDoesNotAlertAndIgnoresChargeCableLock() {
+        let ev = EvConfig(name: "MyCar", prefix: "mycar_", batteryLevel: "sensor.mycar_battery_level", location: "device_tracker.mycar_location", lock: "lock.mycar_lock")
+        let cfg = AppConfig(entities: EntityConfig(evs: [ev]))
+        let staleEntities: [String: Entity] = [
+            "sensor.mycar_battery_level": Entity(id: "sensor.mycar_battery_level", state: "73"),
+            "device_tracker.mycar_location": Entity(id: "device_tracker.mycar_location", state: "home"),
+            "binary_sensor.mycar_status": Entity(id: "binary_sensor.mycar_status", state: "off", lastChanged: 2000.0),
+            "lock.mycar_lock": Entity(id: "lock.mycar_lock", state: "unlocked", lastChanged: 1400.0),
+        ]
+        let staleCars = VehicleDiscovery.discover(config: cfg, entities: staleEntities)
+        XCTAssertTrue(staleCars.first?.lockStateStale == true)
+        let staleAlerts = TabAttentionEngine.evaluate(config: cfg, entities: staleEntities, vehicles: staleCars)
+        XCTAssertFalse(staleAlerts.byTabKey["Cars", default: []].contains { $0.id.hasPrefix("car_unlock:") })
+
+        let cableCfg = AppConfig(entities: EntityConfig(evs: [EvConfig(name: "MyCar", prefix: "mycar_", batteryLevel: "sensor.mycar_battery_level")]))
+        let cableEntities: [String: Entity] = [
+            "sensor.mycar_battery_level": Entity(id: "sensor.mycar_battery_level", state: "73"),
+            "lock.mycar_charge_cable_lock": Entity(id: "lock.mycar_charge_cable_lock", state: "unlocked", lastChanged: 3000.0),
+            "lock.mycar_lock": Entity(id: "lock.mycar_lock", state: "locked", lastChanged: 2500.0),
+        ]
+        let cableCars = VehicleDiscovery.discover(config: cableCfg, entities: cableEntities)
+        XCTAssertEqual(cableCars.first?.lockEntity?.id, "lock.mycar_lock")
+        XCTAssertFalse(TabAttentionEngine.evaluate(config: cableCfg, entities: cableEntities, vehicles: cableCars).byTabKey["Cars", default: []].contains { $0.id.hasPrefix("car_unlock:") })
     }
 }

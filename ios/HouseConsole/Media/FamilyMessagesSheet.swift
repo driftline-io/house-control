@@ -8,7 +8,7 @@ struct FamilyMessagesSheet: View {
     @Environment(\.wcTokens) private var t
     @Environment(\.dismiss) private var dismiss
 
-    @State private var activePeerId: String?
+    @State private var activePeerId: String?; @State private var highlightedMessageId: String?
     @State private var draft = ""
     @State private var sending = false
     @State private var refreshing = false
@@ -150,7 +150,15 @@ struct FamilyMessagesSheet: View {
 
     private var activeThread: ThreadSummary? {
         guard let peer = activePeerId else { return nil }
-        return threads.first { $0.peerId.caseInsensitiveCompare(peer) == .orderedSame }
+        return threads.first { $0.peerId.caseInsensitiveCompare(peer) == .orderedSame } ?? threads.first { $0.unreadCount > 0 }
+    }
+
+    private func consumePendingChatTarget() {
+        guard let target = app.familyChatInitialPeerId else { return }
+        let focusId = app.familyChatFocusMessageId
+        activePeerId = target; highlightedMessageId = focusId
+        app.familyChatInitialPeerId = nil; app.familyChatFocusMessageId = nil
+        if let focusId { Task { try? await Task.sleep(for: .milliseconds(2400)); if highlightedMessageId == focusId { highlightedMessageId = nil } } }
     }
 
     var body: some View {
@@ -200,12 +208,8 @@ struct FamilyMessagesSheet: View {
                     }
                 }
             }
-            .onAppear {
-                if let target = app.familyChatInitialPeerId {
-                    activePeerId = target
-                    app.familyChatInitialPeerId = nil
-                }
-            }
+            .onAppear { consumePendingChatTarget() }
+            .onChange(of: app.familyChatInitialPeerId) { _, _ in consumePendingChatTarget() }
             .onDisappear {
                 app.intercomAudio.cancelRecording()
                 app.intercomAudio.stopPlayback()
@@ -386,14 +390,8 @@ struct FamilyMessagesSheet: View {
                                                 }
                                                 .padding(.horizontal, 12)
                                                 .padding(.vertical, 9)
-                                                .background(
-                                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                                        .fill(isMine ? t.accent : t.surface)
-                                                )
-                                                .overlay(
-                                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                                        .strokeBorder(isMine ? Color.clear : t.border, lineWidth: 1)
-                                                )
+                                                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(isMine ? t.accent : t.surface))
+                                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(msg.id == highlightedMessageId ? t.amber : (isMine ? Color.clear : t.border), lineWidth: msg.id == highlightedMessageId ? 2 : 1))
                                             }
                                             .buttonStyle(.plain)
                                         } else {
@@ -402,14 +400,8 @@ struct FamilyMessagesSheet: View {
                                                 .foregroundStyle(isMine ? .white : t.ink)
                                                 .padding(.horizontal, 13)
                                                 .padding(.vertical, 9)
-                                                .background(
-                                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                                        .fill(isMine ? t.accent : t.surface)
-                                                )
-                                                .overlay(
-                                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                                        .strokeBorder(isMine ? Color.clear : t.border, lineWidth: 1)
-                                                )
+                                                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(isMine ? t.accent : t.surface))
+                                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(msg.id == highlightedMessageId ? t.amber : (isMine ? Color.clear : t.border), lineWidth: msg.id == highlightedMessageId ? 2 : 1))
                                         }
                                         HStack(spacing: 4) {
                                             Text(Date(timeIntervalSince1970: Double(msg.ts) / 1000.0), format: .dateTime.hour().minute())
@@ -440,11 +432,8 @@ struct FamilyMessagesSheet: View {
                     app.markFamilyThreadRead(threadKey, at: ts)
                 }
                 .onAppear {
-                    if let lastId = msgs.last?.id {
-                        proxy.scrollTo(lastId, anchor: .bottom)
-                    }
-                    let ts = max(Int64(Date().timeIntervalSince1970 * 1000), msgs.last?.ts ?? 0)
-                    app.markFamilyThreadRead(threadKey, at: ts)
+                    if let targetId = highlightedMessageId ?? msgs.last?.id { proxy.scrollTo(targetId, anchor: highlightedMessageId != nil ? .center : .bottom) }
+                    app.markFamilyThreadRead(threadKey, at: max(Int64(Date().timeIntervalSince1970 * 1000), msgs.last?.ts ?? 0))
                 }
             }
 

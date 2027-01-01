@@ -10,6 +10,7 @@ struct TabAttentionBannerView: View {
     let items: [TabAttentionItem]
     let onOpenTarget: (TabAttentionItem) -> Void
     let onDismiss: (String) -> Void
+    var currentSubView: String? = nil
 
     var body: some View {
         if !items.isEmpty {
@@ -17,24 +18,35 @@ struct TabAttentionBannerView: View {
                 ForEach(items) { item in
                     let isCritical = item.severity == .critical
                     let accent = isCritical ? t.alert : t.amber
+                    let canOpen = item.targetAreaId != nil
+                        || item.targetChatPeerId != nil
+                        || (item.targetSubView != nil && item.targetSubView != currentSubView)
                     HStack(spacing: 10) {
-                        Circle()
-                            .fill(accent)
-                            .frame(width: 8, height: 8)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.title)
-                                .font(WcFont.bodySmSemi)
-                                .foregroundStyle(t.ink)
-                                .lineLimit(1)
-                            if !item.detail.isEmpty {
-                                Text(item.detail)
-                                    .font(WcFont.micro)
-                                    .foregroundStyle(t.inkMuted)
-                                    .lineLimit(2)
+                        HStack(spacing: 10) {
+                            Circle()
+                                .fill(accent)
+                                .frame(width: 8, height: 8)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.title)
+                                    .font(WcFont.bodySmSemi)
+                                    .foregroundStyle(t.ink)
+                                    .lineLimit(1)
+                                if !item.detail.isEmpty {
+                                    Text(item.detail)
+                                        .font(WcFont.micro)
+                                        .foregroundStyle(t.inkMuted)
+                                        .lineLimit(2)
+                                }
                             }
+                            Spacer(minLength: 4)
                         }
-                        Spacer(minLength: 4)
-                        if item.targetSubView != nil || item.targetAreaId != nil {
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            guard canOpen else { return }
+                            Haptics.light()
+                            onOpenTarget(item)
+                        }
+                        if canOpen {
                             Button {
                                 Haptics.light()
                                 onOpenTarget(item)

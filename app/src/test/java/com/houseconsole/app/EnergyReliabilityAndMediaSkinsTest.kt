@@ -222,6 +222,58 @@ class EnergyReliabilityAndMediaSkinsTest {
     }
 
     @Test
+    fun `solarThermalAdvice softens precool target when forecast models disagree`() {
+        val cfg = AppConfig(
+            entities = com.houseconsole.app.core.EntityConfig(
+                pvPower = "sensor.pv_kw",
+                loadPower = "sensor.load_kw",
+                batterySoc = "sensor.bat_soc",
+                preconditionClimates = listOf("climate.living"),
+                preCoolHotTempC = 30.0,
+            ),
+        )
+        val entities = mapOf(
+            "sun.sun" to ent("sun.sun", "above_horizon"),
+            "sensor.pv_kw" to ent("sensor.pv_kw", "4.2"),
+            "sensor.load_kw" to ent("sensor.load_kw", "1.0"),
+            "sensor.bat_soc" to ent("sensor.bat_soc", "92"),
+            "sensor.bom_weather_max_today" to ent("sensor.bom_weather_max_today", "33"),
+            "climate.living" to ent("climate.living", "off", buildJsonObject {
+                put("friendly_name", "Living AC")
+                put("current_temperature", 24.0)
+                put("temperature", 24.0)
+                put("hvac_modes", kotlinx.serialization.json.buildJsonArray {
+                    add(kotlinx.serialization.json.JsonPrimitive("off"))
+                    add(kotlinx.serialization.json.JsonPrimitive("cool"))
+                })
+            }),
+        )
+        val lowConf = com.houseconsole.core.ha.CoreReliabilityAndRules.computeEnsembleConfidence(
+            dateIso = "2027-01-01",
+            deterministicMaxTemps = listOf(26.0, 34.0),
+            ensembleMaxTemps = listOf(25.0, 35.0),
+            ensemblePrecipMm = listOf(0.0, 3.0),
+        )
+        val highConf = com.houseconsole.core.ha.CoreReliabilityAndRules.computeEnsembleConfidence(
+            dateIso = "2027-01-01",
+            deterministicMaxTemps = listOf(32.8, 33.2),
+            ensembleMaxTemps = listOf(32.7, 33.3),
+            ensemblePrecipMm = listOf(0.0, 0.0),
+        )
+        com.houseconsole.app.core.Endpoints.setTestConfig(cfg)
+        try {
+            val normal = com.houseconsole.app.ui.solarThermalAdvice(w = null, entities = entities, ensembleToday = highConf)
+            val softened = com.houseconsole.app.ui.solarThermalAdvice(w = null, entities = entities, ensembleToday = lowConf)
+            assertTrue(normal!!.title.contains("21"))
+            assertFalse(normal.detail.contains("disagree"))
+            assertTrue(softened!!.title.contains("22"))
+            assertTrue(softened.detail.contains("Forecast models disagree today"))
+        } finally {
+            com.houseconsole.app.core.Endpoints.setTestConfig(null)
+        }
+    }
+
+    @Test
     fun `power breakdown excludes stale readings and optimistic overlay holds commands`() {
         val nowSec = System.currentTimeMillis() / 1000.0
         val steadySensor = ent("sensor.old_heater_power", "1500", buildJsonObject {

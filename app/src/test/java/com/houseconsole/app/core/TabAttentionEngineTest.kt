@@ -1,9 +1,12 @@
 package com.houseconsole.app.core
 
+import com.houseconsole.app.MainConsoleCoordinator
 import com.houseconsole.app.family.FamilyMessage
 import com.houseconsole.app.ha.Area
 import com.houseconsole.app.ha.Entity
 import com.houseconsole.app.ui.Tab
+import com.houseconsole.app.ui.VehicleDiscovery
+import com.houseconsole.app.ui.dispatchTabAttentionOpen
 import com.houseconsole.core.ha.CoreVoiceAndProviderPolicy
 import com.houseconsole.core.ha.EvGarageMeta
 import com.houseconsole.core.ha.HouseControlProtocol
@@ -118,7 +121,11 @@ class TabAttentionEngineTest {
         )
 
         assertTrue(summary.byTab[Tab.Areas].orEmpty().any { it.targetSubView == "climate" && it.targetAreaId == "bath" })
-        assertTrue(summary.byTab[Tab.Family].orEmpty().any { it.stickyUntilResolved })
+        val familyItem = summary.byTab[Tab.Family].orEmpty().single()
+        assertTrue(familyItem.stickyUntilResolved)
+        assertEquals("family", familyItem.targetChatPeerId)
+        assertEquals("m1", familyItem.targetMessageId)
+        assertTrue(familyItem.detail.contains("Alex") && familyItem.detail.contains("Home in 10"))
         assertTrue(Tab.Security in summary.criticalTabs)
         assertTrue(summary.byTab[Tab.Security].orEmpty().any { it.id == "alarm:alarm_control_panel.home" })
         assertTrue(summary.byTab[Tab.Security].orEmpty().any { it.id == "hazard:binary_sensor.kitchen_leak" })
@@ -162,5 +169,113 @@ class TabAttentionEngineTest {
             dismissedIds = dismissed,
         )
         assertTrue(dismissed.intersect(resolved.activeIds).isEmpty())
+    }
+
+    @Test
+    fun familyUnreadTargetsNewestMessageAndDispatchesOpenIntent() {
+        val msgs = listOf(
+            FamilyMessage(
+                id = "m_old",
+                senderPersonId = "person.alex",
+                senderName = "Alex",
+                senderDeviceId = "dev_a",
+                recipientPersonId = "family",
+                recipientName = "Family",
+                text = "Earlier group note",
+                ts = 1_000L,
+            ),
+            FamilyMessage(
+                id = "m_new",
+                senderPersonId = "person.alex",
+                senderName = "Alex",
+                senderDeviceId = "dev_a",
+                recipientPersonId = "person.sam",
+                recipientName = "Sam",
+                text = "Pick up milk please",
+                ts = 9_000L,
+            ),
+        )
+        val summary = TabAttentionEngine.evaluate(
+            config = AppConfig(),
+            entities = emptyMap(),
+            areas = emptyList(),
+            areaOf = emptyMap(),
+            familyMessages = msgs,
+            familySenderId = "person.sam",
+            deviceId = "dev_sam",
+        )
+        val item = summary.byTab[Tab.Family].orEmpty().single()
+        assertEquals("person.alex", item.targetChatPeerId)
+        assertEquals("m_new", item.targetMessageId)
+        assertTrue(item.detail.contains("Alex") && item.detail.contains("Pick up milk please"))
+
+        val coordinator = MainConsoleCoordinator()
+        var subViewSet: String? = null
+        var navigatedTab: Tab? = null
+        var navigatedArea: String? = "unset"
+        dispatchTabAttentionOpen(
+            item = item,
+            coordinator = coordinator,
+            applySubViewForKey = { subViewSet = it },
+            navigateTo = { tab, area -> navigatedTab = tab; navigatedArea = area },
+        )
+        assertEquals("family", subViewSet)
+        assertEquals(Tab.Family, navigatedTab)
+        assertEquals(null, navigatedArea)
+        val pending = coordinator.pendingFamilyChat.value
+        assertEquals("person.alex", pending?.peerId)
+        assertEquals("m_new", pending?.messageId)
+        assertTrue((pending?.nonce ?: 0L) > 0L)
+    }
+
+    @Test
+    fun asleepVehicleWithStalePreSleepUnlockedStateDoesNotAlertAndIgnoresChargeCableLock() {
+        val ev = EvConfig(
+            name = "MyCar",
+            prefix = "mycar_",
+            batteryLevel = "sensor.mycar_battery_level",
+            location = "device_tracker.mycar_location",
+            lock = "lock.mycar_lock",
+        )
+        val cfg = AppConfig(entities = EntityConfig(evs = listOf(ev)))
+        val base = mapOf(
+            "sensor.mycar_battery_level" to ent("sensor.mycar_battery_level", "73"),
+            "device_tracker.mycar_location" to ent("device_tracker.mycar_location", "home"),
+        )
+
+        // Case A: pre-sleep unlocked state before vehicle status switched off (asleep).
+        val staleEntities = base + mapOf(
+            "binary_sensor.mycar_status" to Entity("binary_sensor.mycar_status", "off", buildJsonObject {}, lastChanged = 2000.0),
+            "lock.mycar_lock" to Entity("lock.mycar_lock", "unlocked", buildJsonObject {}, lastChanged = 1400.0),
+        )
+        assertTrue(VehicleDiscovery.isLockStateStaleWhileAsleep(ev, staleEntities))
+        assertTrue(VehicleDiscovery.discover(cfg, staleEntities).single().lockStateStale)
+        val staleSummary = TabAttentionEngine.evaluate(cfg, staleEntities, emptyList(), emptyMap())
+        assertTrue(staleSummary.byTab[Tab.Cars].orEmpty().none { it.id.startsWith("car_unlock:") })
+
+        // Case B: awake car with unlocked door lock alerts normally.
+        val awakeEntities = base + mapOf(
+            "binary_sensor.mycar_status" to Entity("binary_sensor.mycar_status", "on", buildJsonObject {}, lastChanged = 2000.0),
+            "lock.mycar_lock" to Entity("lock.mycar_lock", "unlocked", buildJsonObject {}, lastChanged = 1900.0),
+        )
+        assertFalse(VehicleDiscovery.isLockStateStaleWhileAsleep(ev, awakeEntities))
+        assertTrue(TabAttentionEngine.evaluate(cfg, awakeEntities, emptyList(), emptyMap()).byTab[Tab.Cars].orEmpty().any { it.id.startsWith("car_unlock:") })
+
+        // Case C: live post-sleep telemetry update after sleep timestamp still alerts.
+        val postSleepEntities = base + mapOf(
+            "binary_sensor.mycar_status" to Entity("binary_sensor.mycar_status", "off", buildJsonObject {}, lastChanged = 2000.0),
+            "lock.mycar_lock" to Entity("lock.mycar_lock", "unlocked", buildJsonObject {}, lastChanged = 2600.0),
+        )
+        assertFalse(VehicleDiscovery.isLockStateStaleWhileAsleep(ev, postSleepEntities))
+        assertTrue(TabAttentionEngine.evaluate(cfg, postSleepEntities, emptyList(), emptyMap()).byTab[Tab.Cars].orEmpty().any { it.id.startsWith("car_unlock:") })
+
+        // Case D: secondary charge-cable lock is excluded when resolving door lock.
+        val unmappedEv = ev.copy(lock = "")
+        val cableEntities = base + mapOf(
+            "lock.mycar_charge_cable_lock" to Entity("lock.mycar_charge_cable_lock", "unlocked", buildJsonObject {}, lastChanged = 3000.0),
+            "lock.mycar_lock" to Entity("lock.mycar_lock", "locked", buildJsonObject {}, lastChanged = 2500.0),
+        )
+        assertEquals("lock.mycar_lock", VehicleDiscovery.resolveDoorLockEntity(unmappedEv, cableEntities)?.id)
+        assertTrue(TabAttentionEngine.evaluate(AppConfig(entities = EntityConfig(evs = listOf(unmappedEv))), cableEntities, emptyList(), emptyMap()).byTab[Tab.Cars].orEmpty().none { it.id.startsWith("car_unlock:") })
     }
 }

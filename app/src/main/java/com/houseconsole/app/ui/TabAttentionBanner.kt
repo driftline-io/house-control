@@ -95,6 +95,23 @@ internal fun rememberTabAttention(
     return summary
 }
 
+internal fun dispatchTabAttentionOpen(
+    item: TabAttentionItem,
+    coordinator: MainConsoleCoordinator,
+    applySubViewForKey: (String) -> Unit,
+    navigateTo: (Tab, String?) -> Unit,
+) {
+    item.targetSubView?.let(applySubViewForKey)
+    when {
+        item.targetAreaId != null -> navigateTo(Tab.Areas, item.targetAreaId)
+        item.targetChatPeerId != null -> {
+            coordinator.openFamilyChat(item.targetChatPeerId, item.targetMessageId)
+            navigateTo(Tab.Family, null)
+        }
+        else -> navigateTo(item.tab, null)
+    }
+}
+
 /**
  * Calm, actionable banner shown at the top of a tab whenever that tab carries a navigation dot,
  * explaining exactly why the dot is present with 1-tap View / Got it controls.
@@ -105,6 +122,7 @@ fun TabAttentionBanner(
     onOpenTarget: (TabAttentionItem) -> Unit,
     onDismiss: (String) -> Unit,
     modifier: Modifier = Modifier,
+    currentSubView: String? = null,
 ) {
     val t = LocalWc.current
     val isStill = LocalMotionLevel.current == MotionLevel.STILL
@@ -123,6 +141,9 @@ fun TabAttentionBanner(
             items.forEach { item ->
                 val isCritical = item.severity == TabAttentionSeverity.CRITICAL
                 val accent = if (isCritical) t.alert else WcTokens.Amber
+                val canOpen = item.targetAreaId != null ||
+                    item.targetChatPeerId != null ||
+                    (item.targetSubView != null && item.targetSubView != currentSubView)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -133,26 +154,34 @@ fun TabAttentionBanner(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            item.title,
-                            style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold),
-                            color = t.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (item.detail.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(if (canOpen) Modifier.clickable { onOpenTarget(item) } else Modifier),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                item.detail,
-                                style = WcType.bodySm.copy(fontSize = 12.sp),
-                                color = t.inkMuted,
-                                maxLines = 2,
+                                item.title,
+                                style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold),
+                                color = t.ink,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (item.detail.isNotBlank()) {
+                                Text(
+                                    item.detail,
+                                    style = WcType.bodySm.copy(fontSize = 12.sp),
+                                    color = t.inkMuted,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
-                    if (item.targetSubView != null || item.targetAreaId != null) {
+                    if (canOpen) {
                         Text(
                             "View",
                             style = WcType.label.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),

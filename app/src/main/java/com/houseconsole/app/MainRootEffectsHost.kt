@@ -9,9 +9,11 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.houseconsole.app.core.AppConfig
 import com.houseconsole.app.core.EntityAutoDetector
 import com.houseconsole.app.core.ThemeSchedulePolicy
+import com.houseconsole.app.core.WeatherEnsembleClient
 import com.houseconsole.app.ha.HaSocket
 
 /**
@@ -64,6 +66,19 @@ internal fun MainRootSyncEffects(
                 app.ha.saveSharedConfig(shared)
                 app.config.markConfigSynced(shared.updatedAt)
             }
+        }
+    }
+
+    val liveCfg by app.config.config.collectAsStateWithLifecycle()
+    val liveEntities by app.ha.entities.collectAsStateWithLifecycle()
+    val homeZoneEnt = liveEntities["zone.home"] ?: liveEntities.values.firstOrNull { it.domain == "zone" && it.double("latitude") != null }
+    val homeLat = homeZoneEnt?.double("latitude")
+    val homeLon = homeZoneEnt?.double("longitude")
+    LaunchedEffect(liveCfg.weatherEnsembleEnabled, haLink, homeLat, homeLon) {
+        if (!liveCfg.weatherEnsembleEnabled) {
+            WeatherEnsembleClient.clearCache()
+        } else if (haLink == HaSocket.Link.Online) {
+            WeatherEnsembleClient.fetchIfEnabled(app.http, true, homeLat, homeLon)
         }
     }
 }

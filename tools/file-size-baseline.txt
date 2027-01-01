@@ -13,14 +13,14 @@
   1715 ios/HouseConsole/Tabs/HouseholdLivingViews.swift
   1713 app/src/main/java/com/houseconsole/app/ui/Climate.kt
   1708 ios/HouseConsole/Tabs/LightsTab.swift
-  1706 app/src/main/java/com/houseconsole/app/ui/FamilyTab.kt
+  1705 app/src/main/java/com/houseconsole/app/ui/FamilyTab.kt
   1666 app/src/main/java/com/houseconsole/app/ui/Energy.kt
   1641 app/src/main/java/com/houseconsole/app/assistant/SuperHomeEngines.kt
   1585 app/src/main/java/com/houseconsole/app/ui/IntercomUi.kt
   1583 wear/src/main/java/com/houseconsole/wear/ui/WearApp.kt
   1571 app/src/main/java/com/houseconsole/app/ui/Settings.kt
   1486 ios/HouseConsole/Tabs/SettingsView.swift
-  1392 ios/HouseConsole/App/AppState.swift
+  1391 ios/HouseConsole/App/AppState.swift
   1377 app/src/main/java/com/houseconsole/app/ui/AssistantUi.kt
   1375 app/src/main/java/com/houseconsole/app/family/FamilyLocatorCore.kt
   1359 ios/HouseConsole/Tabs/SecurityTab.swift
@@ -39,15 +39,15 @@
   1062 app/src/main/java/com/houseconsole/app/ui/KioskExperienceUi.kt
   1050 app/src/main/java/com/houseconsole/app/ui/FlowsAndTimelineUi.kt
   1050 ios/HouseConsole/Tabs/MagicalHomeViews.swift
-  1043 app/src/main/java/com/houseconsole/app/ui/Weather.kt
+  1040 app/src/main/java/com/houseconsole/app/ui/Weather.kt
   1035 ios/HouseConsole/Tabs/OverviewTab.swift
   1028 app/src/main/java/com/houseconsole/app/ui/HousingModesUi.kt
   1011 tv/src/main/java/com/houseconsole/tv/core/TvDomainModels.kt
   1005 ios/HouseConsole/Shell/AmbientModeView.swift
    945 app/src/main/java/com/houseconsole/app/core/ClimateIntelligence.kt
    927 ios/HouseConsole/Tabs/ClimateTab.swift
-   888 ios/HouseConsole/Shell/ConsoleShell.swift
    885 app/src/main/java/com/houseconsole/app/ui/Media.kt
+   881 ios/HouseConsole/Shell/ConsoleShell.swift
    871 ios/HouseConsole/Tabs/EnergyTab.swift
    866 ios/HouseConsole/Setup/SetupWizardView.swift
    861 app/src/main/java/com/houseconsole/app/ui/Overview.kt
@@ -65,15 +65,15 @@
    720 home-assistant/custom_components/house_control/energy_arbiter.py
    712 ios/Packages/HouseCore/Sources/HouseCore/NetworkEngine.swift
    706 home-assistant/custom_components/house_control/presence.py
-   702 ios/HouseConsole/Tabs/CarsTab.swift
+   694 ios/HouseConsole/Tabs/CarsTab.swift
    693 ios/HouseConsole/Media/CameraStreamPool.swift
    692 ios/Packages/HouseCore/Sources/HouseCore/HouseControlProtocol.swift
    660 ios/Packages/HouseCore/Sources/HouseCore/PowerBreakdown.swift
-   656 ios/HouseConsole/Media/FamilyMessagesSheet.swift
    654 ios/Packages/HouseCore/Sources/HouseCore/EntityResolver.swift
    653 ios/Packages/HouseCore/Sources/HouseCore/WidgetSnapshot.swift
    652 ios/Packages/HouseCore/Sources/HouseCore/HouseholdLivingModels.swift
    649 ios/Packages/HouseCore/Sources/HouseCore/HouseholdLivingEngine.swift
+   645 ios/HouseConsole/Media/FamilyMessagesSheet.swift
    639 ios/HouseWatch/Views/WatchFeatureViews.swift
    633 ios/HouseConsole/Tabs/DevicesTab.swift
    626 ios/Packages/HouseCore/Sources/HouseCore/DomainHelpers.swift

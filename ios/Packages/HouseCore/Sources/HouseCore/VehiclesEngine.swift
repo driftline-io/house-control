@@ -107,11 +107,18 @@ public struct VehicleSnapshot: Equatable, Identifiable, Sendable {
     public let entityCount: Int
     public let isManualOnly: Bool
     public let garageMeta: EvGarageMeta?
+    public let lockStateStale: Bool
 
     public typealias BooleanFlag = Bool
 }
 
 public enum VehicleDiscovery {
+    private static let nonDoorLockTokens = ["charge_cable", "cable", "charge_port", "child", "glovebox", "speed_limit", "valet"]
+
+    public static func isSecondaryVehicleLockId(_ entityId: String) -> Bool {
+        let slug = entityId.split(separator: ".").dropFirst().joined(separator: ".").lowercased()
+        return nonDoorLockTokens.contains { slug.contains($0) }
+    }
     public static func discover(
         config: AppConfig,
         entities: [String: Entity],
@@ -242,7 +249,20 @@ public enum VehicleDiscovery {
         let chargePortCover = find("cover", "_charge_port_door", "_charge_port")
         let chargeCableLock = find("lock", "_charge_cable_lock")
 
-        let lockEnt = byId(ev.lock) ?? find("lock", "_lock", "_door_lock")
+        let lockEnt: Entity? = {
+            if !ev.lock.isEmpty && !isSecondaryVehicleLockId(ev.lock), let hit = entities[ev.lock] { return hit }
+            if !prefix.isEmpty {
+                let candidates = entities.values.filter { e in
+                    let slug = e.slug.lowercased()
+                    return e.domain == "lock" && !isSecondaryVehicleLockId(e.id) && (slug.hasPrefix(prefix) || slug.contains("_\(prefix)"))
+                }
+                for want in ["\(prefix)lock", "\(prefix)door_lock", "\(prefix)doors"] {
+                    if let exact = candidates.first(where: { $0.slug.lowercased() == want }) { return exact }
+                }
+                if let suf = candidates.first(where: { $0.slug.lowercased().hasSuffix("_lock") || $0.slug.lowercased().hasSuffix("_door_lock") }) { return suf }
+            }
+            return (!ev.lock.isEmpty && !isSecondaryVehicleLockId(ev.lock)) ? entities[ev.lock] : nil
+        }()
         let sentrySwitch = find("switch", "_sentry_mode", "_sentry")
         let dashcamSensor = find("binary_sensor", "_dashcam")
         let statusSensor = find("binary_sensor", "_status", "_online")
@@ -310,6 +330,7 @@ public enum VehicleDiscovery {
         let statusAsleep = statusSensor.map { $0.available && $0.state.caseInsensitiveCompare("off") == .orderedSame } ?? false
         let coreAllUnknown = battPct == nil && rangeRaw == nil && (lockEnt?.available != true) && num(insideTempEnt) == nil
         let asleep = !isDriving && !isCharging && (statusAsleep || (coreAllUnknown && !matched.isEmpty))
+        let lockStale = asleep && !(lockEnt != nil && statusSensor != nil && lockEnt!.lastChanged > 0 && statusSensor!.lastChanged > 0 && lockEnt!.lastChanged > statusSensor!.lastChanged + 5.0)
 
         let motionState: VehicleMotionState = {
             if isDriving { return .driving }
@@ -414,7 +435,8 @@ public enum VehicleDiscovery {
             topDownImageUrl: ev.topDownImageUrl.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank,
             entityCount: matched.count,
             isManualOnly: ev.garage?.manualOnly == true,
-            garageMeta: ev.garage
+            garageMeta: ev.garage,
+            lockStateStale: lockStale
         )
     }
 }

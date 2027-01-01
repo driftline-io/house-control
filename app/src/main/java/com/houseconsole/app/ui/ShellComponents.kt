@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -28,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,6 +42,7 @@ internal fun PhoneMoreNavigationSheet(
     activeTab: Tab?,
     gridTabs: List<Tab>,
     badges: Map<Tab, Int>,
+    criticalTabs: Set<Tab> = emptySet(),
     activeTimerCount: Int,
     onDismiss: () -> Unit,
     onSelectTab: (Tab) -> Unit,
@@ -95,45 +98,59 @@ internal fun PhoneMoreNavigationSheet(
                     row.forEach { tb ->
                         val active = tb == activeTab
                         val badge = badges[tb] ?: 0
-                        Column(
+                        val isCritical = tb in criticalTabs
+                        val badgeBg = if (isCritical) t.alert else WcTokens.Amber
+                        val badgeFg = if (isCritical) t.onAlert else Color(0xFF111315)
+                        Box(
                             Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(if (active) t.dockInk else Color(0x12FFFFFF))
                                 .border(1.dp, if (active) Color.Transparent else Color(0x18FFFFFF), RoundedCornerShape(16.dp))
-                                .clickable { onDismiss(); onSelectTab(tb) }
-                                .padding(horizontal = 8.dp, vertical = 12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                                .clickable { onDismiss(); onSelectTab(tb) },
                         ) {
-                            Box {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
                                 Icon(tb.icon, null, tint = if (active) Color.Black else t.dockInk, modifier = Modifier.size(22.dp))
-                                if (badge > 0) {
-                                    Box(
-                                        Modifier
-                                            .align(Alignment.TopEnd)
-                                            .clip(CircleShape)
-                                            .background(WcTokens.Amber)
-                                            .padding(horizontal = 4.dp, vertical = 1.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            if (badge > 9) "9+" else "$badge",
-                                            fontSize = 8.5.sp,
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    tb.label,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (active) Color.Black else t.dockInk,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (badge > 0) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(7.dp)
+                                        .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                                        .clip(CircleShape)
+                                        .background(badgeBg)
+                                        .padding(horizontal = 5.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        if (badge > 9) "9+" else "$badge",
+                                        style = WcType.label.copy(
+                                            fontSize = 10.sp,
+                                            lineHeight = 10.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.Black,
-                                        )
-                                    }
+                                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                        ),
+                                        color = badgeFg,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
                                 }
                             }
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                tb.label,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (active) Color.Black else t.dockInk,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                         }
                     }
                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }

@@ -472,6 +472,23 @@ fun HaBrainPreferenceCard(
                     onCheckedChange = { on -> configStore.update { it.copy(preferHaBrain = on) } },
                 )
             }
+            Spacer(Modifier.fillMaxWidth().height(1.dp).background(t.border))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                MdiIcon("weather-partly-cloudy", if (appConfig.weatherEnsembleEnabled) t.accent else t.inkMuted, Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Forecast Spread Guard", style = WcType.body.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
+                    Text(
+                        "Quietly softens AC pre-cooling & pre-heating when external forecast models disagree",
+                        style = WcType.bodySm.copy(fontSize = 11.5.sp),
+                        color = t.inkMuted,
+                    )
+                }
+                Switch(
+                    checked = appConfig.weatherEnsembleEnabled,
+                    onCheckedChange = { on -> configStore.update { it.copy(weatherEnsembleEnabled = on) } },
+                )
+            }
         }
     }
 }

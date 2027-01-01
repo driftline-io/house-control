@@ -444,7 +444,7 @@ struct ConsoleShell<Content: View>: View {
                 .animation(HouseMotion.springColor, value: active)
 
                 if badge > 0 {
-                    Circle().fill(critical ? t.alert : (active ? t.accent : t.amber)).frame(width: 7, height: 7).offset(x: -6, y: 4)
+                    Circle().fill(critical ? t.alert : (active ? Color(hex: 0xD97706) : t.amber)).overlay(Circle().stroke(active ? t.dockInk : t.dockBg, lineWidth: 1.5)).frame(width: 8, height: 8).offset(x: -4, y: 3)
                 }
             }
         }
@@ -489,10 +489,8 @@ struct ConsoleShell<Content: View>: View {
                                 )
                                 .overlay(alignment: .topTrailing) {
                                     if let b = badges[tab], b > 0 {
-                                        Circle()
-                                            .fill(t.amber)
-                                            .frame(width: 8, height: 8)
-                                            .padding(8)
+                                        let isCrit = app.criticalTabs.contains(tab)
+                                        Text(b > 9 ? "9+" : "\(b)").font(.system(size: 10, weight: .bold)).foregroundStyle(isCrit ? t.onAlert : Color(hex: 0x111315)).padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18).background(Capsule().fill(isCrit ? t.alert : t.amber)).padding(7)
                                     }
                                 }
                             }
@@ -632,13 +630,8 @@ struct ConsoleShell<Content: View>: View {
                 .animation(HouseMotion.springColor, value: active)
 
                 if badge > 0 {
-                    Text("\(min(badge, 99))")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(Color(hex: 0x111315))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(t.amber))
-                        .offset(x: 4, y: -4)
+                    let isCrit = app.criticalTabs.contains(tab)
+                    Text("\(min(badge, 99))").font(.system(size: 9, weight: .bold)).foregroundStyle(isCrit ? t.onAlert : Color(hex: 0x111315)).padding(.horizontal, 5).padding(.vertical, 2).background(Capsule().fill(isCrit ? t.alert : t.amber)).offset(x: 4, y: -4)
                 }
             }
         }

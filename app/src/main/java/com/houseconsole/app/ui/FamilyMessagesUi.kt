@@ -122,8 +122,8 @@ internal fun FamilyMessagesPanel(
     isTabletMode: Boolean,
     roadEtas: Map<String, RoadEta>,
     lastReadByThread: Map<String, Long>,
-    activePeerId: String?,
-    onSelectPeer: (String?) -> Unit,
+    activePeerId: String?, onSelectPeer: (String?) -> Unit,
+    focusMessageId: String? = null, onFocusMessageConsumed: () -> Unit = {},
     onMarkThreadRead: (String, Long) -> Unit,
     onRefresh: suspend () -> Unit,
     onSendMessage: suspend (recipientId: String, recipientName: String, text: String) -> Result<FamilyMessage>,
@@ -295,7 +295,7 @@ internal fun FamilyMessagesPanel(
     }
 
     val activeThread = remember(activePeerId, threads) {
-        activePeerId?.let { id -> threads.firstOrNull { it.peerId.equals(id, ignoreCase = true) } }
+        activePeerId?.let { id -> threads.firstOrNull { it.peerId.equals(id, ignoreCase = true) } ?: threads.firstOrNull { it.unreadCount > 0 } }
     }
 
     if (activeThread == null) {
@@ -461,6 +461,8 @@ internal fun FamilyMessagesPanel(
             FamilyMessaging.messagesForThread(messages, selfPersonId, activeThread.peerId)
         }
         val listState = rememberLazyListState()
+        val isStill = LocalMotionLevel.current == MotionLevel.STILL
+        var highlightedMsgId by remember(activeThread.peerId) { mutableStateOf<String?>(null) }
         var draft by remember(activeThread.peerId) { mutableStateOf("") }
         var urgentMode by remember(activeThread.peerId) { mutableStateOf(false) }
         val nudgedIds = remember(activeThread.peerId) { mutableStateListOf<String>() }
@@ -564,13 +566,18 @@ internal fun FamilyMessagesPanel(
             else sendError = "Microphone permission is needed for voice messages"
         }
 
-        // Mark conversation read whenever opened or a new message arrives
-        LaunchedEffect(threadKey, threadMessages.lastOrNull()?.ts) {
-            val latestTs = maxOf(System.currentTimeMillis(), threadMessages.lastOrNull()?.ts ?: 0L)
-            onMarkThreadRead(threadKey, latestTs)
-            if (threadMessages.isNotEmpty()) {
-                runCatching { listState.animateScrollToItem(threadMessages.lastIndex) }
-            }
+        // Mark conversation read and scroll to/focus the target unread message when opened
+        LaunchedEffect(threadKey, threadMessages.lastOrNull()?.ts, focusMessageId) {
+            onMarkThreadRead(threadKey, maxOf(System.currentTimeMillis(), threadMessages.lastOrNull()?.ts ?: 0L))
+            if (threadMessages.isEmpty()) return@LaunchedEffect
+            val focusedIdx = focusMessageId?.let { fid -> threadMessages.indexOfFirst { it.id == fid }.takeIf { it >= 0 } }
+            val targetIdx = focusedIdx ?: threadMessages.lastIndex
+            runCatching { if (isStill) listState.scrollToItem(targetIdx) else listState.animateScrollToItem(targetIdx) }
+            if (focusedIdx != null && focusMessageId != null) { highlightedMsgId = focusMessageId; onFocusMessageConsumed() }
+        }
+        LaunchedEffect(highlightedMsgId) {
+            val fid = highlightedMsgId ?: return@LaunchedEffect
+            delay(2400L); if (highlightedMsgId == fid) highlightedMsgId = null
         }
 
         fun submit(text: String) {
@@ -741,18 +748,11 @@ internal fun FamilyMessagesPanel(
                                             modifier = Modifier.padding(start = 6.dp, bottom = 2.dp),
                                         )
                                     }
+                                    val bubbleShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = if (isMine) 16.dp else 4.dp, bottomEnd = if (isMine) 4.dp else 16.dp)
+                                    val isFocused = msg.id == highlightedMsgId
                                     Box(
-                                        Modifier
-                                            .clip(
-                                                RoundedCornerShape(
-                                                    topStart = 16.dp,
-                                                    topEnd = 16.dp,
-                                                    bottomStart = if (isMine) 16.dp else 4.dp,
-                                                    bottomEnd = if (isMine) 4.dp else 16.dp,
-                                                ),
-                                            )
-                                            .background(if (isMine) t.accent else t.sunken)
-                                            .then(if (!isMine) Modifier.border(1.dp, t.border, RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)) else Modifier)
+                                        Modifier.clip(bubbleShape).background(if (isMine) t.accent else t.sunken)
+                                            .then(if (isFocused) Modifier.border(2.dp, WcTokens.Amber, bubbleShape) else if (!isMine) Modifier.border(1.dp, t.border, bubbleShape) else Modifier)
                                             .padding(horizontal = 12.dp, vertical = 9.dp),
                                     ) {
                                         if (msg.isVoiceNote) {

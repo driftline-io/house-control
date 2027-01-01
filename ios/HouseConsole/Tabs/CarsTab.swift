@@ -360,17 +360,9 @@ struct CarsTab: View {
 
                 WcFlowLayout(spacing: 8, lineSpacing: 8) {
                     if let lock = v.lockEntity {
-                        WcChip(
-                            locked ? "Locked" : "Unlocked",
-                            symbol: locked ? "lock.fill" : "lock.open.fill",
-                            active: !locked,
-                            activeColor: t.amber
-                        ) {
-                            if locked {
-                                confirmLockToggle = true
-                            } else {
-                                Task { try? await app.ha.callService(domain: "lock", service: "lock", entityId: lock.id) }
-                            }
+                        let staleUnlocked = !locked && v.lockStateStale
+                        WcChip(locked ? "Locked" : (staleUnlocked ? "Lock (asleep)" : "Unlocked"), symbol: (locked || staleUnlocked) ? "lock.fill" : "lock.open.fill", active: !locked && !staleUnlocked, activeColor: t.amber) {
+                            if locked { confirmLockToggle = true } else { Task { try? await app.ha.callService(domain: "lock", service: "lock", entityId: lock.id) } }
                         }
                     }
                     if let sentry = v.sentrySwitch {

@@ -239,7 +239,10 @@ fun VehicleCard(
         if (origin == null || carLat == null || carLon == null) null
         else computeVehicleDirection(origin.first, origin.second, carLat, carLon, imperial = unitPrefs.isImperialDistance)
     }
-    val lock = ent(ev.lock)?.state
+    val lockEnt = VehicleDiscovery.resolveDoorLockEntity(ev, entities)
+    val asleep = VehicleDiscovery.isVehicleAsleep(ev, entities)
+    val lockStale = VehicleDiscovery.isLockStateStaleWhileAsleep(ev, entities, lockEnt)
+    val lock = lockEnt?.state
     val speedKmh = com.houseconsole.app.core.EntityResolver.evSpeedKmh(ev, entities)
     val driving = speedKmh != null && speedKmh > com.houseconsole.app.core.EntityResolver.EV_DRIVING_SPEED_KMH
     val insideTempEnt = ent(ev.insideTemp)
@@ -295,8 +298,10 @@ fun VehicleCard(
                     when {
                         driving -> "Driving · ${com.houseconsole.app.core.HouseUnits.formatSpeedKmh(speedKmh!!, unitPrefs.isImperialDistance)}"
                         charging -> power?.let { "Charging · ${"%.1f".format(it)} kW" } ?: "Charging"
+                        asleep && lock == "locked" -> "Asleep · locked"
+                        asleep -> "Asleep · unplugged"
                         lock == "locked" -> "Locked · unplugged"
-                        lock == "unlocked" -> "Unlocked · unplugged"
+                        lock == "unlocked" && !lockStale -> "Unlocked · unplugged"
                         else -> "Unplugged"
                     },
                     style = WcType.bodySm.copy(fontSize = 12.sp),

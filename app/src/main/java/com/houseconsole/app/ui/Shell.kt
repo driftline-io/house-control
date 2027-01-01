@@ -342,6 +342,7 @@ fun ConsoleShell(
                     activeTab = tab,
                     gridTabs = overflowTabs.ifEmpty { orderedTabs },
                     badges = badges,
+                    criticalTabs = criticalTabs,
                     activeTimerCount = activeTimerCount,
                     onDismiss = { moreOpen = false },
                     onSelectTab = onTab,
@@ -387,15 +388,22 @@ private fun PhoneDockItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box(Modifier.height(19.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(28.dp).height(20.dp), contentAlignment = Alignment.Center) {
             Icon(icon, label, tint = fgTint, modifier = Modifier.size(19.dp))
             if (badge > 0) {
                 val dotColor = when {
                     isCritical -> t.alert
-                    active -> t.accent
+                    active -> Color(0xFFD97706)
                     else -> WcTokens.Amber
                 }
-                Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(dotColor))
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                        .border(1.5.dp, if (active) t.dockInk else t.dockBg, CircleShape),
+                )
             }
         }
         Text(
@@ -436,15 +444,22 @@ private fun RailTab(tab: Tab, active: Boolean, badge: Int, isCritical: Boolean =
             .padding(vertical = 7.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.height(21.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(30.dp).height(22.dp), contentAlignment = Alignment.Center) {
             Icon(tab.icon, tab.label, tint = fgTint, modifier = Modifier.size(21.dp))
             if (badge > 0) {
                 val dotColor = when {
                     isCritical -> t.alert
-                    active -> t.dockBg
+                    active -> Color(0xFFD97706)
                     else -> WcTokens.Amber
                 }
-                Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(dotColor))
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                        .border(1.5.dp, if (active) t.dockInk else t.dockBg, CircleShape),
+                )
             }
         }
         Spacer(Modifier.height(1.dp))

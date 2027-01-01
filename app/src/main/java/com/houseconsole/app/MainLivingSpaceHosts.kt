@@ -255,8 +255,8 @@ internal fun FamilySpaceHost(
     canPauseOwnLocation: Boolean,
     familyMessages: List<FamilyMessage>,
     notifyServices: Set<String>,
-    pendingFamilyChatPeerId: String?,
-    onClearPendingChatPeer: () -> Unit,
+    pendingFamilyChat: PendingFamilyChatNav?,
+    onClearPendingChat: () -> Unit,
     familyReadByThread: Map<String, Long>,
     onMarkReadByThread: (String, Long) -> Unit,
 ) {
@@ -296,8 +296,10 @@ internal fun FamilySpaceHost(
                     thisDeviceId = env.deviceId,
                     isTabletMode = env.isTabletMode,
                     senderPersonId = env.familySenderId,
-                    initialChatPeerId = pendingFamilyChatPeerId,
-                    onInitialChatHandled = onClearPendingChatPeer,
+                    initialChatPeerId = pendingFamilyChat?.peerId,
+                    initialChatMessageId = pendingFamilyChat?.messageId,
+                    initialChatNonce = pendingFamilyChat?.nonce ?: 0L,
+                    onInitialChatHandled = onClearPendingChat,
                     lastReadByThread = familyReadByThread,
                     onMarkThreadRead = { threadKey, ts ->
                         FamilyChatReadStore.markRead(ctx, threadKey, ts)
