@@ -53,6 +53,82 @@ class CoreVoiceAndProviderPolicyTest {
     }
 
     @Test
+    fun remoteHaAndOsValidationSuppressFalseInternetOfflineWithoutBreakingLanDetection() {
+        // Remote HA online suppresses "Internet Offline" even when probes report OFFLINE
+        assertNull(
+            CoreVoiceAndProviderPolicy.formatLinkBanner(
+                haOnline = true,
+                haConnecting = false,
+                wanState = CoreVoiceAndProviderPolicy.WanState.OFFLINE,
+                wanMonitorEnabled = true,
+                dataAsOfClock = "20:00",
+                haConnectedLocally = false,
+            ),
+        )
+        // Local LAN HA online still shows the ISP-outage banner
+        assertEquals(
+            "Home Assistant Local OK · Internet Offline",
+            CoreVoiceAndProviderPolicy.formatLinkBanner(
+                haOnline = true,
+                haConnecting = false,
+                wanState = CoreVoiceAndProviderPolicy.WanState.OFFLINE,
+                wanMonitorEnabled = true,
+                dataAsOfClock = "20:00",
+                haConnectedLocally = true,
+            )?.text,
+        )
+        // Reconciliation matrix
+        assertEquals(
+            CoreVoiceAndProviderPolicy.WanState.ONLINE,
+            CoreVoiceAndProviderPolicy.reconcileWanState(
+                probedState = CoreVoiceAndProviderPolicy.WanState.OFFLINE,
+                haOnline = true,
+                haConnectedLocally = false,
+                osNetworkValidated = false,
+            ),
+        )
+        assertEquals(
+            CoreVoiceAndProviderPolicy.WanState.ONLINE,
+            CoreVoiceAndProviderPolicy.reconcileWanState(
+                probedState = CoreVoiceAndProviderPolicy.WanState.OFFLINE,
+                haOnline = false,
+                haConnectedLocally = false,
+                osNetworkValidated = true,
+            ),
+        )
+        assertEquals(
+            CoreVoiceAndProviderPolicy.WanState.OFFLINE,
+            CoreVoiceAndProviderPolicy.reconcileWanState(
+                probedState = CoreVoiceAndProviderPolicy.WanState.OFFLINE,
+                haOnline = false,
+                haConnectedLocally = false,
+                osNetworkValidated = false,
+            ),
+        )
+        assertEquals(
+            CoreVoiceAndProviderPolicy.WanState.OFFLINE,
+            CoreVoiceAndProviderPolicy.reconcileWanState(
+                probedState = CoreVoiceAndProviderPolicy.WanState.OFFLINE,
+                haOnline = true,
+                haConnectedLocally = true,
+                osNetworkValidated = true,
+            ),
+        )
+        // UNKNOWN + OS-validated starts ONLINE on 1st failed probe, flips OFFLINE on 2nd consecutive failure
+        val s0 = CoreVoiceAndProviderPolicy.WanSnapshot()
+        val s1 = CoreVoiceAndProviderPolicy.evaluateWanProbe(s0, listOf(false, false), nowMs = 1_000L, osNetworkValidated = true)
+        assertEquals(CoreVoiceAndProviderPolicy.WanState.ONLINE, s1.state)
+        assertEquals(1, s1.consecutiveFailures)
+        val s2 = CoreVoiceAndProviderPolicy.evaluateWanProbe(s1, listOf(false, false), nowMs = 2_000L, osNetworkValidated = true)
+        assertEquals(CoreVoiceAndProviderPolicy.WanState.OFFLINE, s2.state)
+        // Locality helper prefers activeBaseUrl and falls back to transport flag when blank
+        assertTrue(CoreVoiceAndProviderPolicy.isHaConnectedLocally("http://192.168.1.5:8123", { it.startsWith("http://") }, isOnLocalTransport = false))
+        assertFalse(CoreVoiceAndProviderPolicy.isHaConnectedLocally("https://example.invalid", { it.startsWith("http://") }, isOnLocalTransport = true))
+        assertFalse(CoreVoiceAndProviderPolicy.isHaConnectedLocally("", { true }, isOnLocalTransport = false))
+        assertTrue(CoreVoiceAndProviderPolicy.isHaConnectedLocally("", { false }, isOnLocalTransport = true))
+    }
+
+    @Test
     fun providerWaterfallRespectsAutoOrderAndStrictManualMode() {
         val auto = CoreVoiceAndProviderPolicy.planProviderWaterfall(
             routingMode = "auto",

@@ -49,7 +49,8 @@ public enum CoreVoiceAndProviderPolicy {
         probeResults: [Bool],
         nowMs: Int64,
         failureThreshold: Int = 2,
-        recoveryThreshold: Int = 2
+        recoveryThreshold: Int = 2,
+        osNetworkValidated: Bool = false
     ) -> WanSnapshot {
         let onlineNow = probeResults.contains(true)
         let failures = onlineNow ? 0 : prev.consecutiveFailures + 1
@@ -57,7 +58,7 @@ public enum CoreVoiceAndProviderPolicy {
         let next: WanState
         switch prev.state {
         case .unknown:
-            next = onlineNow ? .online : .offline
+            next = (onlineNow || osNetworkValidated) ? .online : .offline
         case .online:
             next = failures >= max(1, failureThreshold) ? .offline : .online
         case .offline:
@@ -66,14 +67,36 @@ public enum CoreVoiceAndProviderPolicy {
         return WanSnapshot(state: next, consecutiveFailures: failures, consecutiveSuccesses: successes, checkedAtMs: nowMs)
     }
 
+    public static func isHaConnectedLocally(
+        activeBaseUrl: String,
+        isLocalUrl: (String) -> Bool,
+        isOnLocalTransport: Bool = true
+    ) -> Bool {
+        let clean = activeBaseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        return clean.isEmpty ? isOnLocalTransport : isLocalUrl(clean)
+    }
+
+    public static func reconcileWanState(
+        probedState: WanState,
+        haOnline: Bool,
+        haConnectedLocally: Bool,
+        osNetworkValidated: Bool = false
+    ) -> WanState {
+        if haOnline && !haConnectedLocally { return .online }
+        if !haConnectedLocally && osNetworkValidated && probedState == .offline { return .online }
+        return probedState
+    }
+
     public static func formatLinkBanner(
         haOnline: Bool,
         haConnecting: Bool,
         wanState: WanState,
         wanMonitorEnabled: Bool,
-        dataAsOfClock: String
+        dataAsOfClock: String,
+        haConnectedLocally: Bool = true
     ) -> (text: String, isWarning: Bool)? {
-        let wanDown = wanMonitorEnabled && wanState == .offline
+        let remoteHaProvesInternet = haOnline && !haConnectedLocally
+        let wanDown = wanMonitorEnabled && wanState == .offline && !remoteHaProvesInternet
         if !haOnline {
             let base = haConnecting ? "Reconnecting · data as of \(dataAsOfClock)" : "Offline · data as of \(dataAsOfClock)"
             return (wanDown ? "\(base) · No Internet" : base, true)

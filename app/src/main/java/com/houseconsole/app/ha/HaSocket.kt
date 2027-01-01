@@ -227,7 +227,7 @@ class HaSocket(
     private var saveJob: Job? = null
     private var wake = Channel<Unit>(Channel.CONFLATED)
     @Volatile private var sessionScope: CoroutineScope? = null
-    @Volatile private var latestHaBase: String = ""
+    private val _activeBaseUrl = MutableStateFlow(""); val activeBaseUrl: StateFlow<String> = _activeBaseUrl; private var latestHaBase: String get() = _activeBaseUrl.value; set(v) { _activeBaseUrl.value = v }
 
     init {
         restoreAccessSnapshot()

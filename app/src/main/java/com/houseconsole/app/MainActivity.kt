@@ -1377,7 +1377,7 @@ class MainActivity : ComponentActivity() {
         val haBrainState by app.ha.haBrainState.collectAsStateWithLifecycle()
         val wanMonitorEnabled by app.kioskPrefs.wanMonitorEnabled.collectAsStateWithLifecycle()
         val sentinelAudioAlerts by app.kioskPrefs.sentinelAudioAlerts.collectAsStateWithLifecycle()
-        val wanSnapshot = com.houseconsole.app.kiosk.WanConnectivityMonitor.rememberSnapshot(app.http, wanMonitorEnabled)
+        val wanSnapshot = com.houseconsole.app.kiosk.WanConnectivityMonitor.rememberSnapshot(app.http, wanMonitorEnabled, online, app.ha.activeBaseUrl)
         val quietHoursActive = com.houseconsole.app.core.QuietHoursPolicy.isQuietAt(appConfig.entities.quietHours, java.time.ZonedDateTime.now(homeZone))
         val useHaBrain = com.houseconsole.app.core.SafetyAndTruthHelpers.shouldUseHaBrain(haBrainPresent, appConfig.preferHaBrain)
         com.houseconsole.app.ui.SentinelNotificationEffect(isHaAdmin && !forcedKidMode && !guestState.active, haBrainState, sentinelAudioAlerts, quietHoursActive, intercomPlayer) { actionInfo = it }
@@ -2319,7 +2319,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 } } } }
-                com.houseconsole.app.ui.WanAndHaStatusBanner(link = link, hasEntities = entities.isNotEmpty(), wanSnapshot = wanSnapshot, wanMonitorEnabled = wanMonitorEnabled, onRetryHa = { app.ha.reconnect() }, modifier = Modifier.align(Alignment.TopCenter))
+                com.houseconsole.app.ui.WanAndHaStatusBanner(link = link, hasEntities = entities.isNotEmpty(), wanSnapshot = wanSnapshot, wanMonitorEnabled = wanMonitorEnabled, haConnectedLocally = com.houseconsole.core.ha.CoreVoiceAndProviderPolicy.isHaConnectedLocally(app.ha.activeBaseUrl.value, com.houseconsole.app.core.Endpoints::isLocalAddress), onRetryHa = { app.ha.reconnect() }, modifier = Modifier.align(Alignment.TopCenter))
                 }
             }
         }

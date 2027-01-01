@@ -257,4 +257,44 @@ class VoiceWaterfallAndSentinelTest {
         rule.onNodeWithText("Done").performScrollTo().performClick()
         assertTrue(endedFollowUp)
     }
+
+    @Test
+    fun wanMonitorUsesOsValidationFallbackAndBannerHidesOnRemoteHa() = runBlocking {
+        val srv = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/204") { ex ->
+                ex.sendResponseHeaders(503, -1)
+                ex.close()
+            }
+            start()
+        }
+        try {
+            val monitor = WanConnectivityMonitor(
+                baseClient = OkHttpClient(),
+                probeUrls = listOf("http://127.0.0.1:${srv.address.port}/204"),
+                osValidatedProvider = { true },
+            )
+            val s1 = monitor.probeOnce(1_000L)
+            assertEquals(CoreVoiceAndProviderPolicy.WanState.ONLINE, s1.state)
+            val s2 = monitor.probeOnce(2_000L)
+            assertEquals(CoreVoiceAndProviderPolicy.WanState.OFFLINE, s2.state)
+        } finally {
+            srv.stop(0)
+        }
+
+        val wanOffline = CoreVoiceAndProviderPolicy.WanSnapshot(state = CoreVoiceAndProviderPolicy.WanState.OFFLINE)
+        rule.setContent {
+            WcTheme(WcTokens.Light) {
+                WanAndHaStatusBanner(
+                    link = HaSocket.Link.Online,
+                    hasEntities = true,
+                    wanSnapshot = wanOffline,
+                    wanMonitorEnabled = true,
+                    onRetryHa = {},
+                    haConnectedLocally = false,
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Home Assistant Local OK · Internet Offline").assertDoesNotExist()
+    }
 }

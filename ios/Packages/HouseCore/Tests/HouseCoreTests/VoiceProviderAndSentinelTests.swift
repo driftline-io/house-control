@@ -30,6 +30,52 @@ final class VoiceProviderAndSentinelTests: XCTestCase {
         XCTAssertEqual(s4.state, .offline)
         let s5 = CoreVoiceAndProviderPolicy.evaluateWanProbe(prev: s4, probeResults: [true, true], nowMs: 5_000)
         XCTAssertEqual(s5.state, .online)
+
+        // Remote HA online suppresses "Internet Offline" banner even if probes report offline
+        XCTAssertNil(
+            CoreVoiceAndProviderPolicy.formatLinkBanner(
+                haOnline: true,
+                haConnecting: false,
+                wanState: .offline,
+                wanMonitorEnabled: true,
+                dataAsOfClock: "12:00",
+                haConnectedLocally: false
+            )
+        )
+        XCTAssertEqual(
+            CoreVoiceAndProviderPolicy.reconcileWanState(
+                probedState: .offline,
+                haOnline: true,
+                haConnectedLocally: false,
+                osNetworkValidated: false
+            ),
+            .online
+        )
+        XCTAssertEqual(
+            CoreVoiceAndProviderPolicy.reconcileWanState(
+                probedState: .offline,
+                haOnline: false,
+                haConnectedLocally: false,
+                osNetworkValidated: true
+            ),
+            .online
+        )
+        XCTAssertEqual(
+            CoreVoiceAndProviderPolicy.reconcileWanState(
+                probedState: .offline,
+                haOnline: true,
+                haConnectedLocally: true,
+                osNetworkValidated: true
+            ),
+            .offline
+        )
+        let validatedUnknown = CoreVoiceAndProviderPolicy.evaluateWanProbe(
+            prev: s0,
+            probeResults: [false, false],
+            nowMs: 6_000,
+            osNetworkValidated: true
+        )
+        XCTAssertEqual(validatedUnknown.state, .online)
     }
 
     func testProviderWaterfallAndClosingPhrase() {

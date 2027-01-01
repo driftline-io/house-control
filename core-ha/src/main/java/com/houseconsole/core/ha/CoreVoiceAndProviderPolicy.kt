@@ -66,12 +66,13 @@ object CoreVoiceAndProviderPolicy {
         nowMs: Long,
         failureThreshold: Int = 2,
         recoveryThreshold: Int = 2,
+        osNetworkValidated: Boolean = false,
     ): WanSnapshot {
         val onlineNow = probeResults.any { it }
         val failures = if (onlineNow) 0 else prev.consecutiveFailures + 1
         val successes = if (onlineNow) prev.consecutiveSuccesses + 1 else 0
         val nextState = when (prev.state) {
-            WanState.UNKNOWN -> if (onlineNow) WanState.ONLINE else WanState.OFFLINE
+            WanState.UNKNOWN -> if (onlineNow || osNetworkValidated) WanState.ONLINE else WanState.OFFLINE
             WanState.ONLINE -> if (failures >= failureThreshold.coerceAtLeast(1)) WanState.OFFLINE else WanState.ONLINE
             WanState.OFFLINE -> if (successes >= recoveryThreshold.coerceAtLeast(1)) WanState.ONLINE else WanState.OFFLINE
         }
@@ -83,6 +84,33 @@ object CoreVoiceAndProviderPolicy {
         )
     }
 
+    /** Returns whether Home Assistant is using a local LAN URL (falling back to transport type when base URL is not yet resolved). */
+    fun isHaConnectedLocally(
+        activeBaseUrl: String,
+        isLocalUrl: (String) -> Boolean,
+        isOnLocalTransport: Boolean = true,
+    ): Boolean {
+        val clean = activeBaseUrl.trim()
+        return if (clean.isNotEmpty()) isLocalUrl(clean) else isOnLocalTransport
+    }
+
+    /**
+     * Reconciles dual-probe WAN state with provable internet signals:
+     * - An online remote (non-local) HA link proves internet reachability immediately.
+     * - On non-local connections (e.g. cellular / remote URL), OS-validated internet capability
+     *   (`NET_CAPABILITY_VALIDATED`) acts as a fallback if hardcoded probe endpoints fail.
+     */
+    fun reconcileWanState(
+        probedState: WanState,
+        haOnline: Boolean,
+        haConnectedLocally: Boolean,
+        osNetworkValidated: Boolean = false,
+    ): WanState {
+        if (haOnline && !haConnectedLocally) return WanState.ONLINE
+        if (!haConnectedLocally && osNetworkValidated && probedState == WanState.OFFLINE) return WanState.ONLINE
+        return probedState
+    }
+
     /** Distinguishes "Local HA healthy, Internet down" from "HA offline". */
     fun formatLinkBanner(
         haOnline: Boolean,
@@ -90,8 +118,10 @@ object CoreVoiceAndProviderPolicy {
         wanState: WanState,
         wanMonitorEnabled: Boolean,
         dataAsOfClock: String,
+        haConnectedLocally: Boolean = true,
     ): LinkBannerState? {
-        val wanDown = wanMonitorEnabled && wanState == WanState.OFFLINE
+        val remoteHaProvesInternet = haOnline && !haConnectedLocally
+        val wanDown = wanMonitorEnabled && wanState == WanState.OFFLINE && !remoteHaProvesInternet
         if (!haOnline) {
             val base = if (haConnecting) "Reconnecting · data as of $dataAsOfClock" else "Offline · data as of $dataAsOfClock"
             val text = if (wanDown) "$base · No Internet" else base

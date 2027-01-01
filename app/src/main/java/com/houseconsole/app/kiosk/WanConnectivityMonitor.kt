@@ -1,17 +1,24 @@
 package com.houseconsole.app.kiosk
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.houseconsole.app.core.Endpoints
 import com.houseconsole.core.ha.CoreVoiceAndProviderPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -24,6 +31,7 @@ import java.util.concurrent.TimeUnit
 class WanConnectivityMonitor(
     baseClient: OkHttpClient,
     private val probeUrls: List<String> = CoreVoiceAndProviderPolicy.DEFAULT_PROBE_URLS,
+    private val osValidatedProvider: () -> Boolean = { false },
 ) {
     private val probeClient = baseClient.newBuilder()
         .connectTimeout(4, TimeUnit.SECONDS)
@@ -37,7 +45,10 @@ class WanConnectivityMonitor(
     var snapshot: CoreVoiceAndProviderPolicy.WanSnapshot = CoreVoiceAndProviderPolicy.WanSnapshot()
         private set
 
-    suspend fun probeOnce(nowMs: Long = System.currentTimeMillis()): CoreVoiceAndProviderPolicy.WanSnapshot {
+    suspend fun probeOnce(
+        nowMs: Long = System.currentTimeMillis(),
+        osNetworkValidated: Boolean = osValidatedProvider(),
+    ): CoreVoiceAndProviderPolicy.WanSnapshot {
         val results = withContext(Dispatchers.IO) {
             coroutineScope {
                 probeUrls.map { url ->
@@ -45,7 +56,12 @@ class WanConnectivityMonitor(
                 }.awaitAll()
             }
         }
-        val next = CoreVoiceAndProviderPolicy.evaluateWanProbe(snapshot, results, nowMs)
+        val next = CoreVoiceAndProviderPolicy.evaluateWanProbe(
+            prev = snapshot,
+            probeResults = results,
+            nowMs = nowMs,
+            osNetworkValidated = osNetworkValidated,
+        )
         snapshot = next
         return next
     }
@@ -62,16 +78,42 @@ class WanConnectivityMonitor(
     }.getOrDefault(false)
 
     companion object {
+        internal fun isOsNetworkValidated(context: Context): Boolean = runCatching {
+            val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }.getOrDefault(false)
+
         @Composable
         internal fun rememberSnapshot(
             httpClient: OkHttpClient,
             enabled: Boolean,
+            haOnline: Boolean = false,
+            haActiveBaseUrlFlow: StateFlow<String>? = null,
         ): CoreVoiceAndProviderPolicy.WanSnapshot {
-            val monitor = remember(httpClient) { WanConnectivityMonitor(httpClient) }
+            val appContext = LocalContext.current.applicationContext
+            val haActiveBaseUrl = haActiveBaseUrlFlow?.collectAsStateWithLifecycle()?.value.orEmpty()
+            val haConnectedLocally = CoreVoiceAndProviderPolicy.isHaConnectedLocally(
+                activeBaseUrl = haActiveBaseUrl,
+                isLocalUrl = Endpoints::isLocalAddress,
+                isOnLocalTransport = Endpoints.isOnLocalNetworkTransport(appContext),
+            )
+            val suppressProbes = haOnline && !haConnectedLocally
+            val monitor = remember(httpClient, appContext) {
+                WanConnectivityMonitor(httpClient, osValidatedProvider = { isOsNetworkValidated(appContext) })
+            }
             var snap by remember { mutableStateOf(CoreVoiceAndProviderPolicy.WanSnapshot()) }
-            LaunchedEffect(enabled, monitor) {
+            LaunchedEffect(enabled, monitor, suppressProbes) {
                 if (!enabled) {
                     snap = CoreVoiceAndProviderPolicy.WanSnapshot()
+                    return@LaunchedEffect
+                }
+                if (suppressProbes) {
+                    snap = CoreVoiceAndProviderPolicy.WanSnapshot(
+                        state = CoreVoiceAndProviderPolicy.WanState.ONLINE,
+                        checkedAtMs = System.currentTimeMillis(),
+                    )
                     return@LaunchedEffect
                 }
                 while (true) {
@@ -80,7 +122,13 @@ class WanConnectivityMonitor(
                     delay(interval)
                 }
             }
-            return snap
+            val effectiveState = CoreVoiceAndProviderPolicy.reconcileWanState(
+                probedState = snap.state,
+                haOnline = haOnline,
+                haConnectedLocally = haConnectedLocally,
+                osNetworkValidated = isOsNetworkValidated(appContext),
+            )
+            return if (effectiveState == snap.state) snap else snap.copy(state = effectiveState)
         }
     }
 }

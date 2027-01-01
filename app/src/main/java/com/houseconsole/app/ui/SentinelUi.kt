@@ -68,6 +68,7 @@ internal fun WanAndHaStatusBanner(
     wanMonitorEnabled: Boolean,
     onRetryHa: () -> Unit,
     modifier: Modifier = Modifier,
+    haConnectedLocally: Boolean = true,
 ) {
     var haGraceElapsed by remember { mutableStateOf(false) }
     var lastOnlineAtMs by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
@@ -88,6 +89,7 @@ internal fun WanAndHaStatusBanner(
         wanState = wanSnapshot.state,
         wanMonitorEnabled = wanMonitorEnabled,
         dataAsOfClock = asOfClock,
+        haConnectedLocally = haConnectedLocally,
     )
     AnimatedVisibility(
         visible = banner != null && hasEntities,
