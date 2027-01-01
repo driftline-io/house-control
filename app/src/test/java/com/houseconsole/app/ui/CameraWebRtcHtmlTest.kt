@@ -40,6 +40,9 @@ class CameraWebRtcHtmlTest {
     fun formatCameraStreamErrorMapsKnownErrors() {
         assertEquals("Connection timed out", formatCameraStreamError("connect_timeout"))
         assertEquals("Camera rate limited", formatCameraStreamError("HTTP 429 quota exhausted"))
+        assertEquals("Camera rate limited · retry in 18s", formatCameraStreamError("rate_limit_429:18s"))
+        assertEquals("Camera busy · wait a moment", formatCameraStreamError("burst_guard"))
+        assertEquals("Camera busy · wait a moment", formatCameraStreamError("offer_in_flight"))
         assertEquals("Video connection failed", formatCameraStreamError("ice:failed"))
         assertEquals("Video connection failed", formatCameraStreamError("conn:closed"))
         assertEquals("Stream negotiation failed", formatCameraStreamError("offer_failed"))

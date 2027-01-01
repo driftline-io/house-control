@@ -49,7 +49,7 @@ public enum CoreVoiceAndProviderPolicy {
         probeResults: [Bool],
         nowMs: Int64,
         failureThreshold: Int = 2,
-        recoveryThreshold: Int = 2,
+        recoveryThreshold: Int = 1,
         osNetworkValidated: Bool = false
     ) -> WanSnapshot {
         let onlineNow = probeResults.contains(true)
@@ -58,7 +58,15 @@ public enum CoreVoiceAndProviderPolicy {
         let next: WanState
         switch prev.state {
         case .unknown:
-            next = (onlineNow || osNetworkValidated) ? .online : .offline
+            if onlineNow {
+                next = .online
+            } else if !osNetworkValidated && failures >= max(1, failureThreshold) {
+                next = .offline
+            } else if osNetworkValidated {
+                next = .online
+            } else {
+                next = .unknown
+            }
         case .online:
             next = failures >= max(1, failureThreshold) ? .offline : .online
         case .offline:

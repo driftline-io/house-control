@@ -15,6 +15,7 @@ final class CameraStreamPool {
     private static let warmGraceNs: UInt64 = 25_000_000_000
     private static let maxWarmEntries = 2
     private var streams: [String: PooledCameraStream] = [:]
+    private let offerGuard = CoreCameraWebRtcGuard()
     private let navGuard = StrictLocalNavigationDelegate()
     private let twoWayUiDelegate = TwoWayAudioUIDelegate()
 
@@ -176,19 +177,14 @@ final class CameraStreamPool {
     }
 
     func releaseAll() {
-        let allIds = Array(streams.keys)
-        for id in allIds {
-            destroyEntry(id)
-        }
+        offerGuard.reset()
+        for id in Array(streams.keys) { destroyEntry(id) }
     }
-
     private func destroyEntry(_ entityId: String) {
         guard let entry = streams.removeValue(forKey: entityId), !entry.disposed else { return }
-        entry.disposed = true
-        entry.releaseTask?.cancel()
-        entry.releaseTask = nil
-        for task in entry.workTasks.values { task.cancel() }
-        entry.workTasks.removeAll()
+        entry.disposed = true; offerGuard.releaseInFlight(entityId: entry.entityId)
+        entry.releaseTask?.cancel(); entry.releaseTask = nil
+        for task in entry.workTasks.values { task.cancel() }; entry.workTasks.removeAll()
 
         if let subId = entry.subId {
             entry.subId = nil
@@ -228,36 +224,32 @@ final class CameraStreamPool {
 
         case "offer":
             guard let sdp = body["sdp"] as? String else { return }
-            let taskId = UUID()
+            let decision = offerGuard.tryAcquireOffer(entityId: entry.entityId)
+            guard decision.allowed else {
+                if entry.twoWayAudio { entry.twoWaySupported = false }
+                entry.isLive = false; entry.errorMessage = decision.reason ?? "burst_guard"; return
+            }
+            let taskId = UUID(); let guardRef = offerGuard; let entityId = entry.entityId
             let t = Task { [weak entry] in
                 defer { Task { @MainActor [weak entry] in entry?.workTasks.removeValue(forKey: taskId) } }
-                guard let entry, !entry.disposed else { return }
+                guard let entry, !entry.disposed else { guardRef.releaseInFlight(entityId: entityId); return }
                 do {
                     let subId = try await entry.ha.startWebRtcOffer(entityId: entry.entityId, offerSdp: sdp) { ev in
+                        let evType = ev["type"]?.stringValue ?? ""
+                        if evType == "answer" { guardRef.recordOfferFinished(entityId: entry.entityId, succeeded: true) }
+                        else if evType == "error" { guardRef.recordOfferFinished(entityId: entry.entityId, succeeded: false, errorMessage: ev["message"]?.stringValue ?? ev["code"]?.stringValue) }
                         let evJson = (try? JSONValue.object(ev).encodedString()) ?? "{}"
-                        Task { @MainActor [weak entry] in
-                            guard let entry, !entry.disposed else { return }
-                            entry.webView.evaluateJavaScript("window.onHaEvent(\(evJson));", completionHandler: nil)
-                        }
+                        Task { @MainActor [weak entry] in guard let entry, !entry.disposed else { return }; entry.webView.evaluateJavaScript("window.onHaEvent(\(evJson));", completionHandler: nil) }
                     }
-                    if entry.disposed {
-                        await entry.ha.unsubscribeWebRtc(subId: subId)
-                    } else {
-                        entry.subId = subId
-                    }
+                    if entry.disposed { guardRef.releaseInFlight(entityId: entry.entityId); await entry.ha.unsubscribeWebRtc(subId: subId) } else { entry.subId = subId }
                 } catch {
-                    if !entry.disposed {
-                        if entry.twoWayAudio { entry.twoWaySupported = false }
-                        entry.isLive = false
-                        entry.errorMessage = error.localizedDescription
-                    }
+                    guardRef.recordOfferFinished(entityId: entry.entityId, succeeded: false, errorMessage: error.localizedDescription)
+                    if !entry.disposed { if entry.twoWayAudio { entry.twoWaySupported = false }; entry.isLive = false; entry.errorMessage = error.localizedDescription }
                 }
             }
             entry.workTasks[taskId] = t
-
         case "candidate":
-            guard let sessionId = body["sessionId"] as? String,
-                  let candJson = body["candidate"] as? String else { return }
+            guard let sessionId = body["sessionId"] as? String, let candJson = body["candidate"] as? String else { return }
             let taskId = UUID()
             let t = Task { [weak entry] in
                 defer { Task { @MainActor [weak entry] in entry?.workTasks.removeValue(forKey: taskId) } }
@@ -265,10 +257,9 @@ final class CameraStreamPool {
                 await entry.ha.sendWebRtcCandidate(entityId: entry.entityId, sessionId: sessionId, candidateJson: candJson)
             }
             entry.workTasks[taskId] = t
-
         case "live":
-            entry.errorMessage = nil
-            entry.isLive = true
+            offerGuard.recordOfferFinished(entityId: entry.entityId, succeeded: true)
+            entry.errorMessage = nil; entry.isLive = true
 
         case "twoWay":
             if let supported = body["supported"] as? Bool {

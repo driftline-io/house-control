@@ -65,14 +65,19 @@ object CoreVoiceAndProviderPolicy {
         probeResults: List<Boolean>,
         nowMs: Long,
         failureThreshold: Int = 2,
-        recoveryThreshold: Int = 2,
+        recoveryThreshold: Int = 1,
         osNetworkValidated: Boolean = false,
     ): WanSnapshot {
         val onlineNow = probeResults.any { it }
         val failures = if (onlineNow) 0 else prev.consecutiveFailures + 1
         val successes = if (onlineNow) prev.consecutiveSuccesses + 1 else 0
         val nextState = when (prev.state) {
-            WanState.UNKNOWN -> if (onlineNow || osNetworkValidated) WanState.ONLINE else WanState.OFFLINE
+            WanState.UNKNOWN -> when {
+                onlineNow -> WanState.ONLINE
+                !osNetworkValidated && failures >= failureThreshold.coerceAtLeast(1) -> WanState.OFFLINE
+                osNetworkValidated -> WanState.ONLINE
+                else -> WanState.UNKNOWN
+            }
             WanState.ONLINE -> if (failures >= failureThreshold.coerceAtLeast(1)) WanState.OFFLINE else WanState.ONLINE
             WanState.OFFLINE -> if (successes >= recoveryThreshold.coerceAtLeast(1)) WanState.ONLINE else WanState.OFFLINE
         }

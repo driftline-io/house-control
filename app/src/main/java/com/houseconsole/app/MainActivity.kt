@@ -2043,6 +2043,7 @@ class MainActivity : ComponentActivity() {
                     onDismiss = { app.updater.dismissBanner() },
                 )
                 com.houseconsole.app.ui.TopActionStatusRow(actionError, actionInfo, { actionError = null }, { actionInfo = null })
+                com.houseconsole.app.ui.WanAndHaStatusBanner(link = link, hasEntities = entities.isNotEmpty(), wanSnapshot = wanSnapshot, wanMonitorEnabled = wanMonitorEnabled, haConnectedLocally = com.houseconsole.core.ha.CoreVoiceAndProviderPolicy.isHaConnectedLocally(app.ha.activeBaseUrl.value, com.houseconsole.app.core.Endpoints::isLocalAddress), onRetryHa = { app.ha.reconnect() })
                 if (link != HaSocket.Link.Online && entities.isEmpty()) {
                     com.houseconsole.app.ui.ConnectingFallbackView(link, { app.ha.reconnect() }, { settingsActions.openSetup(0) }, { settingsActions.signOut() })
                     return@Column
@@ -2319,7 +2320,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 } } } }
-                com.houseconsole.app.ui.WanAndHaStatusBanner(link = link, hasEntities = entities.isNotEmpty(), wanSnapshot = wanSnapshot, wanMonitorEnabled = wanMonitorEnabled, haConnectedLocally = com.houseconsole.core.ha.CoreVoiceAndProviderPolicy.isHaConnectedLocally(app.ha.activeBaseUrl.value, com.houseconsole.app.core.Endpoints::isLocalAddress), onRetryHa = { app.ha.reconnect() }, modifier = Modifier.align(Alignment.TopCenter))
                 }
             }
         }

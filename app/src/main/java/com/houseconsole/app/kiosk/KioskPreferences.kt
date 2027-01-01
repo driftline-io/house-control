@@ -53,7 +53,7 @@ class KioskPreferences(context: Context, secrets: Secrets? = null) {
     private val _sentinelAudioAlerts = MutableStateFlow(prefs.getBoolean(KEY_SENTINEL_AUDIO_ALERTS, false))
     val sentinelAudioAlerts: StateFlow<Boolean> = _sentinelAudioAlerts.asStateFlow()
 
-    private val _wanMonitorEnabled = MutableStateFlow(prefs.getBoolean(KEY_WAN_MONITOR_ENABLED, true))
+    private val _wanMonitorEnabled = MutableStateFlow(prefs.getBoolean(KEY_WAN_MONITOR_ENABLED, com.houseconsole.app.BuildConfig.KIOSK_EDITION))
     val wanMonitorEnabled: StateFlow<Boolean> = _wanMonitorEnabled.asStateFlow()
 
     private fun loadAmbientWithSecret(): AmbientSettings {

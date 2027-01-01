@@ -350,7 +350,7 @@ fun CameraWallDialog(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     ) {
                         itemsIndexed(cameras, key = { _, c -> c.id }) { idx, cam ->
-                            CameraWallTile(cam = cam, ha = ha, still = still, startDelayMs = idx * 700L) {
+                            CameraWallTile(cam = cam, ha = ha, still = still, startDelayMs = idx * 1_100L) {
                                 focusedCamId = cam.id
                             }
                         }
@@ -392,21 +392,17 @@ internal fun CameraWallTile(
         supportsWebRtc = caps.isEmpty() || "web_rtc" in caps
     }
 
-    val maxAutoRetries = 3
     val isRateLimited = remember(lastError) {
-        val e = lastError?.lowercase().orEmpty()
-        "429" in e || "rate" in e || "quota" in e || "exhausted" in e || "too many" in e
+        com.houseconsole.core.ha.CoreCameraWebRtcGuard.isRateLimitError(lastError)
     }
+    val maxAutoRetries = if (isRateLimited) 1 else 2
 
-    // Automatic exponential backoff retries (4s, 10s, 20s) for Nest SDM rate-limit windows
-    LaunchedEffect(cam.id, failed, attempt, supportsWebRtc) {
+    // Automatic exponential backoff retries (waiting out any global Nest 429 cooldown)
+    LaunchedEffect(cam.id, failed, attempt, supportsWebRtc, isRateLimited) {
         if (supportsWebRtc == false) return@LaunchedEffect
         if (failed && attempt < maxAutoRetries) {
-            val backoffMs = when (attempt) {
-                0 -> 4_000L
-                1 -> 10_000L
-                else -> 20_000L
-            }
+            val baseBackoffMs = if (attempt == 0) 4_000L else 12_000L
+            val backoffMs = maxOf(baseBackoffMs, CameraStreamPool.rateLimitRemainingMs() + 1_500L)
             delay(backoffMs)
             CameraStreamPool.invalidate(cam.id)
             attempt += 1

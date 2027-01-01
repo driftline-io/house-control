@@ -1,11 +1,13 @@
 package com.houseconsole.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,9 +23,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Warning
@@ -91,30 +95,52 @@ internal fun WanAndHaStatusBanner(
         dataAsOfClock = asOfClock,
         haConnectedLocally = haConnectedLocally,
     )
+    var dismissedInfoText by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(banner?.text, banner?.isWarning) {
+        if (banner == null || banner.isWarning) dismissedInfoText = null
+    }
+    val isStill = LocalMotionLevel.current == MotionLevel.STILL
+    val visible = banner != null && hasEntities && (banner.isWarning || dismissedInfoText != banner.text)
     AnimatedVisibility(
-        visible = banner != null && hasEntities,
-        modifier = modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-        enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { -it },
-        exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it },
+        visible = visible,
+        modifier = modifier.fillMaxWidth(),
+        enter = if (isStill) EnterTransition.None else fadeIn(tween(Motion.FAST_MS)) + expandVertically(tween(Motion.FAST_MS)),
+        exit = if (isStill) ExitTransition.None else fadeOut(tween(Motion.LEAVE_MS)) + shrinkVertically(tween(Motion.LEAVE_MS)),
     ) {
         val b = banner ?: return@AnimatedVisibility
         val pillShape = RoundedCornerShape(50)
         val tint = if (b.isWarning) WcTokens.Amber else Color(0xFF0284C7)
         val bg = if (LocalWc.current.dark) Color(0xF022262E) else Color(0xF7FFFBEB)
-        Row(
-            Modifier
-                .shadow(8.dp, pillShape)
-                .clip(pillShape)
-                .background(bg)
-                .border(1.dp, tint.copy(alpha = 0.55f), pillShape)
-                .then(if (b.canRetryHa) Modifier.clickable(onClick = onRetryHa) else Modifier)
-                .padding(horizontal = 16.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(b.text, style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = tint)
-            if (b.canRetryHa) {
-                Spacer(Modifier.width(10.dp))
-                Text("Retry", style = WcType.label.copy(fontWeight = FontWeight.Bold), color = tint)
+            Row(
+                Modifier
+                    .shadow(8.dp, pillShape)
+                    .clip(pillShape)
+                    .background(bg)
+                    .border(1.dp, tint.copy(alpha = 0.55f), pillShape)
+                    .then(if (b.canRetryHa) Modifier.clickable(onClick = onRetryHa) else Modifier)
+                    .padding(start = 16.dp, end = if (!b.canRetryHa && !b.isWarning) 8.dp else 16.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(b.text, style = WcType.bodySm.copy(fontWeight = FontWeight.SemiBold), color = tint)
+                if (b.canRetryHa) {
+                    Spacer(Modifier.width(10.dp))
+                    Text("Retry", style = WcType.label.copy(fontWeight = FontWeight.Bold), color = tint)
+                } else if (!b.isWarning) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .clickable { dismissedInfoText = b.text },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Close, contentDescription = "Dismiss connectivity notice", tint = tint, modifier = Modifier.size(15.dp))
+                    }
+                }
             }
         }
     }

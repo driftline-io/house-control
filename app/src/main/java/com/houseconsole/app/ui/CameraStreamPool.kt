@@ -56,6 +56,10 @@ object CameraStreamPool {
     @Volatile private var webContentsDebugEnabled = false
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val streams = LinkedHashMap<String, PooledStream>()
+    private val offerGuard = com.houseconsole.core.ha.CoreCameraWebRtcGuard()
+
+    fun rateLimitRemainingMs(): Long = offerGuard.rateLimitRemainingMs()
+    internal fun resetRateGuardForTest() = offerGuard.reset()
 
     private fun debugTrace(appCtx: Context, msg: String) {
         if (!com.houseconsole.app.BuildConfig.DEBUG) return
@@ -231,19 +235,37 @@ object CameraStreamPool {
             onOffer = { sdp ->
                 streamScope.launch {
                     if (entry.disposed) return@launch
+                    val decision = offerGuard.tryAcquireOffer(entityId)
+                    if (!decision.allowed) {
+                        val reason = decision.reason ?: "burst_guard"
+                        debugTrace(appCtx, "[$key] offer_blocked=$reason retryMs=${decision.retryAfterMs}")
+                        if (!entry.disposed) {
+                            if (twoWayAudio) entry.twoWayReady.value = false
+                            entry.live.value = false
+                            entry.error.value = reason
+                        }
+                        return@launch
+                    }
                     debugTrace(appCtx, "[$key] onOffer(${summarizeSdp(sdp)})")
                     runCatching {
                         val id = ha.startWebRtcOffer(entityId, sdp) { ev ->
                             if (entry.disposed) return@startWebRtcOffer
                             val evType = ev["type"]?.toString()?.trim('"').orEmpty()
+                            if (evType == "answer") {
+                                offerGuard.recordOfferFinished(entityId, succeeded = true)
+                            } else if (evType == "error") {
+                                val evErr = (ev["message"] ?: ev["code"])?.toString()?.trim('"')
+                                offerGuard.recordOfferFinished(entityId, succeeded = false, errorMessage = evErr)
+                            }
                             val ansLen = if (evType == "answer") ev["answer"]?.toString()?.length ?: 0 else -1
                             debugTrace(appCtx, "[$key] onHaEvent type=$evType${if (ansLen >= 0) " ansLen=$ansLen" else ""}")
                             val evJson = ev.toString()
                             wv.post { if (!entry.disposed) wv.evaluateJavascript("window.onHaEvent($evJson);", null) }
                         }
-                        if (entry.disposed) ha.unsubscribeWebRtc(id) else entry.subId = id
+                        if (entry.disposed) { offerGuard.releaseInFlight(entityId); ha.unsubscribeWebRtc(id) } else entry.subId = id
                     }.onFailure { err ->
                         val msg = err.message ?: "offer_failed"
+                        offerGuard.recordOfferFinished(entityId, succeeded = false, errorMessage = msg)
                         android.util.Log.w("CameraWebRTC", "offer failed ($key): $msg")
                         debugTrace(appCtx, "[$key] offer_failed=$msg")
                         if (!entry.disposed) {
@@ -260,6 +282,7 @@ object CameraStreamPool {
                 }
             },
             onStreamLive = {
+                offerGuard.recordOfferFinished(entityId, succeeded = true)
                 debugTrace(appCtx, "[$key] onStreamLive")
                 if (!entry.disposed) {
                     wv.post {
@@ -360,6 +383,7 @@ object CameraStreamPool {
 
     /** Tears down every active and warm stream immediately (e.g. on sign-out or Guest Mode lock). */
     fun releaseAll() {
+        offerGuard.reset()
         mainScope.launch {
             streams.keys.toList().forEach { destroyEntry(it) }
         }
@@ -369,6 +393,7 @@ object CameraStreamPool {
         val entry = streams.remove(entityId) ?: return
         if (entry.disposed) return
         entry.disposed = true
+        offerGuard.releaseInFlight(entry.entityId)
         entry.releaseJob?.cancel()
         entry.releaseJob = null
         entry.scope.cancel()

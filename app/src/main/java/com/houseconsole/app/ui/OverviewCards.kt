@@ -1147,7 +1147,7 @@ fun CameraSheet(
                                 if (wantTwoWay) {
                                     twoWaySupported = false; wantTwoWay = false; liveMicActive = false; live = false
                                     sentFeedback = "Live 2-way unsupported — switched to speaker voice reply" to false
-                                } else if (!autoRetried) {
+                                } else if (!autoRetried && !com.houseconsole.core.ha.CoreCameraWebRtcGuard.isRateLimitError(streamError)) {
                                     autoRetried = true; live = false; autoRetryPending = true
                                 } else {
                                     live = false; webRtcFailed = true

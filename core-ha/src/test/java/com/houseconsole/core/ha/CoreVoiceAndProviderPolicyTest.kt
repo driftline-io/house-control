@@ -13,6 +13,14 @@ class CoreVoiceAndProviderPolicyTest {
     @Test
     fun wanProbeHysteresisPreventsSingleBlipFlapAndFormatsBannerClearly() {
         val s0 = CoreVoiceAndProviderPolicy.WanSnapshot()
+        // First failure from UNKNOWN stays UNKNOWN (no single-blip offline transition)
+        val u1 = CoreVoiceAndProviderPolicy.evaluateWanProbe(s0, listOf(false, false), nowMs = 500L)
+        assertEquals(CoreVoiceAndProviderPolicy.WanState.UNKNOWN, u1.state)
+        assertEquals(1, u1.consecutiveFailures)
+        // Second consecutive failure from UNKNOWN flips OFFLINE
+        val u2 = CoreVoiceAndProviderPolicy.evaluateWanProbe(u1, listOf(false, false), nowMs = 750L)
+        assertEquals(CoreVoiceAndProviderPolicy.WanState.OFFLINE, u2.state)
+
         val s1 = CoreVoiceAndProviderPolicy.evaluateWanProbe(s0, listOf(true, false), nowMs = 1_000L)
         assertEquals(CoreVoiceAndProviderPolicy.WanState.ONLINE, s1.state)
 
@@ -36,10 +44,14 @@ class CoreVoiceAndProviderPolicyTest {
         assertFalse(localBanner!!.isWarning)
         assertFalse(localBanner.canRetryHa)
 
-        // Requires 2 consecutive successes to recover online
-        val s4 = CoreVoiceAndProviderPolicy.evaluateWanProbe(s3, listOf(false, true), nowMs = 4_000L)
+        // Default recoveryThreshold=1 recovers immediately on 1st successful probe
+        val fastRecover = CoreVoiceAndProviderPolicy.evaluateWanProbe(s3, listOf(false, true), nowMs = 4_000L)
+        assertEquals(CoreVoiceAndProviderPolicy.WanState.ONLINE, fastRecover.state)
+
+        // Explicit recoveryThreshold=2 still requires 2 consecutive successes
+        val s4 = CoreVoiceAndProviderPolicy.evaluateWanProbe(s3, listOf(false, true), nowMs = 4_000L, recoveryThreshold = 2)
         assertEquals(CoreVoiceAndProviderPolicy.WanState.OFFLINE, s4.state)
-        val s5 = CoreVoiceAndProviderPolicy.evaluateWanProbe(s4, listOf(true, false), nowMs = 5_000L)
+        val s5 = CoreVoiceAndProviderPolicy.evaluateWanProbe(s4, listOf(true, false), nowMs = 5_000L, recoveryThreshold = 2)
         assertEquals(CoreVoiceAndProviderPolicy.WanState.ONLINE, s5.state)
         assertNull(
             CoreVoiceAndProviderPolicy.formatLinkBanner(

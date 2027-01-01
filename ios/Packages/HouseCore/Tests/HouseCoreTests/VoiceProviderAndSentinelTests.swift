@@ -4,6 +4,12 @@ import XCTest
 final class VoiceProviderAndSentinelTests: XCTestCase {
     func testWanConnectivityHysteresisAndBannerCopy() {
         let s0 = CoreVoiceAndProviderPolicy.WanSnapshot()
+        // First failure from unknown stays unknown; second flips offline
+        let u1 = CoreVoiceAndProviderPolicy.evaluateWanProbe(prev: s0, probeResults: [false, false], nowMs: 500)
+        XCTAssertEqual(u1.state, .unknown)
+        let u2 = CoreVoiceAndProviderPolicy.evaluateWanProbe(prev: u1, probeResults: [false, false], nowMs: 750)
+        XCTAssertEqual(u2.state, .offline)
+
         let s1 = CoreVoiceAndProviderPolicy.evaluateWanProbe(prev: s0, probeResults: [false, true], nowMs: 1_000)
         XCTAssertEqual(s1.state, .online)
 
@@ -25,10 +31,14 @@ final class VoiceProviderAndSentinelTests: XCTestCase {
         XCTAssertEqual(banner?.text, "Home Assistant Local OK · Internet Offline")
         XCTAssertEqual(banner?.isWarning, false)
 
-        // Two consecutive successes required to recover online
-        let s4 = CoreVoiceAndProviderPolicy.evaluateWanProbe(prev: s3, probeResults: [true, false], nowMs: 4_000)
+        // Default recoveryThreshold=1 recovers immediately on first success
+        let fastRecover = CoreVoiceAndProviderPolicy.evaluateWanProbe(prev: s3, probeResults: [true, false], nowMs: 4_000)
+        XCTAssertEqual(fastRecover.state, .online)
+
+        // Explicit recoveryThreshold=2 still requires two consecutive successes
+        let s4 = CoreVoiceAndProviderPolicy.evaluateWanProbe(prev: s3, probeResults: [true, false], nowMs: 4_000, recoveryThreshold: 2)
         XCTAssertEqual(s4.state, .offline)
-        let s5 = CoreVoiceAndProviderPolicy.evaluateWanProbe(prev: s4, probeResults: [true, true], nowMs: 5_000)
+        let s5 = CoreVoiceAndProviderPolicy.evaluateWanProbe(prev: s4, probeResults: [true, true], nowMs: 5_000, recoveryThreshold: 2)
         XCTAssertEqual(s5.state, .online)
 
         // Remote HA online suppresses "Internet Offline" banner even if probes report offline
@@ -76,6 +86,17 @@ final class VoiceProviderAndSentinelTests: XCTestCase {
             osNetworkValidated: true
         )
         XCTAssertEqual(validatedUnknown.state, .online)
+    }
+
+    func testCameraWebRtcGuardBlocksBurstsAndEnforces429Cooldown() {
+        let g = CoreCameraWebRtcGuard()
+        XCTAssertTrue(g.tryAcquireOffer(entityId: "camera.a", nowMs: 1_000).allowed)
+        XCTAssertEqual(g.tryAcquireOffer(entityId: "camera.a", nowMs: 1_200).reason, "offer_in_flight")
+        g.recordOfferFinished(entityId: "camera.a", succeeded: false, errorMessage: "429 RESOURCE_EXHAUSTED", nowMs: 1_500)
+        XCTAssertEqual(g.rateLimitRemainingMs(nowMs: 1_500), 20_000)
+        let blocked = g.tryAcquireOffer(entityId: "camera.b", nowMs: 2_000)
+        XCTAssertFalse(blocked.allowed)
+        XCTAssertTrue(blocked.isRateLimit)
     }
 
     func testProviderWaterfallAndClosingPhrase() {

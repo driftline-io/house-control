@@ -81,7 +81,12 @@ internal fun formatCameraStreamError(raw: String?): String {
     val msg = raw?.trim()?.lowercase().orEmpty()
     return when {
         "connect_timeout" in msg || "timeout" in msg -> "Connection timed out"
-        "429" in msg || "rate" in msg || "quota" in msg || "exhausted" in msg || "too many" in msg -> "Camera rate limited"
+        msg.startsWith("rate_limit_429:") -> {
+            val secs = msg.removePrefix("rate_limit_429:").removeSuffix("s").toIntOrNull()
+            if (secs != null && secs > 0) "Camera rate limited · retry in ${secs}s" else "Camera rate limited"
+        }
+        msg == "burst_guard" || msg == "offer_in_flight" -> "Camera busy · wait a moment"
+        com.houseconsole.core.ha.CoreCameraWebRtcGuard.isRateLimitError(msg) -> "Camera rate limited"
         "ice:" in msg || "conn:" in msg -> "Video connection failed"
         "config_failed" in msg || "offer_failed" in msg -> "Stream negotiation failed"
         "not connected" in msg -> "Home Assistant offline"

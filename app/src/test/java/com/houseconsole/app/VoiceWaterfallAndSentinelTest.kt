@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -76,7 +77,7 @@ class VoiceWaterfallAndSentinelTest {
         val ctx = RuntimeEnvironment.getApplication()
         val prefs = KioskPreferences(ctx)
         assertFalse(prefs.sentinelAudioAlerts.value)
-        assertTrue(prefs.wanMonitorEnabled.value)
+        assertEquals(com.houseconsole.app.BuildConfig.KIOSK_EDITION, prefs.wanMonitorEnabled.value)
         prefs.setSentinelAudioAlerts(true)
         prefs.setWanMonitorEnabled(false)
         assertTrue(prefs.sentinelAudioAlerts.value)
@@ -121,13 +122,10 @@ class VoiceWaterfallAndSentinelTest {
             val s3 = monitor.probeOnce(3_000L)
             assertEquals(CoreVoiceAndProviderPolicy.WanState.OFFLINE, s3.state)
 
-            // Recovery requires 2 consecutive successes
+            // Default recoveryThreshold=1 recovers on 1st successful probe
             code1.set(204); code2.set(503)
             val s4 = monitor.probeOnce(4_000L)
-            assertEquals(CoreVoiceAndProviderPolicy.WanState.OFFLINE, s4.state)
-
-            val s5 = monitor.probeOnce(5_000L)
-            assertEquals(CoreVoiceAndProviderPolicy.WanState.ONLINE, s5.state)
+            assertEquals(CoreVoiceAndProviderPolicy.WanState.ONLINE, s4.state)
         } finally {
             srv1.stop(0)
             srv2.stop(0)
@@ -294,6 +292,28 @@ class VoiceWaterfallAndSentinelTest {
                 )
             }
         }
+        rule.waitForIdle()
+        rule.onNodeWithText("Home Assistant Local OK · Internet Offline").assertDoesNotExist()
+    }
+
+    @Test
+    fun wanInfoBannerCanBeDismissedByUser() {
+        val wanOffline = CoreVoiceAndProviderPolicy.WanSnapshot(state = CoreVoiceAndProviderPolicy.WanState.OFFLINE)
+        rule.setContent {
+            WcTheme(WcTokens.Light) {
+                WanAndHaStatusBanner(
+                    link = HaSocket.Link.Online,
+                    hasEntities = true,
+                    wanSnapshot = wanOffline,
+                    wanMonitorEnabled = true,
+                    onRetryHa = {},
+                    haConnectedLocally = true,
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Home Assistant Local OK · Internet Offline").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Dismiss connectivity notice").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Home Assistant Local OK · Internet Offline").assertDoesNotExist()
     }
